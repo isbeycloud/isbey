@@ -19,7 +19,7 @@ export function garantiPreparationStatus(env: NodeJS.ProcessEnv = process.env) {
   const identifiersValid = /^\d{8}$/.test(terminal) && /^\d{1,20}$/.test(merchant);
   let publicUrlValid = false;
   try {
-    const url = new URL(env.APP_PUBLIC_URL || '');
+    const url = new URL(env.PUBLIC_APP_URL || env.APP_PUBLIC_URL || '');
     publicUrlValid = url.protocol === 'https:' && !url.username && !url.password && url.pathname === '/' && !url.search && !url.hash;
   } catch { /* Eksik/hatalı adres hazır sayılmaz. */ }
   return {
@@ -31,8 +31,8 @@ export function garantiPreparationStatus(env: NodeJS.ProcessEnv = process.env) {
   };
 }
 
-// Bankanın ISO-8859-9 / SHA1 + SHA512 sözleşmesi. Bu yardımcı bankaya istek göndermez.
-function bankBytes(value: string): Buffer {
+// Bankanın ISO-8859-9 / SHA1 + SHA512 sözleşmesi.
+export function bankBytes(value: string): Buffer {
   const turkish: Record<string, number> = { 'Ğ': 0xd0, 'İ': 0xdd, 'Ş': 0xde, 'ğ': 0xf0, 'ı': 0xfd, 'ş': 0xfe };
   return Buffer.from([...value].map(char => {
     if (turkish[char] !== undefined) return turkish[char];
@@ -40,6 +40,10 @@ function bankBytes(value: string): Buffer {
     if (code > 255 || [0xd0, 0xdd, 0xde, 0xf0, 0xfd, 0xfe].includes(code)) throw new Error('Banka karakter kodlaması desteklenmiyor.');
     return code;
   }));
+}
+
+export function garantiHash(algorithm: 'sha1' | 'sha512', value: string) {
+  return createHash(algorithm).update(bankBytes(value)).digest('hex').toUpperCase();
 }
 
 export function garantiRequestHash(input: {
@@ -53,9 +57,8 @@ export function garantiRequestHash(input: {
     const url = new URL(value);
     if (url.protocol !== 'https:' || url.username || url.password || url.hash) throw new Error('Güvenli dönüş adresi gerekli.');
   }
-  const hash = (algorithm: string, value: string) => createHash(algorithm).update(bankBytes(value)).digest('hex').toUpperCase();
-  const passwordHash = hash('sha1', input.provisionPassword + '0' + input.terminalId);
-  return hash('sha512', input.terminalId + input.orderId + input.amountMinor + '949'
+  const passwordHash = garantiHash('sha1', input.provisionPassword + '0' + input.terminalId);
+  return garantiHash('sha512', input.terminalId + input.orderId + input.amountMinor + '949'
     + input.successUrl + input.errorUrl + 'sales' + '0' + input.storeKey + passwordHash);
 }
 
@@ -73,7 +76,7 @@ export function previewPackageCheckout(db: DatabaseState, tenantId: string, inpu
   if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0 || !Number.isSafeInteger(Math.round(price * 100))
     || Math.abs(price * 100 - Math.round(price * 100)) > 0.000001) throw new Error('Paketin satış fiyatı geçerli değil.');
   return {
-    tenantId, planId: plan.id, planName: plan.name, billingCycle: body.billingCycle as 'monthly' | 'yearly',
+    tenantId, planId: plan.id, planName: plan.name, planDescription: plan.description?.trim(), billingCycle: body.billingCycle as 'monthly' | 'yearly',
     catalogAmount: price, currency: 'TRY' as const, checkoutAvailable: false as const,
     priceFinalized: false as const, paymentCollected: false as const,
     message: 'Bu bir tarife önizlemesidir. Vergi, yıllık toplam ve yenileme koşulları kesinleştirilmeden ödeme alınmaz. Paketiniz değiştirilmedi.',

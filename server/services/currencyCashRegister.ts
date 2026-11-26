@@ -1,4 +1,7 @@
 import type { CashRegister, DatabaseState } from '../db/schema';
+import { normalizeCurrency } from '../../src/utils/financeCurrency';
+
+export { normalizeCurrency };
 
 /**
  * DÖVİZ KASASI YARDIMCISI (2026-10-03)
@@ -21,16 +24,6 @@ import type { CashRegister, DatabaseState } from '../db/schema';
 
 /** Desteklenen döviz para birimleri — belgede okunan kodlarla aynı küme. */
 const DESTEKLENEN_DOVIZLER = ['USD', 'EUR', 'GBP'] as const;
-
-/** Para birimini karşılaştırmaya hazırlar: `usd` / `USD` / `$` → `USD`. */
-export function normalizeCurrency(raw: string | undefined): string {
-  const t = (raw || '').trim().toUpperCase();
-  if (t === '₺' || t === 'TL' || t === 'TRY' || t === '') return 'TRY';
-  if (t === '$' || t === 'USD') return 'USD';
-  if (t === '€' || t === 'EUR') return 'EUR';
-  if (t === '£' || t === 'GBP') return 'GBP';
-  return t;
-}
 
 /** TRY dışı ve kasa gerektiren bir para birimi mi? */
 export function isForeignCurrency(raw: string | undefined): boolean {

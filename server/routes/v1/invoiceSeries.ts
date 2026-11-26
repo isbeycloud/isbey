@@ -15,6 +15,7 @@ import { Router, Request, Response } from 'express';
 import { storage } from '../../db/storage';
 import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../../middleware/authGuards';
 import type { InvoiceSeries } from '../../db/schema';
+import { invoiceSeriesPreview } from '../../services/invoicePreferences';
 
 export const v1InvoiceSeriesRouter = Router();
 
@@ -48,10 +49,9 @@ v1InvoiceSeriesRouter.get('/', requirePermission(PERMISSIONS.INVOICES_VIEW), (re
   }
   list = [...list].sort((a, b) => a.name.localeCompare(b.name, 'tr'));
 
-  const yr = new Date().getFullYear();
   const withPreview = list.map(s => ({
     ...s,
-    nextPreview: `${s.prefix}-${yr}-${String(s.lastNumber + 1).padStart(s.length || 6, '0')}`,
+    nextPreview: invoiceSeriesPreview(s),
   }));
 
   res.json({ success: true, invoiceSeries: withPreview });
@@ -80,7 +80,8 @@ v1InvoiceSeriesRouter.post('/', requirePermission(PERMISSIONS.INVOICES_CREATE), 
       if (mevcut.some(s => s.name.toLocaleLowerCase('tr') === cleanName.toLocaleLowerCase('tr'))) {
         throw new Error(`Bu adda bir seri zaten var: ${cleanName}`);
       }
-      if (mevcut.some(s => s.prefix.toUpperCase() === cleanPfx)) {
+      if (mevcut.some(s => s.prefix.toUpperCase() === cleanPfx) ||
+          [draft.sequences.SALES_INVOICE, draft.sequences.PURCHASE_INVOICE].some(seq => seq?.prefix.toUpperCase() === cleanPfx)) {
         throw new Error(`Bu ön ek zaten kullanılıyor: ${cleanPfx}`);
       }
 
@@ -166,7 +167,8 @@ v1InvoiceSeriesRouter.put('/:id', requirePermission(PERMISSIONS.INVOICES_UPDATE)
         const pfx = cleanPrefix(prefix);
         if (!pfx) throw new Error('Seri ön eki boş olamaz.');
         const others = visibleSeries(draft, tenantId).filter(s => s.id !== id);
-        if (others.some(s => s.prefix.toUpperCase() === pfx)) {
+        if (others.some(s => s.prefix.toUpperCase() === pfx) ||
+            (pfx !== series.prefix && [draft.sequences.SALES_INVOICE, draft.sequences.PURCHASE_INVOICE].some(seq => seq?.prefix.toUpperCase() === pfx))) {
           throw new Error(`Bu ön ek zaten kullanılıyor: ${pfx}`);
         }
         series.prefix = pfx;

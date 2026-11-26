@@ -31,7 +31,9 @@ import {
   filterOwned,
   isOwnedBy,
   isOwnedByParent,
+  writableWarehouses,
 } from '../../security/tenantOwnership';
+import { productsInWarehouses } from '../../services/warehouseStock';
 
 export const v1ReportDetailRouter = Router();
 
@@ -265,11 +267,10 @@ v1ReportDetailRouter.get('/detail/stock', requirePermission(PERMISSIONS.REPORTS_
   const db = storage.getState();
   const tenantId = req.tenantId!;
 
-  const products = filterOwned(db.products, tenantId).filter(p => {
+  const products = productsInWarehouses(db, tenantId, f.warehouseIds).filter(p => {
     if (!inList(p.id, f.productIds)) return false;
     if (f.search && !(`${p.code} ${p.name}`.toLocaleLowerCase('tr-TR').includes(f.search))) return false;
     if (f.statuses && !inList(p.active ? 'ACTIVE' : 'PASSIVE', f.statuses)) return false;
-    if (f.warehouseIds && !f.warehouseIds.includes(p.warehouseId || '')) return false;
     const cost = (Number(p.currentStock) || 0) * (Number(p.purchasePrice) || 0);
     if (!inAmount(cost, f)) return false;
     if (f.variantIds && !(p.variants || []).some(v => f.variantIds!.includes(v.id))) return false;
@@ -458,14 +459,14 @@ v1ReportDetailRouter.get('/filter-options', requirePermission(PERMISSIONS.REPORT
   const db = storage.getState();
   const tenantId = req.tenantId!;
 
-  const products = filterOwned(db.products, tenantId);
+  const products = productsInWarehouses(db, tenantId);
   res.json({
     success: true,
     customers: filterOwned(db.customers, tenantId).map(c => ({ id: c.id, code: c.code, title: c.title, type: c.type })),
     products: products.map(p => ({ id: p.id, code: p.code, name: p.name, unit: p.unit })),
     variants: products.flatMap(p =>
       (p.variants || []).map(v => ({ id: v.id, name: v.name, productId: p.id, productName: p.name, barcode: v.barcode }))),
-    warehouses: filterOwned(db.warehouses, tenantId).map(w => ({ id: w.id, code: w.code, name: w.name })),
+    warehouses: writableWarehouses(db.warehouses, tenantId).map(w => ({ id: w.id, code: w.code, name: w.name })),
     cashRegisters: filterOwned(db.cashRegisters, tenantId).map(c => ({ id: c.id, code: c.code, name: c.name, currency: c.currency })),
     bankAccounts: filterOwned(db.bankAccounts, tenantId).map(b => ({ id: b.id, name: b.accountName, bankName: b.bankName, currency: b.currency })),
     statuses: ['ACTIVE', 'PASSIVE', 'PAID', 'PARTIAL', 'UNPAID', 'CANCELLED', 'DRAFT'],

@@ -1,27 +1,35 @@
 import { Router, Request, Response } from 'express';
 import { storage } from '../db/storage';
-import { requireAuth } from '../middleware/authGuards';
-import { XsltEngineService } from '../services/xsltEngineService';
+import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../middleware/authGuards';
+import { randomUUID } from 'node:crypto';
+import { XsltEngineService, XsltPreviewError } from '../services/xsltEngineService';
 import { normalizeXsltForBrowser, parseXmlish } from '../services/xsltCompatibility';
 import { UBL_TEST_SCENARIOS, buildScenarioXml, isUblTestScenario } from '../services/ublTestXmlScenarios';
 import type { DocumentType, DocumentTemplate, DocumentTemplateVersion, DocumentDesignConfig } from '../db/schema';
 
 export const documentTemplatesRouter = Router();
 
-// GET /api/document-templates - List templates with filters
-documentTemplatesRouter.get('/', requireAuth, (req: Request, res: Response) => {
-  try {
-    const { documentType, companyId, search } = req.query;
-    const db = storage.getState();
-    const effectiveCompanyId = (companyId as string) || req.user?.companyId || db.activeTenantId || 'tnt-isbey';
+documentTemplatesRouter.use(requireAuth, resolveTenant, requirePermission(PERMISSIONS.COMPANY_VIEW, PERMISSIONS.COMPANY_UPDATE));
+const canUpdate = requirePermission(PERMISSIONS.COMPANY_UPDATE);
 
-    let list = (db.documentTemplates || []).filter(t => {
-      // Super admin can see all or filter by companyId
-      if (req.user?.role !== 'SUPER_ADMIN' && t.companyId && t.companyId !== effectiveCompanyId && t.companyId !== 'tnt-isbey') {
-        return false;
-      }
-      return true;
-    });
+function findCompanyTemplate(req: Request) {
+  return storage.getState().documentTemplates?.find(t => t.id === req.params.id && t.companyId === req.tenantId);
+}
+
+function previewCompany(req: Request) {
+  return storage.getState().tenants?.find(tenant => tenant.id === req.tenantId);
+}
+
+function saveTemplateFile(documentType: DocumentType, filename: string, content: string) {
+  return storage.saveXsltFile(documentType, filename.replace(/\.xslt$/, `-${randomUUID()}.xslt`), content);
+}
+
+// GET /api/document-templates - List templates with filters
+documentTemplatesRouter.get('/', (req: Request, res: Response) => {
+  try {
+    const { documentType, search } = req.query;
+    const all = (storage.getState().documentTemplates || []).filter(t => t.companyId === req.tenantId);
+    let list = all;
 
     if (documentType && documentType !== 'ALL') {
       list = list.filter(t => t.documentType === documentType);
@@ -35,8 +43,6 @@ documentTemplatesRouter.get('/', requireAuth, (req: Request, res: Response) => {
       );
     }
 
-    // Stats
-    const all = db.documentTemplates || [];
     const stats = {
       total: all.length,
       efatura: all.filter(t => t.documentType === 'EFATURA').length,
@@ -56,11 +62,10 @@ documentTemplatesRouter.get('/', requireAuth, (req: Request, res: Response) => {
 });
 
 // GET /api/document-templates/sample-xml/:documentType - Get realistic sample XML for live preview
-documentTemplatesRouter.get('/sample-xml/:documentType', requireAuth, (req: Request, res: Response) => {
+documentTemplatesRouter.get('/sample-xml/:documentType', (req: Request, res: Response) => {
   try {
     const docType = (String(req.params.documentType).toUpperCase() as DocumentType) || 'EFATURA';
-    const db = storage.getState();
-    const company = db.company || db.tenants?.[0];
+    const company = previewCompany(req);
     const xml = XsltEngineService.getSampleXml(docType, company);
 
     res.setHeader('Content-Type', 'application/xml; charset=utf-8');
@@ -79,12 +84,12 @@ documentTemplatesRouter.get('/sample-xml/:documentType', requireAuth, (req: Requ
 //
 // GÜVENLİK: Bu uç YALNIZ XML metni üretir. Hızlı Bilişim'e gönderim yapmaz,
 // kuyruğa kayıt atmaz, hiçbir belge durumunu değiştirmez.
-documentTemplatesRouter.get('/test-scenarios', requireAuth, (_req: Request, res: Response) => {
+documentTemplatesRouter.get('/test-scenarios', (_req: Request, res: Response) => {
   res.json({ success: true, scenarios: UBL_TEST_SCENARIOS });
 });
 
 // GET /api/document-templates/test-xml/:scenario - Senaryoya göre gerçekçi UBL-TR XML
-documentTemplatesRouter.get('/test-xml/:scenario', requireAuth, (req: Request, res: Response) => {
+documentTemplatesRouter.get('/test-xml/:scenario', (req: Request, res: Response) => {
   try {
     const raw = String(req.params.scenario || '').toUpperCase();
     if (!isUblTestScenario(raw)) {
@@ -94,8 +99,7 @@ documentTemplatesRouter.get('/test-xml/:scenario', requireAuth, (req: Request, r
       });
     }
 
-    const db = storage.getState();
-    const company = db.company || db.tenants?.[0];
+    const company = previewCompany(req);
     const xml = buildScenarioXml(raw, company);
 
     // Üretilen metnin gerçekten ayrıştırılabildiğini doğrula. Bozuk XML'i
@@ -117,7 +121,7 @@ documentTemplatesRouter.get('/test-xml/:scenario', requireAuth, (req: Request, r
 });
 
 // POST /api/document-templates/validate-xslt - Validate XSLT Syntax
-documentTemplatesRouter.post('/validate-xslt', requireAuth, (req: Request, res: Response) => {
+documentTemplatesRouter.post('/validate-xslt', (req: Request, res: Response) => {
   try {
     const { xsltContent } = req.body;
     const result = XsltEngineService.validateXslt(xsltContent);
@@ -142,15 +146,11 @@ documentTemplatesRouter.post('/validate-xslt', requireAuth, (req: Request, res: 
 
 // POST /api/document-templates/preview-custom - Generate live HTML preview using XML + config/XSLT
 //
-// 2026-09-26: Dönüşüm artık İSTEMCİDE yapılır (tarayıcının XSLTProcessor'ı).
-// Sunucu XSLT'yi hazırlar ve istemciye verir; XSLT hiç yoksa veya tarayıcıda
-// çalıştırılamıyorsa yedek HTML döner. Bu uç `renderedBy` alanıyla hangisinin
-// geçerli olduğunu bildirir — böylece istemci ne yapacağını bilir.
-documentTemplatesRouter.post('/preview-custom', requireAuth, async (req: Request, res: Response) => {
+// Sunucu şablonu doğrular, dönüşüm istemcide yapılır.
+documentTemplatesRouter.post('/preview-custom', async (req: Request, res: Response) => {
   try {
     const { documentType = 'EFATURA', customXml, config, customXslt } = req.body;
-    const db = storage.getState();
-    const xml = customXml || XsltEngineService.getSampleXml(documentType as DocumentType, db.company);
+    const xml = customXml || XsltEngineService.getSampleXml(documentType as DocumentType, previewCompany(req));
     const out = await XsltEngineService.transformXmlWithXslt(
       xml,
       customXslt || '',
@@ -166,21 +166,20 @@ documentTemplatesRouter.post('/preview-custom', requireAuth, async (req: Request
       unsupportedFeatures: out.unsupportedFeatures,
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(err instanceof XsltPreviewError ? 422 : 500).json({ success: false, message: err.message });
   }
 });
 
 // GET /api/document-templates/:id - Single template details
-documentTemplatesRouter.get('/:id', requireAuth, (req: Request, res: Response) => {
+documentTemplatesRouter.get('/:id', (req: Request, res: Response) => {
   try {
-    const db = storage.getState();
-    const template = (db.documentTemplates || []).find(t => t.id === req.params.id);
+    const template = findCompanyTemplate(req);
     if (!template) {
       return res.status(404).json({ success: false, message: 'Belge tasarımı bulunamadı.' });
     }
 
-    const versions = (db.documentTemplateVersions || [])
-      .filter(v => v.templateId === template.id)
+    const versions = (storage.getState().documentTemplateVersions || [])
+      .filter(v => v.templateId === template.id && v.companyId === req.tenantId)
       .sort((a, b) => b.version - a.version);
 
     res.json({
@@ -194,7 +193,7 @@ documentTemplatesRouter.get('/:id', requireAuth, (req: Request, res: Response) =
 });
 
 // POST /api/document-templates - Create new document template
-documentTemplatesRouter.post('/', requireAuth, async (req: Request, res: Response) => {
+documentTemplatesRouter.post('/', canUpdate, async (req: Request, res: Response) => {
   try {
     const {
       name,
@@ -210,8 +209,10 @@ documentTemplatesRouter.post('/', requireAuth, async (req: Request, res: Respons
       return res.status(400).json({ success: false, message: 'Tasarım adı zorunludur.' });
     }
 
-    const db = storage.getState();
-    const companyId = req.user?.companyId || db.activeTenantId || 'tnt-isbey';
+    if (!['EFATURA', 'EARSIV', 'EIRSALIYE', 'ESMM'].includes(documentType)) {
+      return res.status(400).json({ success: false, message: 'Geçersiz belge türü.' });
+    }
+    const companyId = req.tenantId!;
 
     // Generate or use custom XSLT
     let xsltContent = customXslt;
@@ -225,10 +226,10 @@ documentTemplatesRouter.post('/', requireAuth, async (req: Request, res: Respons
       return res.status(400).json({ success: false, message: `XSLT Hatası: ${val.error}` });
     }
 
-    const templateId = `tmpl-${Date.now()}`;
+    const templateId = `tmpl-${randomUUID()}`;
     const safeName = name.toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 30);
     const fileName = `${documentType.toLowerCase()}_${safeName}_${Date.now().toString().slice(-4)}.xslt`;
-    const filePath = storage.saveXsltFile(documentType, fileName, xsltContent);
+    const filePath = saveTemplateFile(documentType, fileName, xsltContent);
 
     const newTemplate: DocumentTemplate = {
       id: templateId,
@@ -277,7 +278,7 @@ documentTemplatesRouter.post('/', requireAuth, async (req: Request, res: Respons
     };
 
     const initialVersion: DocumentTemplateVersion = {
-      id: `tmpl-ver-${Date.now()}`,
+      id: `tmpl-ver-${randomUUID()}`,
       templateId,
       companyId,
       version: 1,
@@ -326,11 +327,10 @@ documentTemplatesRouter.post('/', requireAuth, async (req: Request, res: Respons
 });
 
 // PUT /api/document-templates/:id - Update template & create new version
-documentTemplatesRouter.put('/:id', requireAuth, async (req: Request, res: Response) => {
+documentTemplatesRouter.put('/:id', canUpdate, async (req: Request, res: Response) => {
   try {
     const { name, description, theme, config, customXslt, isDefault, versionNote } = req.body;
-    const db = storage.getState();
-    const template = (db.documentTemplates || []).find(t => t.id === req.params.id);
+    const template = findCompanyTemplate(req);
 
     if (!template) {
       return res.status(404).json({ success: false, message: 'Belge tasarımı bulunamadı.' });
@@ -351,10 +351,8 @@ documentTemplatesRouter.put('/:id', requireAuth, async (req: Request, res: Respo
     const nextVersion = (template.version || 1) + 1;
     const safeName = (name || template.name).toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 30);
     const fileName = `${template.documentType.toLowerCase()}_${safeName}_v${nextVersion}.xslt`;
-    const filePath = storage.saveXsltFile(template.documentType, fileName, xsltContent);
-
     const newVersion: DocumentTemplateVersion = {
-      id: `tmpl-ver-${Date.now()}`,
+      id: `tmpl-ver-${randomUUID()}`,
       templateId: template.id,
       companyId: template.companyId,
       version: nextVersion,
@@ -366,38 +364,38 @@ documentTemplatesRouter.put('/:id', requireAuth, async (req: Request, res: Respo
     };
 
     const updatedTemplate = await storage.runTransaction(draft => {
-      const target = draft.documentTemplates?.find(t => t.id === req.params.id);
-      if (target) {
-        if (name) target.name = name.trim();
-        if (description !== undefined) target.description = description?.trim();
-        if (theme) target.theme = theme;
-        if (config) target.config = config;
-        target.xsltContent = xsltContent;
-        target.xsltPath = filePath;
-        target.version = nextVersion;
-        target.updatedAt = new Date().toISOString();
+      const target = draft.documentTemplates?.find(t => t.id === req.params.id && t.companyId === req.tenantId);
+      if (!target || target.version !== template.version) return null;
+      if (name) target.name = name.trim();
+      if (description !== undefined) target.description = description?.trim();
+      if (theme) target.theme = theme;
+      if (config) target.config = config;
+      target.xsltContent = xsltContent;
+      target.xsltPath = saveTemplateFile(template.documentType, fileName, xsltContent);
+      target.version = nextVersion;
+      target.updatedAt = new Date().toISOString();
 
-        if (isDefault !== undefined) {
-          if (isDefault) {
-            draft.documentTemplates?.forEach(t => {
-              if (t.documentType === target.documentType && t.companyId === target.companyId) {
-                t.isDefault = false;
-              }
-            });
-          }
-          target.isDefault = isDefault;
+      if (isDefault !== undefined) {
+        if (isDefault) {
+          draft.documentTemplates?.forEach(t => {
+            if (t.documentType === target.documentType && t.companyId === target.companyId) {
+              t.isDefault = false;
+            }
+          });
         }
+        target.isDefault = isDefault;
       }
 
       if (!draft.documentTemplateVersions) draft.documentTemplateVersions = [];
       draft.documentTemplateVersions.push(newVersion);
-      return target ? { ...target } : null;
+      return { ...target };
     });
 
+    if (!updatedTemplate) return res.status(409).json({ success: false, message: 'Tasarım değişti. Listeyi yenileyip tekrar deneyin.' });
     res.json({
       success: true,
       template: updatedTemplate,
-      message: `"${updatedTemplate?.name}" XSLT tasarımı başarıyla güncellendi (v${nextVersion}).`,
+      message: `"${updatedTemplate.name}" XSLT tasarımı başarıyla güncellendi (v${nextVersion}).`,
     });
   } catch (err: any) {
     res.status(500).json({ success: false, message: err.message });
@@ -405,17 +403,16 @@ documentTemplatesRouter.put('/:id', requireAuth, async (req: Request, res: Respo
 });
 
 // POST /api/document-templates/:id/preview - Generate live HTML preview using XML + XSLT
-documentTemplatesRouter.post('/:id/preview', requireAuth, async (req: Request, res: Response) => {
+documentTemplatesRouter.post('/:id/preview', async (req: Request, res: Response) => {
   try {
     const { customXml, config } = req.body;
-    const db = storage.getState();
-    const template = (db.documentTemplates || []).find(t => t.id === req.params.id);
+    const template = findCompanyTemplate(req);
 
     if (!template) {
       return res.status(404).json({ success: false, message: 'Belge tasarımı bulunamadı.' });
     }
 
-    const xml = customXml || XsltEngineService.getSampleXml(template.documentType, db.company);
+    const xml = customXml || XsltEngineService.getSampleXml(template.documentType, previewCompany(req));
     const out = await XsltEngineService.transformXmlWithXslt(
       xml,
       template.xsltContent,
@@ -432,15 +429,14 @@ documentTemplatesRouter.post('/:id/preview', requireAuth, async (req: Request, r
       unsupportedFeatures: out.unsupportedFeatures,
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(err instanceof XsltPreviewError ? 422 : 500).json({ success: false, message: err.message });
   }
 });
 
 // GET /api/document-templates/:id/xslt - Download / View raw XSLT file
-documentTemplatesRouter.get('/:id/xslt', requireAuth, (req: Request, res: Response) => {
+documentTemplatesRouter.get('/:id/xslt', (req: Request, res: Response) => {
   try {
-    const db = storage.getState();
-    const template = (db.documentTemplates || []).find(t => t.id === req.params.id);
+    const template = findCompanyTemplate(req);
     if (!template) {
       return res.status(404).json({ success: false, message: 'Belge tasarımı bulunamadı.' });
     }
@@ -457,7 +453,7 @@ documentTemplatesRouter.get('/:id/xslt', requireAuth, (req: Request, res: Respon
 });
 
 // POST /api/document-templates/:id/upload-xslt - Upload custom raw XSLT directly
-documentTemplatesRouter.post('/:id/upload-xslt', requireAuth, async (req: Request, res: Response) => {
+documentTemplatesRouter.post('/:id/upload-xslt', canUpdate, async (req: Request, res: Response) => {
   try {
     const { xsltContent, versionNote } = req.body;
     if (!xsltContent || typeof xsltContent !== 'string') {
@@ -478,28 +474,24 @@ documentTemplatesRouter.post('/:id/upload-xslt', requireAuth, async (req: Reques
       ? ` Otomatik uyumlulaştırma: ${normalized.adjustments.join(' ')}`
       : '';
 
-    const db = storage.getState();
-    const template = (db.documentTemplates || []).find(t => t.id === req.params.id);
+    const template = findCompanyTemplate(req);
     if (!template) {
       return res.status(404).json({ success: false, message: 'Belge tasarımı bulunamadı.' });
     }
 
     const nextVersion = (template.version || 1) + 1;
     const fileName = `${template.documentType.toLowerCase()}_custom_v${nextVersion}.xslt`;
-    const filePath = storage.saveXsltFile(template.documentType, fileName, storedXslt);
-
-    await storage.runTransaction(draft => {
-      const target = draft.documentTemplates?.find(t => t.id === req.params.id);
-      if (target) {
-        target.xsltContent = storedXslt;
-        target.xsltPath = filePath;
-        target.version = nextVersion;
-        target.updatedAt = new Date().toISOString();
-      }
+    const uploaded = await storage.runTransaction(draft => {
+      const target = draft.documentTemplates?.find(t => t.id === req.params.id && t.companyId === req.tenantId);
+      if (!target || target.version !== template.version) return false;
+      target.xsltContent = storedXslt;
+      target.xsltPath = saveTemplateFile(template.documentType, fileName, storedXslt);
+      target.version = nextVersion;
+      target.updatedAt = new Date().toISOString();
 
       if (!draft.documentTemplateVersions) draft.documentTemplateVersions = [];
       draft.documentTemplateVersions.push({
-        id: `tmpl-ver-${Date.now()}`,
+        id: `tmpl-ver-${randomUUID()}`,
         templateId: template.id,
         companyId: template.companyId,
         version: nextVersion,
@@ -509,8 +501,10 @@ documentTemplatesRouter.post('/:id/upload-xslt', requireAuth, async (req: Reques
         createdBy: req.user?.username || 'admin',
         createdAt: new Date().toISOString(),
       });
+      return true;
     });
 
+    if (!uploaded) return res.status(409).json({ success: false, message: 'Tasarım değişti. Listeyi yenileyip tekrar deneyin.' });
     res.json({
       success: true,
       version: nextVersion,
@@ -524,10 +518,9 @@ documentTemplatesRouter.post('/:id/upload-xslt', requireAuth, async (req: Reques
 });
 
 // POST /api/document-templates/:id/set-default - Set template as default for its type
-documentTemplatesRouter.post('/:id/set-default', requireAuth, async (req: Request, res: Response) => {
+documentTemplatesRouter.post('/:id/set-default', canUpdate, async (req: Request, res: Response) => {
   try {
-    const db = storage.getState();
-    const template = (db.documentTemplates || []).find(t => t.id === req.params.id);
+    const template = findCompanyTemplate(req);
     if (!template) {
       return res.status(404).json({ success: false, message: 'Belge tasarımı bulunamadı.' });
     }
@@ -536,6 +529,7 @@ documentTemplatesRouter.post('/:id/set-default', requireAuth, async (req: Reques
       draft.documentTemplates?.forEach(t => {
         if (t.documentType === template.documentType && t.companyId === template.companyId) {
           t.isDefault = t.id === template.id;
+          if (t.isDefault) t.defaultSelectedAt = new Date().toISOString();
         }
       });
     });
@@ -550,24 +544,24 @@ documentTemplatesRouter.post('/:id/set-default', requireAuth, async (req: Reques
 });
 
 // POST /api/document-templates/:id/duplicate - Duplicate template
-documentTemplatesRouter.post('/:id/duplicate', requireAuth, async (req: Request, res: Response) => {
+documentTemplatesRouter.post('/:id/duplicate', canUpdate, async (req: Request, res: Response) => {
   try {
-    const db = storage.getState();
-    const template = (db.documentTemplates || []).find(t => t.id === req.params.id);
+    const template = findCompanyTemplate(req);
     if (!template) {
       return res.status(404).json({ success: false, message: 'Belge tasarımı bulunamadı.' });
     }
 
-    const newId = `tmpl-${Date.now()}`;
+    const newId = `tmpl-${randomUUID()}`;
     const newName = `${template.name} (Kopya)`;
     const fileName = `${template.documentType.toLowerCase()}_copy_${Date.now().toString().slice(-4)}.xslt`;
-    const filePath = storage.saveXsltFile(template.documentType, fileName, template.xsltContent);
+    const filePath = saveTemplateFile(template.documentType, fileName, template.xsltContent);
 
     const duplicated: DocumentTemplate = {
       ...template,
       id: newId,
       name: newName,
       isDefault: false,
+      defaultSelectedAt: undefined,
       version: 1,
       xsltPath: filePath,
       createdBy: req.user?.username || 'admin',
@@ -581,7 +575,7 @@ documentTemplatesRouter.post('/:id/duplicate', requireAuth, async (req: Request,
 
       if (!draft.documentTemplateVersions) draft.documentTemplateVersions = [];
       draft.documentTemplateVersions.push({
-        id: `tmpl-ver-${Date.now()}`,
+        id: `tmpl-ver-${randomUUID()}`,
         templateId: newId,
         companyId: template.companyId,
         version: 1,
@@ -604,11 +598,14 @@ documentTemplatesRouter.post('/:id/duplicate', requireAuth, async (req: Request,
 });
 
 // GET /api/document-templates/:id/versions - List version history
-documentTemplatesRouter.get('/:id/versions', requireAuth, (req: Request, res: Response) => {
+documentTemplatesRouter.get('/:id/versions', (req: Request, res: Response) => {
   try {
     const db = storage.getState();
+    if (!findCompanyTemplate(req)) {
+      return res.status(404).json({ success: false, message: 'Belge tasarımı bulunamadı.' });
+    }
     const versions = (db.documentTemplateVersions || [])
-      .filter(v => v.templateId === req.params.id)
+      .filter(v => v.templateId === req.params.id && v.companyId === req.tenantId)
       .sort((a, b) => b.version - a.version);
 
     res.json({ success: true, versions });
@@ -618,13 +615,12 @@ documentTemplatesRouter.get('/:id/versions', requireAuth, (req: Request, res: Re
 });
 
 // POST /api/document-templates/:id/restore/:version - Restore older version
-documentTemplatesRouter.post('/:id/restore/:version', requireAuth, async (req: Request, res: Response) => {
+documentTemplatesRouter.post('/:id/restore/:version', canUpdate, async (req: Request, res: Response) => {
   try {
     const targetVersionNum = Number(req.params.version);
-    const db = storage.getState();
-    const template = (db.documentTemplates || []).find(t => t.id === req.params.id);
-    const versionRecord = (db.documentTemplateVersions || []).find(
-      v => v.templateId === req.params.id && v.version === targetVersionNum
+    const template = findCompanyTemplate(req);
+    const versionRecord = (storage.getState().documentTemplateVersions || []).find(
+      v => v.templateId === req.params.id && v.companyId === req.tenantId && v.version === targetVersionNum
     );
 
     if (!template || !versionRecord) {
@@ -633,21 +629,18 @@ documentTemplatesRouter.post('/:id/restore/:version', requireAuth, async (req: R
 
     const nextVersion = (template.version || 1) + 1;
     const fileName = `${template.documentType.toLowerCase()}_restored_v${targetVersionNum}_to_v${nextVersion}.xslt`;
-    const filePath = storage.saveXsltFile(template.documentType, fileName, versionRecord.xsltContent);
-
-    await storage.runTransaction(draft => {
-      const target = draft.documentTemplates?.find(t => t.id === req.params.id);
-      if (target) {
-        target.xsltContent = versionRecord.xsltContent;
-        target.config = versionRecord.config;
-        target.xsltPath = filePath;
-        target.version = nextVersion;
-        target.updatedAt = new Date().toISOString();
-      }
+    const restored = await storage.runTransaction(draft => {
+      const target = draft.documentTemplates?.find(t => t.id === req.params.id && t.companyId === req.tenantId);
+      if (!target || target.version !== template.version) return false;
+      target.xsltContent = versionRecord.xsltContent;
+      target.config = versionRecord.config;
+      target.xsltPath = saveTemplateFile(template.documentType, fileName, versionRecord.xsltContent);
+      target.version = nextVersion;
+      target.updatedAt = new Date().toISOString();
 
       if (!draft.documentTemplateVersions) draft.documentTemplateVersions = [];
       draft.documentTemplateVersions.push({
-        id: `tmpl-ver-${Date.now()}`,
+        id: `tmpl-ver-${randomUUID()}`,
         templateId: template.id,
         companyId: template.companyId,
         version: nextVersion,
@@ -657,8 +650,10 @@ documentTemplatesRouter.post('/:id/restore/:version', requireAuth, async (req: R
         createdBy: req.user?.username || 'admin',
         createdAt: new Date().toISOString(),
       });
+      return true;
     });
 
+    if (!restored) return res.status(409).json({ success: false, message: 'Tasarım değişti. Listeyi yenileyip tekrar deneyin.' });
     res.json({
       success: true,
       message: `Şablon başarıyla v${targetVersionNum} sürümüne geri yüklendi (Yeni sürüm: v${nextVersion}).`,
@@ -669,16 +664,15 @@ documentTemplatesRouter.post('/:id/restore/:version', requireAuth, async (req: R
 });
 
 // DELETE /api/document-templates/:id - Delete template
-documentTemplatesRouter.delete('/:id', requireAuth, async (req: Request, res: Response) => {
+documentTemplatesRouter.delete('/:id', canUpdate, async (req: Request, res: Response) => {
   try {
-    const db = storage.getState();
-    const template = (db.documentTemplates || []).find(t => t.id === req.params.id);
+    const template = findCompanyTemplate(req);
     if (!template) {
       return res.status(404).json({ success: false, message: 'Belge tasarımı bulunamadı.' });
     }
 
     // Check if it's the only default
-    const sameType = (db.documentTemplates || []).filter(t => t.documentType === template.documentType);
+    const sameType = (storage.getState().documentTemplates || []).filter(t => t.documentType === template.documentType && t.companyId === req.tenantId);
     if (sameType.length <= 1) {
       return res.status(400).json({ success: false, message: `${template.documentType} için kalan son şablon silinemez.` });
     }
@@ -689,7 +683,7 @@ documentTemplatesRouter.delete('/:id', requireAuth, async (req: Request, res: Re
 
       // If deleted was default, make another one default
       if (template.isDefault) {
-        const fallback = draft.documentTemplates?.find(t => t.documentType === template.documentType);
+        const fallback = draft.documentTemplates?.find(t => t.documentType === template.documentType && t.companyId === req.tenantId);
         if (fallback) fallback.isDefault = true;
       }
     });

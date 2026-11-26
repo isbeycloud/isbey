@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { createHmac, timingSafeEqual, randomUUID } from 'node:crypto';
-import { requireAuth, requireRole } from '../middleware/authGuards';
+import { PERMISSIONS, requireAuth, requirePermission, requireRole, resolveTenant } from '../middleware/authGuards';
 import { storage } from '../db/storage';
 import { isPlatformUser } from '../security/memberships';
 import { submitApplication, quoteApplication, completeServicePayment, type EServicePaymentProvider } from '../services/eServiceApplications';
@@ -8,6 +8,9 @@ import { ensureTenantToken } from '../services/hizliTenantCredentialRegistry';
 import { HizliConnectService } from '../services/hizliConnectService';
 import { selectedPlans, applyServicePlans } from '../services/serviceEntitlements';
 import { subscriptionState } from '../security/erpSubscription';
+import { insertOutgoingInvoice, normalizeEttn, outgoingErpState, OutgoingImportError, readOutgoingInvoice, validEttn } from '../services/outgoingInvoiceImport';
+
+import { historyDates, outgoingList, outgoingSettings, prepareOutgoingTransfer, transferOutgoingItem } from '../services/outgoingTransferOperations';
 
 export function createEServicesRouter(provider?: EServicePaymentProvider) {
   const router = Router();
@@ -96,27 +99,81 @@ export function createEServicesRouter(provider?: EServicePaymentProvider) {
       res.json({ success: true, url: url.href });
     } catch { res.status(502).json({ success: false, message: 'Ödeme sayfası oluşturulamadı; tekrar deneyebilirsiniz.' }); }
   });
-  router.get('/invoice-history', async (req, res) => {
+  router.get('/invoice-history', resolveTenant, requirePermission(PERMISSIONS.EINVOICE_VIEW), async (req, res) => {
     const { startDate, endDate } = req.query;
-    if (typeof startDate !== 'string' || typeof endDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate) || !Number.isFinite(Date.parse(startDate)) || !Number.isFinite(Date.parse(endDate)) || startDate > endDate) return res.status(400).json({ success: false, message: 'Geçerli tarih aralığı seçin.' });
-    const db = storage.getState();
-    const settings = db.tenantEinvoiceSettings?.find(s => s.tenantId === req.tenantId);
-    if (!settings || !['HIZLI', 'HIZLI_TEKNOLOJI'].includes(settings.providerId) || !settings.integrationEnabled || settings.status !== 'ACTIVE') return res.status(409).json({ success: false, message: 'Seçili firmanın Hızlı Bilişim entegrasyonu aktif değil.' });
-    const tenant = db.tenants.find(t => t.id === req.tenantId && !t.isArchived);
-    if (!tenant || !/^\d{10,11}$/.test(tenant.taxNumber || '') || tenant.taxNumber !== settings.senderIdentifier) return res.status(409).json({ success: false, message: 'Firma VKN/TCKN bilgisi entegratör gönderici kimliğiyle eşleşmiyor.' });
+    const appType = 2; // GetDocumentList: giden e-Fatura (docs/88 canlı salt okunur ölçümü).
+    if (typeof endDate !== 'string' || !historyDates(startDate, endDate)) return res.status(400).json({ success: false, message: 'En fazla 93 günlük geçerli bir tarih aralığı seçin.' });
     try {
+      const settings = outgoingSettings(req.tenantId!);
       const isTest = settings.environment === 'TEST';
       const { token } = await ensureTenantToken(settings, isTest);
-      const result = await HizliConnectService.getDocumentList({ appType: 1, dateType: 'IssueDate', startDate: `${startDate}T00:00:00`, endDate: `${endDate}T23:59:59`, isNew: false }, token, isTest);
-      if (!result.success) return res.status(502).json({ success: false, message: 'Hızlı Bilişim belge listesi alınamadı. Bağlantıyı kontrol edip tekrar deneyin.' });
-      if (!Array.isArray(result.documents)) return res.status(502).json({ success: false, message: 'Entegratörden beklenmeyen belge yanıtı geldi.' });
-      const documents = result.documents.map((d: Record<string, unknown>) => ({
-        uuid: d.UUID ?? d.uuid ?? d.DocumentUUID ?? '', number: d.DocumentId ?? d.documentId ?? d.InvoiceNumber ?? '',
-        date: d.DocumentDate ?? d.documentDate ?? d.IssueDate ?? '', receiver: d.ReceiverTitle ?? d.receiverTitle ?? '',
-        status: d.StatusDescription ?? d.statusDescription ?? d.Status ?? '',
-      }));
+      const rows = await outgoingList(appType, startDate, endDate, token, isTest);
+      const db = storage.getState();
+      const documents = rows.map(({ localReference, ...row }) => ({ ...row, transferable: row.transferable && !isTest, erpState: outgoingErpState(db, req.tenantId!, row.uuid, row.number, localReference) }));
       res.json({ success: true, documents });
-    } catch { res.status(502).json({ success: false, message: 'Firmanın Hızlı Bilişim bağlantısı kurulamadı. Firma bağlantı ayarlarını kontrol edin.' }); }
+    } catch (error) {
+      if (error instanceof OutgoingImportError) return res.status(409).json({ success: false, message: error.message });
+      res.status(502).json({ success: false, message: 'Hızlı Bilişim belge listesi alınamadı. Bağlantıyı kontrol edip tekrar deneyin.' });
+    }
+  });
+  router.post('/invoice-history/import', resolveTenant, requirePermission(PERMISSIONS.EINVOICE_VIEW), requirePermission(PERMISSIONS.INVOICES_CREATE), async (req, res) => {
+    const { uuid: rawUuid, startDate, endDate } = req.body || {};
+    const appType = 2;
+    const uuid = normalizeEttn(rawUuid), tenantId = req.tenantId!;
+    if (req.body?.tenantId !== undefined && req.body.tenantId !== tenantId) return res.status(409).json({ success: false, message: 'Aktif firma değişti. Önizlemeyi yenileyin.' });
+    if (!validEttn(uuid) || !historyDates(startDate, endDate)) return res.status(400).json({ success: false, message: 'Geçerli ETTN ve sorgu tarihleri gerekli.' });
+    try {
+      const settings = outgoingSettings(tenantId);
+      if (settings.environment !== 'PRODUCTION') throw new OutgoingImportError('Test belgeleri ERP’ye aktarılamaz.');
+      const { token } = await ensureTenantToken(settings, false);
+      const rows = await outgoingList(appType, startDate, endDate, token, false);
+      const matches = rows.filter(row => row.uuid === uuid);
+      if (matches.length !== 1 || !matches[0].transferable) throw new OutgoingImportError('Belge giden fatura listesinde tekil ve başarılı durumda doğrulanamadı.');
+      const row = matches[0];
+      const existing = outgoingErpState(storage.getState(), tenantId, row.uuid, row.number, row.localReference);
+      if (existing === 'EXISTS') return res.json({ success: true, outcome: 'EXISTS' });
+      if (existing === 'CONFLICT') throw new OutgoingImportError('Eski veya çakışan ERP kaydı var; aktarım yapılmadı.');
+      const file = await HizliConnectService.getDocumentFile(appType, uuid, 'XML', false, token, false);
+      if (!file.success) return res.status(502).json({ success: false, message: 'Fatura XML’i entegratörden alınamadı. Tekrar deneyin.' });
+      const parsed = readOutgoingInvoice(file.content, row, settings.senderIdentifier, appType);
+      const outcome = await storage.runTransactionForTenant(tenantId, draft => {
+        const current = outgoingSettings(tenantId);
+        if (current.id !== settings.id || current.senderIdentifier !== settings.senderIdentifier || current.environment !== settings.environment || current.updatedAt !== settings.updatedAt) throw new OutgoingImportError('Firma bağlantısı değişti. Faturaları yeniden sorgulayın.');
+        const result = insertOutgoingInvoice(draft, tenantId, req.user!.id, row, parsed);
+        if (result === 'IMPORTED') storage.addAuditLog({ userId: req.user!.id, username: req.user!.username, tenantId, companyId: tenantId, action: 'IMPORT', module: 'INVOICE', documentNo: row.number, details: `Giden e-belge ERP aktarımı (ETTN: ${uuid}).`, ipAddress: req.ip || '' });
+        return result;
+      });
+      res.json({ success: true, outcome });
+    } catch (error) {
+      if (error instanceof OutgoingImportError) return res.status(409).json({ success: false, message: error.message });
+      res.status(502).json({ success: false, message: 'Aktarım tamamlanamadı. Faturaları tekrar sorgulayıp ERP durumunu kontrol edin.' });
+    }
+  });
+  router.post('/invoice-history/bulk-import', resolveTenant, requirePermission(PERMISSIONS.EINVOICE_VIEW), requirePermission(PERMISSIONS.INVOICES_CREATE), async (req, res) => {
+    if (req.body?.tenantId !== req.tenantId) return res.status(409).json({ success: false, message: 'Aktif firma değişti. Önizlemeyi yenileyin.' });
+    const { startDate, endDate, uuids } = req.body || {};
+    const identifiers = Array.isArray(uuids) ? uuids.map(normalizeEttn) : [];
+    if (!historyDates(startDate, endDate) || !identifiers.length || identifiers.length > 20 ||
+        !identifiers.every(validEttn) || new Set(identifiers).size !== identifiers.length) {
+      return res.status(400).json({ success: false, message: 'Önizlemeden en fazla 20 farklı fatura seçin.' });
+    }
+    const tenantId = req.tenantId!;
+    try {
+      const context = await prepareOutgoingTransfer(tenantId, startDate, endDate);
+      const actor = { id: req.user.id, name: req.user.fullName || req.user.username };
+      const results = [];
+      for (const uuid of identifiers) {
+        try { results.push(await transferOutgoingItem(tenantId, actor, uuid, context)); }
+        catch (error) {
+          results.push({ id: uuid, outcome: 'review', invoiceNo: context.history.find(row => row.uuid === uuid)?.number,
+            message: error instanceof OutgoingImportError ? error.message : 'Aktarım tamamlanamadı. Belgeyi yeniden sorgulayın.' });
+        }
+      }
+      return res.json({ success: true, results });
+    } catch (error) {
+      if (error instanceof OutgoingImportError) return res.status(409).json({ success: false, message: error.message });
+      return res.status(502).json({ success: false, message: 'Hızlı Bilişim belge listesi alınamadı.' });
+    }
   });
   return router;
 }

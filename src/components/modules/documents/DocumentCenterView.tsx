@@ -167,7 +167,7 @@ export const DocumentCenterView: React.FC = () => {
               setTargetExistingDocId(null);
               setIsUploadModalOpen(true);
             }}
-            style={{ padding: '10px 18px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}
+            style={{ padding: '10px 18px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}
           >
             <UploadCloud size={18} />
             <span>Yeni Belge Yükle</span>
@@ -185,7 +185,7 @@ export const DocumentCenterView: React.FC = () => {
                 borderRadius: 'var(--radius-sm, 6px)',
                 border: 'none',
                 background: selectedFolder === f ? 'var(--primary)' : 'var(--bg-surface-secondary)',
-                color: selectedFolder === f ? '#fff' : 'var(--text-muted)',
+                color: selectedFolder === f ? 'var(--text-on-primary)' : 'var(--text-muted)',
                 fontWeight: 700,
                 fontSize: 'var(--fs-sm, 12px)',
                 cursor: 'pointer',
@@ -259,7 +259,7 @@ export const DocumentCenterView: React.FC = () => {
                       <div style={{ display: 'flex', gap: '6px' }}>
                         <button
                           onClick={() => setPreviewDoc(d)}
-                          style={{ padding: '6px 10px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontSize: 'var(--fs-xs, 11px)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
+                          style={{ padding: '6px 10px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontSize: 'var(--fs-xs, 11px)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
                         >
                           <Eye size={12} />
                           <span>Gör</span>
@@ -270,7 +270,7 @@ export const DocumentCenterView: React.FC = () => {
                             setGeneratedShareToken(null);
                             setSharePassword('');
                           }}
-                          style={{ padding: '6px 10px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontSize: 'var(--fs-xs, 11px)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
+                          style={{ padding: '6px 10px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontSize: 'var(--fs-xs, 11px)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
                         >
                           <Share2 size={12} />
                           <span>Paylaş</span>
@@ -395,7 +395,7 @@ export const DocumentCenterView: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, cursor: 'pointer' }}
+                  style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, cursor: 'pointer' }}
                 >
                   Kaydet ve Arşivle
                 </button>
@@ -444,7 +444,7 @@ export const DocumentCenterView: React.FC = () => {
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-              <button onClick={() => setPreviewDoc(null)} style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>
+              <button onClick={() => setPreviewDoc(null)} style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, cursor: 'pointer' }}>
                 Kapat
               </button>
             </div>
@@ -482,7 +482,7 @@ export const DocumentCenterView: React.FC = () => {
               {!generatedShareToken ? (
                 <button
                   onClick={handleCreateShareToken}
-                  style={{ padding: '10px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, cursor: 'pointer' }}
+                  style={{ padding: '10px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, cursor: 'pointer' }}
                 >
                   Paylaşım Bağlantısı Üret
                 </button>
@@ -494,7 +494,7 @@ export const DocumentCenterView: React.FC = () => {
                   </div>
                   <button
                     onClick={copyShareLink}
-                    style={{ width: '100%', padding: '8px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+                    style={{ width: '100%', padding: '8px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
                   >
                     <Copy size={14} />
                     <span>Bağlantıyı Kopyala</span>

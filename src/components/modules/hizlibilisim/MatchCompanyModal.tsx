@@ -92,7 +92,7 @@ export const MatchCompanyModal: React.FC<MatchCompanyModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="🔗 Hızlı Bilişim Müşterisini İŞBEY Firmasıyla Eşleştir"
+      title="Hızlı Bilişim Müşterisini İŞBEY Firmasıyla Eşleştir"
       size="medium"
     >
       <form onSubmit={handleMatch} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
@@ -151,7 +151,7 @@ export const MatchCompanyModal: React.FC<MatchCompanyModalProps> = ({
                   style={{
                     padding: '8px 10px',
                     borderRadius: '4px',
-                    background: isSelected ? 'rgba(26,86,219,0.1)' : 'transparent',
+                    background: isSelected ? 'var(--info-bg)' : 'transparent',
                     border: isSelected ? '1px solid var(--primary)' : '1px solid transparent',
                     cursor: 'pointer',
                     display: 'flex',

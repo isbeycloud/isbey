@@ -109,7 +109,7 @@ export const CompanyLogoModal: React.FC<CompanyLogoModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="🏢 Firma Amblemi & Kurumsal Logo Yükleme"
+      title="Firma Amblemi & Kurumsal Logo Yükleme"
       size="medium"
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -127,7 +127,7 @@ export const CompanyLogoModal: React.FC<CompanyLogoModalProps> = ({
             width: '80px',
             height: '80px',
             borderRadius: '8px',
-            background: '#ffffff',
+            background: 'var(--bg-surface)',
             border: '2px dashed var(--border-color)',
             display: 'flex',
             alignItems: 'center',
@@ -159,7 +159,7 @@ export const CompanyLogoModal: React.FC<CompanyLogoModalProps> = ({
               {company?.title || 'Resmi Ticari Unvan'}
             </div>
             <div style={{ fontSize: '11px', color: 'var(--primary)', marginTop: '4px', fontWeight: 600 }}>
-              {logoUrl ? '✓ Amblem aktif' : '⚠️ Henüz amblem eklenmemiş'}
+              {logoUrl ? 'Amblem aktif' : 'Henüz amblem eklenmemiş'}
             </div>
           </div>
 
@@ -226,7 +226,7 @@ export const CompanyLogoModal: React.FC<CompanyLogoModalProps> = ({
                       borderRadius: '8px',
                       padding: '8px',
                       cursor: 'pointer',
-                      background: '#ffffff',
+                      background: 'var(--bg-surface)',
                       display: 'flex',
                       flexDirection: 'column',
                       alignItems: 'center',
@@ -240,13 +240,13 @@ export const CompanyLogoModal: React.FC<CompanyLogoModalProps> = ({
                       alt={preset.label}
                       style={{ width: '48px', height: '48px', objectFit: 'contain' }}
                     />
-                    <span style={{ fontSize: '10px', fontWeight: 600, textAlign: 'center', color: '#1f2937' }}>
+                    <span style={{ fontSize: '10px', fontWeight: 600, textAlign: 'center', color: 'var(--text-main)' }}>
                       {preset.label}
                     </span>
                     {isSelected && (
                       <div style={{
                         position: 'absolute', top: '4px', right: '4px',
-                        background: 'var(--primary)', color: '#fff',
+                        background: 'var(--primary)', color: 'var(--text-on-primary)',
                         borderRadius: '50%', width: '16px', height: '16px',
                         display: 'flex', alignItems: 'center', justifyContent: 'center'
                       }}>

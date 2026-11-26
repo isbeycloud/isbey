@@ -11,3 +11,7 @@
 .e-service-panel td form { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 .e-service-panel td input { width: 130px; padding: 8px; border: 1px solid var(--border-color); border-radius: 6px; background: var(--bg-surface); color: var(--text-main); }
 .e-service-panel small { color: var(--text-muted); margin-top: 4px; }
+.e-service-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.e-service-toolbar .form-input { width: min(100%, 320px); }
+.e-service-table-wrap { overflow-x: auto; }
+.e-service-table { width: 100%; }

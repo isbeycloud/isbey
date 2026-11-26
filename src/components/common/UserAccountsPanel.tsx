@@ -5,6 +5,7 @@ import { api } from '../../services/api';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { FirmMembershipEditor } from './FirmMembershipEditor';
+import { RolesPermissionsView } from '../modules/RolesPermissionsView';
 import type { UserAccountProfile, UserAccountReadiness } from '../../types/userAccounts';
 import './UserAccountsPanel.css';
 
@@ -64,7 +65,19 @@ export function UserAccountEditor({ initial, readiness, initialMode = 'PROFILE',
  </section>;
 }
 
-export const UserAccountsPanel: React.FC = () => { const { activeTenant } = useApp(); const { user } = useAuth(); return <UserAccountsContent key={`${activeTenant?.id}:${user?.id}`} />; };
+export function UserAccountsPanel({ initialSection = 'accounts' }: { initialSection?: 'accounts' | 'roles' }) {
+ const { activeTenant } = useApp();
+ const { user, canAccessModule } = useAuth();
+ const [section, setSection] = useState(initialSection);
+ const canManageRoles = canAccessModule('roles-permissions');
+ return <>
+  {canManageRoles && <nav className="account-tabs" aria-label="Kullanıcı hesapları bölümleri" style={{ padding: '12px 16px' }}>
+   <button type="button" className={`btn ${section === 'accounts' ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={section === 'accounts'} onClick={() => setSection('accounts')}>Hesaplar</button>
+   <button type="button" className={`btn ${section === 'roles' ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={section === 'roles'} onClick={() => setSection('roles')}>Roller ve Yetkiler</button>
+  </nav>}
+  {section === 'roles' && canManageRoles ? <RolesPermissionsView /> : <UserAccountsContent key={`${activeTenant?.id}:${user?.id}`} />}
+ </>;
+}
 function UserAccountsContent() {
  const [users, setUsers] = useState<UserAccountProfile[]>([]), [readiness, setReadiness] = useState<UserAccountReadiness>({ ready: false, message: 'E-posta yapılandırması kontrol ediliyor.' }), [loading, setLoading] = useState(true), [error, setError] = useState(''), [selected, setSelected] = useState<UserAccountProfile | null>(null), [search, setSearch] = useState('');
  const mounted = useRef(true), generation = useRef(0);

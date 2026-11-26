@@ -110,28 +110,28 @@ export const ClientPortalDashboardView: React.FC = () => {
           <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
             <button
               onClick={() => { setActiveView('satis'); setActiveRibbonTab('SATIS'); }}
-              style={{ padding: '10px 16px', borderRadius: 'var(--radius-sm, 6px)', background: 'var(--primary)', border: 'none', color: '#fff', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+              style={{ padding: '10px 16px', borderRadius: 'var(--radius-sm, 6px)', background: 'var(--primary)', border: 'none', color: 'var(--text-on-primary)', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
             >
               <Plus size={16} />
               <span>+ Yeni Fatura</span>
             </button>
             <button
               onClick={() => setIsFastCollectionOpen(true)}
-              style={{ padding: '10px 16px', borderRadius: 'var(--radius-sm, 6px)', background: 'var(--success)', border: 'none', color: '#fff', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+              style={{ padding: '10px 16px', borderRadius: 'var(--radius-sm, 6px)', background: 'var(--success)', border: 'none', color: 'var(--text-on-primary)', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
             >
               <DollarSign size={16} />
               <span>+ Yeni Tahsilat (F8)</span>
             </button>
             <button
               onClick={() => setIsFastPaymentOpen(true)}
-              style={{ padding: '10px 16px', borderRadius: 'var(--radius-sm, 6px)', background: 'var(--danger)', border: 'none', color: '#fff', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+              style={{ padding: '10px 16px', borderRadius: 'var(--radius-sm, 6px)', background: 'var(--danger)', border: 'none', color: 'var(--text-on-primary)', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
             >
               <DollarSign size={16} />
               <span>+ Yeni Gider (F9)</span>
             </button>
             <button
               onClick={() => setActiveView('documents')}
-              style={{ padding: '10px 16px', borderRadius: 'var(--radius-sm, 6px)', background: 'var(--primary)', border: 'none', color: '#fff', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+              style={{ padding: '10px 16px', borderRadius: 'var(--radius-sm, 6px)', background: 'var(--primary)', border: 'none', color: 'var(--text-on-primary)', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
             >
               <UploadCloud size={16} />
               <span>+ Belge Yükle</span>

@@ -76,14 +76,14 @@ const LegacyReportsView: React.FC = () => {
       key: 'totalCost',
       title: 'Maliyet',
       numeric: true,
-      render: r => <span style={{ color: '#ef4444' }}>{r.totalCost.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺</span>,
+      render: r => <span style={{ color: 'var(--danger-text)' }}>{r.totalCost.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺</span>,
     },
     {
       key: 'grossProfit',
       title: 'Brüt Kâr',
       numeric: true,
       render: r => (
-        <span style={{ fontWeight: 700, color: r.grossProfit >= 0 ? '#10b981' : '#ef4444' }}>
+        <span style={{ fontWeight: 700, color: r.grossProfit >= 0 ? 'var(--success-text)' : 'var(--danger-text)' }}>
           {r.grossProfit.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
         </span>
       ),
@@ -105,7 +105,7 @@ const LegacyReportsView: React.FC = () => {
       key: 'totalBalance',
       title: 'Toplam Borç',
       numeric: true,
-      render: r => <span style={{ fontWeight: 700, color: '#ef4444' }}>{r.totalBalance.toLocaleString('tr-TR')} ₺</span>,
+      render: r => <span style={{ fontWeight: 700, color: 'var(--danger-text)' }}>{r.totalBalance.toLocaleString('tr-TR')} ₺</span>,
     },
     {
       key: 'current',
@@ -117,19 +117,19 @@ const LegacyReportsView: React.FC = () => {
       key: 'days1To30',
       title: '1-30 Gün Gecikmiş',
       numeric: true,
-      render: r => <span style={{ color: '#f59e0b', fontWeight: 600 }}>{r.days1To30 > 0 ? r.days1To30.toLocaleString('tr-TR') + ' ₺' : '-'}</span>,
+      render: r => <span style={{ color: 'var(--warning-text)', fontWeight: 600 }}>{r.days1To30 > 0 ? r.days1To30.toLocaleString('tr-TR') + ' ₺' : '-'}</span>,
     },
     {
       key: 'days31To60',
       title: '31-60 Gün Gecikmiş',
       numeric: true,
-      render: r => <span style={{ color: '#ef4444', fontWeight: 600 }}>{r.days31To60 > 0 ? r.days31To60.toLocaleString('tr-TR') + ' ₺' : '-'}</span>,
+      render: r => <span style={{ color: 'var(--danger-text)', fontWeight: 600 }}>{r.days31To60 > 0 ? r.days31To60.toLocaleString('tr-TR') + ' ₺' : '-'}</span>,
     },
     {
       key: 'days90Plus',
       title: '90+ Gün Gecikmiş',
       numeric: true,
-      render: r => <span style={{ color: '#b91c1c', fontWeight: 700 }}>{r.days90Plus > 0 ? r.days90Plus.toLocaleString('tr-TR') + ' ₺' : '-'}</span>,
+      render: r => <span style={{ color: 'var(--danger-text)', fontWeight: 700 }}>{r.days90Plus > 0 ? r.days90Plus.toLocaleString('tr-TR') + ' ₺' : '-'}</span>,
     },
   ];
 
@@ -154,7 +154,7 @@ const LegacyReportsView: React.FC = () => {
       key: 'potentialProfit',
       title: 'Potansiyel Brüt Kâr',
       numeric: true,
-      render: r => <span style={{ fontWeight: 700, color: '#10b981' }}>{r.potentialProfit.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺</span>,
+      render: r => <span style={{ fontWeight: 700, color: 'var(--success-text)' }}>{r.potentialProfit.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺</span>,
     },
   ];
 
@@ -255,7 +255,7 @@ const LegacyReportsView: React.FC = () => {
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           {/* KPI Kartları */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
-            <div className="kpi-card" style={{ borderLeft: '4px solid #0066cc' }}>
+            <div className="kpi-card" style={{ borderLeft: '4px solid var(--info-border)' }}>
               <div className="kpi-title">Toplam Satış Hasılatı</div>
               <div className="kpi-value" style={{ color: 'var(--primary)' }}>
                 {profitLossData.totalSalesRevenue.toLocaleString('tr-TR')} ₺
@@ -263,25 +263,25 @@ const LegacyReportsView: React.FC = () => {
               <div className="kpi-subtext">Net Satışlar</div>
             </div>
 
-            <div className="kpi-card" style={{ borderLeft: '4px solid #ef4444' }}>
+            <div className="kpi-card" style={{ borderLeft: '4px solid var(--danger-border)' }}>
               <div className="kpi-title">Satılan Malın Maliyeti (SMM)</div>
-              <div className="kpi-value" style={{ color: '#ef4444' }}>
+              <div className="kpi-value" style={{ color: 'var(--danger-text)' }}>
                 {profitLossData.totalCostOfGoodsSold.toLocaleString('tr-TR')} ₺
               </div>
               <div className="kpi-subtext">Hesaplanan Stok Maliyeti</div>
             </div>
 
-            <div className="kpi-card" style={{ borderLeft: '4px solid #10b981' }}>
+            <div className="kpi-card" style={{ borderLeft: '4px solid var(--success-border)' }}>
               <div className="kpi-title">Brüt Ticari Kâr</div>
-              <div className="kpi-value" style={{ color: '#10b981' }}>
+              <div className="kpi-value" style={{ color: 'var(--success-text)' }}>
                 {profitLossData.grossProfit.toLocaleString('tr-TR')} ₺
               </div>
               <div className="kpi-subtext">Brüt Kâr Marjı: %{profitLossData.grossMargin}</div>
             </div>
 
-            <div className="kpi-card" style={{ borderLeft: '4px solid #f59e0b' }}>
+            <div className="kpi-card" style={{ borderLeft: '4px solid var(--warning-border)' }}>
               <div className="kpi-title">Net Faaliyet Kârı</div>
-              <div className="kpi-value" style={{ color: '#f59e0b' }}>
+              <div className="kpi-value" style={{ color: 'var(--warning-text)' }}>
                 {profitLossData.netProfit.toLocaleString('tr-TR')} ₺
               </div>
               <div className="kpi-subtext">Giderler Düşüldükten Sonra</div>
@@ -313,7 +313,7 @@ const LegacyReportsView: React.FC = () => {
       {activeTab === 'STOCK_VALUATION' && stockValuationData && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
-            <div className="kpi-card" style={{ borderLeft: '4px solid #64748b' }}>
+            <div className="kpi-card" style={{ borderLeft: '4px solid var(--border-strong)' }}>
               <div className="kpi-title">Toplam Depo Maliyet Değeri</div>
               <div className="kpi-value">
                 {stockValuationData.totals.totalCostValue.toLocaleString('tr-TR')} ₺
@@ -325,9 +325,9 @@ const LegacyReportsView: React.FC = () => {
                 {stockValuationData.totals.totalSaleValue.toLocaleString('tr-TR')} ₺
               </div>
             </div>
-            <div className="kpi-card" style={{ borderLeft: '4px solid #10b981' }}>
+            <div className="kpi-card" style={{ borderLeft: '4px solid var(--success-border)' }}>
               <div className="kpi-title">Mevcut Stoktaki Potansiyel Kâr</div>
-              <div className="kpi-value" style={{ color: '#10b981' }}>
+              <div className="kpi-value" style={{ color: 'var(--success-text)' }}>
                 {stockValuationData.totals.totalPotentialProfit.toLocaleString('tr-TR')} ₺
               </div>
             </div>

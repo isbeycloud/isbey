@@ -51,7 +51,8 @@ interface UsePriceListPricingResult {
    */
   repriceItems: <T extends { productId: string; variantId?: string; unitPrice: number }>(
     items: T[],
-    applyPrice: (item: T, unitPrice: number, priceListId?: string) => T
+    applyPrice: (item: T, unitPrice: number, priceListId?: string) => T,
+    canReprice?: (item: T) => boolean,
   ) => T[];
 }
 
@@ -119,7 +120,8 @@ export function usePriceListPricing({
   const repriceItems = useCallback(
     <T extends { productId: string; variantId?: string; unitPrice: number }>(
       items: T[],
-      applyPrice: (item: T, unitPrice: number, priceListId?: string) => T
+      applyPrice: (item: T, unitPrice: number, priceListId?: string) => T,
+      canReprice?: (item: T) => boolean,
     ): T[] => {
       // Cari VEYA fiyat listesi değişmediyse hiçbir şey yapma (yan etki yok).
       const key = `${customer?.id ?? ''}|${customer?.priceListId ?? ''}|${priceLists.length}`;
@@ -132,6 +134,7 @@ export function usePriceListPricing({
 
       let changed = false;
       const next = items.map(item => {
+        if (canReprice && !canReprice(item)) return item;
         // 2026-10-12: Varyantlı satır kendi anahtarıyla izlenir.
         const key = rowKey(item.productId, item.variantId);
         const product = knownProductsRef.current[key] || knownProductsRef.current[item.productId];

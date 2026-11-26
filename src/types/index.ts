@@ -20,6 +20,7 @@ export interface User {
   effectiveRoles?: UserRole[];
   permissionCodes?: string[];
   allowedMenuIds?: string[] | null;
+  allowedWarehouseIds?: string[] | null;
   id: string;
   username: string;
   fullName: string;
@@ -83,6 +84,17 @@ export interface InvoiceSeries {
   nextPreview?: string;
   createdAt?: string;
   updatedAt?: string;
+}
+
+export type InvoiceDirection = 'SALES' | 'PURCHASE';
+export interface InvoicePreferenceSelection {
+  invoiceSeriesId: string;
+  invoiceDesignId: string;
+}
+export interface InvoiceFormOptions {
+  invoiceSeries: InvoiceSeries[];
+  invoiceDesigns: Array<{ id: string; name: string; isDefault: boolean }>;
+  preferences: InvoicePreferenceSelection;
 }
 
 export interface UserSession {
@@ -313,6 +325,8 @@ export interface Company {
 export type CustomerType = 'CUSTOMER' | 'SUPPLIER' | 'BOTH';
 
 export interface Customer {
+  tenantId?: string;
+  mobilePhone?: string;
   id: string;
   code: string;
   title: string;
@@ -428,6 +442,7 @@ export interface ProductVariant {
 }
 
 export interface Product {
+  partialVariantStock?: boolean;
   id: string;
   barcode: string;
   code: string;
@@ -521,6 +536,8 @@ export interface InvoiceItem {
 export interface Invoice {
   id: string;
   invoiceNo: string;
+  invoiceSeriesId?: string;
+  invoiceDesignId?: string;
   type: 'SALES' | 'PURCHASE' | 'RETAIL_POS' | 'PROFORMA' | 'WAYBILL';
   status: 'ACTIVE' | 'CANCELLED';
   customerId: string;
@@ -537,6 +554,7 @@ export interface Invoice {
   paidAmount: number;
   paymentStatus: 'UNPAID' | 'PARTIAL' | 'PAID';
   paymentType?: 'CASH' | 'CREDIT_CARD' | 'BANK_TRANSFER' | 'OPEN_ACCOUNT' | 'SPLIT';
+  posAccountId?: string;
   cashRegisterId?: string;
   bankAccountId?: string;
   warehouseId: string;
@@ -627,6 +645,7 @@ export interface CashTransaction {
   type: string;
   direction: 'IN' | 'OUT';
   amount: number;
+  currency?: string;
   date: string;
   customerId?: string;
   customerTitle?: string;
@@ -654,11 +673,13 @@ export interface BankAccount {
 export interface BankTransaction {
   id: string;
   bankAccountId: string;
+  posAccountId?: string;
   bankAccountName: string;
   documentNo: string;
   type: string;
   direction: 'IN' | 'OUT';
   amount: number;
+  currency?: string;
   date: string;
   customerId?: string;
   customerTitle?: string;
@@ -782,6 +803,8 @@ export interface Quote {
   convertedInvoiceNo?: string;
   convertedOrderId?: string;
   convertedOrderNo?: string;
+  convertedWaybillId?: string;
+  convertedWaybillNo?: string;
   items: QuoteItem[];
   userId: string;
   createdAt: string;
@@ -880,6 +903,8 @@ export interface Waybill {
   invoiceNo?: string;
   sourceOrderId?: string;
   sourceOrderNo?: string;
+  sourceQuoteId?: string;
+  sourceQuoteNo?: string;
   notes?: string;
   items: WaybillItem[];
   userId: string;
@@ -895,6 +920,12 @@ export interface ExpenseCategory {
   color?: string;
 }
 
+export interface ExpenseAssignmentOption {
+  id: string;
+  name: string;
+  active: boolean;
+}
+
 export interface Expense {
   id: string;
   documentNo: string;
@@ -902,6 +933,8 @@ export interface Expense {
   expenseCategoryName: string;
   costCenterId?: string;
   costCenterName?: string;
+  employeeId?: string;
+  employeeName?: string;
   title: string;
   amount: number;
   vatRate: number;

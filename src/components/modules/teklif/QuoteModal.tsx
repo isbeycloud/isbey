@@ -8,6 +8,8 @@ import { usePriceListPricing } from '../../../hooks/usePriceListPricing';
 import { CustomerSelectorModal } from '../../common/CustomerSelectorModal';
 import { ProductSelectorModal } from '../../common/ProductSelectorModal';
 import { QuickCustomerCreateModal } from '../../common/QuickCustomerCreateModal';
+import { QuantityInput } from '../../common/QuantityInput';
+import { validQuantity } from '../../../utils/quantityUnits';
 import { QuickProductCreateModal } from '../../common/QuickProductCreateModal';
 import { Plus, Trash2, Search, Package, Building } from 'lucide-react';
 
@@ -71,28 +73,6 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
     const vatAmount = lineTotal * (vatRate / 100);
     const label = variant ? `${p.name} (${variant.name})` : p.name;
 
-    const existingIndex = items.findIndex(
-      it => it.productId === p.id && (it.variantId || undefined) === (variant?.id || undefined)
-    );
-    if (existingIndex >= 0) {
-      const updated = [...items];
-      const existing = updated[existingIndex];
-      const newQty = (existing.quantity || 1) + 1;
-      const base = newQty * existing.unitPrice;
-      const discounted = base * (1 - (existing.discount1 || 0) / 100);
-      const vAmount = discounted * (existing.vatRate / 100);
-      updated[existingIndex] = {
-        ...existing,
-        quantity: newQty,
-        lineTotal: discounted,
-        vatAmount: vAmount,
-        lineGrandTotal: discounted + vAmount,
-      };
-      setItems(updated);
-      showToast(`"${label}" miktarı artırıldı: ${newQty} ${p.unit}`, 'info');
-      return;
-    }
-
     const newItem: QuoteItem = {
       productId: p.id,
       variantId: variant?.id,
@@ -110,7 +90,14 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
       lineTotal,
       lineGrandTotal: lineTotal + vatAmount,
     };
-    setItems(prev => [...prev, newItem]);
+    setItems(prev => {
+      const existing = prev.find(row => row.productId === p.id && row.variantId === variant?.id);
+      if (!existing) return [...prev, newItem];
+      const quantity = existing.quantity + 1;
+      const lineTotal = quantity * existing.unitPrice * (1 - existing.discount1 / 100) * (1 - existing.discount2 / 100);
+      const vatAmount = lineTotal * existing.vatRate / 100;
+      return prev.map(row => row === existing ? { ...row, quantity, lineTotal, vatAmount, lineGrandTotal: lineTotal + vatAmount } : row);
+    });
     trackProduct(p, unitPrice, variant);
     showToast(`"${label}" teklife eklendi.`, 'success');
   };
@@ -122,7 +109,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
   useEffect(() => {
     setItems(prevItems =>
       repriceItems(prevItems, (item, unitPrice, priceListId) => {
-        const qty = Number(item.quantity) || 1;
+        const qty = Number(item.quantity) || 0;
         const d1 = Number(item.discount1) || 0;
         const d2 = Number(item.discount2) || 0;
         const afterDisc = qty * unitPrice * (1 - d1 / 100) * (1 - d2 / 100);
@@ -143,7 +130,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
     const updated = [...items];
     const item = { ...updated[index], [field]: value };
 
-    const qty = Number(item.quantity) || 1;
+    const qty = Number(item.quantity) || 0;
     const price = Number(item.unitPrice) || 0;
     const d1 = Number(item.discount1) || 0;
     const d2 = Number(item.discount2) || 0;
@@ -184,6 +171,10 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
       setIsProductSelectorOpen(true);
       return;
     }
+    if (items.some(item => !validQuantity(item.quantity, item.unit))) {
+      showToast('Her ürün için geçerli bir miktar giriniz.', 'warning');
+      return;
+    }
 
     try {
       const res = await api.createQuote({
@@ -212,12 +203,12 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
       <Modal
         isOpen={isOpen}
         onClose={onClose}
-        title={`📄 Yeni ${quoteType === 'SALES_QUOTE' ? 'Satış Teklifi (Müşteriye)' : 'Alış Teklifi (Tedarikçiden)'} Hazırla`}
+        title={`Yeni ${quoteType === 'SALES_QUOTE' ? 'Satış Teklifi (Müşteriye)' : 'Alış Teklifi (Tedarikçiden)'} Hazırla`}
         size="full"
         footer={
           <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center' }}>
             <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-              💡 Merkezi Cari ve Ürün pencereleri ile tek tıkla teklif oluşturun.
+              Merkezi Cari ve Ürün pencereleri ile tek tıkla teklif oluşturun.
             </div>
             <div style={{ display: 'flex', gap: '8px' }}>
               <button type="button" className="btn btn-secondary" onClick={onClose}>
@@ -330,7 +321,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
               <div style={{ display: 'flex', gap: '6px' }}>
                 <button type="button" className="btn btn-primary btn-sm" onClick={() => setIsProductSelectorOpen(true)}>
                   <Package size={14} />
-                  <span>📦 Ürünler Penceresinden Ekle</span>
+                  <span>Ürünler Penceresinden Ekle</span>
                 </button>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => setIsQuickProductOpen(true)}>
                   <Plus size={14} />
@@ -371,13 +362,12 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
                       </td>
                       <td style={{ fontWeight: 600 }}>{item.productName}</td>
                       <td>
-                        <input
-                          type="number"
-                          min="1"
-                          className="form-input"
-                          style={{ width: '100%', padding: '4px', textAlign: 'center', fontSize: '12px' }}
+                        <QuantityInput
+                          key={`${item.productId}:${item.variantId || ''}`}
+                          unit={item.unit}
+                          label={`${item.productName} miktarı`}
                           value={item.quantity}
-                          onChange={e => handleUpdateItem(idx, 'quantity', e.target.value)}
+                          onChange={value => handleUpdateItem(idx, 'quantity', value)}
                         />
                       </td>
                       <td style={{ textAlign: 'center' }}>{item.unit}</td>
@@ -425,7 +415,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
                         <button
                           type="button"
                           onClick={() => handleRemoveItem(idx)}
-                          style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#ef4444' }}
+                          style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--danger-text)' }}
                         >
                           <Trash2 size={15} />
                         </button>
@@ -455,7 +445,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
                 <strong>{subTotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺</strong>
               </div>
               {totalDiscount > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', marginBottom: '6px', color: '#ef4444' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', marginBottom: '6px', color: 'var(--danger-text)' }}>
                   <span>Toplam İskonto:</span>
                   <strong>-{totalDiscount.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺</strong>
                 </div>
@@ -485,6 +475,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
         isOpen={isProductSelectorOpen}
         onClose={() => setIsProductSelectorOpen(false)}
         onSelect={handleAddProductToItems}
+        onSelectMany={selection => selection.forEach(({ product, variant }) => handleAddProductToItems(product, variant))}
         priceType={quoteType === 'PURCHASE_QUOTE' ? 'PURCHASE' : 'SALE'}
       />
 
@@ -492,7 +483,6 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
         isOpen={isQuickCustomerOpen}
         onClose={() => setIsQuickCustomerOpen(false)}
         onCustomerCreated={cust => setSelectedCustomer(cust)}
-        defaultType={quoteType === 'PURCHASE_QUOTE' ? 'SUPPLIER' : 'CUSTOMER'}
       />
 
       <QuickProductCreateModal

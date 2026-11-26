@@ -4,10 +4,9 @@ import { useAuth } from '../../../context/AuthContext';
 import type { SubscriptionPlan } from '../../../types';
 import { EServiceApplications } from '../edonusum/EServiceApplications';
 import { TrialDecisionPanel } from './TrialDecisionPanel';
-import { BrandLogo } from '../../common/BrandLogo';
 
 export function ServiceCatalogView({ onboarding = false }: { onboarding?: boolean }) {
-  const { user, activeTenant, refreshProfile, logout } = useAuth();
+  const { user, activeTenant, refreshProfile } = useAuth();
   // 2026-10-14: `activeTenant` ilk render'da henüz yüklenmemiş olabilir;
   // seçim state'i yalnız ilk değerle kurulurdu ve sonradan gelen tenant
   // planları kutulara YANSIMAZDI (yeni üye ekranında "bu kalıyor" hissi).
@@ -36,9 +35,8 @@ export function ServiceCatalogView({ onboarding = false }: { onboarding?: boolea
       .catch(e => { if (current) setError(e.message); }).finally(() => { if (current) setLoading(false); });
     if (canOrder && !onboarding) loadRequests().catch(e => { if (current) setError(e.message); });
     return () => { current = false; };
-  }, []);
-  return <div className="view-content-container" style={{ overflowY: 'auto', padding: 24, ...(onboarding ? { height: '100dvh', maxWidth: 1200, margin: '0 auto', boxSizing: 'border-box' as const } : {}) }}>
-    {onboarding && <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, marginBottom: 28 }}><BrandLogo width={180} /><button className="btn btn-secondary" onClick={logout}>Çıkış yap</button></div>}
+  }, [onboarding]);
+  return <div className="view-content-container" style={{ overflowY: 'auto', padding: 24 }}>
     {/* 2026-10-16 (kayıt akışı): deneme kararı bu görünümde verilir (kilitliyken
         açık kalan uçlar). Karar paneli en üsttedir — kullanıcı önce kararını görür. */}
     {!onboarding && <TrialDecisionPanel />}

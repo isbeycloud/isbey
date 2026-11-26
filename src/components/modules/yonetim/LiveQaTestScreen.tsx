@@ -64,7 +64,7 @@ export const LiveQaTestScreen: React.FC = () => {
     <div className="card-panel" style={{ padding: '16px', marginTop: '14px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
         <h4 style={{ fontSize: '13px', fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <FlaskConical size={15} color="#7c3aed" />
+          <FlaskConical size={15} color="var(--info-text)" />
           <span>Canlı QA Test Ekranı — FAZ 25 Doğrulama Zinciri</span>
         </h4>
         <button
@@ -72,12 +72,12 @@ export const LiveQaTestScreen: React.FC = () => {
           disabled={running}
           style={{
             display: 'inline-flex', alignItems: 'center', gap: '6px',
-            background: 'var(--primary, #d12131)', color: '#fff', border: 'none',
+            background: 'var(--primary, #d12131)', color: 'var(--text-on-primary)', border: 'none',
             borderRadius: '8px', padding: '8px 14px', fontSize: '12px', fontWeight: 700,
             cursor: running ? 'wait' : 'pointer', opacity: running ? 0.6 : 1,
           }}
         >
-          {running ? '⏳ Koşuluyor… (~1 dk)' : '▶ Testleri Çalıştır'}
+          {running ? 'Çalışıyor… (~1 dk)' : 'Testleri Çalıştır'}
         </button>
       </div>
       <p style={{ fontSize: '11px', color: 'var(--text-muted)', margin: '8px 0 0' }}>
@@ -90,10 +90,10 @@ export const LiveQaTestScreen: React.FC = () => {
       {error && (
         <div style={{
           marginTop: '12px', padding: '10px 12px',
-          background: 'rgba(220,38,38,0.08)', border: '1px solid rgba(220,38,38,0.25)',
-          borderRadius: '8px', color: '#991b1b', fontSize: '12px',
+          background: 'var(--danger-bg)', border: '1px solid var(--danger-border)',
+          borderRadius: '8px', color: 'var(--danger-text)', fontSize: '12px',
         }}>
-          ❌ {error}
+          {error}
         </div>
       )}
 
@@ -146,7 +146,7 @@ export const LiveQaTestScreen: React.FC = () => {
                     )}
                     {c.note && (
                       <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                        ℹ️ {c.note}
+                        {c.note}
                       </div>
                     )}
                   </div>

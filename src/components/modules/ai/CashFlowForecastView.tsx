@@ -75,7 +75,7 @@ export const CashFlowForecastView: React.FC = () => {
                   borderRadius: 'var(--radius-sm, 6px)',
                   border: 'none',
                   background: period === p.id ? 'var(--primary)' : 'transparent',
-                  color: period === p.id ? '#fff' : 'var(--text-muted)',
+                  color: period === p.id ? 'var(--text-on-primary)' : 'var(--text-muted)',
                   fontWeight: 700,
                   fontSize: 'var(--fs-sm, 12px)',
                   cursor: 'pointer',

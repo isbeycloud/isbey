@@ -5,7 +5,8 @@ import bcrypt from 'bcryptjs';
 import nodemailer from 'nodemailer';
 import { getDatabasePath } from '../config/environment';
 import { readSmtpConfig } from './mailService';
-import type { DatabaseState, User, TenantUser } from '../db/schema';
+import type { User, TenantUser } from '../db/schema';
+import { loadIdentitySnapshot, type AccountPrimary } from '../db/identitySnapshot';
 import type { UserAccountProfile, UserAccountMail, UserAccountReadiness } from '../../src/types/userAccounts';
 interface AccountOverride {
     userId: string;
@@ -138,13 +139,8 @@ export class UserAccountsStore {
             throw new UserAccountsError('Hesap kayıtları okunamadı.', 503);
         }
     }
-    private primary(): DatabaseState {
-        try {
-            const p = JSON.parse(fs.readFileSync(this.primaryFile, 'utf8'));
-            if (!Array.isArray(p.users) || !Array.isArray(p.tenants) || !Array.isArray(p.tenantUsers))
-                throw new Error();
-            return p;
-        }
+    private primary(): AccountPrimary {
+        try { return loadIdentitySnapshot(this.primaryFile); }
         catch {
             throw new UserAccountsError('Güncel kullanıcı kayıtları okunamadı.', 503);
         }
@@ -155,7 +151,7 @@ export class UserAccountsStore {
             return { ...user, credentialVersion: '', accountRevision: '' };
         return { ...user, fullName: o.fullName, email: o.email, phone: o.phone, department: o.department, branch: o.branch, passwordHash: o.passwordHash || user.passwordHash, passwordChangedAt: o.passwordChangedAt || user.passwordChangedAt, updatedAt: o.updatedAt, credentialVersion: o.credentialVersion, accountRevision: o.revision };
     }
-    private ambiguousEmail(db: DatabaseState, s: Sidecar, target: EffectiveAccount): boolean {
+    private ambiguousEmail(db: AccountPrimary, s: Sidecar, target: EffectiveAccount): boolean {
         const email = normalized(target.email);
         return db.users.some(user => user.id !== target.id &&
             (normalized(this.merge(user, s).email) === email || normalized(user.username) === email));
@@ -178,16 +174,16 @@ export class UserAccountsStore {
         }
         return o;
     }
-    private eligible(db: DatabaseState, user: User, tenantId: string) {
+    private eligible(db: AccountPrimary, user: User, tenantId: string) {
         return (db.tenantUsers || []).some(m => m.userId === user.id && m.tenantId === tenantId && !m.deletedAt);
     }
-    private manager(db: DatabaseState, actor: User, tenantId: string): boolean {
+    private manager(db: AccountPrimary, actor: User, tenantId: string): boolean {
         if (platform(actor))
             return true;
         const m = db.tenantUsers.find(m => m.userId === actor.id && m.tenantId === tenantId && activeMember(m));
         return !!m && (m.isOwner || (db.roles || []).some(r => (r.isSystem || r.tenantId === tenantId) && r.slug === 'company_admin' && (m.roleIds ? m.roleIds.includes(r.id) : m.roleId === r.id || m.roleSlug === r.slug)));
     }
-    private permission(db: DatabaseState, actor: User, tenantId: string, permission: string): boolean {
+    private permission(db: AccountPrimary, actor: User, tenantId: string, permission: string): boolean {
         if (platform(actor))
             return true;
         const m = db.tenantUsers.find(m => m.userId === actor.id && m.tenantId === tenantId && activeMember(m));
@@ -196,14 +192,14 @@ export class UserAccountsStore {
         const codes = (db.roles || []).filter(r => (r.isSystem || r.tenantId === tenantId) && (m.roleIds ? m.roleIds.includes(r.id) : m.roleId === r.id || m.roleSlug === r.slug)).flatMap(r => r.permissions);
         return codes.some(code => code === '*' || code === permission || code === 'users.*');
     }
-    private actor(db: DatabaseState, s: Sidecar, actorId: string, tenantId: string): EffectiveAccount {
+    private actor(db: AccountPrimary, s: Sidecar, actorId: string, tenantId: string): EffectiveAccount {
         const raw = db.users.find(u => u.id === actorId);
         const tenant = db.tenants.find(t => t.id === tenantId && !t.isArchived && !['SUSPENDED', 'INACTIVE'].includes(t.status));
         if (!raw?.active || !tenant || !platform(raw) && !db.tenantUsers.some(m => m.userId === actorId && m.tenantId === tenantId && activeMember(m)))
             return fail('Firma erişimi reddedildi.', 403);
         return this.merge(raw, s);
     }
-    private restriction(db: DatabaseState, actor: EffectiveAccount, target: EffectiveAccount, tenantId: string): string {
+    private restriction(db: AccountPrimary, actor: EffectiveAccount, target: EffectiveAccount, tenantId: string): string {
         if (actor.id === target.id)
             return '';
         if (!this.manager(db, actor, tenantId))
@@ -223,13 +219,13 @@ export class UserAccountsStore {
             return 'Diğer firma yöneticilerinin hesabını platform yöneticisi düzenleyebilir.';
         return '';
     }
-    private target(db: DatabaseState, s: Sidecar, actor: EffectiveAccount, tenantId: string, targetId: string): EffectiveAccount {
+    private target(db: AccountPrimary, s: Sidecar, actor: EffectiveAccount, tenantId: string, targetId: string): EffectiveAccount {
         const u = db.users.find(u => u.id === targetId);
         if (!u || (u.id !== actor.id && !this.eligible(db, u, tenantId)))
             return fail('Kullanıcı bulunamadı.', 404);
         return this.merge(u, s);
     }
-    private safe(db: DatabaseState, s: Sidecar, actor: EffectiveAccount, user: EffectiveAccount, tenantId: string): UserAccountProfile {
+    private safe(db: AccountPrimary, s: Sidecar, actor: EffectiveAccount, user: EffectiveAccount, tenantId: string): UserAccountProfile {
         const restrictionReason = this.restriction(db, actor, user, tenantId);
         const mail = s.operations.filter(o => o.tenantId === tenantId && o.targetId === user.id && o.mail).at(-1);
         return { id: user.id, username: user.username, fullName: user.fullName, email: user.email, phone: user.phone || '', department: user.department || '', branch: user.branch || '', role: user.role, active: user.active, revision: user.accountRevision, canEdit: !restrictionReason, canSetPassword: !restrictionReason, canSend: !restrictionReason && user.active && !!user.email, restrictionReason, lastMail: safeMail(mail) };
@@ -264,7 +260,7 @@ export class UserAccountsStore {
             throw new UserAccountsError('Hesap güvenlik yapılandırması eksik.', 503);
         return createHmac('sha256', secret).update(JSON.stringify({ action, targetId, ...safe })).digest('hex');
     }
-    private authorize(db: DatabaseState, s: Sidecar, actorId: string, tenantId: string, targetId: string, v: Record<string, unknown>) {
+    private authorize(db: AccountPrimary, s: Sidecar, actorId: string, tenantId: string, targetId: string, v: Record<string, unknown>) {
         const actor = this.actor(db, s, actorId, tenantId), target = this.target(db, s, actor, tenantId, targetId);
         const restriction = this.restriction(db, actor, target, tenantId);
         if (restriction)
@@ -282,7 +278,7 @@ export class UserAccountsStore {
     private audit(s: Sidecar, actorId: string, targetId: string, tenantId: string, action: string) {
         s.audit.push({ id: randomUUID(), actorId, targetId, tenantId, action, createdAt: this.now().toISOString() });
     }
-    private async transaction<T>(operation: (db: DatabaseState, s: Sidecar) => {
+    private async transaction<T>(operation: (db: AccountPrimary, s: Sidecar) => {
         result: T;
         unchanged?: boolean;
     }): Promise<T> {
@@ -454,7 +450,7 @@ export class UserAccountsStore {
             if (!link)
                 throw new Error();
             link.hash = 'token=' + token;
-            const result = await this.deliver({ to: prepared.to, subject: 'BEY360 şifre belirleme bağlantısı', text: `Şifrenizi belirlemek için bu bağlantıyı açın. Bağlantı 30 dakika geçerlidir.\n${link.toString()}\nBu işlemi siz istemediyseniz bağlantıyı kullanmayın.` });
+            const result = await this.deliver({ to: prepared.to, subject: 'isbey.com.tr şifre oluşturma bağlantısı', text: `Şifrenizi belirlemek için bu bağlantıyı açın. Bağlantı 30 dakika geçerlidir.\n${link.toString()}\nBu işlemi siz istemediyseniz bağlantıyı kullanmayın.` });
             status = result.rejected.length === 0 && result.accepted.some(email => normalized(email) === normalized(prepared.to)) ? 'SENT' : 'FAILED';
         }
         catch {

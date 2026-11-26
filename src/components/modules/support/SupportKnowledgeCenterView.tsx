@@ -99,7 +99,7 @@ export const SupportKnowledgeCenterView: React.FC = () => {
 
           <button
             onClick={() => setIsTicketModalOpen(true)}
-            style={{ padding: '10px 18px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, fontSize: 'var(--fs-base, 13px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}
+            style={{ padding: '10px 18px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, fontSize: 'var(--fs-base, 13px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}
           >
             <Plus size={18} />
             <span>Yeni Destek Talebi Aç</span>
@@ -296,7 +296,7 @@ export const SupportKnowledgeCenterView: React.FC = () => {
                 <button type="button" onClick={() => setIsTicketModalOpen(false)} style={{ padding: '8px 16px', background: 'var(--bg-surface-secondary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-main)', cursor: 'pointer' }}>
                   İptal
                 </button>
-                <button type="submit" style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>
+                <button type="submit" style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, cursor: 'pointer' }}>
                   Talebi Gönder
                 </button>
               </div>
@@ -325,7 +325,7 @@ export const SupportKnowledgeCenterView: React.FC = () => {
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button onClick={() => setSelectedArticle(null)} style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>
+              <button onClick={() => setSelectedArticle(null)} style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, cursor: 'pointer' }}>
                 Kapat
               </button>
             </div>

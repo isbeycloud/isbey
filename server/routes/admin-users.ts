@@ -5,6 +5,7 @@ import { storage } from '../db/storage';
 import { requireAuth, requireRole } from '../middleware/authGuards';
 import type { User, UserRole } from '../db/schema';
 import { userAccounts } from '../services/userAccounts';
+import { currentWarehouseIds } from '../security/warehouseAccess';
 
 export const adminUsersRouter = Router();
 
@@ -186,6 +187,9 @@ adminUsersRouter.post('/', requireAuth, requireRole('SUPER_ADMIN', 'ADMIN', 'COM
 
       draft.users.push(newUser);
       migrateMemberships(draft);
+      if (!isPlatformCaller) {
+        membershipFor(draft, newUser.id, targetCompanyId)!.allowedWarehouseIds = currentWarehouseIds(membershipFor(draft, req.user.id, targetCompanyId));
+      }
 
       // Update tenant stats
       if (company && company.stats) {

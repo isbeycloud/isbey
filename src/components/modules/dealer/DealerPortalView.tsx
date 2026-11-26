@@ -219,14 +219,14 @@ export const DealerPortalView: React.FC = () => {
         <div style={{ display: 'flex', gap: '8px', paddingBottom: '12px' }}>
           <button
             onClick={() => setIsCustomerModalOpen(true)}
-            style={{ padding: '8px 14px', background: 'var(--info)', color: '#ffffff', border: 'none', borderRadius: 'var(--radius-sm, 6px)', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+            style={{ padding: '8px 14px', background: 'var(--info)', color: 'var(--text-on-primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
           >
             <UserPlus size={16} />
             <span>Yeni Müşteri Kaydı</span>
           </button>
           <button
             onClick={() => setIsPartnerModalOpen(true)}
-            style={{ padding: '8px 14px', background: 'var(--primary)', color: '#ffffff', border: 'none', borderRadius: 'var(--radius-sm, 6px)', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+            style={{ padding: '8px 14px', background: 'var(--primary)', color: 'var(--text-on-primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
           >
             <Plus size={16} />
             <span>Yeni Alt Bayi Ekle</span>
@@ -381,7 +381,7 @@ export const DealerPortalView: React.FC = () => {
                           ) : (
                             <button
                               onClick={() => handleApproveCommission(c.id)}
-                              style={{ padding: '4px 10px', background: 'var(--success)', color: '#ffffff', border: 'none', borderRadius: 'var(--radius-sm, 6px)', fontSize: 'var(--fs-xs, 11px)', fontWeight: 700, cursor: 'pointer' }}
+                              style={{ padding: '4px 10px', background: 'var(--success)', color: 'var(--text-on-primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', fontSize: 'var(--fs-xs, 11px)', fontWeight: 700, cursor: 'pointer' }}
                             >
                               Onayla
                             </button>
@@ -414,7 +414,7 @@ export const DealerPortalView: React.FC = () => {
                 <option value="PRO">Pro Plan (1.490 ₺/ay)</option>
                 <option value="KURUMSAL">Kurumsal Plan (2.990 ₺/ay)</option>
               </select>
-              <button type="submit" style={{ padding: '10px', background: 'var(--info)', color: '#ffffff', border: 'none', borderRadius: 'var(--radius-sm, 6px)', fontWeight: 700, cursor: 'pointer', marginTop: '8px' }}>Müşteriyi Kaydet</button>
+              <button type="submit" style={{ padding: '10px', background: 'var(--info)', color: 'var(--text-on-primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', fontWeight: 700, cursor: 'pointer', marginTop: '8px' }}>Müşteriyi Kaydet</button>
             </form>
           </div>
         </div>
@@ -433,7 +433,7 @@ export const DealerPortalView: React.FC = () => {
               <input type="text" placeholder="Yetkili Kişi" value={partnerForm.contactName} onChange={e => setPartnerForm({ ...partnerForm, contactName: e.target.value })} required style={{ padding: '10px', background: 'var(--bg-surface-secondary)', border: '1px solid var(--border-color)', color: 'var(--text-main)', borderRadius: 'var(--radius-sm, 6px)', fontSize: 'var(--fs-base, 13px)' }} />
               <input type="email" placeholder="E-posta" value={partnerForm.email} onChange={e => setPartnerForm({ ...partnerForm, email: e.target.value })} required style={{ padding: '10px', background: 'var(--bg-surface-secondary)', border: '1px solid var(--border-color)', color: 'var(--text-main)', borderRadius: 'var(--radius-sm, 6px)', fontSize: 'var(--fs-base, 13px)' }} />
               <input type="number" placeholder="Komisyon Oranı (%)" value={partnerForm.defaultCommissionRate} onChange={e => setPartnerForm({ ...partnerForm, defaultCommissionRate: Number(e.target.value) })} required style={{ padding: '10px', background: 'var(--bg-surface-secondary)', border: '1px solid var(--border-color)', color: 'var(--text-main)', borderRadius: 'var(--radius-sm, 6px)', fontSize: 'var(--fs-base, 13px)' }} />
-              <button type="submit" style={{ padding: '10px', background: 'var(--primary)', color: '#ffffff', border: 'none', borderRadius: 'var(--radius-sm, 6px)', fontWeight: 700, cursor: 'pointer', marginTop: '8px' }}>Bayiyi Kaydet</button>
+              <button type="submit" style={{ padding: '10px', background: 'var(--primary)', color: 'var(--text-on-primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', fontWeight: 700, cursor: 'pointer', marginTop: '8px' }}>Bayiyi Kaydet</button>
             </form>
           </div>
         </div>

@@ -136,7 +136,7 @@ export const DocumentAIView: React.FC = () => {
           </p>
           <button
             type="button"
-            style={{ padding: '10px 24px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', pointerEvents: 'none' }}
+            style={{ padding: '10px 24px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', pointerEvents: 'none' }}
           >
             {isUploading ? 'İşleniyor...' : 'Belge Seç'}
           </button>
@@ -205,7 +205,7 @@ export const DocumentAIView: React.FC = () => {
                     <td style={{ padding: '14px 18px' }}>
                       <button
                         onClick={() => setSelectedJob(j)}
-                        style={{ padding: '6px 12px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontSize: 'var(--fs-sm, 12px)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
+                        style={{ padding: '6px 12px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontSize: 'var(--fs-sm, 12px)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
                       >
                         <Eye size={12} />
                         <span>İncele</span>
@@ -286,7 +286,7 @@ export const DocumentAIView: React.FC = () => {
                   background: selectedJob.status === 'REVIEWED' ? 'var(--bg-surface-secondary)' : 'var(--primary)',
                   border: selectedJob.status === 'REVIEWED' ? '1px solid var(--border-color)' : 'none',
                   borderRadius: 'var(--radius-sm, 6px)',
-                  color: selectedJob.status === 'REVIEWED' ? 'var(--text-muted)' : '#fff',
+                  color: selectedJob.status === 'REVIEWED' ? 'var(--text-muted)' : 'var(--text-on-primary)',
                   fontWeight: 700,
                   cursor: selectedJob.status === 'REVIEWED' ? 'default' : 'pointer',
                   display: 'flex',

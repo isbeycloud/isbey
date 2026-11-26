@@ -111,7 +111,7 @@ export const HizliCustomerDetailModal: React.FC<HizliCustomerDetailModalProps> =
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={`🏢 Hızlı Bilişim Müşteri Detayı — ${customer.companyName}`}
+      title={`Hızlı Bilişim Müşteri Detayı — ${customer.companyName}`}
       size="large"
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -138,8 +138,8 @@ export const HizliCustomerDetailModal: React.FC<HizliCustomerDetailModalProps> =
         {/* Duplicate Uyarısı */}
         {duplicateCheck?.hasDuplicate && !customer.isbeyCompanyId && (
           <div style={{
-            background: 'rgba(234, 88, 12, 0.1)',
-            border: '1px solid rgba(234, 88, 12, 0.3)',
+            background: 'var(--warning-bg)',
+            border: '1px solid var(--warning-border)',
             borderRadius: '8px',
             padding: '12px 14px',
             display: 'flex',
@@ -147,7 +147,7 @@ export const HizliCustomerDetailModal: React.FC<HizliCustomerDetailModalProps> =
             justifyContent: 'space-between',
             gap: '10px',
           }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#ea580c', fontSize: '13px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--warning-text)', fontSize: '13px' }}>
               <AlertCircle size={18} />
               <span>{duplicateCheck.message}</span>
             </div>

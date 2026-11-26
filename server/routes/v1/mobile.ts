@@ -10,6 +10,8 @@ import { requireAuth } from '../../middleware/authGuards';
 // FAZ 25.4: mobil login brute-force rate limit
 import { mobileLoginRateLimit } from '../../middleware/productionSecurity';
 import { userAccounts } from '../../services/userAccounts';
+import { writableWarehouses } from '../../security/tenantOwnership';
+import { productsInWarehouses } from '../../services/warehouseStock';
 
 const router = Router();
 
@@ -191,21 +193,19 @@ router.get('/bootstrap', (req, res) => {
       balance: c.balance || 0,
     }));
 
-  const products = (db.products || [])
-    .filter(p => p.tenantId === tenantId || (!p.tenantId && tenantId === 'tnt-isbey'))
+  const products = productsInWarehouses(db, tenantId)
     .map(p => ({
       id: p.id,
       code: p.code,
       name: p.name,
       barcode: p.barcode,
       salePrice: p.salePrice || 0,
-      stock: p.stock || 0,
+      stock: p.currentStock || 0,
       unit: p.unit || 'ADET',
       vatRate: p.vatRate || 20,
     }));
 
-  const warehouses = (db.warehouses || [])
-    .filter(w => w.tenantId === tenantId || (!w.tenantId && tenantId === 'tnt-isbey'))
+  const warehouses = writableWarehouses(db.warehouses, tenantId)
     .map(w => ({ id: w.id, code: w.code, name: w.name }));
 
   const company = db.company || { name: 'İŞBEY Bulut ERP' };
@@ -241,6 +241,7 @@ router.post('/sync', async (req, res) => {
       tenantId: tenantFromToken(req),
       userId: req.user.id,
       userName: req.user.fullName || req.user.username,
+      canCountStock: (req.userPermissions || []).some(code => ['*', 'warehouses.*', 'warehouses.update'].includes(code)),
       deviceId,
       operations,
     });

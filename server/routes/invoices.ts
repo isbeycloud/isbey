@@ -1,13 +1,25 @@
-import { Router } from 'express';
+import { runFinancialWrite } from '../services/financialWrite';
+import { Router, type RequestHandler } from 'express';
 import { storage } from '../db/storage';
+import { hasIncomingSplitCashPayment } from '../services/incomingSplitCashPayment';
 import { Invoice, InvoiceItem, StockMovement, CurrentTransaction, CashTransaction, BankTransaction, Warehouse } from '../db/schema';
 import { requireAuth, resolveTenant } from '../middleware/authGuards';
 import { DocumentConversionService } from '../services/documentConversionService';
 import { resolveInvoiceRecipient } from '../services/invoiceRecipientService';
 import { assertZeroTotalAllowed } from '../services/zeroPriceGate';
+import { allocateInvoiceNumber, resolveInvoiceChoices } from '../services/invoicePreferences';
+import { preserveOpeningStock, stockAtWarehouse } from '../services/warehouseStock';
+import { retailPaymentAccounts } from '../services/retailPaymentAccounts';
+import { calculateInvoiceLineTax, findWithholding, validateInvoiceTaxes } from '../../src/utils/invoiceTaxes';
+import { roundStockQuantity, validQuantity } from '../../src/utils/quantityUnits';
+import { parseRetailUnitPrice, validRetailUnitPrice } from '../../src/utils/retailPricing';
+import { serviceAllowsView } from '../../src/data/serviceAccess';
+import { menuAllowsView } from '../../src/data/erpMenus';
 import {
   isOwnedBy,
+  ownedFields,
   assertOwnedWarehouse,
+  writableWarehouses,
   stockMovementOwnedFields,
 } from '../security/tenantOwnership';
 
@@ -44,7 +56,7 @@ function resolveItemWarehouse(
     return assertOwnedWarehouse(warehouses, productWarehouseId, tenantId);
   }
   // 3) Firmanın tek deposu varsa o; yoksa/çoksa açık hata.
-  const owned = (warehouses || []).filter(w => isOwnedBy(w, tenantId));
+  const owned = writableWarehouses(warehouses, tenantId);
   return assertOwnedWarehouse(warehouses, owned.length === 1 ? owned[0].id : undefined, tenantId);
 }
 
@@ -107,7 +119,7 @@ invoicesRouter.get('/:id', (req, res) => {
 });
 
 // Create Invoice (SALES, PURCHASE, RETAIL_POS) - Full Atomic Transaction Flow
-invoicesRouter.post('/', async (req, res) => {
+export const createInvoice: RequestHandler = async (req, res) => {
   const {
     type,
     customerId,
@@ -118,6 +130,8 @@ invoicesRouter.post('/', async (req, res) => {
     paidAmount,
     cashRegisterId,
     bankAccountId,
+    posAccountId,
+    tenderedAmount,
     warehouseId,
     notes,
     currency = 'TRY',
@@ -125,13 +139,13 @@ invoicesRouter.post('/', async (req, res) => {
     invoiceProfile = 'TICARIFATURA',
     invoiceCategory = 'SATIS',
     withholdingCode,
-    withholdingRate,
     exemptionCode,
     recipientTaxNumber,
     recipientAliasGB,
     // 2026-10-12: Fatura SERİSİ (A/B Serisi…). Verilmezse mevcut tek sayaç
     // kullanılır (geriye dönük uyum). Verilirse numara o seriden gelir.
     invoiceSeriesId,
+    invoiceDesignId,
     // 2026-10-20: sıfır tutarlı satışta zorunlu gerekçe (bkz. zeroPriceGate).
     zeroTotalReason,
   } = req.body;
@@ -142,6 +156,16 @@ invoicesRouter.post('/', async (req, res) => {
 
   const invoiceType = type || 'SALES';
   const isPurchase = invoiceType === 'PURCHASE';
+  const isRetail = invoiceType === 'RETAIL_POS';
+  const method = paymentType || (isRetail ? (Number(paidAmount) > 0 ? 'CASH' : 'OPEN_ACCOUNT') : undefined);
+  if (isRetail && (!serviceAllowsView(req.user?.serviceMenuIds, 'pos') || !menuAllowsView(req.user?.allowedMenuIds, 'pos'))) {
+    return res.status(403).json({ success: false, message: 'Hızlı satış için erişim yetkiniz yok.' });
+  }
+  if ((isRetail && !['CASH', 'CREDIT_CARD', 'BANK_TRANSFER', 'OPEN_ACCOUNT'].includes(method))
+    || (posAccountId !== undefined && (!isRetail || method !== 'CREDIT_CARD'))
+    || (tenderedAmount !== undefined && (!isRetail || method !== 'CASH'))) {
+    return res.status(400).json({ success: false, message: 'Geçersiz ödeme yöntemi veya ödeme bilgisi.' });
+  }
 
   // 2026-10-12: GİB fatura tipi kapısı. `InvoiceTypeCode` alanına GİB'in kabul
   // etmediği bir değer girerse entegratör reddeder; bu yüzden depoya girmeden
@@ -156,13 +180,14 @@ invoicesRouter.post('/', async (req, res) => {
     // `tenantId` yeni kayıtlara yazılır; `userId` artık sabit 'admin' DEĞİL.
     const tenantId = req.tenantId!;
     const actingUserId = req.user?.id || 'system';
-    const selectedCustomer = storage.getState().customers.find(c => c.id === customerId && c.tenantId === req.tenantId);
+    const selectedCustomer = storage.getState().customers.find(c => c.id === customerId &&
+      (isRetail ? isOwnedBy(c, tenantId) : c.tenantId === tenantId));
     if (!selectedCustomer) throw new Error('Seçilen cari kart sistemde bulunamadı!');
     const recipient = invoiceType === 'SALES' ? await resolveInvoiceRecipient(selectedCustomer.taxNumber || '', req.tenantId!, invoiceProfile) : undefined;
     // Sıfır-tutar kapısının UYARI listesi (engellemeyen gözlemler). Transaction
     // içinde doldurulur, denetim kaydında kullanılır (bkz. zeroPriceGate.ts).
     let sifirUyarilari: string[] = [];
-    const createdInvoice = await storage.runTransaction(draft => {
+    const createdInvoice = await runFinancialWrite(req, 'invoice', draft => {
       // 1. Verify Customer
       // 2026-10-17: Cari SAHİPLİKLE aranır. Eski hâlde transaction içindeki
       // `find` filtresizdi: dışarıdaki kontrolden sonra cari değişirse (veya
@@ -177,29 +202,11 @@ invoicesRouter.post('/', async (req, res) => {
       // 2026-10-12: SERİ seçildiyse numara o serinin sayacından gelir.
       // Seri bulunamazsa/pasifse/yabancıysa 400 (sessizce eski sayaca DÜŞÜLMEZ —
       // kullanıcı yanlış seriden numara aldığını bilmeli).
-      const seqKind = isPurchase ? 'PURCHASE' : 'SALES';
-      let invoiceNo: string;
-      let usedSeriesId: string | undefined;
-      const seriesId = typeof invoiceSeriesId === 'string' && invoiceSeriesId.trim()
-        ? invoiceSeriesId.trim()
-        : undefined;
-      if (seriesId) {
-        const series = (draft.invoiceSeries || []).find(
-          s => s.id === seriesId && (s.tenantId === tenantId || (tenantId === 'tnt-isbey' && !s.tenantId))
-        );
-        if (!series) throw new Error('Fatura serisi bulunamadı.');
-        if (series.active === false) throw new Error(`Fatura serisi pasif: ${series.name}.`);
-        if (series.invoiceTypes.length > 0 && !series.invoiceTypes.includes(seqKind as any)) {
-          throw new Error(`Bu seri ${seqKind === 'SALES' ? 'satış' : 'alış'} faturaları için tanımlı değil: ${series.name}.`);
-        }
-        const yr = new Date().getFullYear();
-        series.lastNumber += 1;
-        invoiceNo = `${series.prefix}-${yr}-${String(series.lastNumber).padStart(series.length || 6, '0')}`;
-        usedSeriesId = series.id;
-      } else {
-        const seqType = isPurchase ? 'PURCHASE_INVOICE' : 'SALES_INVOICE';
-        invoiceNo = storage.nextSequenceInTransaction(draft, seqType);
-      }
+      const usePreferences = invoiceType === 'SALES' || invoiceType === 'PURCHASE';
+      const { series, design } = resolveInvoiceChoices(draft, tenantId, isPurchase ? 'PURCHASE' : 'SALES',
+        { invoiceSeriesId, invoiceDesignId }, usePreferences ? actingUserId : undefined);
+      const invoiceNo = allocateInvoiceNumber(draft, tenantId, series, () =>
+        storage.nextSequenceInTransaction(draft, isPurchase ? 'PURCHASE_INVOICE' : 'SALES_INVOICE'));
 
       const invoiceDate = date || new Date().toISOString().split('T')[0];
       const invMaturity = maturityDate || (
@@ -214,7 +221,6 @@ invoicesRouter.post('/', async (req, res) => {
       let totalWithholding = 0;
       let grandTotal = 0;
 
-      const numWithholdingRate = Number(withholdingRate) || 0;
 
       // 2026-10-17: Faturanın depo alanı, kalemlerin çözümlenmiş deposundan
       // yazılır (aşağıdaki döngüde doldurulur) — `'wh-1'` fallback'i YOK.
@@ -230,10 +236,11 @@ invoicesRouter.post('/', async (req, res) => {
           throw new Error(`Ürün bulunamadı: ID ${itemInput.productId}`);
         }
 
-        const quantity = Number(itemInput.quantity) || 1;
-        if (quantity <= 0) {
+        const enteredQuantity = isRetail ? Number(itemInput.quantity) : Number(itemInput.quantity) || 1;
+        if (enteredQuantity <= 0 || (isRetail && !validQuantity(enteredQuantity, product.unit, true))) {
           throw new Error(`Geçersiz miktar: ${product.name}`);
         }
+        const quantity = isRetail ? roundStockQuantity(enteredQuantity) : enteredQuantity;
 
         // 2026-10-12: Varyant stok kontrolü. Varyantlı üründe satır MUTLAKA bir
         // varyanta bağlı olmalı; yoksa hangi varyanttan düşüleceği belirsizdir
@@ -253,50 +260,39 @@ invoicesRouter.post('/', async (req, res) => {
           }
         }
 
-        // Check stock for sales
+        const wh = resolveItemWarehouse(draft.warehouses, warehouseId, product.warehouseId, tenantId);
+        // Check the same warehouse that will receive the stock movement.
         if (!isPurchase) {
-          const available = variant ? Number(variant.currentStock) || 0 : product.currentStock;
+          const stock = stockAtWarehouse(draft, tenantId, product, wh.id, variant?.id);
+          const available = isRetail ? roundStockQuantity(stock) : stock;
           const label = variant ? `${product.name} (${variant.name})` : product.name;
           if (available < quantity) {
             throw new Error(`Yetersiz stok! Ürün: ${label} (Mevcut: ${available} ${product.unit}, İstenen: ${quantity})`);
           }
         }
 
-        const unitPrice = Number(itemInput.unitPrice) || (isPurchase ? product.purchasePrice : product.salePrice);
+        const defaultPrice = isPurchase ? product.purchasePrice : product.salePrice;
+        const unitPrice = isRetail
+          ? (itemInput.unitPrice === undefined ? defaultPrice : parseRetailUnitPrice(itemInput.unitPrice))
+          : Number(itemInput.unitPrice) || defaultPrice;
+        if (isRetail && !validRetailUnitPrice(unitPrice, quantity)) {
+          throw new Error(`Geçersiz birim fiyat: ${product.name}`);
+        }
         const discount1 = Number(itemInput.discount1) || 0;
         const discount2 = Number(itemInput.discount2) || 0;
-        const vatRate = Number(itemInput.vatRate ?? product.vatRate);
+        const lineExemptionCode = itemInput.exemptionReasonCode ?? exemptionCode;
+        const lineWithholdingCode = itemInput.withholdingCode ?? withholdingCode;
+        const lineWithholdingRate = (findWithholding(lineWithholdingCode)?.Orani ?? 0) / 100;
+        const vatRate = Number(itemInput.vatRate ?? (lineExemptionCode ? 0 : product.vatRate));
         const vatIncluded = Boolean(itemInput.vatIncluded);
 
         // Price before discount
-        let rawTotal = quantity * unitPrice;
+        const rawTotal = quantity * unitPrice;
         // Apply tiered discount
-        let discountedTotal = rawTotal * (1 - discount1 / 100) * (1 - discount2 / 100);
-        let discAmount = rawTotal - discountedTotal;
-
-        let lineNet = 0;
-        let lineVatAmt = 0;
-        let lineGross = 0;
-
-        if (vatIncluded) {
-          lineGross = discountedTotal;
-          lineNet = discountedTotal / (1 + vatRate / 100);
-          lineVatAmt = lineGross - lineNet;
-        } else {
-          lineNet = discountedTotal;
-          lineVatAmt = lineNet * (vatRate / 100);
-          lineGross = lineNet + lineVatAmt;
-        }
-
-        let lineWithholding = 0;
-        if (numWithholdingRate > 0) {
-          lineWithholding = lineVatAmt * numWithholdingRate;
-        }
-
-        lineNet = Math.round(lineNet * 100) / 100;
-        lineVatAmt = Math.round(lineVatAmt * 100) / 100;
-        lineWithholding = Math.round(lineWithholding * 100) / 100;
-        lineGross = Math.round((lineNet + lineVatAmt - lineWithholding) * 100) / 100;
+        const discountedTotal = rawTotal * (1 - discount1 / 100) * (1 - discount2 / 100);
+        const discAmount = rawTotal - discountedTotal;
+        const { lineTotal: lineNet, vatAmount: lineVatAmt, lineGrandTotal: lineGross, withholdingAmount: lineWithholding }
+          = calculateInvoiceLineTax(discountedTotal, vatRate, vatIncluded, lineWithholdingRate);
 
         subTotal += lineNet;
         totalDiscount += discAmount;
@@ -323,10 +319,10 @@ invoicesRouter.post('/', async (req, res) => {
           vatRate,
           vatAmount: lineVatAmt,
           vatIncluded,
-          withholdingCode: withholdingCode || undefined,
-          withholdingRate: numWithholdingRate || undefined,
+          withholdingCode: lineWithholdingCode || undefined,
+          withholdingRate: lineWithholdingRate || undefined,
           withholdingAmount: lineWithholding || undefined,
-          exemptionReasonCode: exemptionCode || undefined,
+          exemptionReasonCode: lineExemptionCode || undefined,
           // 2026-10-12: Satırın hangi fiyat listesiyle fiyatlandığının İZİ.
           // Tutar hesabı `unitPrice` üzerinden yapılır; bu alan yalnızca
           // sonradan "hangi listeyle fiyatlandı" sorusunu yanıtlar.
@@ -342,10 +338,10 @@ invoicesRouter.post('/', async (req, res) => {
         // 4. Create Stock Movement (Double-entry inventory tracking)
         // 2026-10-17: Hedef depo SUNUCU kararıyla ve sahiplik doğrulamasıyla
         // belirlenir (bkz. resolveItemWarehouse). `'wh-1'` fallback'i KALDIRILDI.
-        const wh = resolveItemWarehouse(draft.warehouses, warehouseId, product.warehouseId, tenantId);
         // Faturanın depo alanı için ilk çözümlenen depo kullanılır (kalemler
         // farklı depolara yazılabiliyorsa fatura başlığı ilkini taşır).
         if (!invoiceWarehouse) invoiceWarehouse = wh;
+        preserveOpeningStock(draft, tenantId, product, actingUserId, product.warehouseId || wh.id);
 
         const stockMovement: StockMovement = {
           id: `sm-${Date.now()}-${i}`,
@@ -373,6 +369,11 @@ invoicesRouter.post('/', async (req, res) => {
         draft.stockMovements.push(stockMovement);
       }
 
+      const taxError = validateInvoiceTaxes(invoiceCategory, processedItems);
+      if (taxError) throw new Error(taxError);
+      const withholdingCodes = new Set(processedItems.flatMap(item => item.withholdingCode ? [item.withholdingCode] : []));
+      const exemptionCodes = new Set(processedItems.flatMap(item => item.exemptionReasonCode ? [item.exemptionReasonCode] : []));
+      const singleWithholdingCode = withholdingCodes.size === 1 ? [...withholdingCodes][0] : undefined;
       grandTotal = Math.round(grandTotal * 100) / 100;
       subTotal = Math.round(subTotal * 100) / 100;
       totalDiscount = Math.round(totalDiscount * 100) / 100;
@@ -380,7 +381,14 @@ invoicesRouter.post('/', async (req, res) => {
       totalWithholding = Math.round(totalWithholding * 100) / 100;
       const payableVat = Math.round((totalVat - totalWithholding) * 100) / 100;
 
-      const pPaidAmount = Number(paidAmount) || (paymentType === 'CASH' || paymentType === 'CREDIT_CARD' ? grandTotal : 0);
+      if (isRetail && tenderedAmount !== undefined
+        && (typeof tenderedAmount !== 'number' || !Number.isFinite(tenderedAmount) || tenderedAmount < 0
+          || Math.round(tenderedAmount * 100) < Math.round(grandTotal * 100))) {
+        throw new Error('Alınan nakit satış tutarından az.');
+      }
+      const pPaidAmount = isRetail
+        ? (method === 'OPEN_ACCOUNT' ? 0 : Math.max(0, Math.round(grandTotal * 100) / 100))
+        : Number(paidAmount) || (method === 'CASH' || method === 'CREDIT_CARD' ? grandTotal : 0);
       const isFullyPaid = pPaidAmount >= grandTotal;
       const isPartial = pPaidAmount > 0 && pPaidAmount < grandTotal;
       const paymentStatus = isFullyPaid ? 'PAID' : (isPartial ? 'PARTIAL' : 'UNPAID');
@@ -417,7 +425,8 @@ invoicesRouter.post('/', async (req, res) => {
         companyId: tenantId,
         invoiceNo,
         // 2026-10-12: Seri izi (serisiz faturalarda undefined).
-        invoiceSeriesId: usedSeriesId,
+        invoiceSeriesId: series?.id,
+        invoiceDesignId: design?.id,
         type: invoiceType,
         status: 'ACTIVE',
         customerId: customer.id,
@@ -433,7 +442,7 @@ invoicesRouter.post('/', async (req, res) => {
         grandTotal,
         paidAmount: pPaidAmount,
         paymentStatus,
-        paymentType: paymentType || (pPaidAmount > 0 ? 'CASH' : 'OPEN_ACCOUNT'),
+        paymentType: method || (pPaidAmount > 0 ? 'CASH' : 'OPEN_ACCOUNT'),
         cashRegisterId,
         bankAccountId,
         // 2026-10-17: Depo, kalemlerin doğrulanmış deposundan gelir.
@@ -443,10 +452,10 @@ invoicesRouter.post('/', async (req, res) => {
         exchangeRate: Number(exchangeRate) || 1,
         invoiceProfile: recipient?.profile || invoiceProfile as any,
         invoiceCategory: invoiceCategory as any,
-        withholdingCode: withholdingCode || undefined,
-        withholdingRate: numWithholdingRate > 0 ? numWithholdingRate : undefined,
+        withholdingCode: singleWithholdingCode,
+        withholdingRate: singleWithholdingCode ? (findWithholding(singleWithholdingCode)?.Orani ?? 0) / 100 : undefined,
         withholdingAmount: totalWithholding > 0 ? totalWithholding : undefined,
-        exemptionCode: exemptionCode || undefined,
+        exemptionCode: exemptionCodes.size === 1 ? [...exemptionCodes][0] : undefined,
         recipientTaxNumber: recipient?.identifier || recipientTaxNumber || customer.taxNumber,
         recipientAliasGB: recipient ? recipient.aliasGB : recipientAliasGB || undefined,
         // 2026-10-20: sıfır/negatif toplamlı satışta gerekçe belgeye yazılır.
@@ -498,10 +507,16 @@ invoicesRouter.post('/', async (req, res) => {
 
       // 7. If paid at time of invoice (Peşin / Kredi Kartı / Havale)
       if (pPaidAmount > 0) {
-        if (paymentType === 'CASH' || paymentType === 'RETAIL_POS' || !paymentType) {
-          const cashReg = draft.cashRegisters.find(c => c.id === cashRegisterId) || draft.cashRegisters[0];
+        const accounts = retailPaymentAccounts(draft, tenantId, actingUserId, isRetail ? currency : null);
+        if (method === 'CASH' || method === 'RETAIL_POS' || !method) {
+          const cashReg = cashRegisterId === undefined
+            ? accounts.cashRegisters.find(c => c.isDefault) ?? accounts.cashRegisters[0]
+            : accounts.cashRegisters.find(c => c.id === cashRegisterId);
+          if (!cashReg) throw new Error('Aktif bir kasa seçin.');
+          invoice.cashRegisterId = cashReg.id;
           const cashTx: CashTransaction = {
             id: `cx-${Date.now()}`,
+            ...ownedFields(tenantId),
             cashRegisterId: cashReg.id,
             cashRegisterName: cashReg.name,
             documentNo: invoiceNo,
@@ -518,20 +533,30 @@ invoicesRouter.post('/', async (req, res) => {
           };
           draft.cashTransactions.push(cashTx);
           cashReg.balance += isPurchase ? -pPaidAmount : pPaidAmount;
-        } else if (paymentType === 'BANK_TRANSFER' || paymentType === 'CREDIT_CARD') {
-          const bank = draft.bankAccounts.find(b => b.id === bankAccountId) || draft.bankAccounts[0];
+        } else if (method === 'BANK_TRANSFER' || method === 'CREDIT_CARD') {
+          const posAccount = accounts.posAccounts.find(row => row.id === posAccountId);
+          if (posAccountId !== undefined && !posAccount) throw new Error('Aktif bir POS hesabı seçin.');
+          const targetBankId = posAccount?.bankAccountId ?? bankAccountId;
+          const bank = targetBankId === undefined
+            ? accounts.bankAccounts.find(b => b.isDefault) ?? accounts.bankAccounts[0]
+            : accounts.bankAccounts.find(b => b.id === targetBankId);
+          if (!bank) throw new Error('Aktif bir banka hesabı seçin.');
+          invoice.bankAccountId = bank.id;
+          invoice.posAccountId = posAccount?.id;
           const bnkTx: BankTransaction = {
             id: `bx-${Date.now()}`,
+            ...ownedFields(tenantId),
             bankAccountId: bank.id,
+            posAccountId: posAccount?.id,
             bankAccountName: bank.accountName,
             documentNo: invoiceNo,
-            type: isPurchase ? 'HAVALE_EFT_OUT' : (paymentType === 'CREDIT_CARD' ? 'POS_COLLECTION' : 'HAVALE_EFT_IN'),
+            type: isPurchase ? 'HAVALE_EFT_OUT' : (method === 'CREDIT_CARD' ? 'POS_COLLECTION' : 'HAVALE_EFT_IN'),
             direction: isPurchase ? 'OUT' : 'IN',
             amount: pPaidAmount,
             date: invoiceDate,
             customerId: customer.id,
             customerTitle: customer.title,
-            description: `${invoiceNo} nolu faturanın banka/kart tahsilatı`,
+            description: posAccount ? `${invoiceNo} · ${posAccount.name} POS tahsilatı` : `${invoiceNo} nolu faturanın banka/kart tahsilatı`,
             userId: actingUserId,
             createdAt: new Date().toISOString(),
           };
@@ -554,7 +579,7 @@ invoicesRouter.post('/', async (req, res) => {
           credit: isPurchase ? 0 : pPaidAmount,
           balance: 0,
           description: `${invoiceNo} nolu faturanın tahsilatı/ödemesi`,
-          paymentMethod: paymentType,
+          paymentMethod: method,
           relatedInvoiceId: invoiceId,
           userId: actingUserId,
           createdAt: new Date().toISOString(),
@@ -562,22 +587,21 @@ invoicesRouter.post('/', async (req, res) => {
         draft.currentTransactions.push(paymentCurTx);
       }
 
+      storage.addAuditLog({
+        userId: actingUserId,
+        username: req.user?.username || 'system',
+        action: 'CREATE',
+        module: 'INVOICE',
+        documentNo: invoice.invoiceNo,
+        ipAddress: req.ip || '127.0.0.1',
+        // 2026-10-20: Sıfır tutarlı satışta GEREKÇE ve UYARILAR denetim kaydına
+        // girer (bkz. zeroPriceGate.ts). Canlıda SAT-2026-000005 için "bu mal
+        // neden bedelsiz çıktı" sorusunun cevabı HİÇBİR YERDE yoktu.
+        details: `${invoice.customerTitle} için ${invoice.grandTotal.toLocaleString('tr-TR')} TL tutarında ${invoice.invoiceNo} oluşturuldu.`
+          + (invoice.zeroTotalReason ? ` SIFIR TUTAR GEREKÇESİ: ${invoice.zeroTotalReason}` : '')
+          + (sifirUyarilari.length ? ` · UYARI (0 fiyatlı satır): ${sifirUyarilari.join('; ')}` : ''),
+      });
       return invoice;
-    });
-
-    storage.addAuditLog({
-      userId: actingUserId,
-      username: req.user?.username || 'system',
-      action: 'CREATE',
-      module: 'INVOICE',
-      documentNo: createdInvoice.invoiceNo,
-      ipAddress: req.ip || '127.0.0.1',
-      // 2026-10-20: Sıfır tutarlı satışta GEREKÇE ve UYARILAR denetim kaydına
-      // girer (bkz. zeroPriceGate.ts). Canlıda SAT-2026-000005 için "bu mal
-      // neden bedelsiz çıktı" sorusunun cevabı HİÇBİR YERDE yoktu.
-      details: `${createdInvoice.customerTitle} için ${createdInvoice.grandTotal.toLocaleString('tr-TR')} TL tutarında ${createdInvoice.invoiceNo} oluşturuldu.`
-        + (createdInvoice.zeroTotalReason ? ` SIFIR TUTAR GEREKÇESİ: ${createdInvoice.zeroTotalReason}` : '')
-        + (sifirUyarilari.length ? ` · UYARI (0 fiyatlı satır): ${sifirUyarilari.join('; ')}` : ''),
     });
 
     res.json({ success: true, invoice: createdInvoice, message: 'Fatura başarıyla kaydedildi ve tüm muhasebe hareketleri işlendi.' });
@@ -585,7 +609,8 @@ invoicesRouter.post('/', async (req, res) => {
     // Depo kapısı hatası ise HTTP kodu ve `code` alanı korunur (403/400).
     res.status(err?.statusCode || 400).json({ success: false, code: err?.code, message: err.message });
   }
-});
+};
+invoicesRouter.post('/', createInvoice);
 
 // POST /api/invoices/:id/duplicate - Fatura Klonlama / Çoğaltma
 invoicesRouter.post('/:id/duplicate', async (req, res) => {
@@ -743,6 +768,7 @@ invoicesRouter.delete('/:id', async (req, res) => {
       return res.status(404).json({ success: false, message: 'Fatura bulunamadı.' });
     }
     if (current.isDeleted || current.status === 'CANCELLED') throw new Error('Fatura zaten iptal edilmiş.');
+    if (hasIncomingSplitCashPayment(storage.getState(), current.id, tenantId)) throw new Error('İki kasa ödemesi olan fatura doğrudan iptal edilemez. Ödeme kayıtlarıyla birlikte muhasebede düzeltme yapılmalıdır.');
 
     const hasOutgoingEDoc = Boolean(
       current.eInvoiceUUID &&

@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Modal } from '../../common/Modal';
+import { QuantityInput } from '../../common/QuantityInput';
 import type { Product, ProductGroup, PriceList, ProductPriceEntry, ProductVariant, VariantOption, Warehouse } from '../../../types';
 import { api } from '../../../services/api';
 import { downscaleImageFile } from '../../../utils/imageClient';
+import { quantitySubunit, validQuantity } from '../../../utils/quantityUnits';
 
 import { useToast } from '../../../context/ToastContext';
 import { useApp } from '../../../context/AppContext';
@@ -12,9 +14,10 @@ interface ProductModalProps {
   isOpen: boolean;
   onClose: () => void;
   productToEdit?: Product | null;
+  preferredWarehouseId?: string;
 }
 
-export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, productToEdit }) => {
+export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, productToEdit, preferredWarehouseId }) => {
   const { showToast } = useToast();
   const { triggerRefresh } = useApp();
 
@@ -118,7 +121,8 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
           setFormData(prev => ({
             ...prev,
             groupId: metaRes.groups[0]?.id || '',
-            warehouseId: metaRes.warehouses[0]?.id || '',
+            warehouseId: metaRes.warehouses.find(w => w.id === preferredWarehouseId)?.id
+              || (metaRes.warehouses.length === 1 ? metaRes.warehouses[0].id : ''),
           }));
         }
       }
@@ -320,6 +324,11 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
     e.preventDefault();
     if (!formData.name.trim()) {
       showToast('Lütfen ürün adını giriniz.', 'warning');
+      return;
+    }
+    if (quantitySubunit(formData.unit) && ((!productToEdit && formData.initialStock !== 0 && !validQuantity(formData.initialStock, formData.unit)) ||
+      variants.some(variant => Number(variant.currentStock) !== 0 && !validQuantity(variant.currentStock, formData.unit)))) {
+      showToast('Stok miktarını ürünün ana biriminde en fazla üç ondalıkla giriniz.', 'warning');
       return;
     }
 
@@ -698,14 +707,8 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
                         value={v.barcode}
                         onChange={e => updateVariant(i, { barcode: e.target.value })}
                       />
-                      <input
-                        type="number"
-                        className="form-input"
-                        style={{ textAlign: 'right' }}
-                        placeholder="0"
-                        value={v.currentStock}
-                        onChange={e => updateVariant(i, { currentStock: e.target.value === '' ? '' : Number(e.target.value) })}
-                      />
+                      <QuantityInput unit={formData.unit} label={`${v.name || 'Varyant'} stok miktarı`} allowZero value={v.currentStock}
+                        onChange={value => updateVariant(i, { currentStock: value === '' ? '' : Number(value) })} />
                       <input
                         type="number"
                         step="0.01"
@@ -750,22 +753,20 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
           {!productToEdit && (
             <div className="form-group">
               <label className="form-label">Açılış Devir Stoğu</label>
-              <input
-                type="number"
-                className="form-input"
-                value={formData.initialStock}
-                onChange={e => setFormData({ ...formData, initialStock: Number(e.target.value) })}
-              />
+              <QuantityInput unit={formData.unit} label="Açılış Devir Stoğu" allowZero value={formData.initialStock}
+                onChange={value => setFormData({ ...formData, initialStock: Number(value) })} />
             </div>
           )}
 
           <div className="form-group">
-            <label className="form-label">Bulunduğu Depo</label>
+            <label className="form-label" htmlFor="product-home-warehouse">Ana depo</label>
             <select
+              id="product-home-warehouse"
               className="form-select"
               value={formData.warehouseId}
               onChange={e => setFormData({ ...formData, warehouseId: e.target.value })}
             >
+              <option value="">{warehouses.length ? 'Depo seçin' : 'Erişilebilir depo yok'}</option>
               {warehouses.map(w => (
                 <option key={w.id} value={w.id}>
                   {w.name}

@@ -54,6 +54,7 @@ interface TenantTokenEntry {
   token: string;
   expireDate: string; // ISO
   isTestMode: boolean;
+  senderIdentifier?: string;
 }
 
 // ─── Cache'ler (in-memory; sunucu yeniden başlayınca yeniden Login olur) ─────
@@ -153,7 +154,8 @@ export function resolveTenantWsCredentials(settings: TenantEinvoiceSettings): Te
  */
 export async function ensureTenantToken(
   settings: TenantEinvoiceSettings,
-  isTest: boolean
+  isTest: boolean,
+  options?: { verifySender?: boolean; syncGlobal?: boolean },
 ): Promise<{ token: string; source: TenantWsCredentials['source'] }> {
   HizliConnectService.getBaseUrl(isTest); // Enforce the live lock even when a token is cached.
   const key = cacheKey(settings.tenantId, isTest);
@@ -163,6 +165,7 @@ export async function ensureTenantToken(
   if (
     cached &&
     cached.isTestMode === isTest &&
+    (!options?.verifySender || cached.senderIdentifier === settings.senderIdentifier) &&
     cached.expireDate &&
     new Date(cached.expireDate).getTime() - TOKEN_REFRESH_BUFFER_MS > Date.now()
   ) {
@@ -196,17 +199,23 @@ export async function ensureTenantToken(
     tenantTokenCache.delete(key);
     throw new Error(`[${settings.tenantId}] Hızlı Teknoloji Login başarısız: ${login.message}`);
   }
+  const senderIdentifier = login.vkn?.trim();
+  if (options?.verifySender && senderIdentifier !== settings.senderIdentifier) {
+    tenantTokenCache.delete(key);
+    throw new Error('Web servis hesabı seçili firmanın VKN/TCKN bilgisiyle eşleşmiyor.');
+  }
 
   tenantTokenCache.set(key, {
     token: login.token,
     expireDate: login.expireDate || new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
     isTestMode: isTest,
+    senderIdentifier,
   });
 
   // Kendi firmamız (env kaynağı) için global tokenStore'u da senkronize et —
   // böylece efatura.ts / hizliTeknolojiProvider.testConnection gibi mevcut
   // akışlar aynı token'ı görür (davranış uyumu).
-  if (creds.source === 'env-default-firm') {
+  if (creds.source === 'env-default-firm' && options?.syncGlobal !== false) {
     tokenStore.token = login.token;
     tokenStore.expireDate = tenantTokenCache.get(key)!.expireDate;
     tokenStore.hashedUsername = hashedCreds.hashedUsername;

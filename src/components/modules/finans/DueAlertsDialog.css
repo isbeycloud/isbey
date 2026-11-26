@@ -1,0 +1,50 @@
+.due-alerts-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.due-alerts-filters > div {
+  display: grid;
+  gap: 4px;
+  font-weight: 600;
+}
+.due-alerts-table {
+  overflow-x: auto;
+}
+.due-alerts-table small {
+  display: block;
+  color: var(--text-muted);
+}
+.due-alerts-note {
+  margin: 8px 0 0;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.due-alerts-table td:nth-child(n + 3) {
+  white-space: nowrap;
+}
+.due-alerts-link {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.due-alerts-table [data-due-state="overdue"] {
+  color: var(--danger);
+  font-weight: 600;
+}
+.due-alerts-table [data-due-state="today"] {
+  color: var(--primary);
+  font-weight: 600;
+}
+.due-alerts-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}

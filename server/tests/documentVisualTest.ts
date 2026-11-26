@@ -70,6 +70,19 @@ for (const bad of ['<xsl:stylesheet>', xslt.replace('<xsl:template', '<xsl:inclu
   assert.throws(() => prepareDocumentVisual(xml('Invoice', bad), 'EFATURA', T, true));
 }
 assert.throws(() => prepareDocumentVisual(invoiceXml.replace(Buffer.from(xslt).toString('base64'), '%%%'), 'EFATURA', T, true));
+const groupedXslt = xslt.replace('<xsl:stylesheet version="1.0"', '<xsl:stylesheet version="2.0"')
+  .replace('<html>', '<html><xsl:for-each-group select="/*/*" group-by="local-name()"><p><xsl:value-of select="current-grouping-key()"/></p></xsl:for-each-group>');
+assert.equal(prepareDocumentVisual(xml('Invoice', groupedXslt), 'EFATURA', T, true, true).templateSource, 'embedded');
+const externalXslt = groupedXslt.replace('current-grouping-key()', "unparsed-text-lines('https://outside.invalid')");
+assert.equal(prepareDocumentVisual(xml('Invoice', externalXslt), 'EFATURA', T, true, true).templateSource, 'standard');
+const brokenTemplateInvoice = invoiceXml.replace(Buffer.from(xslt).toString('base64'), '%%%');
+for (const incoming of [true, false]) {
+  const visual = prepareDocumentVisual(brokenTemplateInvoice, 'EFATURA', T, incoming, true);
+  assert.equal(visual.xml, brokenTemplateInvoice);
+  assert.equal(visual.templateSource, 'standard');
+  assert.ok(visual.templateWarning && visual.fallbackHtml?.includes('TEST-42'));
+  assert.ok(!visual.xslt.includes('%%%'));
+}
 
 const app = express();
 app.use(express.json({ limit: '5mb' }));

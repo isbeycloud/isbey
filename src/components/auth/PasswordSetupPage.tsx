@@ -62,7 +62,7 @@ export const PasswordSetupPage: React.FC = () => {
 
   return <main className="password-setup-page">
     <section className="password-setup-panel" aria-labelledby="password-setup-title">
-      <span className="password-setup-brand">BEY360</span>
+      <span className="password-setup-brand">isbey.com.tr</span>
       <h1 id="password-setup-title">Parolanızı oluşturun</h1>
       {success ? <div ref={result} tabIndex={-1} className="password-setup-result">
         <p role="status">{success}</p>

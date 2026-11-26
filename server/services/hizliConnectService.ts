@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { validateHizliSendResponse } from './hizliSendContract';
+import { validateHizliInvoiceTaxes } from '../../src/utils/hizliBilisimCalculator';
 
 // ============================================================
 // Sunucu genelinde paylaşılan token deposu (in-memory)
@@ -853,7 +854,7 @@ export class HizliConnectService {
    * GetDocumentList: Belge Listesini Getir (Gelen / Giden)
    */
   public static async getDocumentList(params: {
-    appType: number; // 1: e-Fatura, 2: e-Arşiv, 3: e-İrsaliye, 4: e-SMM, 5: e-Müstahsil
+    appType: number; // Bu uçta 1 gelen e-Fatura, 2 giden e-Fatura, 3 giden e-Arşiv.
     dateType?: string; // CreateDate / IssueDate
     startDate?: string;
     endDate?: string;
@@ -898,6 +899,7 @@ export class HizliConnectService {
         success: false,
         documents: [],
         message: `Belge listesi alınamadı: ${err?.response?.data?.Message || err.message}`,
+        error: err?.response?.status,
       };
     }
   }
@@ -1648,7 +1650,7 @@ export class HizliConnectService {
     } catch (err: any) {
       // FAZ 12: Boş gelen-belge listesi yerine gerçek hata döndürülür
       console.warn('[HIZLI_CONNECT] GetDocumentReceiverAllList hatası:', err?.response?.data?.Message || err?.message);
-      return { success: false, message: `Gelen belgeler alınamadı: ${err?.response?.data?.Message || err.message}` };
+      return { success: false, message: `Gelen belgeler alınamadı: ${err?.response?.data?.Message || err.message}`, error: err?.response?.status };
     }
   }
 
@@ -1850,6 +1852,8 @@ export class HizliConnectService {
       if (!model?.invoiceheader || !model.customer || !Array.isArray(model.invoiceLines) || !model.invoiceLines.length) {
         throw new Error('Sağlayıcıya uygun kayıtlı fatura modeli bulunamadı.');
       }
+      const taxError = validateHizliInvoiceTaxes(model.invoiceheader.InvoiceTypeCode, model.invoiceLines);
+      if (taxError) throw new Error(taxError);
       if (model.supplier?.supplierParty?.IdentificationID !== settings.senderIdentifier ||
           model.customer.IdentificationID !== (customer?.taxNumber || (!invoice.customerId ? invoice.customerCode : undefined))) {
         throw new Error('Fatura modelindeki gönderici veya alıcı vergi numarası kayıtla uyuşmuyor.');
@@ -1873,6 +1877,11 @@ export class HizliConnectService {
       payload.invoiceheader.ProfileID = recipient.profile;
       payload.invoiceheader.DestinationUrn = recipient.aliasPK || null;
       const appType = payload.invoiceheader.ProfileID === 'EARSIVFATURA' ? 2 : 1;
+      const { prepareDocumentVisual } = await import('./documentVisualService');
+      const design = prepareDocumentVisual('<Invoice/>', appType === 2 ? 'EARSIV' : 'EFATURA', settings.tenantId, false);
+      if (design.templateSource === 'company') {
+        payload.invoiceheader.XSLT_Doc = Buffer.from(design.xslt, 'utf8').toString('base64');
+      }
 
       // ──────────────────────────────────────────────────────────────────
       // 2026-09-25 (canlı gönderim kusuru — "Belge No Zorunludur!"):

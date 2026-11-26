@@ -2,28 +2,42 @@ import React, { useState, useEffect } from 'react';
 import { DataGrid } from '../../common/DataGrid';
 import type { Column } from '../../common/DataGrid';
 
-import type { CheckNote, CheckStatus, CheckType, Customer, BankAccount } from '../../../types';
+import type { CheckNote, CheckStatus, Customer, BankAccount } from '../../../types';
 import { api } from '../../../services/api';
+import { normalizeCurrency } from '../../../utils/financeCurrency';
 
 import { useApp } from '../../../context/AppContext';
+import { useAuth } from '../../../context/AuthContext';
 import { useToast } from '../../../context/ToastContext';
 import { Modal } from '../../common/Modal';
 import { Plus, FileCheck, CheckCircle2, ArrowRight, AlertCircle, Clock } from 'lucide-react';
 
-export const CheckNotesView: React.FC = () => {
+const typeOptions = [
+  { type: 'INCOMING_CHECK', kind: 'check', label: 'Alınan Çekler', option: 'Alınan Çek (Müşteriden)' },
+  { type: 'OUTGOING_CHECK', kind: 'check', label: 'Verilen Çekler', option: 'Verilen Çek (Tedarikçiye)' },
+  { type: 'INCOMING_PROMISSORY', kind: 'note', label: 'Alınan Senetler', option: 'Alınan Senet' },
+  { type: 'OUTGOING_PROMISSORY', kind: 'note', label: 'Verilen Senetler', option: 'Verilen Senet' },
+] as const;
+
+export const CheckNotesView: React.FC<{ portfolio?: 'check' | 'note' }> = ({ portfolio }) => {
   const { refreshKey, triggerRefresh } = useApp();
+  const { user } = useAuth();
+  const canPost = user?.role === 'SUPER_ADMIN' || user?.permissionCodes?.some(code => ['cash.create', 'cash.*', '*'].includes(code));
   const { showToast } = useToast();
 
   const [checks, setChecks] = useState<CheckNote[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [bankAccounts, setBankAccounts] = useState<BankAccount[]>([]);
-  const [typeFilter, setTypeFilter] = useState<'ALL' | 'INCOMING_CHECK' | 'OUTGOING_CHECK'>('ALL');
+  const [typeFilter, setTypeFilter] = useState<CheckNote['type'] | 'ALL'>('ALL');
+  const [statusFilter, setStatusFilter] = useState<CheckStatus | 'ALL'>(portfolio ? 'IN_PORTFOLIO' : 'ALL');
+  const options = typeOptions.filter(option => !portfolio || option.kind === portfolio);
+  const [loadError, setLoadError] = useState('');
   const [loading, setLoading] = useState(true);
 
   // New Check Modal
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
   const [newForm, setNewForm] = useState({
-    type: 'INCOMING_CHECK' as CheckType,
+    type: (portfolio === 'note' ? 'INCOMING_PROMISSORY' : 'INCOMING_CHECK') as CheckNote['type'],
     bankName: '',
     branchName: '',
     accountNo: '',
@@ -46,29 +60,37 @@ export const CheckNotesView: React.FC = () => {
   const [actionEndorseCustomerId, setActionEndorseCustomerId] = useState('');
 
   useEffect(() => {
-    loadData();
-  }, [typeFilter, refreshKey]);
-
-  const loadData = async () => {
+    let current = true;
     setLoading(true);
-    try {
-      const [cRes, custRes, bRes] = await Promise.all([
-        api.getChecksNotes({ type: typeFilter }),
-        api.getCustomers(),
-        api.getBankAccounts(),
-      ]);
+    setLoadError('');
+    void api.getChecksNotes({ type: typeFilter, status: statusFilter, kind: portfolio }).then(cRes => {
+      if (!current) return;
       if (cRes.success) setChecks(cRes.checksNotes);
-      if (custRes.success) setCustomers(custRes.customers);
-      if (bRes.success) {
-        setBankAccounts(bRes.bankAccounts);
-        if (bRes.bankAccounts.length > 0) setActionBankId(bRes.bankAccounts[0].id);
+    }).catch(error => {
+      if (!current) return;
+      setChecks([]);
+      setLoadError(error.message || 'Portföy yüklenemedi.');
+    }).finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
+  }, [typeFilter, statusFilter, portfolio, refreshKey]);
+
+  useEffect(() => {
+    if (!canPost) return;
+    let current = true;
+    void api.getCustomers().then(custRes => {
+      if (!current) return;
+      if (custRes?.success) setCustomers(custRes.customers);
+    }).catch(() => {});
+    void api.getBankAccounts().then(bRes => {
+      if (!current) return;
+      if (bRes?.success) {
+        const accounts = bRes.bankAccounts.filter(account => account.active !== false && normalizeCurrency(account.currency) === 'TRY');
+        setBankAccounts(accounts);
+        setActionBankId(accounts[0]?.id || '');
       }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  };
+    }).catch(() => {});
+    return () => { current = false; };
+  }, [canPost, refreshKey]);
 
   const handleCreateCheck = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -92,11 +114,16 @@ export const CheckNotesView: React.FC = () => {
 
   const handleStatusChangeSubmit = async () => {
     if (!statusModalState.check) return;
+    const endorsement = statusModalState.targetStatus === 'ENDORSED';
+    if (endorsement ? !actionEndorseCustomerId : !actionBankId) {
+      showToast(endorsement ? 'Tedarikçi seçin.' : 'TL banka hesabı seçin.', 'warning');
+      return;
+    }
     try {
       const res = await api.updateCheckStatus(statusModalState.check.id, {
         status: statusModalState.targetStatus,
-        bankAccountId: actionBankId,
-        endorsedToCustomerId: actionEndorseCustomerId,
+        bankAccountId: endorsement ? undefined : actionBankId,
+        endorsedToCustomerId: endorsement ? actionEndorseCustomerId : undefined,
       });
       if (res.success) {
         showToast(res.message, 'success');
@@ -121,7 +148,7 @@ export const CheckNotesView: React.FC = () => {
       width: '120px',
       render: c => (
         <span className={`badge ${c.type.startsWith('INCOMING') ? 'badge-success' : 'badge-danger'}`}>
-          {c.type === 'INCOMING_CHECK' ? 'Alınan Çek' : c.type === 'OUTGOING_CHECK' ? 'Verilen Çek' : 'Senet'}
+          {c.type === 'INCOMING_CHECK' ? 'Alınan Çek' : c.type === 'OUTGOING_CHECK' ? 'Verilen Çek' : c.type === 'INCOMING_PROMISSORY' ? 'Alınan Senet' : 'Verilen Senet'}
         </span>
       ),
     },
@@ -171,7 +198,7 @@ export const CheckNotesView: React.FC = () => {
         const isCol = c.status === 'COLLECTED' || c.status === 'PAID';
         return (
           <span className={`badge ${isPort ? 'badge-info' : isCol ? 'badge-success' : 'badge-warning'}`}>
-            {c.status === 'IN_PORTFOLIO' ? 'Portföyde' : c.status === 'COLLECTED' ? 'Tahsil Edildi' : c.status === 'PAID' ? 'Ödendi' : c.status === 'ENDORSED' ? 'Ciro Edildi' : 'Karşılıksız'}
+            {c.status === 'IN_PORTFOLIO' ? 'Portföyde' : c.status === 'COLLECTED' ? 'Tahsil Edildi' : c.status === 'PAID' ? 'Ödendi' : c.status === 'ENDORSED' ? 'Ciro Edildi' : c.status === 'CANCELLED' ? 'İptal' : 'Karşılıksız'}
           </span>
         );
       },
@@ -182,7 +209,9 @@ export const CheckNotesView: React.FC = () => {
       sortable: false,
       width: '140px',
       render: c => (
-        c.status === 'IN_PORTFOLIO' ? (
+        c.status === 'IN_PORTFOLIO' && !canPost ? null : c.status === 'IN_PORTFOLIO' && c.type.startsWith('OUTGOING') ? (
+          <button className="btn btn-secondary btn-sm" onClick={() => setStatusModalState({ open: true, check: c, targetStatus: 'PAID' })}>Ödeme işle</button>
+        ) : c.status === 'IN_PORTFOLIO' ? (
           <div style={{ display: 'flex', gap: '4px' }} onClick={e => e.stopPropagation()}>
             <button
               className="btn btn-success btn-sm"
@@ -207,36 +236,32 @@ export const CheckNotesView: React.FC = () => {
   return (
     <div className="view-content-container">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div style={{ display: 'flex', gap: '8px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
           <button
             className={`btn ${typeFilter === 'ALL' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
             onClick={() => setTypeFilter('ALL')}
           >
-            Tüm Evraklar ({checks.length})
+            {portfolio === 'check' ? 'Tüm Çekler' : portfolio === 'note' ? 'Tüm Senetler' : 'Tüm Evraklar'}
           </button>
-          <button
-            className={`btn ${typeFilter === 'INCOMING_CHECK' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
-            onClick={() => setTypeFilter('INCOMING_CHECK')}
-          >
-            Alınan Çekler
-          </button>
-          <button
-            className={`btn ${typeFilter === 'OUTGOING_CHECK' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
-            onClick={() => setTypeFilter('OUTGOING_CHECK')}
-          >
-            Verilen Çekler
-          </button>
+          {options.map(option => <button key={option.type} type="button" aria-pressed={option.type === typeFilter}
+            className={`btn ${typeFilter === option.type ? 'btn-primary' : 'btn-secondary'} btn-sm`} onClick={() => setTypeFilter(option.type)}>{option.label}</button>)}
+          {portfolio && <select aria-label="Portföy durumu" className="form-select" value={statusFilter}
+            onChange={event => setStatusFilter(event.target.value as CheckStatus | 'ALL')}>
+            <option value="IN_PORTFOLIO">Portföyde</option><option value="ALL">Tüm durumlar</option>
+          </select>}
         </div>
 
-        <button className="btn btn-primary" onClick={() => setIsNewModalOpen(true)}>
+        {canPost && <button className="btn btn-primary" onClick={() => setIsNewModalOpen(true)}>
           <Plus size={16} />
-          <span>Yeni Çek / Senet Girişi</span>
-        </button>
+          <span>{portfolio === 'check' ? 'Yeni Çek Girişi' : portfolio === 'note' ? 'Yeni Senet Girişi' : 'Yeni Çek / Senet Girişi'}</span>
+        </button>}
       </div>
 
+      {loadError && <div role="alert" className="alert alert-danger">{loadError} <button type="button" className="btn btn-secondary btn-sm" onClick={triggerRefresh}>Tekrar dene</button></div>}
       <DataGrid
         columns={columns}
         data={checks}
+        loading={loading}
         searchPlaceholder="Evrak no, banka, keşideci veya cari ile ara..."
         showTotals={true}
         totalColumns={['amount']}
@@ -266,12 +291,9 @@ export const CheckNotesView: React.FC = () => {
               <select
                 className="form-select"
                 value={newForm.type}
-                onChange={e => setNewForm({ ...newForm, type: e.target.value as CheckType })}
+                onChange={e => setNewForm({ ...newForm, type: e.target.value as CheckNote['type'] })}
               >
-                <option value="INCOMING_CHECK">Alınan Çek (Müşteriden)</option>
-                <option value="OUTGOING_CHECK">Verilen Çek (Tedarikçiye)</option>
-                <option value="INCOMING_PROMISSORY">Alınan Senet</option>
-                <option value="OUTGOING_PROMISSORY">Verilen Senet</option>
+                {options.map(option => <option key={option.type} value={option.type}>{option.option}</option>)}
               </select>
             </div>
 
@@ -373,7 +395,7 @@ export const CheckNotesView: React.FC = () => {
       <Modal
         isOpen={statusModalState.open}
         onClose={() => setStatusModalState({ open: false, check: null, targetStatus: 'COLLECTED' })}
-        title={`${statusModalState.check?.documentNo} - ${statusModalState.targetStatus === 'COLLECTED' ? 'Çeki Bankaya Tahsil Et' : 'Çeki Tedarikçiye Ciro Et'}`}
+        title={`${statusModalState.check?.documentNo} - ${statusModalState.targetStatus === 'COLLECTED' ? 'Bankaya tahsil et' : statusModalState.targetStatus === 'PAID' ? 'Bankadan ödeme işle' : 'Tedarikçiye ciro et'}`}
         size="medium"
         footer={
           <>
@@ -391,9 +413,9 @@ export const CheckNotesView: React.FC = () => {
           <div>Vade Tarihi: <strong>{statusModalState.check?.maturityDate}</strong></div>
         </div>
 
-        {statusModalState.targetStatus === 'COLLECTED' ? (
+        {statusModalState.targetStatus !== 'ENDORSED' ? (
           <div className="form-group">
-            <label className="form-label required">Tahsilatın Yatacağı Banka Hesabı</label>
+            <label className="form-label required">{statusModalState.targetStatus === 'PAID' ? 'Ödemenin yapılacağı banka hesabı' : 'Tahsilatın yatacağı banka hesabı'}</label>
             <select
               className="form-select"
               value={actionBankId}

@@ -6,6 +6,9 @@ import {
   Plus,
   Minus,
   CheckCircle,
+  AlertTriangle,
+  Coins,
+  Calculator,
   CreditCard,
   DollarSign,
   User,
@@ -18,7 +21,8 @@ import {
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import type { Product, Customer, InvoiceItem, Warehouse } from '../../../types';
-import { api } from '../../../services/api';
+import { api, FinancialStatusUncertainError } from '../../../services/api';
+import { FinancialRecoveryButton } from '../../common/FinancialRecoveryButton';
 import { useAuth } from '../../../context/AuthContext';
 import { FiscalDeviceSettings } from '../pos/FiscalDeviceSettings';
 
@@ -29,11 +33,39 @@ import { usePriceListPricing } from '../../../hooks/usePriceListPricing';
 import { CustomerSelectorModal } from '../../common/CustomerSelectorModal';
 import { QuickCustomerCreateModal } from '../../common/QuickCustomerCreateModal';
 import { ProductImageEditModal } from '../../common/ProductImageEditModal';
+import { QuantityInput } from '../../common/QuantityInput';
+import { CashDenominationButtons } from '../../common/CashDenominationButtons';
+import { quantitySubunit, roundStockQuantity, validQuantity } from '../../../utils/quantityUnits';
+import { parseRetailUnitPrice, validRetailUnitPrice } from '../../../utils/retailPricing';
+import { calculateInvoiceLineTax } from '../../../utils/invoiceTaxes';
+import { formatUnitLabel } from '../../../utils/unitDisplay';
+import { addCashDenomination, cashDifferenceMinor } from '../../../utils/cashChange';
+import type { RetailPaymentAccounts } from '../../../types/posPaymentAccounts';
+import { ChangeCalculator } from '../kasa/ChangeCalculator';
+import { PosPaymentAccountsPanel } from '../kasa/PosPaymentAccountsPanel';
+import { Modal } from '../../common/Modal';
+import './POSSalesView.css';
 
+type BasketItem = InvoiceItem & { priceInput?: string; quantityInput?: string | number };
+
+function calculateBasketItem(item: BasketItem): BasketItem {
+  const { unitPrice, discount1, discount2, vatRate } = item;
+  const valid = validQuantity(item.quantity, item.unit, true);
+  const quantity = valid ? roundStockQuantity(item.quantity) : item.quantity;
+  const gross = valid && validRetailUnitPrice(unitPrice, quantity) ? quantity * unitPrice : 0;
+  const discounted = gross * (1 - discount1 / 100) * (1 - discount2 / 100);
+  const { lineTotal, lineGrandTotal, vatAmount } = calculateInvoiceLineTax(discounted, vatRate, true);
+  return { ...item, quantity, lineTotal, lineGrandTotal, vatAmount };
+}
+
+const displayUnitPrice = new Intl.NumberFormat('tr-TR', { useGrouping: false, minimumFractionDigits: 2, maximumFractionDigits: 20 });
 
 export const POSSalesView: React.FC = () => {
   const { canAccessModule } = useAuth();
+  const canOpenCustomers = canAccessModule('cari');
   const [devicesOpen, setDevicesOpen] = useState(false);
+  const [calculatorOpen, setCalculatorOpen] = useState(false);
+  const [posAccountsOpen, setPosAccountsOpen] = useState(false);
   const { showToast } = useToast();
   const { openPrintModal, triggerRefresh } = useApp();
 
@@ -46,11 +78,17 @@ export const POSSalesView: React.FC = () => {
 
   const [barcodeInput, setBarcodeInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
-  const [basket, setBasket] = useState<InvoiceItem[]>([]);
+  const [basket, setBasket] = useState<BasketItem[]>([]);
 
-  const [paymentType, setPaymentType] = useState<'CASH' | 'CREDIT_CARD' | 'OPEN_ACCOUNT'>('CASH');
+  const [paymentType, setPaymentType] = useState<'CASH' | 'CREDIT_CARD' | 'BANK_TRANSFER' | 'OPEN_ACCOUNT'>('CASH');
+  const [accounts, setAccounts] = useState<RetailPaymentAccounts>();
+  const [accountsError, setAccountsError] = useState('');
+  const [cashRegisterId, setCashRegisterId] = useState('');
+  const [bankAccountId, setBankAccountId] = useState('');
+  const [posAccountId, setPosAccountId] = useState('');
   const [tenderedAmount, setTenderedAmount] = useState<number | string>('');
   const [isProcessing, setIsProcessing] = useState(false);
+  const [recovery, setRecovery] = useState<FinancialStatusUncertainError>();
   // 2026-10-17: POS satışının stok hareketi HANGİ depoya yazılacak. Alan yoktu;
   // sunucu eski hâlde canlıda VAR OLMAYAN `'wh-1'` kimliğine ya da ürünün kırık
   // depo referansına düşüyordu. Liste tenant'a göre süzülmüş uçtan gelir.
@@ -61,8 +99,22 @@ export const POSSalesView: React.FC = () => {
 
   useEffect(() => {
     loadData();
+    void loadAccounts();
     focusBarcodeInput();
   }, []);
+
+  async function loadAccounts() {
+    setAccountsError('');
+    try {
+      const result = await api.getRetailPaymentAccounts();
+      const selectAccount = (options: { id: string; isDefault?: boolean }[], current: string) =>
+        options.some(row => row.id === current) ? current : (options.find(row => row.isDefault)?.id || (options.length === 1 ? options[0].id : ''));
+      setAccounts(result);
+      setCashRegisterId(current => selectAccount(result.cashRegisters, current));
+      setBankAccountId(current => selectAccount(result.bankAccounts, current));
+      setPosAccountId(current => selectAccount(result.posAccounts, current));
+    } catch (err) { setAccountsError(err instanceof Error ? err.message : 'Ödeme hesapları alınamadı.'); }
+  }
 
   // F2: Hızlı Cari Seçiciyi Aç
   useEffect(() => {
@@ -78,24 +130,12 @@ export const POSSalesView: React.FC = () => {
 
   const loadData = async () => {
     try {
-      const [pRes, cRes, mRes] = await Promise.all([
-        api.getProducts(),
-        api.getCustomers({ type: 'CUSTOMER' }),
-        api.getProductMeta(),
-      ]);
-      if (pRes.success) setProducts(pRes.products);
-      if (cRes.success) {
-        setCustomers(cRes.customers);
-        if (cRes.customers.length > 0 && !selectedCustomerId) {
-          setSelectedCustomerId(cRes.customers[0].id);
-        }
-      }
-      // 2026-10-17: Depo listesi (tenant'a göre süzülmüş uç). Tek depo varsa
-      // otomatik seçilir; seçim yoksa satış tamamlanmaz.
-      if (mRes.success) {
-        setWarehouses(mRes.warehouses || []);
-        if (mRes.warehouses?.length === 1) setWarehouseId(mRes.warehouses[0].id);
-      }
+      const catalog = await api.getRetailCatalog();
+      setProducts(catalog.products);
+      setCustomers(catalog.customers);
+      setSelectedCustomerId(current => current || catalog.customers[0]?.id || '');
+      setWarehouses(catalog.warehouses);
+      if (catalog.warehouses.length === 1) setWarehouseId(catalog.warehouses[0].id);
     } catch (err) {
       console.error(err);
     }
@@ -127,19 +167,8 @@ export const POSSalesView: React.FC = () => {
    */
   useEffect(() => {
     setBasket(prevItems =>
-      repriceItems(prevItems, (item, unitPrice, priceListId) => {
-        const qty = Number(item.quantity) || 1;
-        const lineGross = qty * unitPrice * (1 - (Number(item.discount1) || 0) / 100);
-        const lineNet = lineGross / (1 + (Number(item.vatRate) || 0) / 100);
-        return {
-          ...item,
-          unitPrice,
-          priceListId,
-          vatAmount: Math.round((lineGross - lineNet) * 100) / 100,
-          lineTotal: Math.round(lineNet * 100) / 100,
-          lineGrandTotal: Math.round(lineGross * 100) / 100,
-        };
-      })
+      repriceItems(prevItems, (item, unitPrice, priceListId) => calculateBasketItem({ ...item, unitPrice, priceListId }),
+        item => item.priceInput === undefined)
     );
   }, [selectedCustomerId, repriceItems]);
 
@@ -183,27 +212,15 @@ export const POSSalesView: React.FC = () => {
         // Increment quantity
         const updated = [...prev];
         const item = updated[existingIndex];
-        const newQty = item.quantity + 1;
-        const lineGross = newQty * item.unitPrice * (1 - item.discount1 / 100);
-        const lineNet = lineGross / (1 + item.vatRate / 100);
-
-        updated[existingIndex] = {
-          ...item,
-          quantity: newQty,
-          lineTotal: Math.round(lineNet * 100) / 100,
-          lineGrandTotal: Math.round(lineGross * 100) / 100,
-        };
+        updated[existingIndex] = calculateBasketItem({ ...item, quantity: item.quantity + 1, quantityInput: undefined });
         return updated;
       } else {
         // Add new line
-        const vatRate = product.vatRate || 20;
+        const vatRate = product.vatRate ?? 20;
         // 2026-10-12: POS fiyatı da carinin listesinden gelir; liste yoksa
         // ürünün taban salePrice'ına düşer (mevcut perakende davranışı).
         const unitPrice = resolved.unitPrice;
-        const lineGross = unitPrice;
-        const lineNet = lineGross / (1 + vatRate / 100);
-
-        const newItem: InvoiceItem = {
+        const newItem = calculateBasketItem({
           productId: product.id,
           variantId: variant?.id,
           variantName: variant?.name,
@@ -217,12 +234,12 @@ export const POSSalesView: React.FC = () => {
           discount2: 0,
           discountAmount: 0,
           vatRate,
-          vatAmount: Math.round((lineGross - lineNet) * 100) / 100,
+          vatAmount: 0,
           vatIncluded: true,
           priceListId: resolved.priceListId,
-          lineTotal: Math.round(lineNet * 100) / 100,
-          lineGrandTotal: Math.round(lineGross * 100) / 100,
-        };
+          lineTotal: 0,
+          lineGrandTotal: 0,
+        });
         return [...prev, newItem];
       }
     });
@@ -261,24 +278,25 @@ export const POSSalesView: React.FC = () => {
     }
   };
 
-  const updateItemQuantity = (index: number, delta: number) => {
+  const updateItemQuantity = (index: number, nextQuantity: (current: number) => number | string, removeAtZero = false) => {
     setBasket(prev => {
       const updated = [...prev];
       const item = updated[index];
-      const newQty = item.quantity + delta;
-      if (newQty <= 0) {
+      const quantityInput = nextQuantity(item.quantity);
+      const quantity = Number(quantityInput);
+      if (quantity <= 0 && removeAtZero) {
         return prev.filter((_, i) => i !== index);
       }
-      const lineGross = newQty * item.unitPrice * (1 - item.discount1 / 100);
-      const lineNet = lineGross / (1 + item.vatRate / 100);
-      updated[index] = {
-        ...item,
-        quantity: newQty,
-        lineTotal: Math.round(lineNet * 100) / 100,
-        lineGrandTotal: Math.round(lineGross * 100) / 100,
-      };
+      updated[index] = calculateBasketItem({ ...item, quantity, quantityInput });
       return updated;
     });
+  };
+
+  const updateItemPrice = (index: number, priceInput: string) => {
+    const unitPrice = parseRetailUnitPrice(priceInput);
+    setBasket(prev => prev.map((item, i) => i === index
+      ? calculateBasketItem({ ...item, unitPrice, priceInput, priceListId: undefined })
+      : item));
   };
 
   const removeItem = (index: number) => {
@@ -286,17 +304,32 @@ export const POSSalesView: React.FC = () => {
   };
 
   // Basket calculations
-  const grandTotal = basket.reduce((sum, item) => sum + item.lineGrandTotal, 0);
+  const grandTotal = basket.reduce((sum, item) => sum + Math.round(item.lineGrandTotal * 100), 0) / 100;
   const netTotal = basket.reduce((sum, item) => sum + item.lineTotal, 0);
   const totalVat = grandTotal - netTotal;
 
-  const numTendered = Number(tenderedAmount) || grandTotal;
-  const changeDue = Math.max(0, numTendered - grandTotal);
+  const numTendered = tenderedAmount === '' ? grandTotal : Number(tenderedAmount);
+  const changeDue = cashDifferenceMinor(grandTotal, numTendered) / 100;
+  const accountSelection = paymentType === 'CASH' ? {
+    label: 'Nakit kasa', options: accounts?.cashRegisters, value: cashRegisterId, select: setCashRegisterId,
+  } : paymentType === 'CREDIT_CARD' ? {
+    label: 'POS hesabı', options: accounts?.posAccounts, value: posAccountId, select: setPosAccountId,
+  } : paymentType === 'BANK_TRANSFER' ? {
+    label: 'EFT banka hesabı', options: accounts?.bankAccounts, value: bankAccountId, select: setBankAccountId,
+  } : undefined;
 
   // Complete Checkout
   const handleCompleteSale = async () => {
     if (basket.length === 0) {
       showToast('Lütfen sepete en az bir ürün ekleyiniz.', 'warning');
+      return;
+    }
+    if (basket.some(item => !validQuantity(item.quantity, item.unit, true))) {
+      showToast('Miktarı stok biriminde en fazla üç ondalık basamakla giriniz.', 'warning');
+      return;
+    }
+    if (basket.some(item => !validRetailUnitPrice(item.unitPrice, item.quantity))) {
+      showToast('Her ürün için geçerli bir birim fiyat giriniz.', 'warning');
       return;
     }
     if (!selectedCustomerId) {
@@ -311,6 +344,14 @@ export const POSSalesView: React.FC = () => {
           : 'Satışın stok hareketi için önce bir depo seçiniz.',
         'warning'
       );
+      return;
+    }
+    if (grandTotal > 0 && accountSelection && !accountSelection.options?.some(account => account.id === accountSelection.value)) {
+      showToast(`${accountSelection.label} seçin.`, 'warning');
+      return;
+    }
+    if (paymentType === 'CASH' && (!Number.isFinite(numTendered) || numTendered < 0 || changeDue < 0)) {
+      showToast('Alınan nakit satış tutarından az.', 'warning');
       return;
     }
 
@@ -349,16 +390,20 @@ export const POSSalesView: React.FC = () => {
       const payload = {
         type: 'RETAIL_POS',
         customerId: selectedCustomerId,
-        items: basket,
+        items: basket.map(({ priceInput, quantityInput, ...item }) => item),
         paymentType,
-        paidAmount: paymentType === 'OPEN_ACCOUNT' ? 0 : grandTotal,
+        cashRegisterId: paymentType === 'CASH' && cashRegisterId ? cashRegisterId : undefined,
+        bankAccountId: paymentType === 'BANK_TRANSFER' && bankAccountId ? bankAccountId : undefined,
+        posAccountId: paymentType === 'CREDIT_CARD' && posAccountId ? posAccountId : undefined,
+        tenderedAmount: paymentType === 'CASH' && tenderedAmount !== '' ? numTendered : undefined,
         date: new Date().toISOString().split('T')[0],
         warehouseId,
         zeroTotalReason,
       };
 
-      const res = await api.createInvoice(payload);
+      const res = await api.createRetailSale(payload);
       if (res.success && res.invoice) {
+        setRecovery(undefined);
         soundFX.playSuccess();
         // Confetti celebration
         try {
@@ -379,9 +424,11 @@ export const POSSalesView: React.FC = () => {
         setBasket([]);
         setTenderedAmount('');
         triggerRefresh();
+        void loadData();
         focusBarcodeInput();
       }
     } catch (err: any) {
+      setRecovery(err instanceof FinancialStatusUncertainError ? err : undefined);
       showToast(err.message || 'Satış kaydedilemedi.', 'error');
     } finally {
       setIsProcessing(false);
@@ -398,9 +445,17 @@ export const POSSalesView: React.FC = () => {
 
   return (
     <div className="view-content-container" style={{ padding: '12px' }}>
-      {canAccessModule('companies') && <button className="btn btn-secondary btn-sm" style={{ marginBottom: 8 }} onClick={() => setDevicesOpen(true)}>Yazar Kasa / POS Bağlantıları</button>}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+        {canAccessModule('companies') && <button className="btn btn-secondary btn-sm" onClick={() => setDevicesOpen(true)}>Yazar Kasa / POS Bağlantıları</button>}
+        {canAccessModule('roles-permissions') && <button className="btn btn-secondary btn-sm" onClick={() => setPosAccountsOpen(true)}>POS Hesapları</button>}
+        <button className="btn btn-secondary btn-sm" onClick={() => setCalculatorOpen(true)}><Calculator size={16} /> Para Üstü Hesaplama</button>
+      </div>
+      {calculatorOpen && <ChangeCalculator total={grandTotal} close={() => setCalculatorOpen(false)} />}
+      {posAccountsOpen && <Modal isOpen title="POS Hesapları" onClose={() => setPosAccountsOpen(false)}>
+        <PosPaymentAccountsPanel canCreate onCreated={() => void loadAccounts()} />
+      </Modal>}
       {devicesOpen && <div className="modal-overlay"><div className="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="pos-devices-title" style={{ width: 'min(1150px, calc(100vw - 24px))', maxWidth: 1150, maxHeight: '90vh', overflow: 'auto' }}><div className="modal-header"><h2 id="pos-devices-title">Mağaza Cihaz Bağlantıları</h2><button type="button" onClick={() => setDevicesOpen(false)}>Kapat</button></div><div className="modal-body" style={{ padding: 20 }}><FiscalDeviceSettings /></div></div></div>}
-      <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr', gap: '14px', height: 'calc(100vh - 180px)' }}>
+      <div className="pos-sale-layout">
         
         {/* SOL BÖLÜM: BARKOD GİRİŞİ & SEPET LİSTESİ */}
         <div className="card-panel" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
@@ -475,27 +530,27 @@ export const POSSalesView: React.FC = () => {
               </div>
 
               {/* Yeni Cari Ekle Butonu */}
-              <button
+              {canOpenCustomers && <button
                 type="button"
                 className="btn btn-primary btn-sm"
                 onClick={() => setIsQuickCustomerCreateOpen(true)}
-                style={{ height: '36px', display: 'flex', alignItems: 'center', gap: '4px', color: '#fff' }}
+                style={{ height: '36px', display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--text-on-primary)' }}
                 title="Hızlı Yeni Cari Oluştur"
               >
                 <UserPlus size={14} />
                 <span>+ Yeni</span>
-              </button>
+              </button>}
             </div>
           </div>
 
           {/* Sepet Tablosu */}
-          <div style={{ flex: 1, overflowY: 'auto' }}>
-            <table className="datagrid-table" style={{ width: '100%' }}>
+          <div className="pos-basket-scroll">
+            <table className="datagrid-table pos-basket-table">
               <thead>
                 <tr>
                   <th>Ürün</th>
-                  <th style={{ textAlign: 'center', width: '120px' }}>Miktar</th>
-                  <th style={{ textAlign: 'right', width: '100px' }}>Birim Fiyat</th>
+                  <th className="pos-basket-quantity-heading">Miktar</th>
+                  <th className="pos-basket-price-heading">Birim Fiyat</th>
                   <th style={{ textAlign: 'right', width: '100px' }}>Toplam</th>
                   <th style={{ width: '40px' }}></th>
                 </tr>
@@ -511,34 +566,37 @@ export const POSSalesView: React.FC = () => {
                   </tr>
                 ) : (
                   basket.map((item, idx) => (
-                    <tr key={idx}>
+                    <tr key={`${item.productId}:${item.variantId || ''}`}>
                       <td>
                         <div style={{ fontWeight: 600 }}>{item.productName}</div>
                         <div style={{ fontSize: 'var(--fs-xs, 11px)', color: 'var(--text-muted)' }}>
                           {item.barcode ? `Barkod: ${item.barcode} | ` : ''}KDV: %{item.vatRate}
                         </div>
                       </td>
-                      <td style={{ textAlign: 'center' }}>
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', background: 'var(--bg-surface-secondary)', borderRadius: '6px', padding: '2px 4px' }}>
-                          <button
-                            className="btn btn-secondary btn-sm"
-                            style={{ padding: '2px 6px' }}
-                            onClick={() => updateItemQuantity(idx, -1)}
-                          >
+                      <td>
+                        <div className="pos-basket-quantity">
+                          {!quantitySubunit(item.unit) && <button type="button" className="btn btn-secondary btn-sm"
+                            disabled={isProcessing} aria-label={`${item.productName} miktarını azalt`}
+                            onClick={() => updateItemQuantity(idx, current => current - 1, true)}>
                             <Minus size={12} />
-                          </button>
-                          <span style={{ fontWeight: 700, minWidth: '24px' }}>{item.quantity}</span>
-                          <button
-                            className="btn btn-secondary btn-sm"
-                            style={{ padding: '2px 6px' }}
-                            onClick={() => updateItemQuantity(idx, 1)}
-                          >
+                          </button>}
+                          <QuantityInput unit={item.unit} label={`${item.productName} miktarı`} allowFractional disabled={isProcessing}
+                            value={item.quantityInput ?? item.quantity} onChange={value => updateItemQuantity(idx, () => value)} />
+                          {!quantitySubunit(item.unit) && <button type="button" className="btn btn-secondary btn-sm"
+                            disabled={isProcessing} aria-label={`${item.productName} miktarını artır`}
+                            onClick={() => updateItemQuantity(idx, current => current + 1)}>
                             <Plus size={12} />
-                          </button>
+                          </button>}
                         </div>
                       </td>
-                      <td style={{ textAlign: 'right', fontWeight: 600 }}>
-                        {item.unitPrice.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
+                      <td>
+                        <div className="pos-basket-price">
+                          <input type="text" inputMode="decimal" autoComplete="off" className="form-input" disabled={isProcessing}
+                            aria-label={`${item.productName} birim fiyatı`} aria-invalid={!validRetailUnitPrice(item.unitPrice, item.quantity)}
+                            title="KDV dahil birim fiyat" value={item.priceInput ?? displayUnitPrice.format(item.unitPrice)}
+                            onFocus={event => event.currentTarget.select()} onChange={event => updateItemPrice(idx, event.target.value)} />
+                          <small>₺ / {formatUnitLabel(item.unit)}</small>
+                        </div>
                       </td>
                       <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--primary)' }}>
                         {item.lineGrandTotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
@@ -586,8 +644,9 @@ export const POSSalesView: React.FC = () => {
             {/* 2026-10-17: Satışın stok hareketi bu depoya yazılır. Seçilmezse
                 satış tamamlanmaz (sunucu varsayılan depo SEÇMEZ). */}
             <div className="form-group" style={{ marginBottom: '12px' }}>
-              <label className="form-label required">Depo (Stok Hareketi)</label>
+              <label className="form-label required" htmlFor="pos-warehouse">Depo (Stok Hareketi)</label>
               <select
+                id="pos-warehouse"
                 className="form-select"
                 value={warehouseId}
                 onChange={e => setWarehouseId(e.target.value)}
@@ -609,7 +668,7 @@ export const POSSalesView: React.FC = () => {
             </div>
 
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px', marginBottom: '12px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(70px, 1fr))', gap: '8px', marginBottom: '12px' }}>
               <button
                 type="button"
                 className={`btn ${paymentType === 'CASH' ? 'btn-success' : 'btn-secondary'}`}
@@ -626,7 +685,16 @@ export const POSSalesView: React.FC = () => {
                 style={{ padding: '12px 6px', display: 'flex', flexDirection: 'column', gap: '4px' }}
               >
                 <CreditCard size={20} />
-                <span>Kredi Kartı</span>
+                <span>POS</span>
+              </button>
+              <button
+                type="button"
+                className={`btn ${paymentType === 'BANK_TRANSFER' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setPaymentType('BANK_TRANSFER')}
+                style={{ padding: '12px 6px', display: 'flex', flexDirection: 'column', gap: '4px' }}
+              >
+                <Building size={20} />
+                <span>EFT</span>
               </button>
               <button
                 type="button"
@@ -638,62 +706,30 @@ export const POSSalesView: React.FC = () => {
                 <span>Veresiye</span>
               </button>
             </div>
+            {accountSelection && <div style={{ marginBottom: 12 }}>
+              <label className="form-label">{accountSelection.label}
+                <select className="form-select" aria-label={accountSelection.label} value={accountSelection.value} onChange={e => accountSelection.select(e.target.value)}
+                  disabled={!accountSelection.options?.length}>
+                  <option value="">{accountSelection.options?.length ? 'Hesap seçin' : accounts ? 'Aktif hesap bulunamadı' : 'Hesaplar yükleniyor…'}</option>
+                  {accountSelection.options?.map(account => <option key={account.id} value={account.id}>{account.name}</option>)}
+                </select>
+              </label>
+              {accountsError && <p role="alert">{accountsError} <button type="button" className="btn btn-secondary btn-sm" onClick={() => void loadAccounts()}>Tekrar dene</button></p>}
+            </div>}
 
             {/* Görsel Nakit & Para Üstü Bölümü */}
             {paymentType === 'CASH' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '12px' }}>
                 {/* Görsel TL Banknot Seçim Çubuğu */}
                 <div>
-                  <div style={{ fontSize: 'var(--fs-xs, 11px)', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px', display: 'flex', justifyContent: 'space-between' }}>
-                    <span>Hızlı Banknot Seçimi:</span>
-                    <span style={{ fontSize: 'var(--fs-2xs, 10px)', color: 'var(--primary)' }}>Tıklayarak ekleyin</span>
+                  <div style={{ fontSize: 'var(--fs-xs, 11px)', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
+                    Banknot ekle
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '6px' }}>
-                    {/* 2026-09-13 (tasarım sadeleştirmesi): bu gradyanlar KORUNDU — dekoratif
-                        değil, gerçek TL banknot renklerini (mor/mavi/turuncu/yeşil/kırmızı-sarı)
-                        temsil ediyor; kupür ayrımını taşıyan işlevsel renk kodlaması. */}
-                    {[
-                      { amt: 200, bg: 'linear-gradient(135deg, #ec4899 0%, #db2777 100%)', text: '#fff', label: '200 ₺', sub: 'Mor Banknot' },
-                      { amt: 100, bg: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)', text: '#fff', label: '100 ₺', sub: 'Mavi Banknot' },
-                      { amt: 50, bg: 'linear-gradient(135deg, #ea580c 0%, #c2410c 100%)', text: '#fff', label: '50 ₺', sub: 'Turuncu Banknot' },
-                      { amt: 20, bg: 'linear-gradient(135deg, #16a34a 0%, #15803d 100%)', text: '#fff', label: '20 ₺', sub: 'Yeşil Banknot' },
-                      { amt: 10, bg: 'linear-gradient(135deg, #ca8a04 0%, #a16207 100%)', text: '#fff', label: '10 ₺', sub: 'Kırmızı/Sarı' },
-                    ].map(note => (
-                      <button
-                        key={note.amt}
-                        type="button"
-                        onClick={() => {
-                          soundFX.playBeep();
-                          setTenderedAmount(prev => {
-                            const current = typeof prev === 'number' ? prev : Number(prev) || 0;
-                            return current + note.amt;
-                          });
-                        }}
-                        style={{
-                          background: note.bg,
-                          color: note.text,
-                          border: 'none',
-                          borderRadius: '6px',
-                          padding: '6px 4px',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          cursor: 'pointer',
-                          boxShadow: 'var(--shadow-sm)',
-                          transition: 'all 0.12s ease',
-                          position: 'relative',
-                          overflow: 'hidden',
-                        }}
-                        title={`+${note.amt} ₺ Ekle`}
-                        className="banknote-btn"
-                      >
-                        <div style={{ fontSize: '8px', opacity: 0.8, letterSpacing: '0.5px' }}>Türkiye</div>
-                        <div style={{ fontSize: 'var(--fs-base, 13px)', fontWeight: 700, fontFamily: 'var(--font-mono)' }}>{note.amt} ₺</div>
-                      </button>
-                    ))}
-                  </div>
+                  <CashDenominationButtons onAdd={note => {
+                    soundFX.playBeep();
+                    setTenderedAmount(current => addCashDenomination(current, note));
+                  }} />
 
                   {/* Yardımcı Aksiyon Butonları (Tam Tutar & Temizle) */}
                   <div style={{ display: 'flex', gap: '6px', marginTop: '6px' }}>
@@ -738,6 +774,7 @@ export const POSSalesView: React.FC = () => {
                       <input
                         type="number"
                         className="form-input"
+                        aria-label="Alınan nakit (TL)"
                         placeholder="0,00"
                         value={tenderedAmount}
                         onChange={e => setTenderedAmount(e.target.value)}
@@ -766,12 +803,12 @@ export const POSSalesView: React.FC = () => {
                       <div style={{
                         width: '36px', height: '36px', borderRadius: '8px',
                         background: changeDue > 0 ? 'var(--success)' : changeDue === 0 ? 'var(--info)' : 'var(--danger)',
-                        color: '#fff',
+                        color: 'var(--text-on-primary)',
                         display: 'flex', alignItems: 'center', justifyContent: 'center',
                         fontSize: '18px',
                         boxShadow: 'var(--shadow-sm)',
                       }}>
-                        {changeDue > 0 ? '🪙' : changeDue === 0 ? '✔️' : '⚠️'}
+                        {changeDue > 0 ? <Coins size={19} /> : changeDue === 0 ? <CheckCircle size={19} /> : <AlertTriangle size={19} />}
                       </div>
                       <div>
                         <div style={{ fontSize: 'var(--fs-2xs, 10px)', fontWeight: 700, color: changeDue >= 0 ? 'var(--success-text)' : 'var(--danger-text)', letterSpacing: '0.4px' }}>
@@ -826,6 +863,16 @@ export const POSSalesView: React.FC = () => {
             )}
 
             {/* SATIŞI ONAYLA BUTONU */}
+            {recovery && <FinancialRecoveryButton pending={recovery} confirmed={row => {
+              if (!('invoiceNo' in row)) return;
+              setRecovery(undefined);
+              setBasket([]);
+              setTenderedAmount('');
+              triggerRefresh();
+              void loadData();
+              openPrintModal('THERMAL_80MM', 'POS Satış Fişi (' + row.invoiceNo + ')', row);
+              focusBarcodeInput();
+            }} />}
             <button
               className="btn btn-success btn-lg"
               style={{ width: '100%', padding: '14px', fontSize: 'var(--fs-lg, 16px)', fontWeight: 700, letterSpacing: '0.5px' }}
@@ -916,7 +963,7 @@ export const POSSalesView: React.FC = () => {
                         height: '24px',
                         borderRadius: '50%',
                         background: 'rgba(0, 0, 0, 0.55)',
-                        color: '#fff',
+                        color: 'var(--text-on-primary)',
                         border: 'none',
                         display: 'flex',
                         alignItems: 'center',
@@ -978,7 +1025,8 @@ export const POSSalesView: React.FC = () => {
         }}
         onSelect={handleSelectCustomer}
         filterType="CUSTOMER"
-        title="🛒 POS Satış — Cari Hesap Seçimi"
+        providedCustomers={canOpenCustomers ? undefined : customers}
+        title="POS Satış — Cari Hesap Seçimi"
       />
 
       {/* Hızlı Yeni Cari Ekleme Modalı */}
@@ -989,7 +1037,6 @@ export const POSSalesView: React.FC = () => {
           focusBarcodeInput();
         }}
         onCustomerCreated={handleQuickCustomerCreated}
-        defaultType="CUSTOMER"
       />
 
       {/* Ürün Görseli Ekleme & Düzenleme Modalı */}

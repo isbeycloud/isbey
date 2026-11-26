@@ -362,7 +362,7 @@ export const HizliBilisimPortalIntegrationTab: React.FC = () => {
       render: item => (
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', fontWeight: 800 }}>
-            <span style={{ color: item.credits.remaining < 50 ? '#dc2626' : 'var(--success)' }}>
+            <span style={{ color: item.credits.remaining < 50 ? 'var(--danger-text)' : 'var(--success)' }}>
               {item.credits.remaining} Kalan
             </span>
             <span style={{ color: 'var(--text-muted)' }}>/ {item.credits.total}</span>
@@ -372,7 +372,7 @@ export const HizliBilisimPortalIntegrationTab: React.FC = () => {
               style={{
                 width: `${Math.min(100, Math.round((item.credits.remaining / (item.credits.total || 1)) * 100))}%`,
                 height: '100%',
-                background: item.credits.remaining < 50 ? '#dc2626' : 'var(--success)',
+                background: item.credits.remaining < 50 ? 'var(--danger-solid)' : 'var(--success)',
                 borderRadius: '3px',
               }}
             />
@@ -440,7 +440,7 @@ export const HizliBilisimPortalIntegrationTab: React.FC = () => {
               height: '42px',
               borderRadius: '10px',
               background: 'var(--primary)',
-              color: '#fff',
+              color: 'var(--text-on-primary)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -455,7 +455,7 @@ export const HizliBilisimPortalIntegrationTab: React.FC = () => {
                 Hızlı Bilişim e-Connect Entegrasyon & Portal Eşleme Merkezi
               </h3>
               <span className="badge badge-success" style={{ fontSize: '10px', padding: '2px 8px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#22c55e', display: 'inline-block' }} />
+                <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: 'var(--success-solid)', display: 'inline-block' }} />
                 CANLI PORTAL BAĞLANTISI AKTİF
               </span>
             </div>
@@ -500,12 +500,12 @@ export const HizliBilisimPortalIntegrationTab: React.FC = () => {
           </div>
         </div>
 
-        <div className="card-panel" style={{ padding: '14px', borderLeft: '4px solid #16a34a' }}>
+        <div className="card-panel" style={{ padding: '14px', borderLeft: '4px solid var(--success-border)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)' }}>TOPLAM HAVUZ KONTÖRÜ</span>
-            <Coins size={16} color="#16a34a" />
+            <Coins size={16} color="var(--success-text)" />
           </div>
-          <div style={{ fontSize: '20px', fontWeight: 900, color: '#16a34a', fontFamily: 'var(--font-mono)', marginTop: '4px' }}>
+          <div style={{ fontSize: '20px', fontWeight: 900, color: 'var(--success-text)', fontFamily: 'var(--font-mono)', marginTop: '4px' }}>
             {summary?.totalRemainingCredits?.toLocaleString('tr-TR') || 0} <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Kontör</span>
           </div>
           <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>
@@ -513,12 +513,12 @@ export const HizliBilisimPortalIntegrationTab: React.FC = () => {
           </div>
         </div>
 
-        <div className="card-panel" style={{ padding: '14px', borderLeft: '4px solid #7c3aed' }}>
+        <div className="card-panel" style={{ padding: '14px', borderLeft: '4px solid var(--info-border)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)' }}>SENKRONİZE E-BELGELER</span>
-            <FileText size={16} color="#7c3aed" />
+            <FileText size={16} color="var(--info-text)" />
           </div>
-          <div style={{ fontSize: '20px', fontWeight: 900, color: '#7c3aed', marginTop: '4px' }}>
+          <div style={{ fontSize: '20px', fontWeight: 900, color: 'var(--info-text)', marginTop: '4px' }}>
             {summary?.totalSyncedDocs || 0} <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Adet Belge</span>
           </div>
           <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>
@@ -526,10 +526,10 @@ export const HizliBilisimPortalIntegrationTab: React.FC = () => {
           </div>
         </div>
 
-        <div className="card-panel" style={{ padding: '14px', borderLeft: '4px solid #d97706' }}>
+        <div className="card-panel" style={{ padding: '14px', borderLeft: '4px solid var(--warning-border)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)' }}>PORTAL ÇALIŞMA MODU</span>
-            <Server size={16} color="#d97706" />
+            <Server size={16} color="var(--warning-text)" />
           </div>
           <div style={{ fontSize: '17px', fontWeight: 800, color: 'var(--text-main)', marginTop: '4px' }}>
             {summary?.isTestMode ? 'TEST / ENTEGRASYON' : 'CANLI / PRODUCTION'}

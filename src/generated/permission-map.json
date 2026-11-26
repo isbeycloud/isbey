@@ -1,12 +1,12 @@
 {
   "$schema": "isbey-permission-map/v1",
-  "generatedAt": "2026-09-28T17:48:44.457Z",
+  "generatedAt": "2026-11-16T11:57:34.426Z",
   "source": "server/security (FAZ 25.2-B registry — TEK KAYNAK)",
   "generator": "server/scripts/generatePermissionMap.mjs",
   "counts": {
     "permissions": 50,
     "catalogEntries": 39,
-    "roles": 5
+    "roles": 6
   },
   "reserved": [
     "accounting.view",
@@ -557,6 +557,13 @@
       "cash.view",
       "cash.create",
       "expenses.create"
+    ],
+    "warehouse_operator": [
+      "products.view",
+      "products.create",
+      "products.update",
+      "warehouses.view",
+      "warehouses.update"
     ],
     "viewer": [
       "customers.view",

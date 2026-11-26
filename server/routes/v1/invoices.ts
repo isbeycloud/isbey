@@ -4,6 +4,7 @@ import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../.
 import { DocumentConversionService } from '../../services/documentConversionService';
 import { resolveInvoiceRecipient } from '../../services/invoiceRecipientService';
 import { isOwnedBy } from '../../security/tenantOwnership';
+import { invoicePreferencesRouter } from './invoicePreferences';
 import {
   parseDateRange,
   normalizeTaxNumber,
@@ -12,9 +13,12 @@ import {
   attachCounterpartyTaxNumber,
 } from '../../utils/documentQuery';
 
+const sortTurkish = new Intl.Collator('tr').compare;
+
 export const v1InvoicesRouter = Router();
 
 v1InvoicesRouter.use(requireAuth, resolveTenant);
+v1InvoicesRouter.use('/preferences', invoicePreferencesRouter);
 
 // Only an unsent draft's recipient address can be changed through this endpoint.
 v1InvoicesRouter.patch('/:id/recipient-address', requirePermission(PERMISSIONS.INVOICES_UPDATE), async (req: Request, res: Response) => {
@@ -142,8 +146,8 @@ v1InvoicesRouter.get('/', requirePermission(PERMISSIONS.INVOICES_VIEW), (req: Re
       return order === 'desc' ? valB - valA : valA - valB;
     }
     return order === 'desc'
-      ? String(valB).localeCompare(String(valA), 'tr')
-      : String(valA).localeCompare(String(valB), 'tr');
+      ? sortTurkish(String(valB), String(valA))
+      : sortTurkish(String(valA), String(valB));
   });
 
   const total = list.length;
@@ -194,6 +198,7 @@ v1InvoicesRouter.post('/', requirePermission(PERMISSIONS.INVOICES_CREATE), async
     // sahiplik kanıtı sayılmaz.
     const invoice = await DocumentConversionService.createInvoice({
       ...req.body,
+      applyUserInvoicePreferences: true,
       // 2026-10-20: Sıfır tutarlı satışta zorunlu gerekçe. Gövdeden gelir ama
       // kapı SUNUCUDA (`services/zeroPriceGate.ts`) — istemciye güvenilmez.
       zeroTotalReason: typeof req.body?.zeroTotalReason === 'string' ? req.body.zeroTotalReason : undefined,

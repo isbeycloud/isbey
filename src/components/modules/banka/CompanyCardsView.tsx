@@ -30,18 +30,18 @@ function CardDialog({ title, busy, onClose, children }: { title: string; busy: b
   </div>;
 }
 
-export const CompanyCardsView: React.FC = () => {
-  const { activeTenant } = useApp();
+export const CompanyCardsView: React.FC<{ initialCardId?: string; startCreate?: boolean }> = ({ initialCardId, startCreate }) => {
+  const { activeTenant, triggerRefresh } = useApp();
   const { user } = useAuth();
   const codes = user?.permissionCodes || [];
   const writable = codes.includes('*') || codes.includes('bank.*') || codes.includes('bank.create') || user?.role === 'SUPER_ADMIN';
   const [data, setData] = useState<{ cards: CompanyCard[]; entries: CompanyCardEntry[] }>({ cards: [], entries: [] });
-  const [selected, setSelected] = useState('');
+  const [selected, setSelected] = useState(initialCardId || '');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState('');
-  const [cardForm, setCardForm] = useState<CompanyCardInput | null>(null);
+  const [cardForm, setCardForm] = useState<CompanyCardInput | null>(() => startCreate && writable ? { ...emptyCard } : null);
   const [editing, setEditing] = useState<CompanyCard | null>(null);
   const [entryForm, setEntryForm] = useState<CompanyCardEntryInput | null>(null);
   const [voiding, setVoiding] = useState<CompanyCardEntry | null>(null);
@@ -73,7 +73,7 @@ export const CompanyCardsView: React.FC = () => {
       if (entryForm && card) { const result = await api.createCompanyCardEntry(card.id, entryForm); if (!result.success) throw Error('Hareket kaydedilemedi.'); }
       if (voiding && card) { const result = await api.voidCompanyCardEntry(card.id, voiding.id, voiding.revision, reason); if (!result.success) throw Error('İptal kaydedilemedi.'); }
       if (!mounted.current) return;
-      setCardForm(null); setEntryForm(null); setVoiding(null); setNotice('Kayıt kaydedildi.'); await load();
+      setCardForm(null); setEntryForm(null); setVoiding(null); setNotice('Kayıt kaydedildi.'); triggerRefresh(); await load();
     } catch (e) { if (mounted.current) setFormError(e instanceof Error ? e.message : 'Kayıt tamamlanamadı. Listeyi kontrol edip tekrar deneyin.'); }
     finally { saving.current = false; if (mounted.current) setBusy(false); }
   };

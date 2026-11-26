@@ -5,6 +5,7 @@ import type { Quote, Order, Warehouse } from '../../../types';
 import { api } from '../../../services/api';
 import { useApp } from '../../../context/AppContext';
 import { useToast } from '../../../context/ToastContext';
+import { useAuth } from '../../../context/AuthContext';
 import { QuoteModal } from './QuoteModal';
 import { Plus, FileText, ArrowRight, Printer, CheckCircle2, ShoppingCart, Truck } from 'lucide-react';
 
@@ -32,6 +33,9 @@ const ORDER_STATUS_LABELS: Record<string, { label: string; badge: string }> = {
 export const QuotesOrdersView: React.FC = () => {
   const { isNewQuoteModalOpen, setIsNewQuoteModalOpen, refreshKey, triggerRefresh, openPrintModal } = useApp();
   const { showToast } = useToast();
+  const { user, canAccessModule } = useAuth();
+  const canApprove = user?.role === 'SUPER_ADMIN' || user?.permissionCodes?.some(code => ['*', 'quotes.*', 'quotes.update'].includes(code));
+  const canShip = canAccessModule('irsaliye') && (user?.role === 'SUPER_ADMIN' || user?.permissionCodes?.some(code => ['*', 'waybills.*', 'waybills.create'].includes(code)));
 
   const [activeSubTab, setActiveSubTab] = useState<'QUOTES' | 'ORDERS'>('QUOTES');
   const [quotes, setQuotes] = useState<Quote[]>([]);
@@ -147,6 +151,27 @@ export const QuotesOrdersView: React.FC = () => {
     }
   };
 
+  const approveOrShip = async (quote: Quote, ship: boolean) => {
+    if (converting) return;
+    const warehouse = ship ? requireWarehouse() : null;
+    if (ship && !warehouse) return;
+    setConverting(quote.id);
+    try {
+      if (warehouse) {
+        const result = await api.shipQuote(quote.id, warehouse);
+        showToast(`${result.waybill.waybillNo} numaralı irsaliye oluşturuldu.`, 'success');
+      } else {
+        await api.updateQuoteStatus(quote.id, 'ACCEPTED');
+        showToast('Teklif onaylandı.', 'success');
+      }
+      triggerRefresh();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Teklif işlemi tamamlanamadı.', 'error');
+    } finally {
+      setConverting(null);
+    }
+  };
+
   const quoteColumns: Column<Quote>[] = [
     {
       key: 'quoteNo',
@@ -161,7 +186,7 @@ export const QuotesOrdersView: React.FC = () => {
       width: '100px',
       render: q => {
         const expired = new Date(q.validUntil) < new Date();
-        return <span style={{ color: expired ? '#ef4444' : 'var(--text-muted)' }}>{q.validUntil}</span>;
+        return <span style={{ color: expired ? 'var(--danger-text)' : 'var(--text-muted)' }}>{q.validUntil}</span>;
       },
     },
     {
@@ -204,6 +229,10 @@ export const QuotesOrdersView: React.FC = () => {
           <button className="btn btn-secondary btn-sm" title="Yazdır / PDF" onClick={() => openPrintModal('QUOTE', `Teklif - ${q.quoteNo}`, q)}>
             <Printer size={13} />
           </button>
+          {canApprove && ['DRAFT', 'SENT', 'WAITING_APPROVAL'].includes(q.status) && <button type="button" className="btn btn-secondary btn-sm"
+            disabled={!!converting} onClick={() => void approveOrShip(q, false)}>Onayla</button>}
+          {canShip && q.status === 'ACCEPTED' && <button type="button" className="btn btn-primary btn-sm"
+            disabled={!!converting} onClick={() => void approveOrShip(q, true)}><Truck size={13} /> Sevk Et</button>}
           {q.status !== 'CONVERTED' && q.status !== 'CANCELLED' && q.status !== 'REJECTED' && (
             <>
               <button
@@ -212,7 +241,7 @@ export const QuotesOrdersView: React.FC = () => {
                 disabled={converting === q.id}
                 onClick={() => handleConvertToOrder(q)}
                 // 2026-09-13 (tasarım sadeleştirmesi): dekoratif gradyan yerine düz uyarı token'ı.
-                style={{ background: 'var(--warning)', color: '#fff', border: 'none' }}
+                style={{ background: 'var(--warning)', color: 'var(--text-on-primary)', border: 'none' }}
               >
                 <ShoppingCart size={13} />
                 <span>Siparişe</span>
@@ -230,7 +259,7 @@ export const QuotesOrdersView: React.FC = () => {
           )}
           {q.status === 'CONVERTED' && (
             <span style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '2px' }}>
-              <CheckCircle2 size={12} color="#10b981" /> Dönüştürüldü
+              <CheckCircle2 size={12} color="#10b981" /> {q.convertedWaybillNo || 'Dönüştürüldü'}
             </span>
           )}
         </div>
@@ -252,7 +281,7 @@ export const QuotesOrdersView: React.FC = () => {
       width: '110px',
       render: o => {
         const overdue = new Date(o.deliveryDate) < new Date() && o.status !== 'COMPLETED';
-        return <span style={{ color: overdue ? '#ef4444' : 'inherit' }}>{o.deliveryDate}</span>;
+        return <span style={{ color: overdue ? 'var(--danger-text)' : 'inherit' }}>{o.deliveryDate}</span>;
       },
     },
     {
@@ -290,7 +319,7 @@ export const QuotesOrdersView: React.FC = () => {
                   {shippedQty}/{totalQty} sevk edildi
                 </div>
                 <div style={{ height: '4px', background: 'var(--border)', borderRadius: '2px', overflow: 'hidden' }}>
-                  <div style={{ width: `${progress}%`, height: '100%', background: '#10b981', borderRadius: '2px', transition: 'width 0.3s' }} />
+                  <div style={{ width: `${progress}%`, height: '100%', background: 'var(--success-solid)', borderRadius: '2px', transition: 'width 0.3s' }} />
                 </div>
               </div>
             )}
@@ -317,7 +346,7 @@ export const QuotesOrdersView: React.FC = () => {
             </button>
           )}
           {(o.status === 'SHIPPED' || o.status === 'COMPLETED') && (
-            <span style={{ fontSize: '11px', color: '#10b981', display: 'flex', alignItems: 'center', gap: '2px' }}>
+            <span style={{ fontSize: '11px', color: 'var(--success-text)', display: 'flex', alignItems: 'center', gap: '2px' }}>
               <CheckCircle2 size={12} /> Sevk Tamam
             </span>
           )}

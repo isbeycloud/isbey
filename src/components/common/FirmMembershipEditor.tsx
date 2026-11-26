@@ -4,7 +4,7 @@ import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
 import { ERP_MENUS } from '../../data/erpMenus';
 
-interface Membership { tenantId: string; roleIds: string[]; status: string; isOwner?: boolean; allowedMenuIds?: string[] | null }
+interface Membership { tenantId: string; roleIds: string[]; status: string; isOwner?: boolean; allowedMenuIds?: string[] | null; allowedWarehouseIds?: string[] | null }
 interface Role { id: string; name: string; tenantId?: string; isSystem: boolean }
 export function FirmMembershipEditor({ userId, initialTenantId }: { userId: string; initialTenantId?: string }) {
   const { showToast } = useToast();
@@ -12,6 +12,9 @@ export function FirmMembershipEditor({ userId, initialTenantId }: { userId: stri
   const platform = ['SUPER_ADMIN', 'ADMIN'].includes(user?.role || '');
   const [isOwner, setIsOwner] = useState(false);
   const [allowedMenuIds, setAllowedMenuIds] = useState<string[] | null>(null);
+  const [warehouses, setWarehouses] = useState<{ id: string; tenantId: string; name: string; code: string }[]>([]);
+  const [allowedWarehouseIds, setAllowedWarehouseIds] = useState<string[] | null>(null);
+  const [warehouseChanged, setWarehouseChanged] = useState(false);
   const [companies, setCompanies] = useState<{ id: string; name: string }[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
   const [memberships, setMemberships] = useState<Membership[]>([]);
@@ -22,13 +25,15 @@ export function FirmMembershipEditor({ userId, initialTenantId }: { userId: stri
   const [error, setError] = useState('');
   const load = async () => {
     const result = await api.getUserMemberships(userId);
-    setCompanies(result.companies); setRoles(result.roles); setMemberships(result.memberships);
+    setCompanies(result.companies); setRoles(result.roles); setMemberships(result.memberships); setWarehouses(result.warehouses || []);
     return result;
   };
   const select = (id: string, list = memberships) => {
     const membership = list.find(m => m.tenantId === id);
     setIsOwner(!!membership?.isOwner);
     setAllowedMenuIds(membership?.allowedMenuIds ?? null);
+    setAllowedWarehouseIds(membership?.allowedWarehouseIds ?? null);
+    setWarehouseChanged(false);
     setTenantId(id); setRoleIds(membership?.roleIds || []); setStatus(membership?.status || 'active');
   };
   useEffect(() => {
@@ -36,7 +41,7 @@ export function FirmMembershipEditor({ userId, initialTenantId }: { userId: stri
     setBusy(true); setError('');
     api.getUserMemberships(userId).then(result => {
       if (!current) return;
-      setCompanies(result.companies); setRoles(result.roles); setMemberships(result.memberships);
+      setCompanies(result.companies); setRoles(result.roles); setMemberships(result.memberships); setWarehouses(result.warehouses || []);
       const preferred = initialTenantId || activeTenant?.id;
       select(result.companies.some(c => c.id === preferred) ? preferred! : result.memberships[0]?.tenantId || result.companies[0]?.id || '', result.memberships);
     }).catch(err => { if (current) setError(err.message); }).finally(() => { if (current) setBusy(false); });
@@ -47,7 +52,8 @@ export function FirmMembershipEditor({ userId, initialTenantId }: { userId: stri
     setBusy(true); setError('');
     try {
       const result = remove ? await api.deleteUserMembership(userId, tenantId)
-        : await api.saveUserMembership(userId, tenantId, { roleIds, status, allowedMenuIds, ...(platform ? { isOwner } : {}) });
+        : await api.saveUserMembership(userId, tenantId, { roleIds, status, allowedMenuIds,
+          ...(warehouseChanged ? { allowedWarehouseIds } : {}), ...(platform ? { isOwner } : {}) });
       const refreshed = await load(); select(tenantId, refreshed.memberships);
       showToast(result.message, 'success');
     } catch (err) { setError((err as Error).message); }
@@ -76,6 +82,26 @@ export function FirmMembershipEditor({ userId, initialTenantId }: { userId: stri
       <label><input type="checkbox" checked={allowedMenuIds === null} onChange={e => setAllowedMenuIds(e.target.checked ? null : ERP_MENUS.map(m => m.id))} /> Rolün izin verdiği tüm menüler</label>
       {allowedMenuIds !== null && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10, marginTop: 12 }}>{ERP_MENUS.map(m => <label key={m.id}><input type="checkbox" checked={allowedMenuIds.includes(m.id)} onChange={e => setAllowedMenuIds(e.target.checked ? [...allowedMenuIds, m.id] : allowedMenuIds.filter(id => id !== m.id))} /> {m.label}</label>)}</div>}
       <p>Ana sayfa, yardım ve hizmet kataloğu açık kalır. Kapalı menülerin API istekleri de engellenir.</p>
+    </fieldset>
+    <fieldset disabled={busy || !tenantId} style={{ padding: 16, border: '1px solid var(--border-color)', borderRadius: 8, margin: '16px 0' }}>
+      <legend>Depo erişimi</legend>
+      <div style={{ display: 'grid', gap: 8 }}>
+        <label><input type="radio" name={`warehouse-access-${userId}`} checked={allowedWarehouseIds === null}
+          disabled={!platform && user?.allowedWarehouseIds != null}
+          onChange={() => { setAllowedWarehouseIds(null); setWarehouseChanged(true); }} /> Tüm depolar</label>
+        <label><input type="radio" name={`warehouse-access-${userId}`} checked={allowedWarehouseIds !== null}
+          onChange={() => { setAllowedWarehouseIds([]); setWarehouseChanged(true); }} /> Yalnızca seçili depolar</label>
+        {allowedWarehouseIds !== null && <>
+          {warehouses.filter(w => w.tenantId === tenantId).map(w => <label key={w.id}>
+            <input type="checkbox" checked={allowedWarehouseIds.includes(w.id)} onChange={e => {
+              setAllowedWarehouseIds(e.target.checked ? [...allowedWarehouseIds, w.id] : allowedWarehouseIds.filter(id => id !== w.id));
+              setWarehouseChanged(true);
+            }} /> {w.code} · {w.name}
+          </label>)}
+          {!allowedWarehouseIds.length && <small>Kullanıcının depo erişimi kapalı.</small>}
+        </>}
+        <small>Stok işlemleri için kullanıcının rolünde de ilgili işlem yetkisi bulunmalıdır.</small>
+      </div>
     </fieldset>
     <label className="form-label" htmlFor="membership-status">Üyelik durumu</label>
     <select id="membership-status" className="form-select" value={status} disabled={busy} onChange={e => setStatus(e.target.value)}>

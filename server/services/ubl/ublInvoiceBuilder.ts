@@ -1,4 +1,7 @@
 import { Invoice, Tenant, Customer } from '../../db/schema';
+import { taxTotalsXml } from './invoiceTaxXml';
+import { resolveHizliUnitCode } from '../../../src/utils/unitDisplay';
+import { randomUUID } from 'node:crypto';
 
 export interface UblInvoiceBuildParams {
   invoice: Invoice;
@@ -7,6 +10,7 @@ export interface UblInvoiceBuildParams {
   uuid: string;
   profile?: 'TEMELFATURA' | 'TICARIFATURA' | 'EARSIVFATURA' | 'IHRACAT' | 'KAMU' | string;
   xsltIdentifier?: string;
+  xsltContent?: string;
 }
 
 export class UblInvoiceBuilder {
@@ -14,7 +18,7 @@ export class UblInvoiceBuilder {
    * GİB Standart UBL-TR 2.1 e-Fatura / e-Arşiv XML Oluşturucu
    */
   public static buildXml(params: UblInvoiceBuildParams): string {
-    const { invoice, tenant, customer, uuid, profile = 'TEMELFATURA', xsltIdentifier } = params;
+    const { invoice, tenant, customer, uuid, profile = 'TEMELFATURA', xsltIdentifier, xsltContent } = params;
 
     const issueDate = invoice.date || new Date().toISOString().slice(0, 10);
     const issueTime = new Date().toTimeString().slice(0, 8);
@@ -39,34 +43,23 @@ export class UblInvoiceBuilder {
 
     // Satır XML'leri
     let linesXml = '';
-    (invoice.items || []).forEach((item, index) => {
+    const items = (invoice.items || []).map(item => {
+      const lineTotal = item.lineTotal ?? (item.quantity || 1) * (item.unitPrice || 0);
+      const vatRate = item.vatRate ?? 20;
+      return { ...item, lineTotal, vatRate, vatAmount: item.vatAmount ?? lineTotal * vatRate / 100 };
+    });
+    items.forEach((item, index) => {
       const lineId = index + 1;
       const unitCode = this.mapUnitToUbl(item.unit);
       const qty = item.quantity || 1;
       const unitPrice = item.unitPrice || 0;
-      const vatRate = item.vatRate !== undefined ? item.vatRate : 20;
-      const vatAmount = item.vatAmount || (item.lineTotal * (vatRate / 100));
-      const lineTotal = item.lineTotal || (qty * unitPrice);
 
       linesXml += `
   <cac:InvoiceLine>
     <cbc:ID>${lineId}</cbc:ID>
     <cbc:InvoicedQuantity unitCode="${unitCode}">${qty}</cbc:InvoicedQuantity>
-    <cbc:LineExtensionAmount currencyID="${currency}">${lineTotal.toFixed(2)}</cbc:LineExtensionAmount>
-    <cac:TaxTotal>
-      <cbc:TaxAmount currencyID="${currency}">${vatAmount.toFixed(2)}</cbc:TaxAmount>
-      <cac:TaxSubtotal>
-        <cbc:TaxableAmount currencyID="${currency}">${lineTotal.toFixed(2)}</cbc:TaxableAmount>
-        <cbc:TaxAmount currencyID="${currency}">${vatAmount.toFixed(2)}</cbc:TaxAmount>
-        <cbc:Percent>${vatRate}</cbc:Percent>
-        <cac:TaxCategory>
-          <cac:TaxScheme>
-            <cbc:Name>KDV</cbc:Name>
-            <cbc:TaxTypeCode>0015</cbc:TaxTypeCode>
-          </cac:TaxScheme>
-        </cac:TaxCategory>
-      </cac:TaxSubtotal>
-    </cac:TaxTotal>
+    <cbc:LineExtensionAmount currencyID="${currency}">${item.lineTotal.toFixed(2)}</cbc:LineExtensionAmount>
+    ${taxTotalsXml([item], currency)}
     <cac:Item>
       <cbc:Name><![CDATA[${item.productName || 'Ürün'}]]></cbc:Name>
       <cac:SellersItemIdentification>
@@ -81,12 +74,22 @@ export class UblInvoiceBuilder {
 
     const subTotal = invoice.subTotal || 0;
     const totalVat = invoice.totalVat || 0;
-    const grandTotal = invoice.grandTotal || (subTotal + totalVat);
-    const payableAmount = invoice.payableVat !== undefined ? (subTotal + invoice.payableVat) : grandTotal;
+    const payableAmount = invoice.grandTotal ?? subTotal + totalVat - (invoice.totalWithholding ?? 0);
+    const taxInclusiveAmount = payableAmount + (invoice.totalWithholding ?? invoice.withholdingAmount ?? 0);
 
-    const xsltPi = xsltIdentifier
-      ? `<?xml-stylesheet type="text/xsl" href="${xsltIdentifier}"?>\n`
+    const xsltFilename = xsltContent ? 'fatura.xslt' : xsltIdentifier;
+    const xsltPi = xsltFilename && /^[a-z0-9_.-]+$/i.test(xsltFilename)
+      ? `<?xml-stylesheet type="text/xsl" href="${xsltFilename}"?>\n`
       : '';
+    const xsltAttachment = xsltContent ? `
+  <cac:AdditionalDocumentReference>
+    <cbc:ID>${randomUUID()}</cbc:ID>
+    <cbc:IssueDate>${issueDate}</cbc:IssueDate>
+    <cbc:DocumentType>Xslt</cbc:DocumentType>
+    <cac:Attachment>
+      <cbc:EmbeddedDocumentBinaryObject mimeCode="application/xml" encodingCode="Base64" characterSetCode="UTF-8" filename="fatura.xslt">${Buffer.from(xsltContent, 'utf8').toString('base64')}</cbc:EmbeddedDocumentBinaryObject>
+    </cac:Attachment>
+  </cac:AdditionalDocumentReference>` : '';
 
     return `<?xml version="1.0" encoding="UTF-8"?>
 ${xsltPi}<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
@@ -104,7 +107,7 @@ ${xsltPi}<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
   <cbc:IssueTime>${issueTime}</cbc:IssueTime>
   <cbc:InvoiceTypeCode>${invoiceType}</cbc:InvoiceTypeCode>
   <cbc:DocumentCurrencyCode>${currency}</cbc:DocumentCurrencyCode>
-  <cbc:LineCountNumeric>${(invoice.items || []).length}</cbc:LineCountNumeric>
+  <cbc:LineCountNumeric>${(invoice.items || []).length}</cbc:LineCountNumeric>${xsltAttachment}
   
   <!-- Gönderici (Satıcı) Bilgileri -->
   <cac:AccountingSupplierParty>
@@ -155,25 +158,13 @@ ${xsltPi}<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
   </cac:AccountingCustomerParty>
 
   <!-- Vergi Özeti -->
-  <cac:TaxTotal>
-    <cbc:TaxAmount currencyID="${currency}">${totalVat.toFixed(2)}</cbc:TaxAmount>
-    <cac:TaxSubtotal>
-      <cbc:TaxableAmount currencyID="${currency}">${subTotal.toFixed(2)}</cbc:TaxableAmount>
-      <cbc:TaxAmount currencyID="${currency}">${totalVat.toFixed(2)}</cbc:TaxAmount>
-      <cac:TaxCategory>
-        <cac:TaxScheme>
-          <cbc:Name>KDV</cbc:Name>
-          <cbc:TaxTypeCode>0015</cbc:TaxTypeCode>
-        </cac:TaxScheme>
-      </cac:TaxCategory>
-    </cac:TaxSubtotal>
-  </cac:TaxTotal>
+  ${taxTotalsXml(items, currency, totalVat)}
 
   <!-- Parasal Toplamlar -->
   <cac:LegalMonetaryTotal>
     <cbc:LineExtensionAmount currencyID="${currency}">${subTotal.toFixed(2)}</cbc:LineExtensionAmount>
     <cbc:TaxExclusiveAmount currencyID="${currency}">${subTotal.toFixed(2)}</cbc:TaxExclusiveAmount>
-    <cbc:TaxInclusiveAmount currencyID="${currency}">${grandTotal.toFixed(2)}</cbc:TaxInclusiveAmount>
+    <cbc:TaxInclusiveAmount currencyID="${currency}">${taxInclusiveAmount.toFixed(2)}</cbc:TaxInclusiveAmount>
     <cbc:PayableAmount currencyID="${currency}">${payableAmount.toFixed(2)}</cbc:PayableAmount>
   </cac:LegalMonetaryTotal>
 
@@ -187,6 +178,8 @@ ${xsltPi}<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
    */
   public static mapUnitToUbl(unitName?: string): string {
     if (!unitName) return 'C62'; // Adet
+    const measured = resolveHizliUnitCode(unitName);
+    if (measured && ['KGM', 'GRM', 'MTR', 'CMT'].includes(measured)) return measured;
     const u = unitName.toLowerCase().trim();
     if (u.includes('adet') || u.includes('tane') || u.includes('piece')) return 'C62';
     if (u.includes('kg') || u.includes('kilo')) return 'KGM';

@@ -12,3 +12,90 @@
  .workspace-header-tools>div>div{position:fixed!important;top:56px!important;right:12px!important;max-width:calc(100vw - 24px)!important;max-height:calc(100dvh - 120px);overflow:auto}
 }
 @media(max-width:360px){.workspace-header-company-name{max-width:48px!important}.workspace-header-quick>button>svg:last-child{display:none}.workspace-header-titles>div:first-child{display:none!important}}
+
+.workspace-header-quick{position:relative;margin-right:14px}
+.workspace-quick-trigger{display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:8px 14px;border:0;border-radius:var(--radius-sm,6px);background:var(--primary);color:#fff;font-size:var(--fs-sm,12px);font-weight:600;cursor:pointer;white-space:nowrap}
+.workspace-quick-trigger:hover{background:var(--primary-hover,#b81423)}
+.workspace-quick-trigger[aria-expanded=true]>svg:last-child{transform:rotate(180deg)}
+.workspace-quick-panel{position:absolute;top:calc(100% + 8px);right:0;z-index:100;display:grid;gap:2px;width:300px;padding:6px;border:1px solid var(--border-color);border-radius:10px;background:var(--bg-surface);box-shadow:var(--shadow-lg)}
+.workspace-quick-panel>button{display:flex;align-items:center;gap:10px;min-height:44px;padding:7px 9px;border:0;border-radius:6px;background:transparent;color:var(--text-main);text-align:left;cursor:pointer}
+.workspace-quick-panel>button:hover{background:var(--bg-surface-hover)}
+.workspace-quick-panel>button:focus-visible,.workspace-quick-trigger:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.workspace-quick-panel>button>svg{color:var(--primary);flex-shrink:0}
+.workspace-quick-panel>button>span{display:grid;gap:2px;flex:1;min-width:0}
+.workspace-quick-panel strong{font-size:13px;font-weight:600}
+.workspace-quick-panel small,.workspace-quick-panel kbd{font-size:11px;color:var(--text-muted)}
+
+.workspace-notifications { position: relative; }
+.workspace-notification-trigger {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-main);
+  cursor: pointer;
+}
+.workspace-notification-trigger:hover,
+.workspace-notification-trigger[aria-expanded="true"] { background: var(--bg-surface-hover); }
+.workspace-notification-count {
+  position: absolute;
+  inset-block-start: 1px;
+  inset-inline-end: 0;
+  display: grid;
+  place-items: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 3px;
+  border: 1px solid var(--bg-surface);
+  border-radius: var(--radius-full);
+  background: var(--primary);
+  color: var(--text-on-primary);
+  font-size: var(--fs-2xs, 10px);
+  font-weight: 700;
+}
+.workspace-notification-panel {
+  position: absolute;
+  z-index: 1100;
+  inset-block-start: calc(100% + 8px);
+  inset-inline-end: 0;
+  width: min(360px, calc(100vw - 24px));
+  max-height: min(460px, 70dvh);
+  overflow: auto;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--text-main);
+  box-shadow: var(--shadow-lg);
+}
+.workspace-notification-head {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-color);
+}
+.workspace-notification-section,
+.workspace-system-notice { padding: 10px 14px; border-bottom: 1px solid var(--border-color); }
+.workspace-notification-section p { margin: 4px 0 8px; color: var(--text-muted); font-size: 12px; }
+.workspace-notification-status { margin: 0; padding: 10px 14px; color: var(--text-muted); font-size: 12px; }
+.workspace-notification-status[role="alert"] { color: var(--danger-text); background: var(--danger-bg); }
+.workspace-system-notice { display: flex; align-items: flex-start; gap: 8px; }
+.workspace-system-notice svg { flex: none; color: var(--info-text); }
+.workspace-system-notice[data-severity="SUCCESS"] svg { color: var(--success-text); }
+.workspace-system-notice[data-severity="WARNING"] svg { color: var(--warning-text); }
+.workspace-system-notice[data-severity="ERROR"] svg { color: var(--danger-text); }
+.workspace-system-notice small { display: block; color: var(--text-muted); overflow-wrap: anywhere; }
+@media (max-width: 768px) {
+  .workspace-notification-panel { position: fixed; inset-block-start: 56px; inset-inline-end: 12px; }
+}

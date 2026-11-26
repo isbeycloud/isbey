@@ -1,7 +1,11 @@
 import { Router } from 'express';
 import { storage } from '../db/storage';
 import { Customer } from '../db/schema';
+import { customerCommunicationRouter } from './customerCommunication';
 import { requireAuth, resolveTenant, requirePermission, PERMISSIONS } from '../middleware/authGuards';
+import { rateLimit } from '../middleware/productionSecurity';
+import { findCustomerInGibRegistries, GibUserListError } from '../services/gibUserList';
+import { DEFAULT_CUSTOMER_CITY, DEFAULT_CUSTOMER_TYPE, validateCustomerTaxId } from '../../src/utils/customerRegistration';
 
 export const customersRouter = Router();
 
@@ -13,6 +17,31 @@ customersRouter.use((req, res, next) => {
 });
 
 // List all customers (Tenant Isolated)
+customersRouter.use('/:customerId/communication', customerCommunicationRouter);
+
+customersRouter.post('/tax-id-lookup', requirePermission(PERMISSIONS.CUSTOMERS_CREATE, PERMISSIONS.CUSTOMERS_UPDATE), rateLimit({
+  name: 'customer-tax-id-lookup',
+  windowMs: 60_000,
+  max: 60,
+  identifier: req => `${req.tenantId}:${req.user!.id}`,
+}), async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const taxId = validateCustomerTaxId(req.body?.taxNumber);
+  if (taxId.error || !taxId.value) {
+    return res.status(400).json({ success: false, message: taxId.error || 'VKN veya TCKN giriniz.' });
+  }
+
+  try {
+    const result = await findCustomerInGibRegistries(taxId.value);
+    return res.json({ success: true, ...result });
+  } catch (error) {
+    if (error instanceof GibUserListError) {
+      return res.status(error.status).json({ success: false, message: error.message });
+    }
+    throw error;
+  }
+});
+
 customersRouter.get('/', requirePermission(PERMISSIONS.CUSTOMERS_VIEW), (req, res) => {
   const { type, search } = req.query;
   const db = storage.getState();
@@ -93,6 +122,11 @@ customersRouter.post('/', requirePermission(PERMISSIONS.CUSTOMERS_CREATE), async
     return res.status(400).json({ success: false, message: 'Ünvan ve Telefon alanları zorunludur.' });
   }
 
+  const taxId = validateCustomerTaxId(taxNumber);
+  if (taxId.error) {
+    return res.status(400).json({ success: false, message: taxId.error });
+  }
+
   try {
     const newCustomer = await storage.runTransaction(draft => {
       const nextNum = draft.customers.length + 1;
@@ -104,15 +138,15 @@ customersRouter.post('/', requirePermission(PERMISSIONS.CUSTOMERS_CREATE), async
         code,
         title,
         contactName: contactName || '',
-        taxNumber: taxNumber || '',
+        taxNumber: taxId.value,
         taxOffice: taxOffice || '',
         phone,
         email: email || '',
         address: address || '',
-        city: city || 'İstanbul',
+        city: city || DEFAULT_CUSTOMER_CITY,
         district: district || '',
         iban: iban || '',
-        type: type || 'CUSTOMER',
+        type: type || DEFAULT_CUSTOMER_TYPE,
         // 2026-10-12: Carinin satış fiyat listesi. Boş/verilmemişse belge satırı
         // ürünün taban `salePrice`'ına düşer (mevcut davranış korunur).
         priceListId: priceListId || undefined,
@@ -132,8 +166,8 @@ customersRouter.post('/', requirePermission(PERMISSIONS.CUSTOMERS_CREATE), async
     });
 
     storage.addAuditLog({
-      userId: 'admin',
-      username: 'admin',
+      userId: req.user?.id || 'system',
+      username: req.user?.username || 'system',
       action: 'CREATE',
       module: 'CUSTOMER',
       documentNo: newCustomer.code,
@@ -163,6 +197,12 @@ customersRouter.put('/:id', requirePermission(PERMISSIONS.CUSTOMERS_UPDATE), asy
         throw new Error('Cari kart bulunamadı.');
       }
 
+      if (updateData.taxNumber !== undefined && updateData.taxNumber !== customer.taxNumber) {
+        const taxId = validateCustomerTaxId(updateData.taxNumber);
+        if (taxId.error) throw new Error(taxId.error);
+        updateData.taxNumber = taxId.value;
+      }
+
       Object.assign(customer, {
         ...updateData,
         updatedAt: new Date().toISOString(),
@@ -172,8 +212,8 @@ customersRouter.put('/:id', requirePermission(PERMISSIONS.CUSTOMERS_UPDATE), asy
     });
 
     storage.addAuditLog({
-      userId: 'admin',
-      username: 'admin',
+      userId: req.user?.id || 'system',
+      username: req.user?.username || 'system',
       action: 'UPDATE',
       module: 'CUSTOMER',
       documentNo: updated.code,

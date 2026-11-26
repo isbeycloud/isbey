@@ -94,8 +94,8 @@ export const AdminPanelView: React.FC = () => {
 
   const tabs: { id: AdminTab; label: string; icon: React.ReactNode; onlySuper?: boolean }[] = [
     { id: 'OVERVIEW', label: 'Genel Bakış', icon: <BarChart3 size={14} /> },
-    { id: 'HIZLI_PORTAL', label: 'e-Fatura Portal Eşleme', icon: <Zap size={14} color="#0284c7" /> },
-    { id: 'HIZLI_INTEGRATIONS', label: 'Entegrasyon Yönetimi', icon: <Link size={14} color="#16a34a" /> },
+    { id: 'HIZLI_PORTAL', label: 'e-Fatura Portal Eşleme', icon: <Zap size={14} color="var(--info-text)" /> },
+    { id: 'HIZLI_INTEGRATIONS', label: 'Entegrasyon Yönetimi', icon: <Link size={14} color="var(--success-text)" /> },
     { id: 'USERS', label: 'Kullanıcı Yönetimi', icon: <Users size={14} /> },
     { id: 'ROLES', label: 'Rol & Yetki Matrisi', icon: <Shield size={14} /> },
     { id: 'HIZLI_CONNECT', label: 'e-Dönüşüm API Ayarları', icon: <Server size={14} /> },
@@ -108,7 +108,7 @@ export const AdminPanelView: React.FC = () => {
     ADMIN: { label: 'Yönetici', color: '#7c3aed', bg: 'rgba(124,58,237,0.1)' },
     MUHASEBE: { label: 'Muhasebe', color: '#0284c7', bg: 'rgba(2,132,199,0.1)' },
     SATIS: { label: 'Satış', color: '#16a34a', bg: 'rgba(22,163,74,0.1)' },
-    KASA: { label: 'Kasa', color: '#d97706', bg: 'rgba(217,119,6,0.1)' },
+    KASA: { label: 'Kasa', color: 'var(--warning-text)', bg: 'rgba(217,119,6,0.1)' },
     DEPO: { label: 'Depo', color: '#64748b', bg: 'rgba(100,116,139,0.1)' },
     PERSONEL: { label: 'Personel', color: '#0891b2', bg: 'rgba(8,145,178,0.1)' },
     SAHA: { label: 'Saha', color: '#15803d', bg: 'rgba(21,128,61,0.1)' },
@@ -206,24 +206,24 @@ export const AdminPanelView: React.FC = () => {
             alignItems: 'center',
             justifyContent: 'center',
           }}>
-            <Crown size={24} color="#fbbf24" />
+            <Crown size={24} color="var(--warning-text)" />
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <h2 style={{ fontSize: '16px', fontWeight: 900, color: '#fff', margin: 0 }}>
+              <h2 style={{ fontSize: '16px', fontWeight: 900, color: 'var(--text-on-primary)', margin: 0 }}>
                 Yönetim Paneli
               </h2>
               <span style={{
-                background: user?.role === 'SUPER_ADMIN' ? 'rgba(251,191,36,0.2)' : 'rgba(139,92,246,0.2)',
-                border: `1px solid ${user?.role === 'SUPER_ADMIN' ? '#fbbf24' : '#8b5cf6'}`,
-                color: user?.role === 'SUPER_ADMIN' ? '#fbbf24' : '#c4b5fd',
+                background: user?.role === 'SUPER_ADMIN' ? 'var(--warning-bg)' : 'var(--info-bg)',
+                border: `1px solid ${user?.role === 'SUPER_ADMIN' ? 'var(--warning-border)' : 'var(--info-border)'}`,
+                color: user?.role === 'SUPER_ADMIN' ? 'var(--warning-text)' : '#c4b5fd',
                 fontSize: '10.5px',
                 fontWeight: 700,
                 padding: '2px 10px',
                 borderRadius: '20px',
                 letterSpacing: '0.5px',
               }}>
-                {user?.role === 'SUPER_ADMIN' ? '⭐ SÜPER YÖNETİCİ' : '🔑 YÖNETİCİ'}
+                {user?.role === 'SUPER_ADMIN' ? 'SÜPER YÖNETİCİ' : 'YÖNETİCİ'}
               </span>
             </div>
             <div style={{ fontSize: '11.5px', color: 'rgba(255,255,255,0.65)', marginTop: '3px' }}>
@@ -234,7 +234,7 @@ export const AdminPanelView: React.FC = () => {
         <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
           <div style={{ textAlign: 'right' }}>
             <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.5)' }}>Oturum Açan Yönetici</div>
-            <div style={{ fontSize: '13px', fontWeight: 700, color: '#fff' }}>{user?.fullName || user?.username}</div>
+            <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-on-primary)' }}>{user?.fullName || user?.username}</div>
           </div>
           <Lock size={18} color="rgba(255,255,255,0.4)" />
         </div>
@@ -280,7 +280,7 @@ export const AdminPanelView: React.FC = () => {
                 label: 'Toplam Kullanıcı',
                 value: loadingStats ? '...' : (stats?.totalUsers || 0),
                 sub: `${stats?.activeUsers || 0} aktif`,
-                icon: <Users size={20} color="#7c3aed" />,
+                icon: <Users size={20} color="var(--info-text)" />,
                 accent: '#7c3aed',
                 bg: 'rgba(124,58,237,0.08)',
               },
@@ -288,7 +288,7 @@ export const AdminPanelView: React.FC = () => {
                 label: 'Yönetici Sayısı',
                 value: loadingStats ? '...' : (stats?.adminUsers || 0),
                 sub: 'Admin & SuperAdmin',
-                icon: <Crown size={20} color="#dc2626" />,
+                icon: <Crown size={20} color="var(--danger-text)" />,
                 accent: '#dc2626',
                 bg: 'rgba(220,38,38,0.08)',
               },
@@ -296,7 +296,7 @@ export const AdminPanelView: React.FC = () => {
                 label: 'Aktif Oturumlar',
                 value: '1',
                 sub: 'Şu an aktif',
-                icon: <Activity size={20} color="#16a34a" />,
+                icon: <Activity size={20} color="var(--success-text)" />,
                 accent: '#16a34a',
                 bg: 'rgba(22,163,74,0.08)',
               },
@@ -389,7 +389,7 @@ export const AdminPanelView: React.FC = () => {
                           width: '7px',
                           height: '7px',
                           borderRadius: '50%',
-                          background: u.active ? 'var(--success)' : '#94a3b8',
+                          background: u.active ? 'var(--success)' : 'var(--bg-muted-solid)',
                         }} />
                       </div>
                     </div>
@@ -407,7 +407,7 @@ export const AdminPanelView: React.FC = () => {
               {[
                 { label: 'Oturum Zaman Aşımı', value: '8 saat', icon: <Clock size={13} />, color: '#0284c7' },
                 { label: 'Şifre Politikası', value: 'Orta Güvenlik', icon: <Lock size={13} />, color: '#16a34a' },
-                { label: 'İki Faktörlü Doğrulama', value: 'Pasif', icon: <AlertTriangle size={13} />, color: '#d97706' },
+                { label: 'İki Faktörlü Doğrulama', value: 'Pasif', icon: <AlertTriangle size={13} />, color: 'var(--warning-text)' },
                 { label: 'Son Audit Log', value: 'Bugün', icon: <Eye size={13} />, color: '#7c3aed' },
                 { label: 'Veritabanı Boyutu', value: 'Local JSON', icon: <Database size={13} />, color: '#0891b2' },
                 { label: 'Sunucu Durumu', value: '✓ Port 4000 Aktif', icon: <Server size={13} />, color: '#16a34a' },
@@ -602,8 +602,8 @@ export const AdminPanelView: React.FC = () => {
               { k: 'Multi-Tenant Sistemi', v: '✓ 4 Kiracı', color: 'var(--success)' },
               { k: 'AI Asistanı (Gemini)', v: '✓ Bağlı', color: 'var(--success)' },
               { k: 'Form Tasarımcısı', v: '✓ Aktif', color: 'var(--success)' },
-              { k: 'İki Faktörlü Doğrulama', v: '⚠ Yakında', color: '#d97706' },
-              { k: 'E-posta Bildirimleri', v: '⚠ Yakında', color: '#d97706' },
+              { k: 'İki Faktörlü Doğrulama', v: 'Yakında', color: 'var(--warning-text)' },
+              { k: 'E-posta Bildirimleri', v: 'Yakında', color: 'var(--warning-text)' },
             ].map(({ k, v, color }) => (
               <div key={k} style={{ display: 'flex', justifyContent: 'space-between', padding: '7px 10px', background: 'var(--bg-surface-secondary)', borderRadius: '5px', marginBottom: '4px', fontSize: '12px' }}>
                 <span style={{ color: 'var(--text-muted)' }}>{k}</span>

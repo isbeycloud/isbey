@@ -116,7 +116,7 @@ export const ApprovalCenterView: React.FC = () => {
 
           <button
             onClick={() => setIsCreateModalOpen(true)}
-            style={{ padding: '10px 18px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}
+            style={{ padding: '10px 18px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}
           >
             <Plus size={18} />
             <span>Yeni Onay Talebi</span>
@@ -209,14 +209,14 @@ export const ApprovalCenterView: React.FC = () => {
                     <div style={{ display: 'flex', gap: '8px' }}>
                       <button
                         onClick={() => handleDecision(req.id, 'APPROVE')}
-                        style={{ padding: '8px 16px', background: 'var(--success)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontSize: 'var(--fs-sm, 12px)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
+                        style={{ padding: '8px 16px', background: 'var(--success)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontSize: 'var(--fs-sm, 12px)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
                       >
                         <CheckCircle size={14} />
                         <span>Onayla</span>
                       </button>
                       <button
                         onClick={() => setRejectModalId(req.id)}
-                        style={{ padding: '8px 16px', background: 'var(--danger)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontSize: 'var(--fs-sm, 12px)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
+                        style={{ padding: '8px 16px', background: 'var(--danger)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontSize: 'var(--fs-sm, 12px)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
                       >
                         <XCircle size={14} />
                         <span>Reddet</span>
@@ -285,7 +285,7 @@ export const ApprovalCenterView: React.FC = () => {
               <button onClick={() => setRejectModalId(null)} className="btn btn-secondary" style={{ padding: '8px 16px', borderRadius: 'var(--radius-sm, 6px)', cursor: 'pointer' }}>
                 İptal
               </button>
-              <button onClick={() => handleDecision(rejectModalId, 'REJECT', rejectReason)} style={{ padding: '8px 20px', background: 'var(--danger)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>
+              <button onClick={() => handleDecision(rejectModalId, 'REJECT', rejectReason)} style={{ padding: '8px 20px', background: 'var(--danger)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, cursor: 'pointer' }}>
                 Reddet
               </button>
             </div>
@@ -347,7 +347,7 @@ export const ApprovalCenterView: React.FC = () => {
                 <button type="button" onClick={() => setIsCreateModalOpen(false)} className="btn btn-secondary" style={{ padding: '8px 16px', borderRadius: 'var(--radius-sm, 6px)', cursor: 'pointer' }}>
                   İptal
                 </button>
-                <button type="submit" style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>
+                <button type="submit" style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, cursor: 'pointer' }}>
                   Talebi Gönder
                 </button>
               </div>

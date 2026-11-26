@@ -202,7 +202,7 @@ export const BankReconciliationView: React.FC = () => {
                             background: 'var(--primary)',
                             border: 'none',
                             borderRadius: 'var(--radius-sm, 6px)',
-                            color: '#fff',
+                            color: 'var(--text-on-primary)',
                             fontWeight: 700,
                             fontSize: 'var(--fs-xs, 11px)',
                             cursor: 'pointer',

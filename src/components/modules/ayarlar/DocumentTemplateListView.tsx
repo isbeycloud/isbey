@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { api } from '../../../services/api';
 import { useToast } from '../../../context/ToastContext';
 import { useApp } from '../../../context/AppContext';
@@ -6,7 +6,7 @@ import { DataGrid } from '../../common/DataGrid';
 import type { Column } from '../../common/DataGrid';
 import { Modal } from '../../common/Modal';
 import { XsltUploadPanel } from './XsltUploadPanel';
-import { transformXmlWithXsltInBrowser } from '../../../utils/xsltTransform';
+import { renderTemplatePreview } from '../../../utils/documentVisual';
 import type { DocumentType, DocumentTemplate, DocumentTemplateVersion } from '../../../types';
 import {
   FileText,
@@ -49,7 +49,10 @@ export const DocumentTemplateListView: React.FC<DocumentTemplateListViewProps> =
   // Modals
   const [previewTemplate, setPreviewTemplate] = useState<DocumentTemplate | null>(null);
   const [previewHtml, setPreviewHtml] = useState<string>('');
+  const [previewError, setPreviewError] = useState('');
   const [loadingPreview, setLoadingPreview] = useState(false);
+  const previewRequest = useRef<AbortController | undefined>(undefined);
+  const previewFrame = useRef<HTMLIFrameElement>(null);
 
   const [xsltViewTemplate, setXsltViewTemplate] = useState<DocumentTemplate | null>(null);
   const [customXsltText, setCustomXsltText] = useState('');
@@ -67,6 +70,11 @@ export const DocumentTemplateListView: React.FC<DocumentTemplateListViewProps> =
   useEffect(() => {
     loadTemplates();
   }, [activeTab, refreshKey]);
+
+  useEffect(() => {
+    setPreviewTemplate(null);
+    return () => previewRequest.current?.abort();
+  }, [activeTenant?.id]);
 
   const loadTemplates = async () => {
     setLoading(true);
@@ -122,50 +130,29 @@ export const DocumentTemplateListView: React.FC<DocumentTemplateListViewProps> =
     }
   };
 
-  // 2026-09-26: Önizleme artık GERÇEKTEN yüklenen XSLT ile üretilir.
-  // Sunucu XSLT'yi hazırlar (`renderedBy: 'client'`), dönüşümü tarayıcının
-  // XSLTProcessor'ı yapar. XSLT hiç yoksa sunucu yedek HTML döner.
   const handleOpenPreview = async (template: DocumentTemplate) => {
+    previewRequest.current?.abort();
+    const controller = new AbortController();
+    previewRequest.current = controller;
+    const { signal } = controller;
     setPreviewTemplate(template);
     setLoadingPreview(true);
     setPreviewHtml('');
+    setPreviewError('');
     try {
-      const res: any = await api.previewDocumentTemplate(template.id);
-      if (!res.success) {
-        showToast('Önizleme oluşturulamadı.', 'error');
-        return;
-      }
-
-      if (res.renderedBy === 'fallback' || !res.xslt) {
-        setPreviewHtml(res.html || '');
-        if (res.unsupportedFeatures?.length) {
-          showToast(
-            `Tasarım yüklenen XSLT ile gösterilemiyor (desteklenmeyen: ${res.unsupportedFeatures.join(', ')}); yedek görünüm gösteriliyor.`,
-            'warning'
-          );
-        }
-        return;
-      }
-
-      const out = transformXmlWithXsltInBrowser(res.xml || '', res.xslt);
-      if (out.ok) {
-        setPreviewHtml(out.html);
-        if (res.adjustments?.length) {
-          showToast(`XSLT otomatik uyumlulaştırıldı: ${res.adjustments.join(' ')}`, 'info');
-        }
-      } else {
-        // Sessizce boş gösterme: nedenini kullanıcıya söyle.
-        setPreviewHtml(
-          `<div style="font-family:Arial,sans-serif;padding:24px;color:#b91c1c;">` +
-          `<strong>Önizleme oluşturulamadı.</strong><br><br>${out.error || ''}</div>`
-        );
-        showToast(out.error || 'XSLT dönüşümü başarısız.', 'error');
-      }
-    } catch (err: any) {
-      showToast(err.message || 'Önizleme oluşturulamadı.', 'error');
+      const response = await api.previewDocumentTemplate(template.id, undefined, signal);
+      const html = await renderTemplatePreview(response, signal);
+      if (!signal.aborted) setPreviewHtml(html);
+    } catch (error) {
+      if (!signal.aborted) setPreviewError(error instanceof Error ? error.message : 'Önizleme oluşturulamadı.');
     } finally {
-      setLoadingPreview(false);
+      if (!signal.aborted) setLoadingPreview(false);
     }
+  };
+
+  const closePreview = () => {
+    previewRequest.current?.abort();
+    setPreviewTemplate(null);
   };
 
   const handleOpenXsltViewer = (template: DocumentTemplate) => {
@@ -388,7 +375,8 @@ export const DocumentTemplateListView: React.FC<DocumentTemplateListViewProps> =
             className="btn btn-secondary btn-sm"
             onClick={() => handleOpenXsltViewer(t)}
             style={{ fontSize: '11px', padding: '3px 8px' }}
-            title="XSLT Kaynak Kodu & İndir"
+            title="XSLT Yükle ve Düzenle"
+            aria-label={`${t.name} XSLT Yükle ve Düzenle`}
           >
             <Code size={12} />
           </button>
@@ -514,25 +502,23 @@ export const DocumentTemplateListView: React.FC<DocumentTemplateListViewProps> =
       {previewTemplate && (
         <Modal
           isOpen={!!previewTemplate}
-          onClose={() => setPreviewTemplate(null)}
+          onClose={closePreview}
           title={`A4 Belge Önizleme: ${previewTemplate.name} (${previewTemplate.documentType})`}
           size="large"
           footer={
             <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center' }}>
               <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                UBL-TR 2.1 XML + {previewTemplate.name} (v{previewTemplate.version}) XSLT Motoru
+                Örnek UBL-TR XML · {previewTemplate.name} (v{previewTemplate.version})
               </div>
               <div style={{ display: 'flex', gap: '8px' }}>
                 <button
                   className="btn btn-secondary btn-sm"
-                  onClick={() => {
-                    const iframe = document.getElementById('preview-iframe') as HTMLIFrameElement;
-                    iframe?.contentWindow?.print();
-                  }}
+                  disabled={!previewHtml || loadingPreview}
+                  onClick={() => previewFrame.current?.contentWindow?.print()}
                 >
                   <Printer size={13} /> Yazdır / PDF
                 </button>
-                <button className="btn btn-secondary btn-sm" onClick={() => setPreviewTemplate(null)}>
+                <button className="btn btn-secondary btn-sm" onClick={closePreview}>
                   Kapat
                 </button>
               </div>
@@ -542,13 +528,17 @@ export const DocumentTemplateListView: React.FC<DocumentTemplateListViewProps> =
           {loadingPreview ? (
             <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
               <RefreshCw size={24} className="animate-spin" style={{ margin: '0 auto 10px' }} />
-              <div>XSLT 1.0 motoru ile UBL-TR XML işleniyor...</div>
+              <div>Belge XSLT ile hazırlanıyor…</div>
             </div>
+          ) : previewError ? (
+            <p role="alert" style={{ color: 'var(--danger-text)' }}>{previewError}</p>
           ) : (
             <div style={{ background: 'var(--bg-surface-secondary)', padding: '15px', borderRadius: 'var(--radius-md)', overflowY: 'auto', maxHeight: '70vh' }}>
               <iframe
                 id="preview-iframe"
+                ref={previewFrame}
                 srcDoc={previewHtml}
+                sandbox="allow-same-origin allow-modals"
                 style={{
                   width: '100%',
                   minHeight: '750px',
@@ -556,7 +546,7 @@ export const DocumentTemplateListView: React.FC<DocumentTemplateListViewProps> =
                   borderRadius: 'var(--radius-xs)',
                   // 2026-09-13 — '#fff' BURADA KASITLIDIR: iframe içeriği basılacak
                   // A4 kağıdıdır (DOCUMENT); uygulama teması değildir.
-                  background: '#fff',
+                  background: 'var(--bg-surface)',
                   boxShadow: '0 4px 15px rgba(0,0,0,0.06)',
                 }}
                 title="A4 Preview"

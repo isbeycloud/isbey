@@ -83,6 +83,11 @@ settingsRouter.put('/sequences', requireRole('SUPER_ADMIN', 'ADMIN', 'COMPANY_AD
 // Update System Settings (Yazıcı, Ses, Vergi)
 settingsRouter.put('/system', requireRole('SUPER_ADMIN', 'ADMIN', 'COMPANY_ADMIN'), async (req, res) => {
   const updateData = req.body;
+  for (const key of ['allowNegativeCashBalance', 'allowNegativeBankBalance'] as const) {
+    if (updateData?.[key] !== undefined && typeof updateData[key] !== 'boolean') {
+      return res.status(400).json({ success: false, message: 'Eksi bakiye tercihleri açık veya kapalı olmalıdır.' });
+    }
+  }
   try {
     const updated = await storage.runTransaction(draft => {
       draft.settings = { ...draft.settings, ...updateData };
@@ -96,7 +101,7 @@ settingsRouter.put('/system', requireRole('SUPER_ADMIN', 'ADMIN', 'COMPANY_ADMIN
       action: 'SETTINGS_CHANGE',
       module: 'SETTINGS',
       ipAddress: req.ip || '127.0.0.1',
-      details: 'Yazıcı ve sistem ayarları güncellendi',
+      details: 'Sistem tercihleri güncellendi',
     });
 
     res.json({ success: true, settings: updated, message: 'Sistem ayarları güncellendi.' });
@@ -140,7 +145,7 @@ settingsRouter.post('/backup', requireAuth, requireRole('SUPER_ADMIN'), (req, re
 });
 
 // Get Audit Logs
-settingsRouter.get('/audit-logs', (req, res) => {
+settingsRouter.get('/audit-logs', requireRole('SUPER_ADMIN', 'ADMIN', 'COMPANY_ADMIN'), (req, res) => {
   const { module, action, limit } = req.query;
   const db = storage.getState();
   let list = db.auditLogs.filter(log => log.companyId === req.tenantId);

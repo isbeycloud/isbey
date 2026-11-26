@@ -121,7 +121,7 @@ export const ConvertToCompanyModal: React.FC<ConvertToCompanyModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={handleCloseAll}
-      title={createdResult ? '🎉 İŞBEY Firması ve Kullanıcısı Başarıyla Kuruldu' : `⚡ Hızlı Bilişim → İŞBEY Firması Oluştur`}
+      title={createdResult ? 'İŞBEY Firması ve Kullanıcısı Başarıyla Kuruldu' : `Hızlı Bilişim → İŞBEY Firması Oluştur`}
       size="large"
     >
       {createdResult ? (
@@ -130,14 +130,14 @@ export const ConvertToCompanyModal: React.FC<ConvertToCompanyModalProps> = ({
           <div style={{
             // 2026-09-13 (tasarım sadeleştirmesi): dekoratif gradyan yerine düz başarı token'ı.
             background: 'var(--success-bg)',
-            border: '1px solid rgba(22,163,74,0.3)',
+            border: '1px solid var(--success-border)',
             borderRadius: '8px',
             padding: '16px',
             textAlign: 'center',
           }}>
             <div style={{
               width: '48px', height: '48px', borderRadius: '50%',
-              background: '#16a34a', color: '#fff',
+              background: 'var(--success-solid)', color: 'var(--text-on-primary)',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
               margin: '0 auto 12px',
             }}>
@@ -163,7 +163,7 @@ export const ConvertToCompanyModal: React.FC<ConvertToCompanyModalProps> = ({
               gap: '10px',
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '14px' }}>
-                <UserCheck size={18} style={{ color: '#16a34a' }} />
+                <UserCheck size={18} style={{ color: 'var(--success-text)' }} />
                 <span>Oluşturulan Company Admin Hesabı</span>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', fontSize: '13px' }}>
@@ -214,7 +214,7 @@ export const ConvertToCompanyModal: React.FC<ConvertToCompanyModalProps> = ({
           <div style={{
             // 2026-09-13 (tasarım sadeleştirmesi): dekoratif gradyan yerine düz ikincil yüzey token'ı.
             background: 'var(--bg-surface-secondary)',
-            border: '1px solid rgba(26,86,219,0.2)',
+            border: '1px solid var(--info-border)',
             borderRadius: '8px',
             padding: '12px 14px',
             display: 'grid',
@@ -301,7 +301,7 @@ export const ConvertToCompanyModal: React.FC<ConvertToCompanyModalProps> = ({
                 onChange={e => setCreateAdminUser(e.target.checked)}
                 style={{ width: '16px', height: '16px' }}
               />
-              <span>☑ Şirket Yetkilisi Adına <strong>Company Admin</strong> Kullanıcısı Oluştur</span>
+              <span>Şirket Yetkilisi Adına <strong>Company Admin</strong> Kullanıcısı Oluştur</span>
             </label>
 
             {createAdminUser && (

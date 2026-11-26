@@ -9,6 +9,7 @@ interface Props {
   isOpen: boolean;
   onClose: () => void;
   invoice: Invoice | null;
+  readOnly?: boolean;
   onInvoiceSent?: () => void;
 }
 
@@ -16,6 +17,7 @@ export const OfficialEInvoiceViewerModal: React.FC<Props> = ({
   isOpen,
   onClose,
   invoice,
+  readOnly = false,
   onInvoiceSent,
 }) => {
   const { showToast } = useToast();
@@ -40,20 +42,23 @@ export const OfficialEInvoiceViewerModal: React.FC<Props> = ({
     setDocumentNumber('');
     setPreviewError('');
     if (!isOpen || !invoiceId) return;
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     setLoading(true);
-    api.getErpInvoiceVisual(invoiceId).then(response => {
-      if (cancelled) return;
-      const rendered = renderDocumentVisual(response, { draftInvoice: isDraftInvoice });
+    api.getErpInvoiceVisual(invoiceId, signal).then(async response => {
+      if (signal.aborted) return;
       setXml(response.xml);
       setDocumentProfile(response.documentProfile || '');
       setDocumentNumber(response.documentNumber || '');
-      setPreviewNote(response.xmlSource === 'erp' ? 'ERP kaydından önizleme' : '');
-      setHtml(rendered);
+      const rendered = await renderDocumentVisual(response, { draftInvoice: isDraftInvoice, signal });
+      if (signal.aborted) return;
+      setPreviewNote(response.xmlSource === 'erp' ? 'ERP kaydından önizleme'
+        : rendered.source === 'embedded' ? 'Özgün XML ve belgenin gömülü XSLT’si' : 'Özgün XML · Standart XSLT');
+      setHtml(rendered.html);
     }).catch(err => {
-      if (!cancelled) setPreviewError(err.message || 'Fatura görünümü yüklenemedi.');
-    }).finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
+      if (!signal.aborted) setPreviewError(err.message || 'Fatura görünümü yüklenemedi.');
+    }).finally(() => { if (!signal.aborted) setLoading(false); });
+    return () => controller.abort();
   }, [isOpen, invoiceId, retry, isDraftInvoice]);
 
   if (!isOpen || !invoice) return null;
@@ -247,7 +252,7 @@ export const OfficialEInvoiceViewerModal: React.FC<Props> = ({
 
           {/* Action Buttons */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            {!isSent && invoice.type !== 'PURCHASE' && (
+            {!readOnly && !isSent && invoice.type !== 'PURCHASE' && (
               <button
                 onClick={handleSendToGib}
                 disabled={sending}

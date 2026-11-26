@@ -1,3 +1,6 @@
+import type { PackageCheckoutResult } from '../../src/types/packageCheckout';
+import type { PosPaymentAccount } from '../../src/types/posPaymentAccounts';
+
 export type UserRole = 'SUPER_ADMIN' | 'ADMIN' | 'COMPANY_ADMIN' | 'MUHASEBE' | 'SATIS' | 'KASA' | 'DEPO' | 'PERSONEL' | 'SAHA' | 'RAPOR';
 
 export interface UserPermission {
@@ -584,6 +587,7 @@ export interface Invoice {
   paidAmount: number;
   paymentStatus: PaymentStatus;
   paymentType?: 'CASH' | 'CREDIT_CARD' | 'BANK_TRANSFER' | 'OPEN_ACCOUNT' | 'SPLIT';
+  posAccountId?: string;
   cashRegisterId?: string;
   bankAccountId?: string;
   warehouseId: string;
@@ -616,6 +620,7 @@ export interface Invoice {
    * seçilmeden kesilen faturalarda undefined (eski tek sayaçtan gelmiştir).
    */
   invoiceSeriesId?: string;
+  invoiceDesignId?: string;
   sourceQuoteId?: string;
   sourceQuoteNo?: string;
   sourceOrderId?: string;
@@ -781,6 +786,7 @@ export interface BankTransaction {
   tenantId?: string;
   companyId?: string;
   bankAccountId: string;
+  posAccountId?: string;
   bankAccountName?: string;
   documentNo?: string;
   type: BankTransactionType;
@@ -813,6 +819,8 @@ export type CheckStatus = 'IN_PORTFOLIO' | 'COLLECTED' | 'PAID' | 'ENDORSED' | '
 
 export interface CheckNote {
   id: string;
+  tenantId?: string;
+  companyId?: string;
   type: CheckType;
   documentNo: string;
   bankName?: string;
@@ -838,6 +846,7 @@ export interface CheckNote {
 
 export interface Employee {
   id: string;
+  tenantId?: string;
   code: string;
   fullName: string;
   phone: string;
@@ -921,6 +930,8 @@ export interface AuditLog {
 
 export interface SystemNotification {
   id: string;
+  tenantId?: string;
+  userId?: string;
   type: 'CRITICAL_STOCK' | 'OVERDUE_MATURITY' | 'UPCOMING_CHECK' | 'LOW_CASH' | 'SYSTEM_INFO';
   severity: 'INFO' | 'WARNING' | 'ERROR' | 'SUCCESS';
   title: string;
@@ -984,6 +995,8 @@ export interface Quote {
   convertedInvoiceNo?: string;
   convertedOrderId?: string;
   convertedOrderNo?: string;
+  convertedWaybillId?: string;
+  convertedWaybillNo?: string;
   items: QuoteItem[];
   userId: string;
   createdAt: string;
@@ -1087,6 +1100,8 @@ export interface Waybill {
   invoiceNo?: string;
   sourceOrderId?: string;
   sourceOrderNo?: string;
+  sourceQuoteId?: string;
+  sourceQuoteNo?: string;
   notes?: string;
   items: WaybillItem[];
   userId: string;
@@ -1104,6 +1119,7 @@ export interface ExpenseCategory {
 
 export interface CostCenter {
   id: string;
+  tenantId?: string;
   name: string;
   code: string;
   type: 'BRANCH' | 'DEPARTMENT' | 'PROJECT';
@@ -1122,6 +1138,8 @@ export interface Expense {
   categoryName?: string;
   costCenterId?: string;
   costCenterName?: string;
+  employeeId?: string;
+  employeeName?: string;
   title: string;
   amount: number;
   vatRate: number;
@@ -1541,6 +1559,7 @@ export interface DocumentTemplate {
   version: number;
   isActive: boolean;
   isDefault: boolean;
+  defaultSelectedAt?: string;
   createdBy: string;
   createdAt: string;
   updatedAt: string;
@@ -1876,6 +1895,8 @@ export interface UserVisibilityScope {
 }
 
 export interface DatabaseState {
+  userInvoicePreferences?: UserInvoicePreference[];
+  financialWriteReceipts?: Record<string, import('../services/financialWrite').FinancialWriteReceipt>;
   tenantConfigurations?: Record<string, {
     company: Company;
     sequences: Record<string, DocumentSequence>;
@@ -1988,6 +2009,7 @@ export interface DatabaseState {
   creditWallets?: CreditWallet[];
   creditPackages?: CreditPackage[];
   paymentOrders?: PaymentOrder[];
+  garantiPackageOrders?: GarantiPackageOrder[];
   payments?: Payment[];
   billingInvoices?: BillingInvoice[];
   usageRecords?: UsageRecord[];
@@ -1999,6 +2021,7 @@ export interface DatabaseState {
   fieldCollectionReceipts?: FieldCollectionReceipt[];
   customerVisits?: CustomerVisit[];
   posTransactions?: PosTransaction[];
+  posPaymentAccounts?: (PosPaymentAccount & { tenantId: string })[];
   bankTransactionMatches?: BankTransactionMatch[];
   paymentLinks?: PaymentLink[];
   mobileDevices?: MobileDevice[];
@@ -2059,6 +2082,7 @@ export interface DatabaseState {
   customDomains?: CustomDomainVerification[];
   brandEmailConfigs?: BrandEmailConfig[];
   platformAnnouncements?: PlatformAnnouncement[];
+  notificationReceipts?: { tenantId: string; userId: string; keys: string[] }[];
   systemHealthIndicators?: SystemHealthIndicator[];
   tenantSuccessMetrics?: TenantSuccessMetric[];
   tenantDataExportJobs?: TenantDataExportJob[];
@@ -2070,6 +2094,8 @@ export interface DatabaseState {
     receiptHeader: string;
     receiptFooter: string;
     printerType: 'THERMAL_80MM' | 'A4_INVOICE';
+    allowNegativeCashBalance?: boolean;
+    allowNegativeBankBalance?: boolean;
     enableSoundEffects: boolean;
     autoBackupDaily: boolean;
     barcodeStandard: 'EAN13' | 'CODE128' | 'QR';
@@ -2080,6 +2106,14 @@ export interface DatabaseState {
   // eski database.json dosyaları alan yokluğunda sorunsuz açılır)
   invoiceDesigns?: InvoiceDesignRecord[];
   reportDesigns?: ReportDesignRecord[];
+}
+
+export interface UserInvoicePreference {
+  tenantId: string;
+  userId: string;
+  type: 'SALES' | 'PURCHASE';
+  invoiceSeriesId?: string;
+  invoiceDesignId?: string;
 }
 
 /** FAZ 25.3-A: Fatura tasarım kaydı (Ayarlar → Fatura Tasarımı) */
@@ -2123,6 +2157,7 @@ export interface SupportTicketResponse {
   isAdmin: boolean;
   message: string;
   createdAt: string;
+  attachments?: import('../../src/types/supportDesk').SupportAttachment[];
 }
 
 export interface SupportTicket {
@@ -2141,10 +2176,12 @@ export interface SupportTicket {
   createdAt: string;
   updatedAt: string;
   responses?: SupportTicketResponse[];
+  attachments?: import('../../src/types/supportDesk').SupportAttachment[];
 }
 
 export interface TenantUser {
   allowedMenuIds?: string[] | null;
+  allowedWarehouseIds?: string[] | null;
   id: string;
   tenantId: string;
   userId: string;
@@ -2195,6 +2232,7 @@ export interface Invitation {
   email: string;
   fullName?: string;
   roleSlug: string;
+  allowedWarehouseIds?: string[] | null;
   tokenHash: string; // SHA-256 hash
   tokenPlain?: string; // Sadece davet anında döner
   expiresAt: string;
@@ -2753,6 +2791,20 @@ export interface DealerCommission {
 
 export type PaymentOrderStatus = 'PENDING' | 'SUCCESS' | 'FAILED' | 'CANCELLED';
 export type PaymentOrderType = 'PLAN_UPGRADE' | 'CREDIT_PURCHASE';
+
+export interface GarantiPackageOrder extends PackageCheckoutResult {
+  tenantId: string;
+  userId: string;
+  mode: 'TEST';
+  merchantId: string;
+  terminalId: string;
+  planId: string;
+  quoteSignature: string;
+  legalVersion: string;
+  buyerEmail: string;
+  buyerIp: string;
+  bankAuthCode?: string;
+}
 
 export interface PaymentOrder {
   id: string;
@@ -3816,6 +3868,10 @@ export interface PlatformAnnouncement {
   priority: 'NORMAL' | 'URGENT';
   isActive: boolean;
   createdAt: string;
+  delivery?: import('../../src/types/platformNotices').NoticeKind;
+  targetTenantIds?: string[];
+  createdBy?: string;
+  readBy?: string[];
 }
 
 export interface SystemHealthIndicator {

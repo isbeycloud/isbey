@@ -1,0 +1,40 @@
+.operations-launch { display: inline-flex; align-items: center; gap: 6px; color: var(--text-main); background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 8px; padding: 7px 10px; cursor: pointer; white-space: nowrap; }
+.operations-dialog { width: min(900px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); padding: 0; color: var(--text-main); background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 14px; box-shadow: var(--shadow-xl); }
+.operations-dialog::backdrop { background: rgba(10, 15, 30, 0.55); }
+.operations-inline { width: 100%; max-height: none; box-shadow: none; }
+.operations-head, .operations-tabs, .operations-content, .operations-guide, .operations-actions { padding: 16px 20px; }
+.operations-head { display: flex; justify-content: space-between; align-items: center; }
+.operations-head h2, .operations-content h3, .operations-guide h3 { margin: 0; }
+.operations-head h2 { font-size: 1.15rem; }
+.operations-tabs, .operations-actions, .operations-footer, .operations-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.operations-tabs { padding-block: 0 12px; border-bottom: 1px solid var(--border-color); }
+.operations-dialog button { padding: 8px 12px; color: inherit; border: 1px solid var(--border-color); background: var(--bg-surface); border-radius: 7px; cursor: pointer; font: inherit; }
+.operations-dialog button[aria-pressed=true] { color: var(--primary-text); background: var(--primary-light); border-color: var(--primary); }
+.operations-dialog button.operations-primary { color: var(--text-on-primary); background: var(--primary); border-color: var(--primary); }
+.operations-dialog button:disabled { opacity: .55; cursor: default; }
+.operations-filters { display: grid; grid-template-columns: .7fr .7fr 1fr 1.4fr 1.2fr auto; align-items: end; gap: 10px; margin: 12px 0; }
+.operations-filters label { display: grid; gap: 5px; font-size: .85rem; }
+.operations-filters input, .operations-filters select { min-width: 0; height: 37px; color: inherit; font: inherit; border: 1px solid var(--border-color); border-radius: 7px; background: var(--bg-surface); padding: 0 9px; }
+.operations-table { overflow-x: auto; border: 1px solid var(--border-color); border-radius: 8px; }
+.operations-table table { width: 100%; border-collapse: collapse; text-align: start; font-size: .86rem; }
+.operations-table td, .operations-table th { text-align: start; padding: 9px; border-bottom: 1px solid var(--border-color); vertical-align: top; }
+.operations-table small { display: block; margin-top: 4px; color: var(--text-muted); }
+.operations-footer { margin-top: 12px; }
+.operations-footer .operations-primary { margin-inline-start: auto; }
+.operations-confirm { margin-top: 12px; padding: 10px; border: 1px solid var(--border-color); border-radius: 8px; }
+.operations-confirm p { flex-basis: 100%; margin: 0; }
+.operations-guide section + section { padding-top: 12px; margin-top: 12px; border-top: 1px solid var(--border-color); }
+.operations-error { color: var(--danger-text); }
+.operations-queue details { border: 1px solid var(--border-color); border-radius: 8px; margin-block: 8px; padding: 10px 12px; }
+.operations-queue summary { font-weight: 600; cursor: pointer; }
+.operations-queue details > div { margin-top: 6px; }
+.operations-chat-form { display: grid; gap: 8px; margin-top: 12px; }
+.operations-chat-form textarea { width: 100%; resize: vertical; font: inherit; color: inherit; border: 1px solid var(--border-color); border-radius: 8px; padding: 8px; background: var(--bg-surface); }
+.operations-chat-log { display: grid; gap: 8px; max-height: 42vh; overflow: auto; }
+.operations-chat-log section { border: 1px solid var(--border-color); padding: 10px; border-radius: 8px; }
+.operations-chat-log p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 5px 0 0; }
+@media (max-width: 640px) {
+  .operations-launch span { display: none; }
+  .operations-filters { grid-template-columns: 1fr 1fr; }
+  .operations-head, .operations-tabs, .operations-content, .operations-guide, .operations-actions { padding-inline: 12px; }
+}

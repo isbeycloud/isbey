@@ -11,7 +11,7 @@ import { DocumentStorageService } from './documentStorageService';
 import { parseUblDocument } from './ubl/ublParser';
 import { XmlValidatorService } from './ubl/xmlValidatorService';
 import { IncomingDocumentError } from '../errors/incomingDocumentError';
-import { isOwnedBy, assertOwnedWarehouse, stockMovementOwnedFields } from '../security/tenantOwnership';
+import { isOwnedBy, assertOwnedWarehouse, stockMovementOwnedFields, writableWarehouses } from '../security/tenantOwnership';
 import {
   MAX_CONTENT_DOWNLOADS_PER_SYNC,
   clampDateRange,
@@ -496,7 +496,7 @@ export class IncomingDespatchService {
         typeof decisions?.warehouseId === 'string' && decisions.warehouseId.trim() !== ''
           ? decisions.warehouseId.trim()
           : undefined;
-      const ownedWhs = (draft.warehouses || []).filter(w => isOwnedBy(w, tenantId));
+      const ownedWhs = writableWarehouses(draft.warehouses, tenantId);
       const warehouse = assertOwnedWarehouse(
         draft.warehouses,
         requestedWhId ?? (ownedWhs.length === 1 ? ownedWhs[0].id : undefined),

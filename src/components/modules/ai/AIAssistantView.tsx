@@ -71,7 +71,7 @@ export const AIAssistantView: React.FC = () => {
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
             <Sparkles size={20} color="var(--info)" />
             <h2 style={{ fontSize: 'var(--fs-lg, 16px)', fontWeight: 700 }}>İŞBEY Akıllı Karar &amp; Öngörü Asistanı</h2>
-            <span className="badge badge-info" style={{ background: 'var(--info)', color: '#fff' }}>AI Proaktif Analiz</span>
+            <span className="badge badge-info" style={{ background: 'var(--info)', color: 'var(--text-on-primary)' }}>AI Proaktif Analiz</span>
           </div>
           <p style={{ fontSize: 'var(--fs-sm, 12px)', color: 'var(--text-muted)', maxWidth: '680px' }}>
             Geçmiş faturalar, tahsilat eğilimleri ve stok tüketim hızlarını makine öğrenimi modelleriyle inceleyerek nakit akışınızı ve kârlılığınızı optimize eden akıllı öneriler.
@@ -88,8 +88,8 @@ export const AIAssistantView: React.FC = () => {
         
         {/* 1. ÖNCELİKLİ TAHSİLAT HEDEFLERİ */}
         <div className="card-panel">
-          <div className="card-panel-header" style={{ background: '#ecfdf5' }}>
-            <span className="card-panel-title" style={{ color: '#065f46' }}>
+          <div className="card-panel-header" style={{ background: 'var(--success-bg)' }}>
+            <span className="card-panel-title" style={{ color: 'var(--success-text)' }}>
               <TrendingUp size={16} color="var(--success)" />
               Bu Hafta Öncelikli Tahsil Edilecek Müşteriler
             </span>
@@ -140,8 +140,8 @@ export const AIAssistantView: React.FC = () => {
 
         {/* 2. CARİ ÖDEME RİSKİ DEĞERLENDİRMESİ */}
         <div className="card-panel">
-          <div className="card-panel-header" style={{ background: '#fef2f2' }}>
-            <span className="card-panel-title" style={{ color: '#991b1b' }}>
+          <div className="card-panel-header" style={{ background: 'var(--danger-bg)' }}>
+            <span className="card-panel-title" style={{ color: 'var(--danger-text)' }}>
               <ShieldAlert size={16} color="var(--danger)" />
               Cari Ödeme Riski & Davranış Puanı
             </span>
@@ -188,7 +188,7 @@ export const AIAssistantView: React.FC = () => {
                   border: '1px solid var(--border-color)',
                   borderRadius: '8px',
                   padding: '12px',
-                  background: s.isUrgent ? '#fffbeb' : 'var(--bg-surface)',
+                  background: s.isUrgent ? 'var(--warning-bg)' : 'var(--bg-surface)',
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
@@ -200,7 +200,7 @@ export const AIAssistantView: React.FC = () => {
                 <div style={{ fontSize: '11px', color: 'var(--text-muted)', margin: '4px 0' }}>
                   Mevcut: {s.currentStock} {s.unit} • Günlük Tüketim Hızı: ~{s.dailyVelocity} {s.unit}/gün
                 </div>
-                <div style={{ fontSize: '12px', marginTop: '6px', color: s.isUrgent ? '#b45309' : 'var(--text-main)' }}>
+                <div style={{ fontSize: '12px', marginTop: '6px', color: s.isUrgent ? 'var(--warning-text)' : 'var(--text-main)' }}>
                   {s.aiAdvice}
                 </div>
               </div>

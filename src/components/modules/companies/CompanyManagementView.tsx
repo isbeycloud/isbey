@@ -150,9 +150,9 @@ export const CompanyManagementView: React.FC = () => {
       case 'INACTIVE':
         return <span className="badge badge-danger" style={{ fontSize: '10px' }}>Pasif</span>;
       case 'SUSPENDED':
-        return <span className="badge badge-danger" style={{ fontSize: '10px', background: '#991b1b' }}>Askıda</span>;
+        return <span className="badge badge-danger" style={{ fontSize: '10px', background: 'var(--danger-solid)' }}>Askıda</span>;
       case 'TRIAL':
-        return <span className="badge badge-warning" style={{ fontSize: '10px', background: '#854d0e', color: '#fef08a' }}>⏳ Deneme</span>;
+        return <span className="badge badge-warning"><Clock size={12} aria-hidden="true" /> Deneme</span>;
       case 'EXPIRED':
         return <span className="badge badge-danger" style={{ fontSize: '10px' }}>Süresi Doldu</span>;
       default:
@@ -164,10 +164,10 @@ export const CompanyManagementView: React.FC = () => {
     switch (plan) {
       case 'ENTERPRISE':
         // 2026-09-13 (tasarım sadeleştirmesi): dekoratif gradyan yerine düz birincil token (rozet).
-        return <span className="badge badge-primary" style={{ background: 'var(--primary)', color: '#fff', fontSize: '10px', fontWeight: 800 }}>ENTERPRISE</span>;
+        return <span className="badge badge-primary" style={{ background: 'var(--primary)', color: 'var(--text-on-primary)', fontSize: '10px', fontWeight: 800 }}>ENTERPRISE</span>;
       case 'PRO':
       case 'PROFESSIONAL':
-        return <span className="badge badge-info" style={{ background: '#0284c7', color: '#fff', fontSize: '10px', fontWeight: 700 }}>PRO</span>;
+        return <span className="badge badge-info" style={{ background: 'var(--info-solid)', color: 'var(--text-on-primary)', fontSize: '10px', fontWeight: 700 }}>PRO</span>;
       case 'STARTER':
         return <span className="badge badge-secondary" style={{ fontSize: '10px' }}>STARTER</span>;
       default:
@@ -186,10 +186,10 @@ export const CompanyManagementView: React.FC = () => {
           fontWeight: 800,
           color: 'var(--primary)',
           fontSize: '11.5px',
-          background: 'rgba(26,86,219,0.06)',
+          background: 'var(--info-bg)',
           padding: '2px 6px',
           borderRadius: '4px',
-          border: '1px solid rgba(26,86,219,0.15)',
+          border: '1px solid var(--info-border)',
         }}>
           {c.companyCode || '—'}
         </span>
@@ -207,9 +207,9 @@ export const CompanyManagementView: React.FC = () => {
               width: '32px', height: '32px', borderRadius: '8px',
               // 2026-09-13 (tasarım sadeleştirmesi): dekoratif gradyan yerine düz birincil token (aktif firma avatarı).
               background: isCurrent ? 'var(--primary)' : 'var(--bg-surface-secondary)',
-              border: isCurrent ? '1.5px solid #3b82f6' : '1px solid var(--border-color)',
+              border: isCurrent ? '1.5px solid var(--info-border)' : '1px solid var(--border-color)',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontWeight: 800, fontSize: '12px', color: isCurrent ? '#fff' : 'var(--text-main)',
+              fontWeight: 800, fontSize: '12px', color: isCurrent ? 'var(--text-on-primary)' : 'var(--text-main)',
               flexShrink: 0,
             }}>
               {c.logoUrl ? (
@@ -304,7 +304,7 @@ export const CompanyManagementView: React.FC = () => {
                 title="Çalışma Ortamına Geç"
                 onClick={() => handleSwitch(c)}
               >
-                <ArrowRightLeft size={11} color="#0284c7" />
+                <ArrowRightLeft size={11} color="var(--info-text)" />
               </button>
             ) : (
               <span className="btn btn-secondary btn-sm disabled" style={{ opacity: 0.5 }}>
@@ -319,7 +319,7 @@ export const CompanyManagementView: React.FC = () => {
               title={c.status === 'ACTIVE' ? 'Pasife Al' : 'Aktifleştir'}
               onClick={() => handleToggleStatus(c)}
             >
-              <Power size={11} color={c.status === 'ACTIVE' ? '#ef4444' : '#16a34a'} />
+              <Power size={11} color={c.status === 'ACTIVE' ? 'var(--danger-text)' : 'var(--success-text)'} />
             </button>}
 
             {canManagePackages && c.id !== 'tnt-isbey' && (

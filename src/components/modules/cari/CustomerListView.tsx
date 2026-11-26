@@ -11,6 +11,7 @@ import { useAuth } from '../../../context/AuthContext';
 import { CustomerModal } from './CustomerModal';
 import { CustomerStatementModal } from './CustomerStatementModal';
 import { CollectionPaymentModal } from './CollectionPaymentModal';
+import { CustomerCommunicationModal } from './CustomerCommunicationModal';
 import {
   Plus,
   FileText,
@@ -20,12 +21,15 @@ import {
   Phone,
   Building,
   TrendingUp,
-  AlertCircle
+  AlertCircle,
+  MessageCircle
 } from 'lucide-react';
 
 export const CustomerListView: React.FC = () => {
   const { isNewCustomerModalOpen, setIsNewCustomerModalOpen, refreshKey, setActiveView, setActiveRibbonTab } = useApp();
-  const { canAccessModule } = useAuth();
+  const { canAccessModule, activeTenant } = useAuth();
+  const [communicationCustomer, setCommunicationCustomer] = useState<Customer | null>(null);
+  useEffect(() => { setCommunicationCustomer(null); }, [activeTenant?.id]);
 
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loading, setLoading] = useState(true);
@@ -112,7 +116,7 @@ export const CustomerListView: React.FC = () => {
             <span
               style={{
                 fontWeight: 700,
-                color: isDebt ? '#ef4444' : isCredit ? '#10b981' : 'var(--text-muted)',
+                color: isDebt ? 'var(--danger-text)' : isCredit ? 'var(--success-text)' : 'var(--text-muted)',
               }}
             >
               {Math.abs(c.balance).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
@@ -128,9 +132,10 @@ export const CustomerListView: React.FC = () => {
       key: 'actions',
       title: 'İşlemler',
       sortable: false,
-      width: '160px',
+      width: '205px',
       render: c => (
         <div style={{ display: 'flex', gap: '4px' }} onClick={e => e.stopPropagation()}>
+          <button className="btn btn-secondary btn-sm" title="Müşteri iletişim asistanı" aria-label={`${c.title} için mesaj hazırla`} onClick={() => setCommunicationCustomer(c)}><MessageCircle size={14} /></button>
           <button
             className="btn btn-secondary btn-sm"
             title="Cari Ekstre Aç"
@@ -144,7 +149,7 @@ export const CustomerListView: React.FC = () => {
             title="Tahsilat Al"
             onClick={() => setFastModalState({ open: true, mode: 'COLLECTION', customerId: c.id })}
           >
-            <DollarSign size={13} color="#10b981" />
+            <DollarSign size={13} color="var(--success-text)" />
           </button>
           <button
             className="btn btn-secondary btn-sm"
@@ -211,6 +216,7 @@ export const CustomerListView: React.FC = () => {
       />
 
       {/* Modals */}
+      {communicationCustomer && communicationCustomer.tenantId === activeTenant?.id && <CustomerCommunicationModal key={`${activeTenant?.id}:${communicationCustomer.id}`} customer={communicationCustomer} onClose={() => setCommunicationCustomer(null)} />}
       <CustomerModal
         isOpen={isNewCustomerModalOpen || !!editingCustomer}
         onClose={() => {

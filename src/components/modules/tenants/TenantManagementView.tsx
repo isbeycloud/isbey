@@ -136,7 +136,7 @@ export const TenantManagementView: React.FC = () => {
               height: '34px',
               borderRadius: '8px',
               background: isCurrent ? 'var(--primary)' : 'var(--bg-surface-secondary)',
-              color: isCurrent ? '#fff' : 'var(--primary)',
+              color: isCurrent ? 'var(--text-on-primary)' : 'var(--primary)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -160,7 +160,7 @@ export const TenantManagementView: React.FC = () => {
                     fontSize: '9.5px',
                     fontWeight: 800,
                     background: 'var(--primary)',
-                    color: '#fff',
+                    color: 'var(--text-on-primary)',
                     padding: '1px 5px',
                     borderRadius: '4px',
                     letterSpacing: '0.3px',
@@ -391,9 +391,9 @@ export const TenantManagementView: React.FC = () => {
 
         <div className="kpi-card">
           <div className="kpi-title">
-            <Users size={14} color="#0284c7" /> Toplam Kullanıcı
+            <Users size={14} color="var(--info-text)" /> Toplam Kullanıcı
           </div>
-          <div className="kpi-value" style={{ color: '#0284c7' }}>
+          <div className="kpi-value" style={{ color: 'var(--info-text)' }}>
             {summary?.totalUsers || 0}
           </div>
           <div className="kpi-sub">Aktif lisanslı kullanıcılar</div>
@@ -403,7 +403,7 @@ export const TenantManagementView: React.FC = () => {
           <div className="kpi-title">
             <Coins size={14} color="#eab308" /> e-Kontör Havuzu
           </div>
-          <div className="kpi-value" style={{ color: '#ca8a04' }}>
+          <div className="kpi-value" style={{ color: 'var(--warning-text)' }}>
             {(summary?.totalCredits || 0).toLocaleString('tr-TR')}
           </div>
           <div className="kpi-sub">Kalan e-Fatura / e-İrsaliye</div>
@@ -411,9 +411,9 @@ export const TenantManagementView: React.FC = () => {
 
         <div className="kpi-card">
           <div className="kpi-title">
-            <DollarSign size={14} color="#8b5cf6" /> Tahmini Gelir (MRR)
+            <DollarSign size={14} color="var(--info-text)" /> Tahmini Gelir (MRR)
           </div>
-          <div className="kpi-value" style={{ color: '#7c3aed' }}>
+          <div className="kpi-value" style={{ color: 'var(--info-text)' }}>
             {(summary?.totalMRR || 0).toLocaleString('tr-TR')} ₺
           </div>
           <div className="kpi-sub">Aylık yinelenen lisans hacmi</div>

@@ -7,6 +7,7 @@ import cors from 'cors';
 import { authRouter } from './routes/auth';
 import { dashboardRouter } from './routes/dashboard';
 import { customersRouter } from './routes/customers';
+import { whatsappRawBody, whatsappWebhookRouter } from './routes/whatsapp';
 import { productsRouter } from './routes/products';
 import { invoicesRouter } from './routes/invoices';
 import { cashRouter } from './routes/cash';
@@ -24,6 +25,12 @@ import waybillsRouter from './routes/waybills';
 import expensesRouter from './routes/expenses';
 import { userAccountsRouter, accountPasswordResetRouter } from './routes/userAccounts';
 import { debtTrackingRouter } from './routes/debtTracking';
+import { dueAlertsRouter } from './routes/dueAlerts';
+import { transferJobsRouter } from './routes/transferJobs';
+import { financialOperationStatusRouter } from './routes/financialOperationStatus';
+import { startTransferWorker } from './services/transferQueueWorker';
+import { auditBusinessRequests } from './middleware/auditBusinessRequests';
+import { platformNoticesRouter } from './routes/platformNotices';
 import { companyCardsRouter } from './routes/companyCards';
 import usersRouter from './routes/users';
 import efaturaRouter from './routes/efatura';
@@ -171,12 +178,14 @@ app.use(securityHeaders);
 // tanımsızsa mevcut geliştirme davranışı KORUNUR (çalışan akışı bozmamak için).
 app.use(cors(buildCorsOptions() as cors.CorsOptions));
 
+app.use('/api/webhooks/whatsapp', whatsappRawBody);
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 
 // FAZ 25.1: Security Gate — allowlist dışındaki HER /api/* isteği requireAuth'tan geçer.
 // Not: Tüm router mount'larından ÖNCE gelmelidir (bypass önleme — FAZ 25 planı §25.2).
 app.use('/api', defaultDeny);
+app.use('/api', auditBusinessRequests);
 
 // 2026-10-15: Deneme Kararı Kapısı — deneme süresi dolmuş ve e-Dönüşüm kararı
 // verilmemiş firmaların VERİ uçları kapalıdır (kullanıcı kararı: "seçim
@@ -187,17 +196,19 @@ app.use('/api', trialDecisionGate);
 // FAZ 28: Request logger & API metrik kaydı
 app.use((req, res, next) => {
   const start = Date.now();
+  const logUrl = req.path === '/api/webhooks/whatsapp' ? req.path : req.originalUrl;
   res.on('finish', () => {
     const duration = Date.now() - start;
-    MonitoringService.recordRequest(req.method, req.originalUrl, res.statusCode, duration, (req as any).user?.companyId);
+    MonitoringService.recordRequest(req.method, logUrl, res.statusCode, duration, (req as any).user?.companyId);
     if (process.env.NODE_ENV !== 'test') {
-      console.log(`[API] ${req.method} ${req.originalUrl} -> ${res.statusCode} (${duration}ms)`);
+      console.log(`[API] ${req.method} ${logUrl} -> ${res.statusCode} (${duration}ms)`);
     }
   });
   next();
 });
 
 // API Routes
+app.use('/api/webhooks/whatsapp', whatsappWebhookRouter);
 app.use('/api/auth', authRouter);
 app.use('/api/search', searchRouter);
 app.use('/api/dashboard', dashboardRouter);
@@ -210,6 +221,10 @@ app.use('/api/expenses', expensesRouter);
 app.use('/api/user-accounts', userAccountsRouter);
 app.use('/api/account-password-reset', accountPasswordResetRouter);
 app.use('/api/debt-tracking', debtTrackingRouter);
+app.use('/api/due-alerts', dueAlertsRouter);
+app.use('/api/transfer-jobs', transferJobsRouter);
+app.use('/api/financial-operation-status', financialOperationStatusRouter);
+app.use('/api/platform-notices', platformNoticesRouter);
 app.use('/api/company-cards', companyCardsRouter);
 app.use('/api/users', usersRouter);
 app.use('/api/efatura', efaturaRouter);
@@ -331,7 +346,10 @@ app.use('/api/v1/monitoring', monitoringRouter);
 // Geriye dönük uyumluluk alias'ları
 app.use('/api/v1/categories', (req, res, next) => { req.url = '/categories'; v1ProductsRouter(req, res, next); });
 app.use('/api/v1/units', (req, res, next) => { req.url = '/units'; v1ProductsRouter(req, res, next); });
-app.use('/api/v1/warehouses', (req, res, next) => { req.url = '/warehouses'; v1ProductsRouter(req, res, next); });
+app.use('/api/v1/warehouses', (req, res, next) => {
+  req.url = '/warehouses' + (req.url === '/' ? '' : req.url);
+  v1ProductsRouter(req, res, next);
+});
 
 
 
@@ -392,6 +410,7 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
 });
 
 app.listen(Number(PORT), process.env.HOST || '127.0.0.1', () => {
+  startTransferWorker();
   console.log(`====================================================`);
   console.log(`🚀 İŞBEY API Sunucusu http://localhost:${PORT} üzerinde aktif!`);
   console.log(`🌍 Ortam: ${getEnvironment().toUpperCase()} | DB: ${getDatabasePath()}`);

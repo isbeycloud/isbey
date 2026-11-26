@@ -167,7 +167,7 @@ export const RolesPermissionsView: React.FC = () => {
             alignItems: 'center',
             gap: '8px',
             background: 'var(--primary)',
-            color: '#fff',
+            color: 'var(--text-on-primary)',
             border: 'none',
             padding: '10px 18px',
             borderRadius: 'var(--radius-sm, 6px)',
@@ -438,7 +438,7 @@ export const RolesPermissionsView: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  style={{ padding: '10px 20px', borderRadius: 'var(--radius-sm, 6px)', border: 'none', background: 'var(--primary)', color: '#fff', cursor: 'pointer', fontWeight: '600' }}
+                  style={{ padding: '10px 20px', borderRadius: 'var(--radius-sm, 6px)', border: 'none', background: 'var(--primary)', color: 'var(--text-on-primary)', cursor: 'pointer', fontWeight: '600' }}
                 >
                   {isEditing ? 'Değişiklikleri Kaydet' : 'Rolü Oluştur'}
                 </button>

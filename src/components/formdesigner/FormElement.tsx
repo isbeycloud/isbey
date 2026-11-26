@@ -1,4 +1,5 @@
 import React from 'react';
+import { Image, Tag } from 'lucide-react';
 import {
   type FormElement,
   ELEMENT_TYPE_LABELS,
@@ -97,12 +98,12 @@ export const FormElementRenderer: React.FC<FormElementRendererProps> = ({
             {isDesignMode ? (
               <div style={{
                 width: '100%', height: '100%',
-                background: '#f0f4ff',
-                border: '2px dashed #1a56db',
+                background: 'var(--primary-light)',
+                border: '2px dashed var(--primary)',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
-                flexDirection: 'column', gap: 4, color: '#1a56db', fontSize: 11,
+                flexDirection: 'column', gap: 4, color: 'var(--primary-text)', fontSize: 11,
               }}>
-                <span style={{ fontSize: 22 }}>🏷️</span>
+                <Tag size={20} aria-hidden="true" />
                 <span>Şirket Logosu</span>
               </div>
             ) : (
@@ -119,7 +120,7 @@ export const FormElementRenderer: React.FC<FormElementRendererProps> = ({
             {p.src
               ? <img src={p.src} alt="Resim" style={{ width: '100%', height: '100%', objectFit: p.objectFit || 'contain' }} />
               : <div style={{ width: '100%', height: '100%', background: '#f3f4f6', border: '2px dashed #d1d5db', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#9ca3af', fontSize: 11 }}>
-                  🖼️ Resim
+                  <Image size={14} aria-hidden="true" /> Resim
                 </div>
             }
           </div>

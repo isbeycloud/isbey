@@ -12,6 +12,7 @@ import { ProviderFactory } from './providers/providerFactory';
 import { DocumentStorageService } from './documentStorageService';
 import { DocumentConversionService } from './documentConversionService';
 import { ensureCurrencyCashRegister, normalizeCurrency } from './currencyCashRegister';
+import { postIncomingSplitCashPayment } from './incomingSplitCashPayment';
 import { parseUblDocument } from './ubl/ublParser';
 import { XmlValidatorService } from './ubl/xmlValidatorService';
 import {
@@ -23,7 +24,7 @@ import {
   type IngestionPlan,
 } from './ubl/incomingDocumentMapper';
 import { IncomingDocumentError } from '../errors/incomingDocumentError';
-import { isOwnedBy, assertOwnedWarehouse } from '../security/tenantOwnership';
+import { isOwnedBy, assertOwnedWarehouse, writableWarehouses } from '../security/tenantOwnership';
 import {
   MAX_CONTENT_DOWNLOADS_PER_SYNC,
   clampDateRange,
@@ -602,6 +603,10 @@ export class IncomingInvoiceService {
        * deposu kullanılır; belirsizse işlem AÇIK HATA ile durur.
        */
       warehouseId?: string;
+      splitCashPayments?: unknown;
+      expectedGrandTotalCents?: number;
+      skipCurrencyCashRegister?: boolean;
+      learnProductMappings?: boolean;
     }
   ): Promise<Invoice> {
     // ⚠️ TEK TRANSACTION — BURADA TUTULMASI ZORUNLU.
@@ -706,7 +711,9 @@ export class IncomingInvoiceService {
         kurKaynagi = decisions?.currencyConversion?.rateSource;
         // Döviz kasası: yoksa BURADA, transaction içinde açılır. Böylece
         // onay ekranının vaat ettiği kasa ile gerçekte yazılan kasa aynıdır.
-        dovizKasasi = ensureCurrencyCashRegister(draft, tenantId, dovizBilgisi.documentCurrency);
+        if (!decisions?.skipCurrencyCashRegister && decisions?.splitCashPayments === undefined) {
+          dovizKasasi = ensureCurrencyCashRegister(draft, tenantId, dovizBilgisi.documentCurrency);
+        }
       }
 
       // ── HEDEF DEPO (2026-10-17 GÜVENLİK) ────────────────────────────────
@@ -719,7 +726,7 @@ export class IncomingInvoiceService {
         typeof decisions?.warehouseId === 'string' && decisions.warehouseId.trim() !== ''
           ? decisions.warehouseId.trim()
           : undefined;
-      const ownedWhs = (draft.warehouses || []).filter(w => isOwnedBy(w, tenantId));
+      const ownedWhs = writableWarehouses(draft.warehouses, tenantId);
       const targetWarehouse = assertOwnedWarehouse(
         draft.warehouses,
         requestedWhId ?? (ownedWhs.length === 1 ? ownedWhs[0].id : undefined),
@@ -823,7 +830,7 @@ export class IncomingInvoiceService {
         }
 
         // Kullanıcı bir kart SEÇTİYSE bu karar öğrenilir (tedarikçi kapsamlı).
-        if (kullaniciSecti) {
+        if (kullaniciSecti && decisions?.learnProductMappings !== false) {
           const kod = lm.line.sellerProductCode || lm.line.barcode || lm.line.buyerProductCode
             || lm.line.manufacturerProductCode;
           if (kod) {
@@ -844,7 +851,7 @@ export class IncomingInvoiceService {
           // USD kalemi "1.000 TL" olarak stok maliyetine ve cari borca yazılırdı.
           // KDV oranı bir yüzde olduğundan çevrilmez; oran para biriminden
           // bağımsızdır.
-          unitPrice: dovizKasasi
+          unitPrice: dovizBilgisi?.isForeign
             ? Math.round(lm.line.unitPrice * kur * 1e6) / 1e6
             : lm.line.unitPrice,
           vatRate: lm.line.vatRate,
@@ -881,12 +888,12 @@ export class IncomingInvoiceService {
           // tutarı ve kuru faturada görünmezse, belgeyi sonradan inceleyen
           // kullanıcı fiyatı yanlış okuyamaz ama "kur kaçtı, kim çevirdi"
           // sorusunun cevabını da bulamazdı. Orijinal değerler KORUNUR.
-          (dovizBilgisi?.isForeign && dovizKasasi
+          (dovizBilgisi?.isForeign
             ? ` Belge ${dovizBilgisi.documentCurrency} para biriminde düzenlenmişti ` +
               `(${dovizBilgisi.documentPayable.toFixed(2)} ${dovizBilgisi.documentCurrency}); ` +
               `tutarlar ${kurTarihi ? `${kurTarihi} tarihli ` : ''}` +
               `${kurKaynagi || 'TCMB'} kuruyla (1 ${dovizBilgisi.documentCurrency} = ${kur} TL) ` +
-              `TL'ye çevrilerek kaydedildi. Döviz kasası: ${dovizKasasi.name} (${dovizKasasi.code}).`
+              `TL'ye çevrilerek kaydedildi.` + (dovizKasasi ? ` Döviz kasası: ${dovizKasasi.name} (${dovizKasasi.code}).` : '')
             : '') +
           // KDV dışı vergi varsa fark AÇIKÇA yazılır: sessizce yutmak, cari
           // borcun belgedeki ödenecek tutardan küçük olmasına yol açar ve
@@ -898,6 +905,11 @@ export class IncomingInvoiceService {
         userId,
         username,
       });
+
+      if (decisions?.expectedGrandTotalCents !== undefined &&
+          Math.round(purchaseInvoice.grandTotal * 100) !== decisions.expectedGrandTotalCents) {
+        throw new IncomingDocumentError('NOT_INGESTIBLE', 'Alış tutarı önizlemeden farklı. Belgeyi tekrar inceleyin.');
+      }
 
       // ── Cari hareket — YETKİLİ DEFTER ────────────────────────────────────
       //
@@ -929,6 +941,13 @@ export class IncomingInvoiceService {
         userId,
         createdAt: new Date().toISOString(),
       });
+
+      if (decisions?.splitCashPayments !== undefined) {
+        if (dovizBilgisi?.isForeign && Math.round(dovizBilgisi.documentPayable * kur * 100) !== Math.round(purchaseInvoice.grandTotal * 100)) {
+          throw new IncomingDocumentError('NOT_INGESTIBLE', 'Belgenin TL karşılığı ile alış faturası toplamı eşleşmiyor. Kasa ödemesi kaydedilmedi.');
+        }
+        postIncomingSplitCashPayment(draft, tenantId, userId, username, purchaseInvoice, decisions.splitCashPayments, normalizeCurrency(dovizBilgisi?.documentCurrency), kur);
+      }
 
       // `inc`, bu transaction'ın draft'ından gelen CANLI nesnedir.
       inc.status = 'CONVERTED_TO_PURCHASE';

@@ -75,6 +75,8 @@ export const InvoiceListView: React.FC = () => {
   const handlePrint = (inv: Invoice, type: 'A4' | 'POS') => {
     if (type === 'POS') {
       openPrintModal('THERMAL_80MM', `POS Satış Fişi - ${inv.invoiceNo}`, inv);
+    } else if (inv.invoiceDesignId && !inv.eInvoiceUUID && (!inv.eInvoiceStatus || inv.eInvoiceStatus === 'DRAFT')) {
+      openPrintModal('A4_INVOICE', `Fatura - ${inv.invoiceNo}`, inv);
     } else {
       setViewingInvoice(inv);
       setIsViewerModalOpen(true);
@@ -319,12 +321,12 @@ export const InvoiceListView: React.FC = () => {
         <div>
           <span style={{ fontWeight: 700, color: 'var(--primary)' }}>{inv.invoiceNo}</span>
           {inv.invoiceCategory === 'IADE' && (
-            <span style={{ marginLeft: '4px', fontSize: '10px', background: '#fee2e2', color: '#b91c1c', padding: '1px 4px', borderRadius: '3px', fontWeight: 700 }}>
+            <span style={{ marginLeft: '4px', fontSize: '10px', background: 'var(--danger-bg)', color: 'var(--danger-text)', padding: '1px 4px', borderRadius: '3px', fontWeight: 700 }}>
               İADE
             </span>
           )}
           {inv.invoiceCategory === 'TEVKIFAT' && (
-            <span style={{ marginLeft: '4px', fontSize: '10px', background: '#ffedd5', color: '#c2410c', padding: '1px 4px', borderRadius: '3px', fontWeight: 700 }}>
+            <span style={{ marginLeft: '4px', fontSize: '10px', background: '#ffedd5', color: 'var(--warning-text)', padding: '1px 4px', borderRadius: '3px', fontWeight: 700 }}>
               TEVKİFAT
             </span>
           )}
@@ -368,8 +370,8 @@ export const InvoiceListView: React.FC = () => {
                 borderRadius: '4px',
                 fontSize: '11px',
                 fontWeight: 700,
-                backgroundColor: isSent ? '#dcfce7' : '#fef3c7',
-                color: isSent ? '#15803d' : '#b45309',
+                backgroundColor: isSent ? 'var(--success-bg)' : 'var(--warning-bg)',
+                color: isSent ? 'var(--success-text)' : 'var(--warning-text)',
               }}
             >
               {isSent ? <CheckCircle2 size={12} /> : <Clock size={12} />}
@@ -438,7 +440,7 @@ export const InvoiceListView: React.FC = () => {
           <button
             className="btn btn-secondary btn-sm"
             title="Resmi GİB Görselini İncele (HTML / XSLT)"
-            style={{ color: '#0284c7', padding: '4px 6px' }}
+            style={{ color: 'var(--info-text)', padding: '4px 6px' }}
             onClick={() => handleOpenViewer(inv)}
           >
             <Eye size={14} />
@@ -448,7 +450,7 @@ export const InvoiceListView: React.FC = () => {
             <button
               className="btn btn-primary btn-sm"
               title="Hızlı Teknoloji e-Connect ile GİB'e Gönder"
-              style={{ background: 'var(--primary)', border: 'none', color: '#fff', padding: '4px 8px', fontSize: '11px', display: 'flex', alignItems: 'center', gap: '3px' }}
+              style={{ background: 'var(--primary)', border: 'none', color: 'var(--text-on-primary)', padding: '4px 8px', fontSize: '11px', display: 'flex', alignItems: 'center', gap: '3px' }}
               onClick={() => handleSendHizliInvoice(inv)}
             >
               <Zap size={12} color="#fef08a" />
@@ -468,7 +470,7 @@ export const InvoiceListView: React.FC = () => {
           <button
             className="btn btn-secondary btn-sm"
             title="İade Faturasına Dönüştür"
-            style={{ color: '#ea580c', padding: '4px 6px' }}
+            style={{ color: 'var(--warning-text)', padding: '4px 6px' }}
             onClick={() => handleConvertReturn(inv)}
           >
             <RotateCcw size={13} />
@@ -492,7 +494,7 @@ export const InvoiceListView: React.FC = () => {
               style={{ padding: '4px 6px' }}
               onClick={() => handleDraftPdf(inv)}
             >
-              <FileDown size={13} color="#d97706" />
+              <FileDown size={13} color="var(--warning-text)" />
             </button>
           )}
 
@@ -588,8 +590,8 @@ export const InvoiceListView: React.FC = () => {
       {selectedIds.length > 0 && (
         <div
           style={{
-            background: '#eff6ff',
-            border: '1px solid #bfdbfe',
+            background: 'var(--info-bg)',
+            border: '1px solid var(--info-border)',
             borderRadius: '8px',
             padding: '10px 16px',
             display: 'flex',
@@ -597,7 +599,7 @@ export const InvoiceListView: React.FC = () => {
             justifyContent: 'space-between',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#1e40af', fontWeight: 600, fontSize: '13px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--info-text)', fontWeight: 600, fontSize: '13px' }}>
             <Layers size={16} />
             <span>{selectedIds.length} adet fatura seçildi</span>
           </div>

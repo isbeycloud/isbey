@@ -7,9 +7,26 @@ import { AI_AGENTS_REGISTRY, AIAgentScanEngine } from '../../services/ai/aiAgent
 import { AIConversation, AIMessage, DatabaseState } from '../../db/schema';
 // FAZ 25.2-C: tenantId yalnızca token'dan çözümlenir (query/body/header kaynağı yasak)
 import { resolveRequestTenantId } from '../../security/policies';
+import { requireAuth, requirePermission, resolveTenant, PERMISSIONS } from '../../middleware/authGuards';
+import { answerOperationsQuestion } from '../../services/operationsAssistant';
+import { answerProductGuide } from '../../services/isbeyProductGuide';
+import { CommunicationError } from '../../services/customerCommunication';
+import { rateLimit } from '../../middleware/productionSecurity';
 
 const router = Router();
 const aiProvider = new MockAIProvider();
+
+const operationsChatLimit = rateLimit({ name: 'operations-chat', windowMs: 60000, max: 15, identifier: req => req.user?.id });
+router.post('/operations-chat', requireAuth, resolveTenant, requirePermission(PERMISSIONS.REPORTS_VIEW), operationsChatLimit, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const reply = await answerOperationsQuestion(req.body?.messages);
+    return res.json({ success: true, ...reply });
+  } catch (error) {
+    if (error instanceof CommunicationError) return res.status(error.status).json({ success: false, code: error.code, message: error.message });
+    return res.status(502).json({ success: false, message: 'Asistan yanıtı alınamadı.' });
+  }
+});
 
 /**
  * GET /api/v1/ai/agents
@@ -72,7 +89,9 @@ router.post('/chat', async (req, res) => {
     };
 
     // 2. AI Modelini Çalıştır
-    const aiResponse = await aiProvider.chat(
+    const productAnswer = answerProductGuide(message);
+    const aiResponse = productAnswer ? { answer: productAnswer, sources: ['İŞBEY işlem rehberi'], suggestedActions: [], confidence: 1,
+      model: 'İŞBEY işlem rehberi', tokensUsed: { inputTokens: 0, outputTokens: 0 } } : await aiProvider.chat(
       [{ role: 'user', content: message }],
       contextData
     );

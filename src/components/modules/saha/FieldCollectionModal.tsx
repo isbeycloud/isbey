@@ -425,7 +425,7 @@ export const FieldCollectionModal: React.FC<FieldCollectionModalProps> = ({
                     background: 'var(--primary)',
                     border: 'none',
                     borderRadius: 'var(--radius-sm, 6px)',
-                    color: '#fff',
+                    color: 'var(--text-on-primary)',
                     fontWeight: 700,
                     cursor: 'pointer',
                     display: 'flex',
@@ -475,7 +475,7 @@ export const FieldCollectionModal: React.FC<FieldCollectionModalProps> = ({
                 </button>
                 <button
                   onClick={onClose}
-                  style={{ padding: '10px 24px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, cursor: 'pointer' }}
+                  style={{ padding: '10px 24px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, cursor: 'pointer' }}
                 >
                   Kapat
                 </button>

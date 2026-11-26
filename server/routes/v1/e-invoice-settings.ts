@@ -17,6 +17,7 @@ v1EinvoiceSettingsRouter.use(requireAuth, resolveTenant);
 v1EinvoiceSettingsRouter.get('/settings', requirePermission(PERMISSIONS.COMPANY_VIEW), (req: Request, res: Response) => {
   const tenantId = req.tenantId!;
   const db = storage.getState();
+  const company = db.tenants.find(tenant => tenant.id === tenantId);
   const settings = (db.tenantEinvoiceSettings || []).find(s => s.tenantId === tenantId);
 
   if (!settings) {
@@ -31,8 +32,8 @@ v1EinvoiceSettingsRouter.get('/settings', requirePermission(PERMISSIONS.COMPANY_
       tenantId,
       providerId: '',
       environment: 'TEST',
-      senderIdentifier: db.company?.taxNumber || '1111111111',
-      senderTitle: db.company?.name || 'İŞBEY SaaS',
+      senderIdentifier: company?.taxNumber || '',
+      senderTitle: company?.name || '',
       status: 'ACTIVE',
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -59,6 +60,7 @@ v1EinvoiceSettingsRouter.put('/settings', requirePermission(PERMISSIONS.COMPANY_
   const tenantId = req.tenantId!;
   const user = req.user!;
   const db = storage.getState();
+  const company = db.tenants.find(tenant => tenant.id === tenantId);
 
   const {
     providerId,
@@ -143,8 +145,8 @@ v1EinvoiceSettingsRouter.put('/settings', requirePermission(PERMISSIONS.COMPANY_
       tenantId,
       providerId: requestedProvider,
       environment: requestedEnvironment,
-      senderIdentifier: senderIdentifier || db.company?.taxNumber || '1111111111',
-      senderTitle,
+      senderIdentifier: senderIdentifier || company?.taxNumber || '',
+      senderTitle: senderTitle || company?.name,
       senderAliasGB,
       senderAliasPK,
       defaultInvoiceProfile: defaultInvoiceProfile || 'TEMELFATURA',

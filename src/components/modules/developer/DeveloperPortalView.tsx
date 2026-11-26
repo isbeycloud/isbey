@@ -162,7 +162,7 @@ export const DeveloperPortalView: React.FC = () => {
           <div style={{ display: 'flex', gap: '10px' }}>
             <button
               onClick={() => setIsKeyModalOpen(true)}
-              style={{ padding: '10px 18px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}
+              style={{ padding: '10px 18px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}
             >
               <Key size={16} />
               <span>+ Yeni API Anahtarı</span>
@@ -252,7 +252,7 @@ export const DeveloperPortalView: React.FC = () => {
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '16px' }}>
               <button
                 onClick={() => setIsWebhookModalOpen(true)}
-                style={{ padding: '8px 16px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontSize: 'var(--fs-sm, 12px)', fontWeight: 700, cursor: 'pointer' }}
+                style={{ padding: '8px 16px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontSize: 'var(--fs-sm, 12px)', fontWeight: 700, cursor: 'pointer' }}
               >
                 + Yeni Webhook Ekle
               </button>
@@ -308,7 +308,7 @@ export const DeveloperPortalView: React.FC = () => {
               <button
                 onClick={runSandboxTest}
                 disabled={isTestingSandbox}
-                style={{ padding: '0 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+                style={{ padding: '0 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
               >
                 <Play size={16} />
                 <span>{isTestingSandbox ? 'Çalışıyor...' : 'İsteği Çalıştır'}</span>
@@ -388,7 +388,7 @@ export const DeveloperPortalView: React.FC = () => {
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
               <button
                 onClick={() => copyToClipboard(revealedSecret)}
-                style={{ padding: '8px 16px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+                style={{ padding: '8px 16px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
               >
                 <Copy size={14} />
                 <span>Kopyala</span>
@@ -443,7 +443,7 @@ export const DeveloperPortalView: React.FC = () => {
                 <button type="button" onClick={() => setIsKeyModalOpen(false)} style={{ padding: '8px 16px', background: 'var(--bg-surface-secondary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-main)', cursor: 'pointer' }}>
                   İptal
                 </button>
-                <button type="submit" style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>
+                <button type="submit" style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, cursor: 'pointer' }}>
                   Oluştur
                 </button>
               </div>
@@ -470,7 +470,7 @@ export const DeveloperPortalView: React.FC = () => {
                 <button type="button" onClick={() => setIsWebhookModalOpen(false)} style={{ padding: '8px 16px', background: 'var(--bg-surface-secondary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-main)', cursor: 'pointer' }}>
                   İptal
                 </button>
-                <button type="submit" style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>
+                <button type="submit" style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, cursor: 'pointer' }}>
                   Kaydet
                 </button>
               </div>

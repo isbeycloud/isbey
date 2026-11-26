@@ -1,8 +1,11 @@
 import { Router, Request, Response } from 'express';
+import { randomUUID } from 'node:crypto';
 import { storage } from '../../db/storage';
-import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../../middleware/authGuards';
+import { PERMISSIONS, requireAuth, requirePermission, requireRole, resolveTenant } from '../../middleware/authGuards';
 import { Product, ProductCategory, Unit, Warehouse } from '../../db/schema';
-import { filterOwned, assertOwnedWarehouse } from '../../security/tenantOwnership';
+import { filterOwned, assertOwnedWarehouse, writableWarehouses, isOwnedBy } from '../../security/tenantOwnership';
+import { allowedWarehouseIds, inWarehouseScope } from '../../security/warehouseAccess';
+import { hasStockOutsideScope, preserveOpeningStock, productsInWarehouses } from '../../services/warehouseStock';
 import { StockService } from '../../services/stockService';
 
 export const v1ProductsRouter = Router();
@@ -30,9 +33,8 @@ v1ProductsRouter.get('/', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req: Re
   const limitNum = Math.max(1, Math.min(100, parseInt(limit, 10) || 25));
 
   const db = storage.getState();
-  let list = (db.products || []).filter(
-    p => (p.tenantId === tenantId || (tenantId === 'tnt-isbey' && !p.tenantId)) && !p.deletedAt
-  );
+  let list = productsInWarehouses(db, tenantId, typeof warehouseId === 'string' && warehouseId !== 'ALL' ? warehouseId : undefined)
+    .filter(p => !p.deletedAt);
 
   // Arama (Barkod, Kod, Ad)
   if (search.trim()) {
@@ -48,11 +50,6 @@ v1ProductsRouter.get('/', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req: Re
   // Kategori Filtresi
   if (categoryId) {
     list = list.filter(p => p.categoryId === categoryId || p.groupId === categoryId);
-  }
-
-  // Depo Filtresi
-  if (warehouseId) {
-    list = list.filter(p => p.warehouseId === warehouseId);
   }
 
   // Kritik Stok Filtresi
@@ -109,12 +106,12 @@ v1ProductsRouter.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async
     // 2026-10-17 GÜVENLİK: `...req.body` en SONA konulmaz — gövdedeki `tenantId`
     // sunucunun çözdüğü firmayı EZEBİLİR ve depo kapısı yanlış firmaya göre
     // doğrulanır. Sahiplik alanları sunucu kararıdır (gövdeden yazılmaz).
-    const product = await StockService.createProduct({
+    const product = await storage.runTransaction(() => StockService.createProduct({
       ...req.body,
       tenantId,
       userId: user.id,
       username: user.fullName || user.username,
-    });
+    }));
     res.status(201).json({ success: true, product });
   } catch (err: any) {
     // Depo kapısı hatası kendi kodunu korur (403/400).
@@ -129,9 +126,7 @@ v1ProductsRouter.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async
 v1ProductsRouter.get('/:id', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req: Request, res: Response) => {
   const tenantId = req.tenantId!;
   const db = storage.getState();
-  const product = (db.products || []).find(
-    p => p.id === req.params.id && (p.tenantId === tenantId || (tenantId === 'tnt-isbey' && !p.tenantId)) && !p.deletedAt
-  );
+  const product = productsInWarehouses(db, tenantId).find(p => p.id === req.params.id && !p.deletedAt);
 
   if (!product) {
     return res.status(404).json({ success: false, message: 'Ürün bulunamadı.' });
@@ -139,6 +134,7 @@ v1ProductsRouter.get('/:id', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req:
 
   const movements = (db.stockMovements || []).filter(
     m => m.productId === product.id && (m.tenantId === tenantId || (tenantId === 'tnt-isbey' && !m.tenantId))
+      && inWarehouseScope(tenantId, m.warehouseId)
   );
 
   res.json({ success: true, product, movements });
@@ -148,57 +144,47 @@ v1ProductsRouter.get('/:id', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req:
  * PUT /api/v1/products/:id
  * Ürün güncelleme
  */
-v1ProductsRouter.put('/:id', requirePermission(PERMISSIONS.PRODUCTS_UPDATE), (req: Request, res: Response) => {
+v1ProductsRouter.put('/:id', requirePermission(PERMISSIONS.PRODUCTS_UPDATE), async (req: Request, res: Response) => {
   const tenantId = req.tenantId!;
   const user = req.user!;
-  const db = storage.getState();
-  const product = (db.products || []).find(
-    p => p.id === req.params.id && (p.tenantId === tenantId || (tenantId === 'tnt-isbey' && !p.tenantId)) && !p.deletedAt
-  );
-
-  if (!product) {
-    return res.status(404).json({ success: false, message: 'Ürün bulunamadı.' });
-  }
-
-  const updates = req.body;
+  const updates = { ...req.body };
   delete updates.id;
   delete updates.tenantId;
-  delete updates.currentStock; // doğrudan değiştirilemez
-
-  // 2026-10-17 GÜVENLİK: `warehouseId` gövdeden geldiği gibi YAZILAMAZ.
-  // Eski hâlde `Object.assign` bu alanı doğrulamadan ürüne yazıyordu; ürünün
-  // deposu fatura/irsaliye stok düşümünde hedef seçilirken kullanıldığı için
-  // yabancı bir depo kimliği (veya canlıda VAR OLMAYAN `'wh-default'`)
-  // ürüne işlenebiliyordu. Artık depo SAHİPLİK kapısından geçer.
+  delete updates.companyId;
+  delete updates.currentStock;
+  delete updates.stock;
+  delete updates.deletedAt;
+  delete updates.deletedBy;
+  delete updates.warehouseName;
   try {
-    if (updates.warehouseId !== undefined && updates.warehouseId !== null && updates.warehouseId !== '') {
-      updates.warehouseId = assertOwnedWarehouse(storage.getState().warehouses, updates.warehouseId, tenantId).id;
-    } else if (updates.warehouseId === '' || updates.warehouseId === null) {
-      // Boş değer bir depo ATAMASI DEĞİLDİR: alan gövdeden düşürülür ve ürünün
-      // MEVCUT deposu korunur (kısmi güncelleme). Böylece boş dize diske
-      // yazılmaz; canlıda VAR OLMAYAN bir kimliğe de düşülmez.
-      delete updates.warehouseId;
-    }
+    const product = await storage.runTransaction(db => {
+      const existing = db.products.find(p => p.id === req.params.id && isOwnedBy(p, tenantId) && !p.deletedAt);
+      if (!existing) throw Object.assign(new Error('Ürün bulunamadı.'), { statusCode: 404 });
+      if (!inWarehouseScope(tenantId, existing.warehouseId)) {
+        throw Object.assign(new Error('Ürünün ana deposunda işlem yapma yetkiniz yok.'), { statusCode: 403 });
+      }
+      if (updates.variants !== undefined && allowedWarehouseIds(tenantId) !== null) {
+        throw Object.assign(new Error('Varyantları stok kartı ekranından güncelleyin.'), { statusCode: 400 });
+      }
+      if (updates.warehouseId != null && updates.warehouseId !== '') {
+        const warehouse = assertOwnedWarehouse(db.warehouses, updates.warehouseId, tenantId);
+        const previous = db.warehouses.find(w => w.id === existing.warehouseId && isOwnedBy(w, tenantId));
+        if (warehouse.id !== existing.warehouseId) preserveOpeningStock(db, tenantId, existing, user.id, previous?.id || warehouse.id);
+        updates.warehouseId = warehouse.id;
+        updates.warehouseName = warehouse.name;
+      } else {
+        delete updates.warehouseId;
+      }
+      Object.assign(existing, updates, { updatedAt: new Date().toISOString() });
+      storage.addAuditLog({ userId: user.id, username: user.fullName || user.username, companyId: tenantId,
+        action: 'PRODUCT_UPDATED', module: 'STOCK', documentNo: existing.code, ipAddress: req.ip || '127.0.0.1',
+        details: `'${existing.name}' ürünü güncellendi.` });
+      return existing;
+    });
+    res.json({ success: true, product });
   } catch (err: any) {
-    // Depo kapısı hatası kendi kodunu korur (403/400).
-    return res.status(err?.statusCode || 400).json({ success: false, code: err?.code, message: err?.message });
+    res.status(err?.statusCode || 400).json({ success: false, code: err?.code, message: err?.message });
   }
-
-  Object.assign(product, updates, { updatedAt: new Date().toISOString() });
-
-  storage.addAuditLog({
-    userId: user.id,
-    username: user.fullName || user.username,
-    companyId: tenantId,
-    action: 'PRODUCT_UPDATED',
-    module: 'STOCK',
-    documentNo: product.code,
-    ipAddress: req.ip || '127.0.0.1',
-    details: `'${product.name}' ürünü güncellendi.`,
-  });
-
-  storage.save();
-  res.json({ success: true, product });
 });
 
 /**
@@ -217,6 +203,9 @@ v1ProductsRouter.delete('/:id', requirePermission(PERMISSIONS.PRODUCTS_DELETE), 
     return res.status(404).json({ success: false, message: 'Ürün bulunamadı.' });
   }
 
+  if (!inWarehouseScope(tenantId, product.warehouseId) || hasStockOutsideScope(db, tenantId, product.id)) {
+    return res.status(403).json({ success: false, message: 'Ürünün bulunduğu tüm depolarda silme yetkiniz olmalıdır.' });
+  }
   product.deletedAt = new Date().toISOString();
   product.deletedBy = user.fullName || user.username;
   product.active = false;
@@ -240,18 +229,18 @@ v1ProductsRouter.delete('/:id', requirePermission(PERMISSIONS.PRODUCTS_DELETE), 
  * POST /api/v1/products/adjust
  * Sayım ve stok miktar düzeltme
  */
-v1ProductsRouter.post('/adjust', requirePermission(PERMISSIONS.PRODUCTS_UPDATE), async (req: Request, res: Response) => {
+v1ProductsRouter.post('/adjust', requirePermission(PERMISSIONS.WAREHOUSES_UPDATE), async (req: Request, res: Response) => {
   const tenantId = req.tenantId!;
   const user = req.user!;
 
   try {
     // 2026-10-17 GÜVENLİK: sahiplik alanları gövdeden EZİLEMEZ (bkz. POST /).
-    const result = await StockService.adjustStock({
+    const result = await storage.runTransaction(() => StockService.adjustStock({
       ...req.body,
       tenantId,
       userId: user.id,
       username: user.fullName || user.username,
-    });
+    }));
     res.json({ success: true, ...result });
   } catch (err: any) {
     // Depo kapısı hatası kendi kodunu korur (403/400).
@@ -269,12 +258,12 @@ v1ProductsRouter.post('/warehouses/transfer', requirePermission(PERMISSIONS.WARE
 
   try {
     // 2026-10-17 GÜVENLİK: sahiplik alanları gövdeden EZİLEMEZ (bkz. POST /).
-    const result = await StockService.transferWarehouse({
+    const result = await storage.runTransaction(() => StockService.transferWarehouse({
       ...req.body,
       tenantId,
       userId: user.id,
       username: user.fullName || user.username,
-    });
+    }));
     res.json({ success: true, ...result });
   } catch (err: any) {
     // Depo kapısı hatası kendi kodunu korur (403/400).
@@ -315,6 +304,40 @@ v1ProductsRouter.get('/warehouses', requirePermission(PERMISSIONS.WAREHOUSES_VIE
   // sahipsiz kayıt yalnız varsayılan firmada görünür. Liste ile yazma kapısı
   // (`assertOwnedWarehouse`) aynı kuralı uygular; aksi hâlde istemci listede
   // gördüğü depoyu seçip 403 alırdı.
-  const warehouses = filterOwned(db.warehouses, tenantId);
+  const warehouses = writableWarehouses(db.warehouses, tenantId);
   res.json({ success: true, warehouses });
 });
+
+v1ProductsRouter.post('/warehouses', requireRole('SUPER_ADMIN', 'ADMIN', 'COMPANY_ADMIN'),
+  requirePermission(PERMISSIONS.WAREHOUSES_UPDATE), async (req, res) => {
+    const tenantId = req.tenantId!;
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    const code = typeof req.body?.code === 'string' ? req.body.code.trim().toLocaleUpperCase('tr-TR') : '';
+    const address = typeof req.body?.address === 'string' ? req.body.address.trim() : '';
+    if (!name || name.length > 100 || !code || code.length > 30 || address.length > 250) {
+      return res.status(400).json({ success: false, message: 'Depo adı ve kodunu kontrol edin.' });
+    }
+    if (allowedWarehouseIds(tenantId) !== null) {
+      return res.status(403).json({ success: false, message: 'Depo açmak için tüm depolarda yönetim yetkisi gerekir.' });
+    }
+    try {
+      const warehouse = await storage.runTransaction(draft => {
+        const owned = filterOwned(draft.warehouses, tenantId);
+        if (owned.some(w => w.code.toLocaleUpperCase('tr-TR') === code)) {
+          throw Object.assign(new Error('Bu depo kodu zaten kullanılıyor.'), { statusCode: 409 });
+        }
+        const limit = draft.tenants.find(tenant => tenant.id === tenantId)?.limits?.maxWarehouses;
+        if (limit != null && owned.length >= limit) throw Object.assign(new Error('Firmanızın depo limiti doldu.'), { statusCode: 409 });
+        const now = new Date().toISOString();
+        const row: Warehouse = { id: randomUUID(), tenantId, name, code, address: address || undefined,
+          isDefault: !owned.length, status: 'ACTIVE', createdAt: now, updatedAt: now };
+        draft.warehouses.push(row);
+        storage.addAuditLog({ tenantId, userId: req.user.id, username: req.user.username, action: 'CREATE',
+          module: 'STOCK', documentNo: code, details: `Depo oluşturuldu: ${name}`, ipAddress: req.ip || '' });
+        return row;
+      });
+      res.status(201).json({ success: true, warehouse });
+    } catch (error: any) {
+      res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Depo kaydedilemedi.' });
+    }
+  });

@@ -8,60 +8,76 @@ import { useAuth } from '../../../context/AuthContext';
 import { ExpenseReportPanel } from '../raporlar/ExpenseReportPanel';
 import { useToast } from '../../../context/ToastContext';
 import { ExpenseModal } from './ExpenseModal';
-import { Plus, DollarSign, Tag, Trash2, ArrowDownRight, Wallet, Landmark } from 'lucide-react';
+import { ExpenseAssignmentFields, type ExpenseAssignmentChoices } from './ExpenseAssignmentFields';
+import { Modal } from '../../common/Modal';
+import { Plus, DollarSign, Tag, Trash2, ArrowDownRight, Pencil } from 'lucide-react';
 
-export const ExpenseListView: React.FC = () => {
+type ExpenseListProps = { assignment?: 'employee' | 'project' };
+const emptyChoices: ExpenseAssignmentChoices = { employees: [], projects: [] };
+
+export const ExpenseListView: React.FC<ExpenseListProps> = ({ assignment }) => {
   const [reportOpen, setReportOpen] = useState(false);
   const { canAccessModule, can } = useAuth();
   return <div className="view-content-container">
-    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-      {canAccessModule('raporlar') && can('view', 'RAPORLAR') && <button type="button" className="btn btn-secondary" onClick={() => setReportOpen(value => !value)}>{reportOpen ? 'Gider Listesine Dön' : 'İşlem Dökümü ve Masraf Raporu'}</button>}
-    </div>
-    {reportOpen ? <ExpenseReportPanel /> : <ExpenseListContent />}
+    {!assignment && canAccessModule('raporlar') && can('view', 'RAPORLAR') && <div>
+      <button type="button" className="btn btn-secondary" onClick={() => setReportOpen(value => !value)}>{reportOpen ? 'Gider Listesine Dön' : 'İşlem Dökümü ve Masraf Raporu'}</button>
+    </div>}
+    {reportOpen ? <ExpenseReportPanel /> : <ExpenseListContent assignment={assignment} />}
   </div>;
 };
 
-const ExpenseListContent: React.FC = () => {
-  const { isNewExpenseModalOpen, setIsNewExpenseModalOpen, refreshKey, triggerRefresh } = useApp();
+const ExpenseListContent: React.FC<ExpenseListProps> = ({ assignment }) => {
+  const { isNewExpenseModalOpen, setIsNewExpenseModalOpen, refreshKey, triggerRefresh, setActiveView } = useApp();
+  const { user, canAccessModule } = useAuth();
+  const permit = (action: string) => user?.role === 'SUPER_ADMIN' || user?.permissionCodes?.some(code => ['*', 'expenses.*', `expenses.${action}`].includes(code));
+  const canCreate = permit('create');
+  const canEdit = permit('update');
+  const canDelete = permit('delete');
   const { showToast } = useToast();
 
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [categories, setCategories] = useState<ExpenseCategory[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
-  const [summary, setSummary] = useState<any>({ totalAmount: 0, totalVat: 0, netAmount: 0, count: 0 });
+  const [summary, setSummary] = useState({ totalAmount: 0, totalVat: 0, netAmount: 0, count: 0 });
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [choicesError, setChoicesError] = useState('');
+  const [choices, setChoices] = useState<ExpenseAssignmentChoices>(emptyChoices);
+  const [employeeId, setEmployeeId] = useState('');
+  const [projectId, setProjectId] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [projectOpen, setProjectOpen] = useState(false);
+  const [editing, setEditing] = useState<Expense>();
 
   useEffect(() => {
-    loadCategories();
-  }, []);
+    let current = true;
+    void api.getExpenseCategories().then(res => { if (current) setCategories(res.categories); }).catch(() => {});
+    setChoicesError('');
+    void api.getExpenseAssignments().then(res => {
+      if (current) setChoices({ employees: res.employees, projects: res.projects });
+    }).catch(reason => { if (current) setChoicesError(reason.message || 'Çalışan ve proje listeleri alınamadı.'); });
+    return () => { current = false; };
+  }, [refreshKey]);
 
   useEffect(() => {
-    loadExpenses();
-  }, [selectedCategory, refreshKey]);
-
-  const loadCategories = async () => {
-    try {
-      const res = await api.getExpenseCategories();
-      if (res.success) setCategories(res.categories);
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  const loadExpenses = async () => {
+    let current = true;
     setLoading(true);
-    try {
-      const res = await api.getExpenses({ categoryId: selectedCategory });
+    setError('');
+    void api.getExpenses({ categoryId: selectedCategory, assignment, employeeId, costCenterId: projectId, startDate, endDate }).then(res => {
+      if (!current) return;
       if (res.success) {
         setExpenses(res.expenses);
         setSummary(res.summary);
       }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  };
+    }).catch(reason => {
+      if (!current) return;
+      setExpenses([]);
+      setSummary({ totalAmount: 0, totalVat: 0, netAmount: 0, count: 0 });
+      setError(reason.message || 'Masraflar alınamadı.');
+    }).finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
+  }, [assignment, selectedCategory, employeeId, projectId, startDate, endDate, refreshKey]);
 
   const handleDeleteExpense = async (exp: Expense) => {
     if (!window.confirm(`${exp.documentNo} no'lu masraf kaydını silmek ve kasaya/bankaya bakiye iadesi yapmak istediğinize emin misiniz?`)) {
@@ -108,12 +124,14 @@ const ExpenseListContent: React.FC = () => {
         <div>
           <div style={{ fontWeight: 600 }}>{e.title}</div>
           <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-            {e.paymentMethod === 'CASH' ? `Kasa: ${e.cashRegisterName || 'Nakit'}` : `Banka: ${e.bankAccountName || 'Banka'}`}
+            {e.paymentMethod === 'CASH' ? `Kasa: ${e.cashRegisterName || 'Nakit'}` : e.paymentMethod === 'BANK' ? `Banka: ${e.bankAccountName || 'Banka'}` : 'Diğer'}
             {e.receiptNo ? ` • Belge: ${e.receiptNo}` : ''}
           </div>
         </div>
       ),
     },
+    { key: 'employeeName', title: 'Çalışan', render: e => <span>{e.employeeName || choices.employees.find(row => row.id === e.employeeId)?.name || '—'}</span> },
+    { key: 'costCenterName', title: 'Proje / Masraf Merkezi', render: e => <span>{e.costCenterName || choices.projects.find(row => row.id === e.costCenterId)?.name || '—'}</span> },
     {
       key: 'amount',
       title: 'Tutar (KDV Hariç)',
@@ -134,7 +152,7 @@ const ExpenseListContent: React.FC = () => {
       numeric: true,
       width: '140px',
       render: e => (
-        <span style={{ fontWeight: 800, color: '#ef4444', fontSize: '13px' }}>
+        <span style={{ fontWeight: 800, color: 'var(--danger-text)', fontSize: '13px' }}>
           -{e.totalAmount.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
         </span>
       ),
@@ -144,15 +162,17 @@ const ExpenseListContent: React.FC = () => {
       title: 'İşlemler',
       sortable: false,
       width: '80px',
-      render: e => (
-        <button
+      render: e => <div className="cash-management-actions">
+        {canEdit && <button type="button" className="btn btn-secondary btn-sm" title="Çalışan ve projeyi düzenle"
+          aria-label="Çalışan ve projeyi düzenle" onClick={() => setEditing(e)}><Pencil size={13} /></button>}
+        {canDelete && <button
           className="btn btn-secondary btn-sm"
           title="Gideri Sil"
           onClick={() => handleDeleteExpense(e)}
         >
           <Trash2 size={13} color="#ef4444" />
-        </button>
-      ),
+        </button>}
+      </div>,
     },
   ];
 
@@ -160,14 +180,14 @@ const ExpenseListContent: React.FC = () => {
     <div className="view-content-container">
       {/* Masraf KPI Özet Kartları */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
-        <div className="kpi-card" style={{ borderLeft: '4px solid #ef4444' }}>
+        <div className="kpi-card" style={{ borderLeft: '4px solid var(--danger-border)' }}>
           <div className="kpi-card-header">
             <span className="kpi-title">TOPLAM GİDER & MASRAFLAR</span>
-            <div className="kpi-icon-wrapper" style={{ background: '#fee2e2', color: '#ef4444' }}>
+            <div className="kpi-icon-wrapper" style={{ background: 'var(--danger-bg)', color: 'var(--danger-text)' }}>
               <ArrowDownRight size={16} />
             </div>
           </div>
-          <div className="kpi-value" style={{ color: '#ef4444' }}>
+          <div className="kpi-value" style={{ color: 'var(--danger-text)' }}>
             {summary.totalAmount.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
           </div>
           <div className="kpi-subtext">
@@ -175,14 +195,14 @@ const ExpenseListContent: React.FC = () => {
           </div>
         </div>
 
-        <div className="kpi-card" style={{ borderLeft: '4px solid #6366f1' }}>
+        <div className="kpi-card" style={{ borderLeft: '4px solid var(--info-border)' }}>
           <div className="kpi-card-header">
             <span className="kpi-title">NET MASRAF (KDV HARİÇ)</span>
-            <div className="kpi-icon-wrapper" style={{ background: '#e0e7ff', color: '#6366f1' }}>
+            <div className="kpi-icon-wrapper" style={{ background: 'var(--info-bg)', color: 'var(--info-text)' }}>
               <DollarSign size={16} />
             </div>
           </div>
-          <div className="kpi-value" style={{ color: '#6366f1' }}>
+          <div className="kpi-value" style={{ color: 'var(--info-text)' }}>
             {summary.netAmount.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
           </div>
           <div className="kpi-subtext">
@@ -190,14 +210,14 @@ const ExpenseListContent: React.FC = () => {
           </div>
         </div>
 
-        <div className="kpi-card" style={{ borderLeft: '4px solid #f59e0b' }}>
+        <div className="kpi-card" style={{ borderLeft: '4px solid var(--warning-border)' }}>
           <div className="kpi-card-header">
             <span className="kpi-title">İNDİRİLECEK GİDER KDV'Sİ</span>
-            <div className="kpi-icon-wrapper" style={{ background: '#fef3c7', color: '#f59e0b' }}>
+            <div className="kpi-icon-wrapper" style={{ background: 'var(--warning-bg)', color: 'var(--warning-text)' }}>
               <Tag size={16} />
             </div>
           </div>
-          <div className="kpi-value" style={{ color: '#f59e0b' }}>
+          <div className="kpi-value" style={{ color: 'var(--warning-text)' }}>
             {summary.totalVat.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
           </div>
           <div className="kpi-subtext">
@@ -207,7 +227,7 @@ const ExpenseListContent: React.FC = () => {
       </div>
 
       {/* Araç Çubuğu */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div className="cash-management-controls">
         <div style={{ display: 'flex', gap: '6px', overflowX: 'auto', paddingBottom: '4px' }}>
           <button
             className={`btn ${selectedCategory === 'ALL' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
@@ -226,24 +246,114 @@ const ExpenseListContent: React.FC = () => {
           ))}
         </div>
 
-        <button className="btn btn-primary" onClick={() => setIsNewExpenseModalOpen(true)}>
-          <Plus size={16} />
-          <span>Yeni Masraf Fişi Ekle</span>
-        </button>
+        <div className="cash-management-actions">
+          {assignment === 'employee' && canAccessModule('personel') && <button type="button" className="btn btn-secondary" onClick={() => setActiveView('personel')}>Çalışanlar</button>}
+          {assignment === 'project' && canCreate && <button type="button" className="btn btn-secondary" onClick={() => setProjectOpen(true)}>Yeni Proje</button>}
+          {canCreate && <button className="btn btn-primary" onClick={() => setIsNewExpenseModalOpen(true)}>
+            <Plus size={16} /><span>Yeni Masraf Fişi Ekle</span>
+          </button>}
+        </div>
       </div>
 
+      <div className="cash-management-actions">
+        <label>Çalışana göre <select className="form-select" value={employeeId} onChange={event => setEmployeeId(event.target.value)}>
+          <option value="">Tüm çalışanlar</option>{choices.employees.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+        </select></label>
+        <label>Projeye göre <select className="form-select" value={projectId} onChange={event => setProjectId(event.target.value)}>
+          <option value="">Tüm projeler</option>{choices.projects.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+        </select></label>
+        <label>Başlangıç tarihi <input type="date" className="form-input" value={startDate} max={endDate || undefined} onChange={event => setStartDate(event.target.value)} /></label>
+        <label>Bitiş tarihi <input type="date" className="form-input" value={endDate} min={startDate || undefined} onChange={event => setEndDate(event.target.value)} /></label>
+      </div>
+      {(error || choicesError) && <p role="alert">{error || choicesError} <button className="btn btn-secondary btn-sm" onClick={triggerRefresh}>Tekrar dene</button></p>}
       <DataGrid
         columns={columns}
         data={expenses}
+        loading={loading}
         searchPlaceholder="Gider başlığı, fiş no veya kategori ara..."
         showTotals={true}
         totalColumns={['amount', 'vatAmount', 'totalAmount']}
       />
 
-      <ExpenseModal
-        isOpen={isNewExpenseModalOpen}
+      {isNewExpenseModalOpen && canCreate && <ExpenseModal
+        isOpen
         onClose={() => setIsNewExpenseModalOpen(false)}
-      />
+        choices={choices} requiredAssignment={assignment}
+        initialEmployeeId={choices.employees.some(row => row.id === employeeId && row.active !== false) ? employeeId : undefined}
+        initialProjectId={choices.projects.some(row => row.id === projectId && row.active !== false) ? projectId : undefined}
+      />}
+      {projectOpen && <ExpenseProjectDialog onClose={() => setProjectOpen(false)} />}
+      {editing && <EditExpenseAssignment key={editing.id} expense={editing} choices={choices} onClose={() => setEditing(undefined)} />}
     </div>
   );
 };
+
+function ExpenseProjectDialog({ onClose }: { onClose: () => void }) {
+  const { triggerRefresh } = useApp();
+  const { showToast } = useToast();
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (busy || !name.trim()) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api.createCostCenter({ name: name.trim(), type: 'PROJECT' });
+      showToast('Proje oluşturuldu.', 'success');
+      triggerRefresh();
+      onClose();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Proje oluşturulamadı.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <Modal isOpen title="Yeni Proje" size="small" onClose={busy ? () => {} : onClose}>
+    <form onSubmit={save} className="cash-management-form">
+      {error && <p role="alert">{error}</p>}
+      <label>Proje adı <input className="form-input" autoFocus required maxLength={120} value={name} onChange={event => setName(event.target.value)} /></label>
+      <div className="cash-management-actions">
+        <button type="button" className="btn btn-secondary" disabled={busy} onClick={onClose}>Vazgeç</button>
+        <button type="submit" className="btn btn-primary" disabled={busy || !name.trim()}>Projeyi Kaydet</button>
+      </div>
+    </form>
+  </Modal>;
+}
+
+function EditExpenseAssignment({ expense, choices, onClose }: { expense: Expense; choices: ExpenseAssignmentChoices; onClose: () => void }) {
+  const { triggerRefresh } = useApp();
+  const { showToast } = useToast();
+  const [employeeId, setEmployeeId] = useState(expense.employeeId || '');
+  const [projectId, setProjectId] = useState(expense.costCenterId || '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await api.updateExpenseAssignment(expense.id, { employeeId: employeeId || null, costCenterId: projectId || null });
+      showToast(result.message, 'success');
+      triggerRefresh();
+      onClose();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Masraf bağlantıları güncellenemedi.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <Modal isOpen title="Çalışan ve Projeyi Düzenle" size="medium" onClose={busy ? () => {} : onClose}>
+    <form onSubmit={save} className="cash-management-form">
+      <strong>{expense.documentNo} · {expense.title}</strong>
+      {error && <p role="alert">{error}</p>}
+      <ExpenseAssignmentFields choices={choices} expense={expense} employeeId={employeeId} projectId={projectId} onEmployee={setEmployeeId} onProject={setProjectId} />
+      <div className="cash-management-actions">
+        <button type="button" className="btn btn-secondary" disabled={busy} onClick={onClose}>Vazgeç</button>
+        <button type="submit" className="btn btn-primary" disabled={busy}>Bağlantıları Kaydet</button>
+      </div>
+    </form>
+  </Modal>;
+}

@@ -158,7 +158,7 @@ export const AccessDeniedView: React.FC<AccessDeniedViewProps> = ({
             borderRadius: 'var(--radius-sm, 6px)',
             border: 'none',
             background: 'var(--primary)',
-            color: '#ffffff',
+            color: 'var(--text-on-primary)',
             fontSize: 'var(--fs-base, 13px)',
             fontWeight: 700,
             cursor: 'pointer',

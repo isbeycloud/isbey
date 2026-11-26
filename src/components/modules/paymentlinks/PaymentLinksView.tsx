@@ -114,7 +114,7 @@ export const PaymentLinksView: React.FC = () => {
 
           <button
             onClick={() => setIsModalOpen(true)}
-            style={{ padding: '10px 20px', borderRadius: 'var(--radius-sm, 6px)', border: 'none', background: 'var(--primary)', color: '#fff', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}
+            style={{ padding: '10px 20px', borderRadius: 'var(--radius-sm, 6px)', border: 'none', background: 'var(--primary)', color: 'var(--text-on-primary)', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}
           >
             <Plus size={18} />
             <span>Yeni Ödeme Linki Oluştur</span>
@@ -188,7 +188,7 @@ export const PaymentLinksView: React.FC = () => {
                         <button
                           onClick={() => setSelectedQrLink(l)}
                           title="QR Kodu Görüntüle"
-                          style={{ padding: '6px 10px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', fontSize: 'var(--fs-xs, 11px)', fontWeight: 700 }}
+                          style={{ padding: '6px 10px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', fontSize: 'var(--fs-xs, 11px)', fontWeight: 700 }}
                         >
                           <QrCode size={12} />
                           <span>QR</span>
@@ -276,7 +276,7 @@ export const PaymentLinksView: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, cursor: 'pointer' }}
+                  style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, cursor: 'pointer' }}
                 >
                   Linki & QR Kodu Üret
                 </button>
@@ -297,8 +297,8 @@ export const PaymentLinksView: React.FC = () => {
             {/* QR Kod Görsel Simülasyonu */}
             <div style={{ background: 'var(--bg-surface-secondary)', padding: '16px', borderRadius: 'var(--radius-md, 8px)', display: 'inline-block', marginBottom: '16px' }}>
               {/* 2026-09-13: QR kod yüzeyi bilinçli olarak koyu bırakıldı; okunabilirlik kontrasta bağlı, tema token'ı burada işlevi bozar. */}
-              <div style={{ width: '180px', height: '180px', background: '#0f172a', borderRadius: 'var(--radius-sm, 6px)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#fff' }}>
-                <QrCode size={120} color="#ffffff" />
+              <div style={{ width: '180px', height: '180px', background: 'var(--bg-emphasis)', borderRadius: 'var(--radius-sm, 6px)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: 'var(--text-on-primary)' }}>
+                <QrCode size={120} color="var(--text-on-primary)" />
                 <span style={{ fontSize: 'var(--fs-xs, 11px)', color: 'var(--info)', marginTop: '4px' }}>İŞBEY Güvenli QR</span>
               </div>
             </div>
@@ -310,7 +310,7 @@ export const PaymentLinksView: React.FC = () => {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               <button
                 onClick={() => handleCopyLink(selectedQrLink.token)}
-                style={{ padding: '10px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+                style={{ padding: '10px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
               >
                 <Copy size={16} />
                 <span>Ödeme Linkini Kopyala</span>

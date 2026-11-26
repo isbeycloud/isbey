@@ -1,4 +1,5 @@
 import { storage } from '../db/storage';
+import { hasIncomingSplitCashPayment } from './incomingSplitCashPayment';
 import {
   Invoice,
   InvoiceItem,
@@ -12,6 +13,7 @@ import { FinancialTransactionService } from './financialTransactionService';
 import { ProviderFactory } from './providers/providerFactory';
 import { isOwnedBy, assertOwnedWarehouse, stockMovementOwnedFields } from '../security/tenantOwnership';
 import { assertZeroTotalAllowed, type ZeroPriceLineInput } from './zeroPriceGate';
+import { allocateInvoiceNumber, resolveInvoiceChoices } from './invoicePreferences';
 
 export interface CreateInvoiceParams {
   tenantId: string;
@@ -43,6 +45,9 @@ export interface CreateInvoiceParams {
   invoiceProfile?: Invoice['invoiceProfile'];
   recipientTaxNumber?: string;
   recipientAliasGB?: string;
+  invoiceSeriesId?: string | null;
+  invoiceDesignId?: string | null;
+  applyUserInvoicePreferences?: boolean;
   /**
    * 2026-10-20: Sıfır tutarlı SATIŞ faturasının GEREKÇESİ. Toplam > 0 ise
    * yok sayılır. Boşsa/yetersizse `zeroPriceGate` faturasız 400 döndürür.
@@ -125,7 +130,10 @@ export class DocumentConversionService {
     const now = new Date().toISOString();
     const invoiceDate = date || now.slice(0, 10);
     const invoiceId = `inv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const invoiceNo = storage.getNextSequence(type === 'PURCHASE' ? 'PURCHASE_INVOICE' : 'SALES_INVOICE');
+    const usePreferences = params.applyUserInvoicePreferences && (type === 'SALES' || type === 'PURCHASE');
+    const { series, design } = resolveInvoiceChoices(db, tenantId, type === 'PURCHASE' ? 'PURCHASE' : 'SALES', params, usePreferences ? userId : undefined);
+    const invoiceNo = allocateInvoiceNumber(db, tenantId, series, () =>
+      storage.nextSequenceInTransaction(db, type === 'PURCHASE' ? 'PURCHASE_INVOICE' : 'SALES_INVOICE'));
 
     let subTotal = 0;
     let totalDiscount = 0;
@@ -264,6 +272,8 @@ export class DocumentConversionService {
       id: invoiceId,
       tenantId,
       invoiceNo,
+      invoiceSeriesId: series?.id,
+      invoiceDesignId: design?.id,
       type,
       status: 'ACTIVE',
       customerId: customer.id,
@@ -411,6 +421,7 @@ export class DocumentConversionService {
     );
     if (!invoice) throw new Error('Fatura bulunamadı.');
     if (invoice.status === 'CANCELLED') throw new Error('Bu fatura zaten iptal edilmiş.');
+    if (hasIncomingSplitCashPayment(db, invoice.id, tenantId)) throw new Error('İki kasa ödemesi olan fatura doğrudan iptal edilemez. Ödeme kayıtlarıyla birlikte muhasebede düzeltme yapılmalıdır.');
 
     const now = new Date().toISOString();
     const isSales = invoice.type === 'SALES' || invoice.type === 'RETAIL_POS';

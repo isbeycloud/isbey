@@ -162,7 +162,7 @@ export const NewCompanyModal: React.FC<NewCompanyModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="🏢 Yeni Kurumsal Firma Kaydı & Otomatik Kurulum Sihirbazı"
+      title="Yeni Kurumsal Firma Kaydı & Otomatik Kurulum Sihirbazı"
       size="large"
     >
       {/* Adım Sekmeleri */}
@@ -416,9 +416,9 @@ export const NewCompanyModal: React.FC<NewCompanyModalProps> = ({
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                 {form.logoUrl ? (
-                  <img src={form.logoUrl} alt="Logo" style={{ width: '48px', height: '48px', objectFit: 'contain', background: '#fff', padding: '4px', borderRadius: '6px', border: '1px solid var(--border-color)' }} />
+                  <img src={form.logoUrl} alt="Logo" style={{ width: '48px', height: '48px', objectFit: 'contain', background: 'var(--bg-surface)', padding: '4px', borderRadius: '6px', border: '1px solid var(--border-color)' }} />
                 ) : (
-                  <div style={{ width: '48px', height: '48px', borderRadius: '6px', background: 'rgba(2,132,199,0.1)', color: 'var(--primary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <div style={{ width: '48px', height: '48px', borderRadius: '6px', background: 'var(--info-bg)', color: 'var(--primary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     <Building size={24} />
                   </div>
                 )}
@@ -449,8 +449,8 @@ export const NewCompanyModal: React.FC<NewCompanyModalProps> = ({
         {activeStep === 'AUTHORIZED' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             <div style={{
-              background: 'rgba(2,132,199,0.06)',
-              border: '1px solid rgba(2,132,199,0.2)',
+              background: 'var(--info-bg)',
+              border: '1px solid var(--info-border)',
               borderRadius: '8px',
               padding: '12px 14px',
               fontSize: '12px',
@@ -544,7 +544,7 @@ export const NewCompanyModal: React.FC<NewCompanyModalProps> = ({
                   onClick={() => handlePlanChange(p.code)}
                   style={{
                     border: form.plan === p.code ? '2px solid var(--primary)' : '1px solid var(--border-color)',
-                    background: form.plan === p.code ? 'rgba(26,86,219,0.06)' : 'var(--bg-surface)',
+                    background: form.plan === p.code ? 'var(--info-bg)' : 'var(--bg-surface)',
                     borderRadius: '10px',
                     padding: '14px',
                     cursor: 'pointer',
@@ -553,7 +553,7 @@ export const NewCompanyModal: React.FC<NewCompanyModalProps> = ({
                   }}
                 >
                   {p.popular && (
-                    <span style={{ position: 'absolute', top: '-10px', right: '10px', background: 'var(--primary)', color: '#fff', fontSize: '9.5px', fontWeight: 800, padding: '2px 8px', borderRadius: '10px' }}>
+                    <span style={{ position: 'absolute', top: '-10px', right: '10px', background: 'var(--primary)', color: 'var(--text-on-primary)', fontSize: '9.5px', fontWeight: 800, padding: '2px 8px', borderRadius: '10px' }}>
                       POPÜLER
                     </span>
                   )}
@@ -580,7 +580,7 @@ export const NewCompanyModal: React.FC<NewCompanyModalProps> = ({
                     onChange={e => setForm({ ...form, isTrial: e.target.checked })}
                     style={{ width: '16px', height: '16px' }}
                   />
-                  <span>☑ Deneme Hesabı Olarak Aç (Trial Mode)</span>
+                  <span>Deneme Hesabı Olarak Aç (Trial Mode)</span>
                 </label>
                 <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginLeft: '24px' }}>
                   Belirtilen süre sonunda lisans otomatik olarak süresi dolmuş (EXPIRED) durumuna geçer.

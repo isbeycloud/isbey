@@ -396,7 +396,7 @@ export const HizliBayiYonetimeView: React.FC<{ embedded?: boolean }> = ({ embedd
               background: 'var(--primary)',
               border: 'none',
               borderRadius: 'var(--radius-sm, 6px)',
-              color: '#ffffff',
+              color: 'var(--text-on-primary)',
               fontSize: 'var(--fs-sm, 12px)',
               fontWeight: 700,
               cursor: 'pointer',
@@ -1119,7 +1119,7 @@ export const HizliBayiYonetimeView: React.FC<{ embedded?: boolean }> = ({ embedd
                     borderRadius: 'var(--radius-sm, 6px)',
                     fontSize: 'var(--fs-sm, 12px)',
                     fontWeight: 700,
-                    color: '#ffffff',
+                    color: 'var(--text-on-primary)',
                     cursor: 'pointer',
                   }}
                 >
@@ -1263,7 +1263,7 @@ export const HizliBayiYonetimeView: React.FC<{ embedded?: boolean }> = ({ embedd
                     borderRadius: 'var(--radius-sm, 6px)',
                     fontSize: 'var(--fs-sm, 12px)',
                     fontWeight: 700,
-                    color: '#ffffff',
+                    color: 'var(--text-on-primary)',
                     cursor: 'pointer',
                   }}
                 >

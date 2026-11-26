@@ -1,7 +1,7 @@
 ﻿import { Router, Request, Response } from 'express';
 import { storage } from '../db/storage';
 import { Quote, Order, QuoteItem, OrderItem, Invoice, InvoiceItem, Waybill, WaybillItem } from '../db/schema';
-import { requireAuth, resolveTenant } from '../middleware/authGuards';
+import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../middleware/authGuards';
 import {
   isOwnedBy,
   filterOwned,
@@ -95,6 +95,8 @@ router.post('/', async (req: Request, res: Response) => {
       let subTotal = 0, totalDiscount = 0, totalVat = 0;
       const processedItems: QuoteItem[] = items.map((item: any) => {
         const product = draft.products.find(p => p.id === item.productId && isOwnedBy(p, tenantId));
+        const variant = product?.variants?.find(row => row.id === item.variantId && row.active !== false);
+        if (item.variantId && !variant) throw new Error('Teklif satırında geçerli varyant seçin.');
         const qty = Number(item.quantity) || 1;
         const unitPrice = Number(item.unitPrice) || product?.salePrice || 0;
         const disc1 = Number(item.discount1) || 0;
@@ -109,7 +111,7 @@ router.post('/', async (req: Request, res: Response) => {
         subTotal += lineTotal;
         totalDiscount += discAmount;
         totalVat += vatAmount;
-        return { id: 'qi-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4), productId: item.productId, productCode: item.productCode || product?.code || '', productName: item.productName || product?.name || '', quantity: qty, unit: item.unit || product?.unit || 'Adet', unitPrice, discount1: disc1, discount2: disc2, vatRate, vatAmount, lineTotal, lineGrandTotal, priceListId: typeof item.priceListId === 'string' && item.priceListId.trim() ? item.priceListId.trim() : undefined };
+        return { id: 'qi-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4), productId: item.productId, variantId: variant?.id, variantName: variant?.name, productCode: item.productCode || product?.code || '', productName: item.productName || product?.name || '', quantity: qty, unit: item.unit || product?.unit || 'Adet', unitPrice, discount1: disc1, discount2: disc2, vatRate, vatAmount, lineTotal, lineGrandTotal, priceListId: typeof item.priceListId === 'string' && item.priceListId.trim() ? item.priceListId.trim() : undefined };
       });
       const grandTotal = Math.round((subTotal + totalVat) * 100) / 100;
       // 2026-10-17: `tenantId` yazılır ve `userId` gerçek kullanıcıdır.
@@ -125,7 +127,7 @@ router.post('/', async (req: Request, res: Response) => {
 });
 
 // PATCH /api/quotes/:id/status
-router.patch('/:id/status', async (req: Request, res: Response) => {
+router.patch('/:id/status', requirePermission(PERMISSIONS.QUOTES_UPDATE), async (req: Request, res: Response) => {
   try {
     const { status } = req.body;
     const tenantId = req.tenantId!;
@@ -133,6 +135,8 @@ router.patch('/:id/status', async (req: Request, res: Response) => {
       const quote = draft.quotes.find(q => q.id === req.params.id && isOwnedBy(q, tenantId));
       if (!quote) throw new Error('Teklif bulunamadi.');
       if (quote.status === 'CONVERTED') throw new Error('Donusturulmus teklif durumu degistirilemez.');
+      if (!['DRAFT', 'SENT', 'WAITING_APPROVAL', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'CANCELLED'].includes(status)) throw new Error('Geçerli bir teklif durumu seçin.');
+      if (status === 'ACCEPTED' && !['DRAFT', 'SENT', 'WAITING_APPROVAL', 'ACCEPTED'].includes(quote.status)) throw new Error('Bu teklif onaylanamaz.');
       quote.status = status;
       quote.updatedAt = new Date().toISOString();
       return quote;

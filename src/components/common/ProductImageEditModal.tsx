@@ -99,7 +99,7 @@ export const ProductImageEditModal: React.FC<ProductImageEditModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={`🖼️ Ürün Görseli — ${product.name}`}
+      title={`Ürün Görseli — ${product.name}`}
       size="medium"
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -220,7 +220,7 @@ export const ProductImageEditModal: React.FC<ProductImageEditModalProps> = ({
                     {isSelected && (
                       <div style={{
                         position: 'absolute', top: '4px', right: '4px',
-                        background: 'var(--primary)', color: '#fff',
+                        background: 'var(--primary)', color: 'var(--text-on-primary)',
                         borderRadius: '50%', width: '18px', height: '18px',
                         display: 'flex', alignItems: 'center', justifyContent: 'center'
                       }}>

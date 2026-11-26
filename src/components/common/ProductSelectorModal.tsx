@@ -27,7 +27,7 @@ export const ProductSelectorModal: React.FC<ProductSelectorModalProps> = ({
   onSelect,
   onSelectMany,
   priceType = 'SALE',
-  title = '📦 Ürün & Stok Kartı Seçimi',
+  title = 'Ürün & Stok Kartı Seçimi',
 }) => {
   const { showToast } = useToast();
 
@@ -413,7 +413,7 @@ export const ProductSelectorModal: React.FC<ProductSelectorModalProps> = ({
                               />
                             ) : (
                               <div style={{ width: '28px', height: '28px', borderRadius: '4px', background: 'var(--bg-surface-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--border-color)', flexShrink: 0, color: 'var(--text-light)', fontSize: '10px' }}>
-                                📦
+                                <Package size={18} aria-hidden="true" />
                               </div>
                             )}
                             <div>
@@ -469,7 +469,7 @@ export const ProductSelectorModal: React.FC<ProductSelectorModalProps> = ({
 
           {/* Bottom helper */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11px', color: 'var(--text-muted)' }}>
-            <span>{onSelectMany ? 'Kutuları işaretleyip Seçilenleri Ekle düğmesine basın. Başka bir varyant eklemek için ürünün Seç düğmesini kullanın.' : <>💡 İpucu: Listeden bir ürüne <strong>çift tıklayarak</strong> da doğrudan faturaya aktarabilirsiniz.</>}</span>
+            <span>{onSelectMany ? 'Kutuları işaretleyip Seçilenleri Ekle düğmesine basın. Başka bir varyant eklemek için ürünün Seç düğmesini kullanın.' : <>Ürüne <strong>çift tıklayarak</strong> faturaya ekleyebilirsiniz.</>}</span>
             <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>
               Kapat
             </button>

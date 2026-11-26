@@ -7,10 +7,8 @@
  * hiç çalıştırmıyor, sabit bir HTML iskeleti döndürüyordu; yani kullanıcının
  * yüklediği tasarım önizlemede hiç görünmüyordu.
  *
- * NEDEN TARAYICIDA: Sunucuda XSLT 1.0 işleyicisi yok (libxslt bağımlılığı
- * yoktur, host'ta native modül derlenemez). Tarayıcının `XSLTProcessor`'ı
- * standart XSLT 1.0 motorudur ve zaten her istemcide mevcuttur. Şablonlar
- * Hızlı Bilişim portalında da bu motorla önizlenir.
+ * Yerleşik motor varsa kullanılır. Motor yoksa veya şablonu çalıştıramazsa
+ * dönüşüm uygulamanın ayrı iş parçacığında çalışır.
  *
  * `transformToDocument` tercih edilir: `transformToFragment` çıktıyı XHTML
  * ad alanına sarar, `<html>` kökünü kaybettirir ve `<script>` gövdelerini
@@ -68,7 +66,7 @@ function readParserError(doc: Document): string {
  * Hata durumunda `ok: false` döner ve `error` alanında NEDENİ taşır — çağıran
  * taraf bunu kullanıcıya göstermelidir (boş iframe değil).
  */
-export function transformXmlWithXsltInBrowser(xmlContent: string, xsltContent: string): XsltTransformResult {
+function transformXmlWithNativeXslt(xmlContent: string, xsltContent: string): XsltTransformResult {
   const warnings: string[] = [];
 
   if (!xmlContent?.trim()) {
@@ -163,4 +161,35 @@ export function transformXmlWithXsltInBrowser(xmlContent: string, xsltContent: s
       warnings,
     };
   }
+}
+
+function transformInWorker(xml: string, xslt: string, signal?: AbortSignal): Promise<string> {
+  return new Promise(resolve => {
+    if (signal?.aborted) { resolve(''); return; }
+    let worker: Worker;
+    try { worker = new Worker(new URL('./documentXslt.worker.ts', import.meta.url), { type: 'module' }); }
+    catch { resolve(''); return; }
+    const finish = (html: string) => {
+      clearTimeout(timeout);
+      signal?.removeEventListener('abort', abort);
+      worker.terminate();
+      resolve(html);
+    };
+    const abort = () => finish('');
+    const timeout = window.setTimeout(abort, 8000);
+    signal?.addEventListener('abort', abort, { once: true });
+    worker.onerror = event => { event.preventDefault(); abort(); };
+    worker.onmessage = event => finish(typeof event.data === 'string' ? event.data : '');
+    worker.postMessage({ xml, xslt });
+  });
+}
+
+export async function transformXmlWithXslt(xml: string, xslt: string, signal?: AbortSignal): Promise<XsltTransformResult> {
+  signal?.throwIfAborted();
+  const native = transformXmlWithNativeXslt(xml, xslt);
+  if (native.ok || !xml.trim() || !xslt.trim()) return native;
+  const html = (await transformInWorker(xml, xslt, signal)).trim();
+  signal?.throwIfAborted();
+  const actionable = typeof XSLTProcessor === 'undefined' ? undefined : native.error;
+  return { ok: !!html, html, warnings: [], error: html ? undefined : actionable || 'Şablonun XSLT dönüşümü tamamlanamadı.' };
 }

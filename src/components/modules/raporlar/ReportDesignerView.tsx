@@ -339,7 +339,7 @@ export const ReportDesignerView: React.FC = () => {
               token'ı. İkon beyaz olduğu için --primary-light değil --primary kullanıldı
               (açık zemin üzerinde beyaz ikon görünmez olurdu). */}
           <div style={{ padding: '8px', background: 'var(--primary)', borderRadius: '8px', display: 'flex' }}>
-            <Gauge size={20} color="#fff" />
+            <Gauge size={20} color="var(--text-on-primary)" />
           </div>
           <div>
             <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 700 }}>Rapor Tasarım Merkezi</h2>
@@ -391,7 +391,7 @@ export const ReportDesignerView: React.FC = () => {
       {warnings.map((w, i) => (
         <div key={i} style={{
           display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', marginBottom: '10px',
-          background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '8px', fontSize: '12px', color: '#92400e',
+          background: 'var(--warning-bg)', border: '1px solid var(--warning-border)', borderRadius: '8px', fontSize: '12px', color: 'var(--warning-text)',
         }}>
           <AlertCircle size={14} />
           <span>{w}</span>
@@ -408,7 +408,7 @@ export const ReportDesignerView: React.FC = () => {
               Kayıtlı Raporlar
             </div>
             <button onClick={newDesign} title="Yeni rapor"
-              style={{ background: 'var(--primary)', color: '#fff', border: 'none', borderRadius: '6px', padding: '4px 8px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px' }}>
+              style={{ background: 'var(--primary)', color: 'var(--text-on-primary)', border: 'none', borderRadius: '6px', padding: '4px 8px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px' }}>
               <Plus size={13} />
               Yeni
             </button>
@@ -432,7 +432,7 @@ export const ReportDesignerView: React.FC = () => {
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.name}</span>
                   {activeDesignId === d.id && (
                     <button onClick={e => { e.stopPropagation(); handleDelete(); }} title="Sil"
-                      style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#dc2626', display: 'flex', padding: '2px' }}>
+                      style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--danger-text)', display: 'flex', padding: '2px' }}>
                       <Trash2 size={13} />
                     </button>
                   )}
@@ -444,7 +444,7 @@ export const ReportDesignerView: React.FC = () => {
             ))}
           </div>
           {dirty && (
-            <div style={{ marginTop: '10px', fontSize: '11px', color: '#d97706', display: 'flex', alignItems: 'center', gap: '5px' }}>
+            <div style={{ marginTop: '10px', fontSize: '11px', color: 'var(--warning-text)', display: 'flex', alignItems: 'center', gap: '5px' }}>
               <AlertCircle size={12} />
               Kaydedilmemiş değişiklikler var
             </div>
@@ -467,41 +467,41 @@ export const ReportDesignerView: React.FC = () => {
             {(design.kpis || []).includes('revenue') && (
               // 2026-09-13 (tasarım sadeleştirmesi): dekoratif gradyan yerine düz birincil
               // token (--primary) — KPI kartı vurgu rengi sadeleşti.
-              <div style={{ background: 'var(--primary)', color: '#fff', borderRadius: '10px', padding: '12px' }}>
+              <div style={{ background: 'var(--primary)', color: 'var(--text-on-primary)', borderRadius: '10px', padding: '12px' }}>
                 <div style={{ fontSize: '11px', opacity: 0.85 }}>{KPI_LABELS.revenue}</div>
                 <div style={{ fontSize: '17px', fontWeight: 700, marginTop: '4px' }}>{fmtTL(kpis.revenue)}</div>
               </div>
             )}
             {(design.kpis || []).includes('count') && (
-              <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '10px', padding: '12px' }}>
-                <div style={{ fontSize: '11px', color: '#166534' }}>{KPI_LABELS.count}</div>
-                <div style={{ fontSize: '17px', fontWeight: 700, color: '#15803d', marginTop: '4px' }}>{fmtNum(kpis.count)}</div>
+              <div style={{ background: 'var(--success-bg)', border: '1px solid var(--success-border)', borderRadius: '10px', padding: '12px' }}>
+                <div style={{ fontSize: '11px', color: 'var(--success-text)' }}>{KPI_LABELS.count}</div>
+                <div style={{ fontSize: '17px', fontWeight: 700, color: 'var(--success-text)', marginTop: '4px' }}>{fmtNum(kpis.count)}</div>
               </div>
             )}
             {(design.kpis || []).includes('avg') && (
-              <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '10px', padding: '12px' }}>
-                <div style={{ fontSize: '11px', color: '#1e40af' }}>{KPI_LABELS.avg}</div>
-                <div style={{ fontSize: '17px', fontWeight: 700, color: '#1d4ed8', marginTop: '4px' }}>{fmtTL(kpis.avg)}</div>
+              <div style={{ background: 'var(--info-bg)', border: '1px solid var(--info-border)', borderRadius: '10px', padding: '12px' }}>
+                <div style={{ fontSize: '11px', color: 'var(--info-text)' }}>{KPI_LABELS.avg}</div>
+                <div style={{ fontSize: '17px', fontWeight: 700, color: 'var(--info-text)', marginTop: '4px' }}>{fmtTL(kpis.avg)}</div>
               </div>
             )}
             {(design.kpis || []).includes('growth') && (
               <div style={{ background: '#faf5ff', border: '1px solid #e9d5ff', borderRadius: '10px', padding: '12px' }}>
-                <div style={{ fontSize: '11px', color: '#6b21a8' }}>{KPI_LABELS.growth}</div>
-                <div style={{ fontSize: '17px', fontWeight: 700, color: kpis.growth == null ? '#a78bfa' : kpis.growth >= 0 ? '#16a34a' : '#dc2626', marginTop: '4px' }}>
+                <div style={{ fontSize: '11px', color: 'var(--info-text)' }}>{KPI_LABELS.growth}</div>
+                <div style={{ fontSize: '17px', fontWeight: 700, color: kpis.growth == null ? '#a78bfa' : kpis.growth >= 0 ? 'var(--success-text)' : 'var(--danger-text)', marginTop: '4px' }}>
                   {kpis.growth == null ? '—' : `${kpis.growth >= 0 ? '+' : ''}${kpis.growth}%`}
                 </div>
               </div>
             )}
             {(design.kpis || []).includes('receivable') && (
-              <div style={{ background: '#fff1f2', border: '1px solid #fecdd3', borderRadius: '10px', padding: '12px' }}>
-                <div style={{ fontSize: '11px', color: '#9f1239' }}>{KPI_LABELS.receivable}</div>
+              <div style={{ background: 'var(--danger-bg)', border: '1px solid #fecdd3', borderRadius: '10px', padding: '12px' }}>
+                <div style={{ fontSize: '11px', color: 'var(--danger-text)' }}>{KPI_LABELS.receivable}</div>
                 <div style={{ fontSize: '17px', fontWeight: 700, color: '#e11d48', marginTop: '4px' }}>{fmtTL(kpis.receivable)}</div>
               </div>
             )}
             {(design.kpis || []).includes('payable') && (
-              <div style={{ background: '#fefce8', border: '1px solid #fde68a', borderRadius: '10px', padding: '12px' }}>
+              <div style={{ background: 'var(--warning-bg)', border: '1px solid var(--warning-border)', borderRadius: '10px', padding: '12px' }}>
                 <div style={{ fontSize: '11px', color: '#854d0e' }}>{KPI_LABELS.payable}</div>
-                <div style={{ fontSize: '17px', fontWeight: 700, color: '#d97706', marginTop: '4px' }}>{fmtTL(kpis.payable)}</div>
+                <div style={{ fontSize: '17px', fontWeight: 700, color: 'var(--warning-text)', marginTop: '4px' }}>{fmtTL(kpis.payable)}</div>
               </div>
             )}
           </div>
@@ -720,7 +720,7 @@ export const ReportDesignerView: React.FC = () => {
                       width: '14px', height: '14px', borderRadius: '4px', flexShrink: 0,
                       border: selected ? 'none' : '1px solid var(--border-color)',
                       background: selected ? 'var(--primary)' : 'transparent',
-                      color: '#fff', fontSize: '10px', lineHeight: '14px', textAlign: 'center',
+                      color: 'var(--text-on-primary)', fontSize: '10px', lineHeight: '14px', textAlign: 'center',
                     }}>{selected ? '✓' : ''}</span>
                   </button>
                 );
@@ -817,7 +817,7 @@ export const ReportDesignerView: React.FC = () => {
                               padding: '4px 9px', borderRadius: '999px', cursor: 'pointer', fontSize: '11px', fontWeight: 600,
                               border: selected ? '1px solid var(--primary)' : '1px solid var(--border-color)',
                               background: selected ? 'var(--primary)' : 'transparent',
-                              color: selected ? '#fff' : 'var(--text-color, #374151)',
+                              color: selected ? 'var(--text-on-primary)' : 'var(--text-color, #374151)',
                             }}>
                             {st.label}
                           </button>
@@ -855,7 +855,7 @@ export const ReportDesignerView: React.FC = () => {
                 {(() => {
                   const min = designFilters.minAmount, max = designFilters.maxAmount;
                   if (min !== undefined && max !== undefined && Number.isFinite(min) && Number.isFinite(max) && min > max) {
-                    return <div style={{ fontSize: '11px', color: '#dc2626' }}>Alt tutar, üst tutardan büyük olamaz.</div>;
+                    return <div style={{ fontSize: '11px', color: 'var(--danger-text)' }}>Alt tutar, üst tutardan büyük olamaz.</div>;
                   }
                   return null;
                 })()}
@@ -903,7 +903,7 @@ export const ReportDesignerView: React.FC = () => {
                       fontSize: '11px', fontWeight: 600,
                       border: selected ? '1px solid var(--primary)' : '1px solid var(--border-color)',
                       background: selected ? 'var(--primary)' : 'transparent',
-                      color: selected ? '#fff' : 'var(--text-color, #374151)',
+                      color: selected ? 'var(--text-on-primary)' : 'var(--text-color, #374151)',
                       opacity: kpiDisabled ? 0.45 : 1,
                     }}>
                     {KPI_LABELS[k]}

@@ -68,7 +68,7 @@ export const AddCreditsModal: React.FC<AddCreditsModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={`✉️ e-Fatura Kontör Yükle — ${tenant.name}`}
+      title={`e-Fatura Kontör Yükle — ${tenant.name}`}
       size="medium"
     >
       <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
@@ -76,7 +76,7 @@ export const AddCreditsModal: React.FC<AddCreditsModalProps> = ({
         <div style={{
           // 2026-09-13 (tasarım sadeleştirmesi): dekoratif gradyan yerine düz başarı token'ı (bakiye kartı).
           background: 'var(--success-bg)',
-          border: '1.5px solid #86efac',
+          border: '1.5px solid var(--success-border)',
           borderRadius: '8px',
           padding: '12px 16px',
           display: 'flex',
@@ -84,8 +84,8 @@ export const AddCreditsModal: React.FC<AddCreditsModalProps> = ({
           alignItems: 'center',
         }}>
           <div>
-            <div style={{ fontSize: '11px', color: '#166534', fontWeight: 600 }}>Mevcut e-Fatura Kontör Bakiyesi</div>
-            <div style={{ fontSize: '20px', fontWeight: 900, color: '#15803d', fontFamily: 'var(--font-mono)' }}>
+            <div style={{ fontSize: '11px', color: 'var(--success-text)', fontWeight: 600 }}>Mevcut e-Fatura Kontör Bakiyesi</div>
+            <div style={{ fontSize: '20px', fontWeight: 900, color: 'var(--success-text)', fontFamily: 'var(--font-mono)' }}>
               {currentCredits.toLocaleString('tr-TR')} Kontör
             </div>
           </div>

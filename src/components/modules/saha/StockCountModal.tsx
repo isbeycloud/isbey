@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { QuantityInput } from '../../common/QuantityInput';
+import { validQuantity } from '../../../utils/quantityUnits';
 import {
   X,
   Scan,
@@ -108,6 +110,10 @@ export const StockCountModal: React.FC<StockCountModalProps> = ({
       showToast('Lütfen en az bir ürün okutunuz.', 'error');
       return;
     }
+    if (items.some(item => item.countedQuantity !== 0 && !validQuantity(item.countedQuantity, item.unit))) {
+      showToast('Her ürün için geçerli bir sayım miktarı giriniz.', 'warning');
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -184,7 +190,7 @@ export const StockCountModal: React.FC<StockCountModalProps> = ({
             />
             <button
               type="submit"
-              style={{ padding: '0 18px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, cursor: 'pointer' }}
+              style={{ padding: '0 18px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, cursor: 'pointer' }}
             >
               Ekle
             </button>
@@ -209,13 +215,8 @@ export const StockCountModal: React.FC<StockCountModalProps> = ({
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                       <span style={{ fontSize: 'var(--fs-xs, 11px)', color: 'var(--text-muted)' }}>Sayılan:</span>
-                      <input
-                        type="number"
-                        min="0"
-                        value={item.countedQuantity}
-                        onChange={e => handleUpdateCount(item.productId, Number(e.target.value))}
-                        style={{ width: '60px', padding: '4px 6px', background: 'var(--bg-surface-secondary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-xs, 4px)', color: 'var(--info)', fontWeight: 700, textAlign: 'center' }}
-                      />
+                      <QuantityInput unit={item.unit} label={`${item.productName} sayım miktarı`} allowZero value={item.countedQuantity}
+                        onChange={value => handleUpdateCount(item.productId, Number(value))} />
                     </div>
 
                     <div style={{ width: '65px', textAlign: 'right', fontSize: 'var(--fs-sm, 12px)', fontWeight: 700, color: item.variance === 0 ? 'var(--success)' : item.variance > 0 ? 'var(--info)' : 'var(--danger)' }}>
@@ -251,7 +252,7 @@ export const StockCountModal: React.FC<StockCountModalProps> = ({
             <button
               onClick={handleSubmitCount}
               disabled={isSubmitting || items.length === 0}
-              style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, cursor: 'pointer' }}
+              style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, cursor: 'pointer' }}
             >
               {isSubmitting ? 'Kaydediliyor...' : 'Sayımı Onayla & Bitir'}
             </button>

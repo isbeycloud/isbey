@@ -34,12 +34,14 @@ interface AIAgentItem {
   name: string;
   roleTitle: string;
   category: string;
-  avatar: string;
-  badgeColor: string;
   description: string;
   capabilities: string[];
   samplePrompts: string[];
 }
+
+const agentIcons: Record<string, typeof Bot> = {
+  FINANCE: DollarSign, ACCOUNTING: Landmark, INVENTORY: Package, RISK: ShieldCheck, DOCUMENT: FileText,
+};
 
 export const AIMerkeziView: React.FC = () => {
   const { showToast } = useToast();
@@ -182,6 +184,7 @@ export const AIMerkeziView: React.FC = () => {
   };
 
   const activeAgent = agents.find(a => a.id === activeAgentId) || agents[0];
+  const ActiveAgentIcon = agentIcons[activeAgent?.category || ''] || Bot;
 
   return (
     <div className="view-content-container" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
@@ -239,7 +242,7 @@ export const AIMerkeziView: React.FC = () => {
               gap: '6px',
               padding: '6px 14px',
               background: 'var(--primary)',
-              color: '#ffffff',
+              color: 'var(--text-on-primary)',
               border: 'none',
               borderRadius: 'var(--radius-sm, 6px)',
               fontSize: 'var(--fs-sm, 12px)',
@@ -257,13 +260,14 @@ export const AIMerkeziView: React.FC = () => {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '12px' }}>
         {agents.map(agent => {
           const isSelected = activeAgentId === agent.id;
+          const AgentIcon = agentIcons[agent.category] || Bot;
           return (
             <div
               key={agent.id}
               onClick={() => setActiveAgentId(agent.id)}
               style={{
                 background: 'var(--bg-surface)',
-                border: isSelected ? `2px solid ${agent.badgeColor}` : '1px solid var(--border-color)',
+                border: isSelected ? '1px solid var(--primary)' : '1px solid var(--border-color)',
                 borderRadius: 'var(--radius-md, 8px)',
                 padding: '14px',
                 cursor: 'pointer',
@@ -277,18 +281,18 @@ export const AIMerkeziView: React.FC = () => {
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontSize: '1.4rem' }}>{agent.avatar}</span>
+                    <AgentIcon size={22} color="var(--primary-text)" aria-hidden="true" />
                     <div>
                       <div style={{ fontWeight: 700, fontSize: 'var(--fs-base, 13px)', color: 'var(--text-main)' }}>
                         {agent.name}
                       </div>
-                      <div style={{ fontSize: 'var(--fs-xs, 11px)', fontWeight: 700, color: agent.badgeColor }}>
+                      <div style={{ fontSize: 'var(--fs-xs, 11px)', fontWeight: 700, color: 'var(--text-muted)' }}>
                         {agent.category}
                       </div>
                     </div>
                   </div>
                   {isSelected && (
-                    <span style={{ fontSize: 'var(--fs-xs, 11px)', fontWeight: 700, background: agent.badgeColor, color: '#ffffff', padding: '2px 6px', borderRadius: 'var(--radius-sm, 6px)' }}>
+                    <span className="badge badge-primary">
                       Seçili
                     </span>
                   )}
@@ -400,7 +404,7 @@ export const AIMerkeziView: React.FC = () => {
         >
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
-              <span style={{ fontSize: '2rem' }}>{activeAgent?.avatar || '🤖'}</span>
+              <ActiveAgentIcon size={25} color="var(--primary-text)" aria-hidden="true" />
               <div>
                 <div style={{ fontWeight: 700, fontSize: 'var(--fs-lg, 16px)', color: 'var(--text-main)' }}>
                   {activeAgent?.name} Ajanı
@@ -498,7 +502,7 @@ export const AIMerkeziView: React.FC = () => {
           >
             {messages.length === 0 ? (
               <div style={{ textAlign: 'center', margin: 'auto', color: 'var(--text-muted)', maxWidth: '320px' }}>
-                <span style={{ fontSize: '2.5rem' }}>{activeAgent?.avatar || '🤖'}</span>
+                <ActiveAgentIcon size={30} color="var(--primary-text)" aria-hidden="true" />
                 <div style={{ fontWeight: 700, fontSize: 'var(--fs-lg, 16px)', color: 'var(--text-main)', marginTop: '8px' }}>
                   {activeAgent?.name} Ajanı Hazır
                 </div>
@@ -534,7 +538,7 @@ export const AIMerkeziView: React.FC = () => {
                           flexShrink: 0,
                         }}
                       >
-                        {activeAgent?.avatar || '🤖'}
+                        <ActiveAgentIcon size={17} color="var(--primary-text)" aria-hidden="true" />
                       </div>
                     )}
 
@@ -544,7 +548,7 @@ export const AIMerkeziView: React.FC = () => {
                         padding: '10px 14px',
                         borderRadius: 'var(--radius-md, 8px)',
                         background: isUser ? 'var(--primary)' : 'var(--bg-surface-secondary)',
-                        color: isUser ? '#ffffff' : 'var(--text-main)',
+                        color: isUser ? 'var(--text-on-primary)' : 'var(--text-main)',
                         border: isUser ? 'none' : '1px solid var(--border-color)',
                         fontSize: 'var(--fs-base, 13px)',
                         lineHeight: 1.4,
@@ -596,7 +600,7 @@ export const AIMerkeziView: React.FC = () => {
                           height: '32px',
                           borderRadius: '50%',
                           background: 'var(--primary)',
-                          color: '#ffffff',
+                          color: 'var(--text-on-primary)',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
@@ -656,7 +660,7 @@ export const AIMerkeziView: React.FC = () => {
                 justifyContent: 'center',
                 padding: '8px 16px',
                 background: 'var(--primary)',
-                color: '#ffffff',
+                color: 'var(--text-on-primary)',
                 border: 'none',
                 borderRadius: 'var(--radius-sm, 6px)',
                 cursor: !inputMsg.trim() || isTyping ? 'not-allowed' : 'pointer',

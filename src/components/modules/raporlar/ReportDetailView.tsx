@@ -126,7 +126,7 @@ export const ReportDetailView: React.FC = () => {
     {
       key: 'balance', title: 'Bakiye', numeric: true,
       render: r => (
-        <span style={{ fontWeight: 700, color: r.balance > 0 ? '#ef4444' : r.balance < 0 ? '#10b981' : 'var(--text-muted)' }}>
+        <span style={{ fontWeight: 700, color: r.balance > 0 ? 'var(--danger-text)' : r.balance < 0 ? 'var(--success-text)' : 'var(--text-muted)' }}>
           {fmtTL(r.balance)}
         </span>
       ),
@@ -138,7 +138,7 @@ export const ReportDetailView: React.FC = () => {
     },
     {
       key: 'overdueTotal', title: 'Vadesi Geçen', numeric: true,
-      render: r => <span style={{ color: r.overdueTotal > 0 ? '#ef4444' : 'var(--text-muted)' }}>{fmtTL(r.overdueTotal)}</span>,
+      render: r => <span style={{ color: r.overdueTotal > 0 ? 'var(--danger-text)' : 'var(--text-muted)' }}>{fmtTL(r.overdueTotal)}</span>,
     },
     {
       key: '_detail', title: 'Ekstre', width: '90px',
@@ -172,7 +172,7 @@ export const ReportDetailView: React.FC = () => {
     },
     { key: 'costValue', title: 'Maliyet Değeri', numeric: true, render: r => fmtTL(r.costValue) },
     { key: 'saleValue', title: 'Satış Değeri', numeric: true, render: r => fmtTL(r.saleValue) },
-    { key: 'potentialProfit', title: 'Potansiyel Kâr', numeric: true, render: r => <span style={{ color: r.potentialProfit >= 0 ? '#10b981' : '#ef4444', fontWeight: 600 }}>{fmtTL(r.potentialProfit)}</span> },
+    { key: 'potentialProfit', title: 'Potansiyel Kâr', numeric: true, render: r => <span style={{ color: r.potentialProfit >= 0 ? 'var(--success-text)' : 'var(--danger-text)', fontWeight: 600 }}>{fmtTL(r.potentialProfit)}</span> },
     {
       key: 'isCritical', title: 'Durum', width: '110px',
       render: r => (r.isCritical
@@ -201,8 +201,8 @@ export const ReportDetailView: React.FC = () => {
       render: (r: any) => <span className="badge badge-info" style={{ fontSize: '11px' }}>{r._kind === 'CASH' ? 'Kasa' : 'Banka'}</span>,
     },
     { key: 'openingBalance', title: 'Açılış', numeric: true, render: r => fmtTL(r.openingBalance) },
-    { key: 'inTotal', title: 'Giriş', numeric: true, render: r => <span style={{ color: '#10b981' }}>{fmtTL(r.inTotal)}</span> },
-    { key: 'outTotal', title: 'Çıkış', numeric: true, render: r => <span style={{ color: '#ef4444' }}>{fmtTL(r.outTotal)}</span> },
+    { key: 'inTotal', title: 'Giriş', numeric: true, render: r => <span style={{ color: 'var(--success-text)' }}>{fmtTL(r.inTotal)}</span> },
+    { key: 'outTotal', title: 'Çıkış', numeric: true, render: r => <span style={{ color: 'var(--danger-text)' }}>{fmtTL(r.outTotal)}</span> },
     { key: 'expectedBalance', title: 'Beklenen Bakiye', numeric: true, render: r => fmtTL(r.expectedBalance) },
     { key: 'balance', title: 'Kayıtlı Bakiye', numeric: true, render: r => <span style={{ fontWeight: 700 }}>{fmtTL(r.balance)}</span> },
     {
@@ -223,9 +223,9 @@ export const ReportDetailView: React.FC = () => {
     {
       key: 'direction', title: 'Yön', width: '90px',
       render: r => (r.direction === 'IN'
-        ? <span style={{ color: '#10b981', fontWeight: 600 }}>Giriş</span>
+        ? <span style={{ color: 'var(--success-text)', fontWeight: 600 }}>Giriş</span>
         : r.direction === 'OUT'
-          ? <span style={{ color: '#ef4444', fontWeight: 600 }}>Çıkış</span>
+          ? <span style={{ color: 'var(--danger-text)', fontWeight: 600 }}>Çıkış</span>
           : <span style={{ color: 'var(--text-muted)' }}>Belirsiz</span>),
     },
     { key: 'amount', title: 'Tutar', numeric: true, render: r => fmtTL(r.amount) },
@@ -307,7 +307,7 @@ export const ReportDetailView: React.FC = () => {
       {error && (
         <div style={{
           display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 12px',
-          background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '8px', color: '#b91c1c', fontSize: '13px',
+          background: 'var(--danger-bg)', border: '1px solid var(--danger-border)', borderRadius: '8px', color: 'var(--danger-text)', fontSize: '13px',
         }}>
           <AlertTriangle size={15} />
           <span>{error}</span>
@@ -320,7 +320,7 @@ export const ReportDetailView: React.FC = () => {
       {mismatchCount > 0 && (
         <div style={{
           display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px',
-          background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '8px', color: '#92400e', fontSize: '12px',
+          background: 'var(--warning-bg)', border: '1px solid var(--warning-border)', borderRadius: '8px', color: 'var(--warning-text)', fontSize: '12px',
         }}>
           <AlertTriangle size={14} />
           <span>
@@ -333,28 +333,28 @@ export const ReportDetailView: React.FC = () => {
       {/* Özet şeridi */}
       {tab === 'CARI' && cariData && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '10px' }}>
-          <div className="kpi-card" style={{ borderLeft: '4px solid #0066cc' }}>
+          <div className="kpi-card" style={{ borderLeft: '4px solid var(--info-border)' }}>
             <div className="kpi-title">Cari Sayısı</div>
             <div className="kpi-value">{fmtNum(cariData.totals.customerCount)}</div>
           </div>
-          <div className="kpi-card" style={{ borderLeft: '4px solid #ef4444' }}>
+          <div className="kpi-card" style={{ borderLeft: '4px solid var(--danger-border)' }}>
             <div className="kpi-title">Toplam Bakiye</div>
-            <div className="kpi-value" style={{ color: '#ef4444' }}>{fmtTL(cariData.totals.balance)}</div>
+            <div className="kpi-value" style={{ color: 'var(--danger-text)' }}>{fmtTL(cariData.totals.balance)}</div>
           </div>
-          <div className="kpi-card" style={{ borderLeft: '4px solid #f59e0b' }}>
+          <div className="kpi-card" style={{ borderLeft: '4px solid var(--warning-border)' }}>
             <div className="kpi-title">Vadesi Geçen Toplam</div>
-            <div className="kpi-value" style={{ color: '#f59e0b' }}>{fmtTL(cariData.totals.overdueTotal)}</div>
+            <div className="kpi-value" style={{ color: 'var(--warning-text)' }}>{fmtTL(cariData.totals.overdueTotal)}</div>
           </div>
         </div>
       )}
 
       {tab === 'STOK' && stockData && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '10px' }}>
-          <div className="kpi-card" style={{ borderLeft: '4px solid #0066cc' }}>
+          <div className="kpi-card" style={{ borderLeft: '4px solid var(--info-border)' }}>
             <div className="kpi-title">Ürün Sayısı</div>
             <div className="kpi-value">{fmtNum(stockData.totals.productCount)}</div>
           </div>
-          <div className="kpi-card" style={{ borderLeft: '4px solid #64748b' }}>
+          <div className="kpi-card" style={{ borderLeft: '4px solid var(--border-strong)' }}>
             <div className="kpi-title">Maliyet Değeri</div>
             <div className="kpi-value">{fmtTL(stockData.totals.costValue)}</div>
           </div>
@@ -362,32 +362,32 @@ export const ReportDetailView: React.FC = () => {
             <div className="kpi-title">Satış Değeri</div>
             <div className="kpi-value" style={{ color: 'var(--primary)' }}>{fmtTL(stockData.totals.saleValue)}</div>
           </div>
-          <div className="kpi-card" style={{ borderLeft: '4px solid #10b981' }}>
+          <div className="kpi-card" style={{ borderLeft: '4px solid var(--success-border)' }}>
             <div className="kpi-title">Potansiyel Kâr</div>
-            <div className="kpi-value" style={{ color: '#10b981' }}>{fmtTL(stockData.totals.potentialProfit)}</div>
+            <div className="kpi-value" style={{ color: 'var(--success-text)' }}>{fmtTL(stockData.totals.potentialProfit)}</div>
           </div>
-          <div className="kpi-card" style={{ borderLeft: '4px solid #ef4444' }}>
+          <div className="kpi-card" style={{ borderLeft: '4px solid var(--danger-border)' }}>
             <div className="kpi-title">Kritik Seviye</div>
-            <div className="kpi-value" style={{ color: '#ef4444' }}>{fmtNum(stockData.totals.criticalCount)}</div>
+            <div className="kpi-value" style={{ color: 'var(--danger-text)' }}>{fmtNum(stockData.totals.criticalCount)}</div>
           </div>
         </div>
       )}
 
       {tab === 'KASA_BANKA' && kbData && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '10px' }}>
-          <div className="kpi-card" style={{ borderLeft: '4px solid #0066cc' }}>
+          <div className="kpi-card" style={{ borderLeft: '4px solid var(--info-border)' }}>
             <div className="kpi-title">Toplam Likidite</div>
             <div className="kpi-value" style={{ color: 'var(--primary)' }}>{fmtTL(kbData.totals.liquidity)}</div>
           </div>
-          <div className="kpi-card" style={{ borderLeft: '4px solid #10b981' }}>
+          <div className="kpi-card" style={{ borderLeft: '4px solid var(--success-border)' }}>
             <div className="kpi-title">Kasa Bakiyesi</div>
-            <div className="kpi-value" style={{ color: '#10b981' }}>{fmtTL(kbData.totals.cashBalance)}</div>
+            <div className="kpi-value" style={{ color: 'var(--success-text)' }}>{fmtTL(kbData.totals.cashBalance)}</div>
           </div>
-          <div className="kpi-card" style={{ borderLeft: '4px solid #0ea5e9' }}>
+          <div className="kpi-card" style={{ borderLeft: '4px solid var(--info-border)' }}>
             <div className="kpi-title">Banka Bakiyesi</div>
-            <div className="kpi-value" style={{ color: '#0ea5e9' }}>{fmtTL(kbData.totals.bankBalance)}</div>
+            <div className="kpi-value" style={{ color: 'var(--info-text)' }}>{fmtTL(kbData.totals.bankBalance)}</div>
           </div>
-          <div className="kpi-card" style={{ borderLeft: '4px solid #64748b' }}>
+          <div className="kpi-card" style={{ borderLeft: '4px solid var(--border-strong)' }}>
             <div className="kpi-title">Hareket Sayısı</div>
             <div className="kpi-value">{fmtNum(kbData.totals.transactionCount)}</div>
           </div>
@@ -458,10 +458,10 @@ export const ReportDetailView: React.FC = () => {
                           <tr key={o.id} style={{ borderBottom: '1px solid var(--border-color, #f1f5f9)' }}>
                             <td style={{ padding: '5px' }}>{o.documentNo}</td>
                             <td style={{ padding: '5px' }}>{fmtDate(o.date)}</td>
-                            <td style={{ padding: '5px', color: '#ef4444' }}>{fmtDate(o.maturityDate)}</td>
+                            <td style={{ padding: '5px', color: 'var(--danger-text)' }}>{fmtDate(o.maturityDate)}</td>
                             <td style={{ padding: '5px', textAlign: 'right' }}>{fmtTL(o.grandTotal)}</td>
                             <td style={{ padding: '5px', textAlign: 'right' }}>{fmtTL(o.paidAmount)}</td>
-                            <td style={{ padding: '5px', textAlign: 'right', fontWeight: 700, color: '#ef4444' }}>{fmtTL(o.remaining)}</td>
+                            <td style={{ padding: '5px', textAlign: 'right', fontWeight: 700, color: 'var(--danger-text)' }}>{fmtTL(o.remaining)}</td>
                           </tr>
                         ))}
                       </tbody>

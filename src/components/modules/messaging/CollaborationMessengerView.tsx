@@ -134,7 +134,7 @@ export const CollaborationMessengerView: React.FC = () => {
 
           <button
             onClick={() => setIsNewConvOpen(true)}
-            style={{ padding: '10px 18px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, fontSize: 'var(--fs-base, 13px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}
+            style={{ padding: '10px 18px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, fontSize: 'var(--fs-base, 13px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}
           >
             <Plus size={18} />
             <span>Yeni Konuşma Başlığı</span>
@@ -209,7 +209,7 @@ export const CollaborationMessengerView: React.FC = () => {
                       <div style={{ fontSize: 'var(--fs-xs, 11px)', color: m.senderRole === 'CLIENT' ? 'rgba(255, 255, 255, 0.85)' : 'var(--text-muted)', fontWeight: 700, marginBottom: '4px' }}>
                         {m.senderName} ({m.senderRole === 'CLIENT' ? 'Firma' : 'Mali Müşavir'})
                       </div>
-                      <div style={{ fontSize: 'var(--fs-base, 13px)', color: m.senderRole === 'CLIENT' ? '#fff' : 'var(--text-main)', lineHeight: '1.4' }}>
+                      <div style={{ fontSize: 'var(--fs-base, 13px)', color: m.senderRole === 'CLIENT' ? 'var(--text-on-primary)' : 'var(--text-main)', lineHeight: '1.4' }}>
                         {m.content}
                       </div>
                       <div style={{ fontSize: 'var(--fs-xs, 11px)', color: m.senderRole === 'CLIENT' ? 'rgba(255, 255, 255, 0.85)' : 'var(--text-muted)', textAlign: 'right', marginTop: '4px' }}>
@@ -232,7 +232,7 @@ export const CollaborationMessengerView: React.FC = () => {
                   <button
                     type="submit"
                     disabled={!newMsgContent.trim()}
-                    style={{ padding: '0 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-md, 8px)', color: '#fff', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+                    style={{ padding: '0 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-md, 8px)', color: 'var(--text-on-primary)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
                   >
                     <Send size={18} />
                     <span>Gönder</span>
@@ -267,7 +267,7 @@ export const CollaborationMessengerView: React.FC = () => {
                 <button type="button" onClick={() => setIsNewConvOpen(false)} style={{ padding: '8px 16px', background: 'var(--bg-surface-secondary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-main)', cursor: 'pointer' }}>
                   İptal
                 </button>
-                <button type="submit" style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>
+                <button type="submit" style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, cursor: 'pointer' }}>
                   Oluştur
                 </button>
               </div>

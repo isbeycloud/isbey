@@ -33,6 +33,7 @@
  * `isWarehouseOwnedBy` / `requireOwnedWarehouse`).
  */
 import type { DatabaseState, Warehouse } from '../db/schema';
+import { inWarehouseScope } from './warehouseAccess';
 
 /** Eski (tenantId alanı boş) verinin ait olduğu varsayılan firma. */
 export const DEFAULT_TENANT_ID = 'tnt-isbey';
@@ -182,7 +183,7 @@ export function ownedSlice(db: DatabaseState, tenantId: string) {
  */
 export interface WarehouseGateFailure {
   ok: false;
-  code: 'WAREHOUSE_ID_REQUIRED' | 'WAREHOUSE_NOT_FOUND' | 'WAREHOUSE_FORBIDDEN';
+  code: 'WAREHOUSE_ID_REQUIRED' | 'WAREHOUSE_NOT_FOUND' | 'WAREHOUSE_FORBIDDEN' | 'WAREHOUSE_ACCESS_DENIED' | 'WAREHOUSE_INACTIVE';
   message: string;
 }
 
@@ -200,7 +201,7 @@ export function isWarehouseOwnedBy(warehouse: Warehouse | null | undefined, tena
 
 /** Tenant'ın YAZABİLECEĞİ depolar (okuma listesiyle aynı kural). */
 export function writableWarehouses(warehouses: Warehouse[] | undefined, tenantId: string): Warehouse[] {
-  return filterOwned(warehouses, tenantId);
+  return filterOwned(warehouses, tenantId).filter(warehouse => warehouse.status !== 'PASSIVE' && inWarehouseScope(tenantId, warehouse.id));
 }
 
 /**
@@ -242,6 +243,8 @@ export function requireOwnedWarehouse(
       message: 'Seçilen depo bu firmaya ait değil.',
     };
   }
+  if (!inWarehouseScope(tenantId, id)) return { ok: false, code: 'WAREHOUSE_ACCESS_DENIED', message: 'Bu depoda işlem yapma yetkiniz yok.' };
+  if (warehouse.status === 'PASSIVE') return { ok: false, code: 'WAREHOUSE_INACTIVE', message: 'Seçilen depo pasif durumda.' };
   return { ok: true, warehouse };
 }
 
@@ -250,7 +253,7 @@ export function requireOwnedWarehouse(
  * Kapı kullanıldığı her yerde aynı durum kodu üretilsin diye tek kaynak.
  */
 export function warehouseGateStatus(failure: WarehouseGateFailure): number {
-  return failure.code === 'WAREHOUSE_FORBIDDEN' ? 403 : 400;
+  return ['WAREHOUSE_FORBIDDEN', 'WAREHOUSE_ACCESS_DENIED'].includes(failure.code) ? 403 : 400;
 }
 
 /**

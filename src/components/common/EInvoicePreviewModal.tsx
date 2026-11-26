@@ -345,7 +345,7 @@ export const EInvoicePreviewModal: React.FC<EInvoicePreviewModalProps> = ({
           <!-- Durum Bilgi Şeridi -->
           ${!isGibSent ? `
           <div class="draft-banner">
-            <span>⚠️ BU FATURA HENÜZ GİB SİSTEMİNE GÖNDERİLMEMİŞTİR (TASLAK BELGEDİR)</span>
+            <span>BU FATURA HENÜZ GİB SİSTEMİNE GÖNDERİLMEMİŞTİR (TASLAK BELGEDİR)</span>
             <span>DURUM: TASLAK (ONAYSIZ)</span>
           </div>
           ` : `

@@ -186,8 +186,8 @@ export const CompanyDetailModal: React.FC<CompanyDetailModalProps> = ({
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <div style={{
             width: '28px', height: '28px', borderRadius: '50%',
-            background: u.active ? 'rgba(26,86,219,0.1)' : 'rgba(100,116,139,0.1)',
-            color: u.active ? 'var(--primary)' : '#64748b',
+            background: u.active ? 'var(--info-bg)' : 'var(--bg-surface-hover)',
+            color: u.active ? 'var(--primary)' : 'var(--text-muted)',
             display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '11px',
           }}>
             {u.fullName?.charAt(0) || u.username?.charAt(0)}
@@ -255,7 +255,7 @@ export const CompanyDetailModal: React.FC<CompanyDetailModalProps> = ({
             title={u.active ? 'Pasife Al (Oturumları Düşürür)' : 'Aktifleştir'}
             onClick={() => handleToggleUser(u)}
           >
-            <Power size={11} color={u.active ? '#ef4444' : '#16a34a'} />
+            <Power size={11} color={u.active ? 'var(--danger-text)' : 'var(--success-text)'} />
             <span style={{ fontSize: '10px' }}>{u.active ? 'Pasif' : 'Aktif'}</span>
           </button>
           <button
@@ -314,7 +314,7 @@ export const CompanyDetailModal: React.FC<CompanyDetailModalProps> = ({
               {tab.count !== undefined && tab.count > 0 && (
                 <span style={{
                   background: activeTab === tab.id ? 'var(--primary)' : 'var(--bg-surface-secondary)',
-                  color: activeTab === tab.id ? '#fff' : 'var(--text-muted)',
+                  color: activeTab === tab.id ? 'var(--text-on-primary)' : 'var(--text-muted)',
                   borderRadius: '10px',
                   padding: '1px 6px',
                   fontSize: '10px',
@@ -444,8 +444,8 @@ export const CompanyDetailModal: React.FC<CompanyDetailModalProps> = ({
                     key={srv.serviceCode}
                     style={{
                       padding: '12px 14px',
-                      background: isAct ? 'rgba(22,163,74,0.05)' : 'rgba(100,116,139,0.06)',
-                      border: isAct ? '1.5px solid rgba(22,163,74,0.3)' : '1px solid var(--border-color)',
+                      background: isAct ? 'var(--success-bg)' : 'var(--bg-surface-hover)',
+                      border: isAct ? '1.5px solid var(--success-border)' : '1px solid var(--border-color)',
                       borderRadius: '8px',
                       display: 'flex',
                       justifyContent: 'space-between',
@@ -532,7 +532,7 @@ export const CompanyDetailModal: React.FC<CompanyDetailModalProps> = ({
                 <div style={{ fontSize: '14px', fontWeight: 700, marginTop: '4px' }}>
                   {company.license?.startDate || company.createdAt.split('T')[0]}
                 </div>
-                <div style={{ fontSize: '13px', fontWeight: 800, color: '#dc2626', marginTop: '2px' }}>
+                <div style={{ fontSize: '13px', fontWeight: 800, color: 'var(--danger-text)', marginTop: '2px' }}>
                   Bitiş: {company.license?.endDate || company.expiresAt?.split('T')[0] || '2027-12-31'}
                 </div>
               </div>
@@ -774,7 +774,7 @@ export const CompanyDetailModal: React.FC<CompanyDetailModalProps> = ({
                   <button
                     className="btn btn-secondary btn-sm"
                     onClick={() => handleRevokeSessions(s.userId)}
-                    style={{ fontSize: '11px', color: '#dc2626' }}
+                    style={{ fontSize: '11px', color: 'var(--danger-text)' }}
                   >
                     Oturumu Kapat
                   </button>

@@ -57,7 +57,7 @@ const pickDesignFields = (body: any): Partial<InvoiceDesignRecord> => {
 };
 
 // GET /api/invoice-designs — tenant'ın tasarımları (default flag tenant bazlı)
-router.get('/', requireAuth, requirePermission(PERMISSIONS.COMPANY_UPDATE), (req: AuthedRequest, res: Response) => {
+router.get('/', requireAuth, requirePermission(PERMISSIONS.COMPANY_UPDATE, PERMISSIONS.INVOICES_VIEW, PERMISSIONS.INVOICES_CREATE), (req: AuthedRequest, res: Response) => {
   try {
     const tenantId = resolveTenantFromToken(req);
     if (!tenantId) return res.status(401).json({ success: false, error: 'Oturum gerekli' });

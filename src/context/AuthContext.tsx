@@ -238,7 +238,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const getInitialView = (): AppView => {
     if (!user) return 'dashboard';
     if (trial?.decisionRequired) return 'hizmetler';
-    if (trial?.packageSelectionRequired) return 'hizmetler';
+    if (trial?.packageSelectionRequired) return 'dashboard';
     const home = getInitialViewForRole(user.role);
     if (canAccessModule(home)) return home;
     // Paket kapsamındaki ilk yetkili iş ekranından başla; kapalı bir özet

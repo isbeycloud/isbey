@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { AlignCenter, AlignLeft, AlignRight, Calendar, ChevronDown, ChevronRight, ClipboardList, Folder, Hash, Link, Mouse, Settings, Type } from 'lucide-react';
 import {
   type FormElement,
   type FormSection,
@@ -27,10 +28,10 @@ export const FormProperties: React.FC<FormPropertiesProps> = ({
   if (!selectedElement && !selectedSection) {
     return (
       <div className="fd-properties">
-        <div className="fd-properties-header">⚙️ Özellikler</div>
+        <div className="fd-properties-header"><Settings size={14} aria-hidden="true" /> Özellikler</div>
         <div className="fd-properties-body" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%' }}>
           <div style={{ textAlign: 'center', color: 'var(--text-light)', fontSize: '11px' }}>
-            <div style={{ fontSize: '28px', marginBottom: '8px' }}>🖱️</div>
+            <div style={{ marginBottom: '8px' }}><Mouse size={24} aria-hidden="true" /></div>
             <div>Bir eleman veya bölüm seçin</div>
           </div>
         </div>
@@ -42,7 +43,7 @@ export const FormProperties: React.FC<FormPropertiesProps> = ({
   if (!selectedElement && selectedSection) {
     return (
       <div className="fd-properties">
-        <div className="fd-properties-header">⚙️ Bölüm Özellikleri</div>
+        <div className="fd-properties-header"><Settings size={14} aria-hidden="true" /> Bölüm Özellikleri</div>
         <div className="fd-properties-body">
           <div className="fd-prop-group">
             <div className="fd-prop-group-title">BÖLÜM</div>
@@ -103,7 +104,7 @@ export const FormProperties: React.FC<FormPropertiesProps> = ({
   return (
     <div className="fd-properties">
       <div className="fd-properties-header">
-        ⚙️ {ELEMENT_TYPE_LABELS[el.type]}
+        <Settings size={14} aria-hidden="true" /> {ELEMENT_TYPE_LABELS[el.type]}
       </div>
 
       {/* Tabs */}
@@ -192,7 +193,7 @@ export const FormProperties: React.FC<FormPropertiesProps> = ({
                       onClick={() => setShowDataPicker(!showDataPicker)}
                       title="Veri kaynağı seç"
                     >
-                      🔗
+                      <Link size={13} aria-hidden="true" />
                     </button>
                   </div>
                 </div>
@@ -328,7 +329,7 @@ export const FormProperties: React.FC<FormPropertiesProps> = ({
                     className={`btn btn-xs ${p.fontAlign === align ? 'btn-primary' : 'btn-secondary'}`}
                     onClick={() => updateProp('fontAlign', align)}
                   >
-                    {align === 'left' ? '◀' : align === 'center' ? '■' : '▶'}
+                    {align === 'left' ? <AlignLeft size={14} /> : align === 'center' ? <AlignCenter size={14} /> : <AlignRight size={14} />}
                   </button>
                 ))}
               </div>
@@ -450,17 +451,17 @@ const DataTree: React.FC<DataTreeProps> = ({ nodes, onSelect, selected, depth = 
             >
               {hasChildren && (
                 <span style={{ fontSize: 10, color: 'var(--text-muted)', width: 12 }}>
-                  {isExpanded ? '▼' : '▶'}
+                  {isExpanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                 </span>
               )}
               {!hasChildren && <span style={{ width: 12, display: 'inline-block' }} />}
 
               {/* Type icon */}
               <span style={{ fontSize: 10, marginRight: 3, color: 'var(--text-light)' }}>
-                {node.type === 'object' ? '📁' :
-                  node.type === 'array' ? '📋' :
-                    node.type === 'number' ? '#' :
-                      node.type === 'date' ? '📅' : 'T'}
+                {node.type === 'object' ? <Folder size={12} /> :
+                  node.type === 'array' ? <ClipboardList size={12} /> :
+                    node.type === 'number' ? <Hash size={12} /> :
+                      node.type === 'date' ? <Calendar size={12} /> : <Type size={12} />}
               </span>
 
               <span style={{ flex: 1 }}>{node.label}</span>

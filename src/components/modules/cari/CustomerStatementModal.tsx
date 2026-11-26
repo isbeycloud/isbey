@@ -77,19 +77,19 @@ export const CustomerStatementModal: React.FC<CustomerStatementModalProps> = ({ 
           </div>
           <div>
             <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Toplam Borç (Bizim Alacağımız):</div>
-            <div style={{ fontSize: '15px', fontWeight: 700, color: '#0284c7' }}>
+            <div style={{ fontSize: '15px', fontWeight: 700, color: 'var(--info-text)' }}>
               {(customer.totalDebit || 0).toLocaleString('tr-TR')} ₺
             </div>
           </div>
           <div>
             <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Toplam Alacak (Ödemeler/Alış):</div>
-            <div style={{ fontSize: '15px', fontWeight: 700, color: '#10b981' }}>
+            <div style={{ fontSize: '15px', fontWeight: 700, color: 'var(--success-text)' }}>
               {(customer.totalCredit || 0).toLocaleString('tr-TR')} ₺
             </div>
           </div>
           <div>
             <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Net Güncel Bakiye:</div>
-            <div style={{ fontSize: '16px', fontWeight: 800, color: customer.balance > 0 ? '#ef4444' : '#10b981' }}>
+            <div style={{ fontSize: '16px', fontWeight: 800, color: customer.balance > 0 ? 'var(--danger-text)' : 'var(--success-text)' }}>
               {customer.balance.toLocaleString('tr-TR')} ₺ {customer.balance > 0 ? '(Müşteri Borçlu)' : '(Borcumuz Var)'}
             </div>
           </div>
@@ -129,10 +129,10 @@ export const CustomerStatementModal: React.FC<CustomerStatementModalProps> = ({ 
                     <td style={{ fontWeight: 600, color: 'var(--primary)' }}>{row.documentNo}</td>
                     <td>{row.documentType}</td>
                     <td>{row.description}</td>
-                    <td style={{ textAlign: 'right', fontWeight: 600, color: row.debit > 0 ? '#0284c7' : 'inherit' }}>
+                    <td style={{ textAlign: 'right', fontWeight: 600, color: row.debit > 0 ? 'var(--info-text)' : 'inherit' }}>
                       {row.debit > 0 ? row.debit.toLocaleString('tr-TR', { minimumFractionDigits: 2 }) : '-'}
                     </td>
-                    <td style={{ textAlign: 'right', fontWeight: 600, color: row.credit > 0 ? '#10b981' : 'inherit' }}>
+                    <td style={{ textAlign: 'right', fontWeight: 600, color: row.credit > 0 ? 'var(--success-text)' : 'inherit' }}>
                       {row.credit > 0 ? row.credit.toLocaleString('tr-TR', { minimumFractionDigits: 2 }) : '-'}
                     </td>
                     <td style={{ textAlign: 'right', fontWeight: 700 }}>

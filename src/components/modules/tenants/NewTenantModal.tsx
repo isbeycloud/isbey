@@ -100,7 +100,7 @@ export const NewTenantModal: React.FC<NewTenantModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="🏢 Yeni Kiracı / Şirket Başlatma Sihirbazı"
+      title="Yeni Kiracı / Şirket Başlatma Sihirbazı"
       size="large"
     >
       <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>

@@ -1,0 +1,17 @@
+.notice-compose { display: grid; gap: 8px; }
+.notice-compose > label { font-weight: 600; }
+.notice-compose p { margin: 0; }
+.notice-description { color: var(--text-muted); font-size: var(--fs-sm, 12px); }
+.notice-recipients, .notice-recipient-review { max-height: 168px; overflow: auto; }
+.notice-recipients label { display: flex; align-items: center; gap: 8px; padding: 6px 0; overflow-wrap: anywhere; }
+.notice-recipient-review { margin: 0; padding-inline-start: 20px; }
+.notice-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.notice-recipient-toolbar { justify-content: space-between; align-items: center; }
+.notice-select-all { justify-self: start; }
+.notice-preview { padding: 12px; background: var(--bg-surface-secondary); border-radius: var(--radius-md, 8px); }
+.notice-preview p, .notice-content { white-space: pre-wrap; overflow-wrap: anywhere; }
+.notice-preview p { margin-top: 8px; }
+.notice-bell-list { padding: 12px 16px; border-bottom: 1px solid var(--border-color); }
+.notice-bell-list button { display: grid; gap: 3px; width: 100%; text-align: left; color: var(--text-main); background: transparent; border: 0; border-bottom: 1px solid var(--border-color); padding: 8px 0; cursor: pointer; overflow-wrap: anywhere; }
+.notice-bell-list button:last-child { border-bottom: 0; }
+.notice-bell-list button small { color: var(--text-muted); }

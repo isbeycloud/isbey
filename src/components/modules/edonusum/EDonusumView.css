@@ -1,0 +1,43 @@
+.edonusum-banner,
+.edonusum-banner-heading,
+.edonusum-banner-metrics {
+  display: flex;
+  align-items: center;
+}
+
+.edonusum-banner {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 16px 24px;
+  padding: 14px 18px;
+  margin-bottom: 14px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md, 8px);
+  background: var(--bg-surface);
+  color: var(--text-main);
+}
+
+.edonusum-banner-heading { gap: 12px; }
+.edonusum-banner-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+  height: 40px;
+  border-radius: var(--radius-md, 8px);
+  background: var(--primary-light);
+  color: var(--primary);
+}
+.edonusum-banner h2 { margin: 0; font-size: 15px; font-weight: 750; }
+.edonusum-banner p { margin: 3px 0 0; font-size: 12px; color: var(--text-muted); }
+.edonusum-banner-metrics { flex-wrap: wrap; gap: 8px 16px; margin: 0; }
+.edonusum-banner-metrics > div {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 2px;
+  padding-inline-start: 12px;
+  border-inline-start: 1px solid var(--border-color);
+}
+.edonusum-banner-metrics dt { font-size: 11px; color: var(--text-muted); }
+.edonusum-banner-metrics dd { margin: 0; font-size: 17px; font-weight: 750; font-variant-numeric: tabular-nums; }
+
+.edonusum-import-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }

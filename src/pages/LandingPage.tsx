@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, Check, ChevronDown, FileText, Landmark, Menu, Package, ShieldCheck, Users, X, BarChart3, Cloud } from 'lucide-react';
 import { BrandLogo } from '../components/common/BrandLogo';
+import { checkoutDocumentLinks } from '../data/checkoutDocumentLinks';
 import { marketing, marketingFaqs, marketingFeatures } from '../data/marketingContent';
 import { LandingWorkspacePreview } from './LandingWorkspacePreview';
 import { LandingPromoSlider } from './LandingPromoSlider';
@@ -67,6 +68,8 @@ export const LandingPage = ({ onLoginClick, onRegisterClick }: LandingPageProps)
       <section id="sss" className="lp-faq-section" aria-labelledby="faq-title"><div className="lp-container lp-faq-grid"><div><p className="lp-eyebrow">AKLINIZDAKİ SORULAR</p><h2 id="faq-title">Başlamadan önce<br />bilmek isteyecekleriniz.</h2><p>Ürün, paketler ve deneme süreci hakkında net yanıtlar.</p></div><div className="lp-faqs">{marketingFaqs.map(faq => <details key={faq.question}><summary>{faq.question}<ChevronDown size={18} /></summary><p>{faq.answer}</p></details>)}</div></div></section>
       <section className="lp-container lp-final"><div><p className="lp-eyebrow">İŞİNİZE BİRAZ DAHA NET BAKIN.</p><h2>İlk adımı bugün atın.</h2><p>14 günlük denemenizle çalışma alanınızı keşfedin.</p></div><button type="button" className="lp-button lp-button-primary" onClick={onRegisterClick}>Ücretsiz hesabınızı oluşturun <ArrowRight size={18} /></button></section>
     </main>
-    <footer className="lp-footer"><div className="lp-container"><div><BrandLogo width={180} /><p>Bulut ön muhasebe ve işletme yönetimi.</p></div><nav aria-label="Alt menü"><a href="#ozellikler">Özellikler</a><a href="#paketler">Çözümler</a><a href="#sss">Sık sorulanlar</a><a href="/llms.txt">Ürün özeti</a></nav><small>© {marketing.updated.slice(0, 4)} İŞBEY CLOUD</small></div></footer>
+    <footer className="lp-footer"><div className="lp-container"><div><BrandLogo width={180} /><p>Bulut ön muhasebe ve işletme yönetimi.</p></div><nav aria-label="Alt menü"><a href="#ozellikler">Özellikler</a><a href="#paketler">Çözümler</a><a href="#sss">Sık sorulanlar</a><a href="/llms.txt">Ürün özeti</a></nav>
+      <nav aria-label="Ödeme belgeleri">{checkoutDocumentLinks.map(link => <a key={link.slug} href={'/' + link.slug}>{link.label}</a>)}</nav>
+      <small>© {marketing.updated.slice(0, 4)} İŞBEY CLOUD</small></div></footer>
   </div>;
 };

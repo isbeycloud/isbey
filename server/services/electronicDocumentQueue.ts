@@ -13,6 +13,7 @@ import { UblDespatchBuilder } from './ubl/ublDespatchBuilder';
 import { XmlValidatorService } from './ubl/xmlValidatorService';
 import { DocumentStorageService } from './documentStorageService';
 import { CreditWalletService } from './creditWalletService';
+import { prepareDocumentVisual } from './documentVisualService';
 
 export class ElectronicDocumentQueue {
   private static isProcessing = false;
@@ -414,6 +415,7 @@ export class ElectronicDocumentQueue {
         customer,
         uuid: doc.uuid,
         profile: doc.profile,
+        xsltContent: prepareDocumentVisual('<Invoice/>', doc.profile === 'EARSIVFATURA' ? 'EARSIV' : 'EFATURA', tenant.id, false).xslt,
       });
     } else {
       const waybill = (db.waybills || []).find(w => w.id === doc.internalDocumentId);

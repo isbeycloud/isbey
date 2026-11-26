@@ -1,0 +1,18 @@
+.audit-stream { width: 100%; min-width: 0; padding: 20px; margin: 0 auto; max-width: 1300px; overflow: auto; box-sizing: border-box; }
+.audit-stream-header, .audit-stream-pages { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.audit-stream-header h1 { margin: 0; font-size: var(--fs-xl, 20px); }
+.audit-stream-header p { color: var(--text-muted); margin: 4px 0 0; }
+.audit-stream-filters { display: grid; grid-template-columns: repeat(5, minmax(110px, 1fr)); gap: 6px 12px; margin-block: 14px; align-items: end; }
+.audit-stream-filters > label { grid-row: 1; font-weight: 600; }
+.audit-stream-filters > div { grid-column: 1 / -1; }
+.audit-stream-table { overflow-x: auto; background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: var(--radius-md, 8px); }
+.audit-stream-table td:nth-child(-n+4) { white-space: nowrap; }
+.audit-stream-table td:last-child { min-width: 195px; overflow-wrap: anywhere; }
+.audit-stream-table small { display: block; color: var(--text-muted); }
+.audit-stream-pages { justify-content: flex-end; margin-top: 10px; }
+@media (max-width: 720px) {
+  .audit-stream { padding: 12px; }
+  .audit-stream-filters { grid-template-columns: 1fr 1fr; }
+  .audit-stream-filters > label { grid-row: auto; grid-column: 1; }
+  .audit-stream-filters > input, .audit-stream-filters > select { grid-column: 2; }
+}

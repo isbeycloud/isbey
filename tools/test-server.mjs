@@ -1,15 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+const port = process.env.ISBEY_E2E_PORT || '4317';
 fs.mkdirSync('.verify-tmp', { recursive: true });
 const directory = fs.mkdtempSync(path.resolve('.verify-tmp/e2e-'));
 Object.assign(process.env, {
-  NODE_ENV: 'test', HOST: '127.0.0.1', PORT: '4317', SERVE_STATIC: 'true',
+  NODE_ENV: 'test', HOST: '127.0.0.1', PORT: port, SERVE_STATIC: 'true',
   DATABASE_PATH: path.join(directory, 'database.json'), DOTENV_CONFIG_PATH: path.join(directory, 'no-env'),
   JWT_SECRET: crypto.randomBytes(48).toString('hex'), WEBHOOK_SECRET: crypto.randomBytes(32).toString('hex'),
   HIZLI_BILISIM_ALLOW_PROD: 'false', HIZLI_BILISIM_IS_TEST_MODE: 'true',
   HIZLI_BILISIM_API_KEY: '', HIZLI_BILISIM_WS_USERNAME: '', HIZLI_BILISIM_WS_PASSWORD: '',
-  CORS_ALLOW_ORIGINS: 'http://127.0.0.1:4317', LOCAL_DEV_ALLOW: 'false', TRUST_PROXY: '',
+  CORS_ALLOW_ORIGINS: `http://127.0.0.1:${port}`, LOCAL_DEV_ALLOW: 'false', TRUST_PROXY: '',
   PUBLIC_APP_URL: 'https://bey360.example.test', SMTP_HOST: '', SMTP_USER: '', SMTP_PASS: '',
   // NOT: Giriş hız sınırı KASITLI olarak burada YÜKSELTİLMEZ. Üretim varsayılanı
   // (15 dk / 20 deneme) aynen geçerli kalır; böylece `application.spec.ts` içindeki

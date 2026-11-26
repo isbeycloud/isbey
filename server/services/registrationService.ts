@@ -278,7 +278,7 @@ export async function registerByVkn(input: RegisterByVknInput): Promise<Register
     password: temporaryPassword,
     companyName,
     trialEndsAt,
-    loginUrl: input.loginUrl || process.env.APP_PUBLIC_URL || 'https://bey360.com',
+    loginUrl: input.loginUrl || process.env.PUBLIC_APP_URL || process.env.APP_PUBLIC_URL || 'https://isbey.com.tr',
   });
 
   const outbox = await queueAndSendMail({

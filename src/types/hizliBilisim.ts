@@ -186,6 +186,8 @@ export interface HizliTaxSummary {
   Tax_Perc: number;
   Tax_Base: number;
   Tax_Amnt: number;
+  Tax_Exem_Code?: string;
+  Tax_Exem_Reason?: string;
 }
 
 export interface HizliExtraField {

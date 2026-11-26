@@ -2,14 +2,17 @@ import React, { useState, useEffect } from 'react';
 import { DataGrid } from '../../common/DataGrid';
 import type { Column } from '../../common/DataGrid';
 
-import type { Product, PriceList } from '../../../types';
+import type { Product, PriceList, Warehouse } from '../../../types';
 import { api } from '../../../services/api';
 import { priceListName } from '../../../utils/priceResolver';
 
 import { useApp } from '../../../context/AppContext';
+import { useAuth } from '../../../context/AuthContext';
+import { useToast } from '../../../context/ToastContext';
 import { ProductModal } from './ProductModal';
 import { StockMovementModal } from './StockMovementModal';
 import { WarehouseTransferModal } from './WarehouseTransferModal';
+import { WarehouseCreateModal } from './WarehouseCreateModal';
 import { VariantOptionsTab } from './VariantOptionsTab';
 import {
   Plus,
@@ -20,12 +23,32 @@ import {
   Layers,
   List,
   Package,
+  Warehouse as WarehouseIcon,
 } from 'lucide-react';
 
 export const ProductListView: React.FC = () => {
-  const { isNewProductModalOpen, setIsNewProductModalOpen, refreshKey } = useApp();
+  const { activeTenant } = useAuth();
+  return <TenantProductList key={activeTenant?.id} />;
+};
 
+const TenantProductList: React.FC = () => {
+  const { isNewProductModalOpen, setIsNewProductModalOpen, refreshKey, triggerRefresh } = useApp();
+  const { user } = useAuth();
+  const { showToast } = useToast();
+  const allows = (permission: string) => user?.permissionCodes?.some(code =>
+    code === '*' || code === permission || code === `${permission.split('.')[0]}.*`);
+  const canCreate = allows('products.create');
+  const canEdit = allows('products.update');
+  const canMove = allows('warehouses.update');
+  const canAddWarehouse = canMove && user?.allowedWarehouseIds == null
+    && ['SUPER_ADMIN', 'ADMIN', 'COMPANY_ADMIN'].includes(user?.role || '');
+  const hasWarehouseScope = user?.allowedWarehouseIds != null;
+  const canEditProduct = (product: Product) => canEdit && (!hasWarehouseScope || (!!product.warehouseId && !product.partialVariantStock));
   const [products, setProducts] = useState<Product[]>([]);
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [warehouseId, setWarehouseId] = useState('');
+  const [isWarehouseCreateOpen, setIsWarehouseCreateOpen] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const [loading, setLoading] = useState(true);
   const [criticalOnly, setCriticalOnly] = useState(false);
   // 2026-10-12: Stok ekranı iki sekmelidir: ürün listesi + varyant özellikleri.
@@ -39,8 +62,21 @@ export const ProductListView: React.FC = () => {
   const [isTransferOpen, setIsTransferOpen] = useState(false);
 
   useEffect(() => {
-    loadProducts();
-  }, [criticalOnly, refreshKey]);
+    let active = true;
+    setLoading(true); setLoadError('');
+    api.getProducts({ criticalOnly, warehouseId: warehouseId || undefined }).then(res => {
+      if (active) setProducts(res.products);
+    }).catch(error => { if (active) { setProducts([]); setLoadError(error.message); } })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [criticalOnly, warehouseId, refreshKey]);
+
+  useEffect(() => {
+    let active = true;
+    api.getProductMeta().then(res => { if (active) setWarehouses(res.warehouses); })
+      .catch(error => { if (active) showToast(error.message, 'error'); });
+    return () => { active = false; };
+  }, [refreshKey, showToast]);
 
   useEffect(() => {
     // Liste adları yardımcı bir gösterimdir; yükleme hatası ürün listesini
@@ -50,18 +86,11 @@ export const ProductListView: React.FC = () => {
       .catch(err => console.error(err));
   }, []);
 
-  const loadProducts = async () => {
-    setLoading(true);
+  const editProduct = async (product: Product) => {
+    if (!canEditProduct(product)) return;
     try {
-      const res = await api.getProducts({ criticalOnly });
-      if (res.success) {
-        setProducts(res.products);
-      }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
+      setEditingProduct(warehouseId ? (await api.getProductDetail(product.id)).product : product);
+    } catch (error) { showToast((error as Error).message, 'error'); }
   };
 
   const columns: Column<Product>[] = [
@@ -89,7 +118,7 @@ export const ProductListView: React.FC = () => {
             />
           ) : (
             <div style={{ width: '32px', height: '32px', borderRadius: '6px', background: 'var(--bg-surface-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--border-color)', flexShrink: 0, color: 'var(--text-light)', fontSize: '12px' }}>
-              📦
+              <Package size={18} aria-hidden="true" />
             </div>
           )}
           <div>
@@ -104,7 +133,7 @@ export const ProductListView: React.FC = () => {
               </div>
             )}
             <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-              {p.groupName || 'Genel'} • {p.warehouseName || 'Merkez Depo'}
+              {p.groupName || 'Genel'}{p.warehouseName ? ` • ${p.warehouseName}` : ''}
             </div>
           </div>
         </div>
@@ -124,11 +153,11 @@ export const ProductListView: React.FC = () => {
         const isCritical = p.currentStock <= p.criticalStock;
         return (
           <div>
-            <span style={{ fontWeight: 800, color: isCritical ? '#ef4444' : '#10b981', fontSize: '14px' }}>
+            <span style={{ fontWeight: 800, color: isCritical ? 'var(--danger-text)' : 'var(--success-text)', fontSize: '14px' }}>
               {p.currentStock} {p.unit}
             </span>
             {isCritical && (
-              <div style={{ fontSize: '10px', color: '#ef4444', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '2px' }}>
+              <div style={{ fontSize: '10px', color: 'var(--danger-text)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '2px' }}>
                 <AlertTriangle size={10} /> Kritik Seviye (≤{p.criticalStock})
               </div>
             )}
@@ -201,21 +230,21 @@ export const ProductListView: React.FC = () => {
       width: '150px',
       render: p => (
         <div style={{ display: 'flex', gap: '4px' }} onClick={e => e.stopPropagation()}>
-          <button
+          {canMove && warehouses.length > 0 && <button
             className="btn btn-secondary btn-sm"
             title="Stok Hareketi Ekle"
             onClick={() => setMovementProduct(p)}
           >
             <ArrowUpDown size={13} color="var(--primary)" />
             <span>Hareket</span>
-          </button>
-          <button
+          </button>}
+          {canEditProduct(p) && <button
             className="btn btn-secondary btn-sm"
             title="Düzenle"
-            onClick={() => setEditingProduct(p)}
+            onClick={() => void editProduct(p)}
           >
             <Edit2 size={13} />
-          </button>
+          </button>}
         </div>
       ),
     },
@@ -245,8 +274,12 @@ export const ProductListView: React.FC = () => {
 
       {stockTab === 'PRODUCTS' && (
       <>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div style={{ display: 'flex', gap: '8px' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+          <select className="form-select" aria-label="Stok deposu" style={{ width: 'auto' }} value={warehouseId} onChange={e => setWarehouseId(e.target.value)}>
+            <option value="">Tüm erişilebilir depolar</option>
+            {warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
+          </select>
           <button
             className={`btn ${!criticalOnly ? 'btn-primary' : 'btn-secondary'} btn-sm`}
             onClick={() => setCriticalOnly(false)}
@@ -262,24 +295,29 @@ export const ProductListView: React.FC = () => {
           </button>
         </div>
 
-        <div style={{ display: 'flex', gap: '8px' }}>
-          <button className="btn btn-secondary" onClick={() => setIsTransferOpen(true)}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+          {canAddWarehouse && <button type="button" className="btn btn-secondary" onClick={() => setIsWarehouseCreateOpen(true)}>
+            <WarehouseIcon size={15} /> Depo Ekle
+          </button>}
+          {canMove && warehouses.length > 1 && <button className="btn btn-secondary" onClick={() => setIsTransferOpen(true)}>
             <ArrowRightLeft size={15} />
             <span>Depo Transferi</span>
-          </button>
-          <button className="btn btn-primary" onClick={() => setIsNewProductModalOpen(true)}>
+          </button>}
+          {canCreate && <button className="btn btn-primary" disabled={!warehouses.length} onClick={() => setIsNewProductModalOpen(true)}>
             <Plus size={16} />
             <span>Yeni Stok Kartı Ekle</span>
-          </button>
+          </button>}
         </div>
       </div>
 
+      {loadError && <p role="alert">{loadError}</p>}
+      {!warehouses.length && !loading && <p>{canAddWarehouse ? 'Stok kartı açmak için bir depo ekleyin.' : 'Erişebildiğiniz aktif depo bulunmuyor.'}</p>}
       <DataGrid
         columns={columns}
         data={products}
         loading={loading}
         searchPlaceholder="Ürün adı, stok kodu veya barkod ile ara..."
-        onRowClick={p => setEditingProduct(p)}
+        onRowClick={p => void editProduct(p)}
         showTotals={true}
         totalColumns={['currentStock']}
       />
@@ -287,12 +325,13 @@ export const ProductListView: React.FC = () => {
       )}
 
       <ProductModal
-        isOpen={isNewProductModalOpen || !!editingProduct}
+        isOpen={(canCreate && isNewProductModalOpen) || !!editingProduct}
         onClose={() => {
           setIsNewProductModalOpen(false);
           setEditingProduct(null);
         }}
         productToEdit={editingProduct}
+        preferredWarehouseId={warehouseId}
       />
 
       <StockMovementModal
@@ -305,6 +344,13 @@ export const ProductListView: React.FC = () => {
         isOpen={isTransferOpen}
         onClose={() => setIsTransferOpen(false)}
       />
+      {isWarehouseCreateOpen && <WarehouseCreateModal onClose={() => setIsWarehouseCreateOpen(false)} onCreated={warehouse => {
+        setWarehouses(current => [...current, warehouse]);
+        setWarehouseId(warehouse.id);
+        setIsWarehouseCreateOpen(false);
+        showToast('Depo oluşturuldu.', 'success');
+        triggerRefresh();
+      }} />}
     </div>
   );
 };

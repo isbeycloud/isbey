@@ -3,10 +3,15 @@ import React, { useState, useEffect } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ServiceCatalogView } from './components/modules/billing/ServiceCatalogView';
 import { ToastProvider } from './context/ToastContext';
-import { AppProvider, useApp } from './context/AppContext';
+import { APP_VIEWS, AppProvider, useApp } from './context/AppContext';
+import { getHizliBilisimLinks } from './components/layout/hizliBilisimLinks';
+import { readWorkspaceLocation, workspaceKey } from './utils/workspaceMemory';
 import { Header } from './components/layout/Header';
 import { RibbonBar } from './components/layout/RibbonBar';
 import { Sidebar } from './components/layout/Sidebar';
+import { useNavigationAccess } from './components/layout/useNavigationAccess';
+import { electronicDocumentSections, hizliSectionView, isElectronicDocumentSection } from './data/hizliBilisimNavigation';
+import { allowsElectronicService } from './data/serviceAccess';
 import { StatusBar } from './components/layout/StatusBar';
 import { GlobalSearch } from './components/common/GlobalSearch';
 import { PrintModal } from './components/common/PrintModal';
@@ -28,8 +33,7 @@ import { POSSalesView } from './components/modules/satis/POSSalesView';
 import { InvoiceListView } from './components/modules/satis/InvoiceListView';
 import { PurchaseInvoiceView } from './components/modules/alis/PurchaseInvoiceView';
 import { ProductListView } from './components/modules/stok/ProductListView';
-import { CashRegisterView } from './components/modules/kasa/CashRegisterView';
-import { BankAccountView } from './components/modules/banka/BankAccountView';
+import { CashManagementView } from './components/modules/finans/CashManagementView';
 import { UserAccountsPanel } from './components/common/UserAccountsPanel';
 import { PasswordSetupPage } from './components/auth/PasswordSetupPage';
 import { DebtTrackingView } from './components/modules/finans/DebtTrackingView';
@@ -49,9 +53,10 @@ import { TenantManagementView } from './components/modules/tenants/TenantManagem
 import { CustomerManagementHub } from './components/modules/companies/CustomerManagementHub';
 import { AdminPanelView } from './components/modules/yonetim/AdminPanelView';
 import { EDonusumView } from './components/modules/edonusum/EDonusumView';
+import { ElectronicDocumentRegistryView } from './components/modules/edonusum/ElectronicDocumentRegistryView';
+import { OperationsAssistant } from './components/modules/ai/OperationsAssistant';
 import { EDonusumMerkeziView } from './components/modules/edonusummerkezi/EDonusumMerkeziView';
 import { IncomingDocumentsView } from './components/modules/edonusum/IncomingDocumentsView';
-import { RolesPermissionsView } from './components/modules/RolesPermissionsView';
 import { AcceptInvitePage } from './pages/AcceptInvitePage';
 // FAZ 5: SaaS & Bayi Modülleri
 import { ImpersonationBanner } from './components/layout/ImpersonationBanner';
@@ -67,6 +72,8 @@ import { ReportDesignerView } from './components/modules/raporlar/ReportDesigner
 import { ReportDetailView } from './components/modules/raporlar/ReportDetailView';
 import { MobileAppView } from './components/modules/mobile/MobileAppView';
 import { PublicPaymentPage } from './pages/PublicPaymentPage';
+import { PackageCheckoutPage, PackageCheckoutResultPage, PublicCheckoutDocumentPage } from './pages/PackageCheckoutPages';
+import { checkoutDocumentLinks } from './data/checkoutDocumentLinks';
 
 // FAZ 7: AI Muhasebe + OCR + Akıllı Finans + Otomasyon + Mali Müşavir Platformu
 import { AIMerkeziView } from './components/modules/ai/AIMerkeziView';
@@ -103,6 +110,8 @@ import { VergiBeyannameView } from './components/modules/vergi/VergiBeyannameVie
 const MainLayout: React.FC = () => {
   const {
     activeView,
+    hizliSection,
+    hizliNavigationKey,
     isFastCollectionOpen,
     setIsFastCollectionOpen,
     isFastPaymentOpen,
@@ -118,12 +127,17 @@ const MainLayout: React.FC = () => {
     setActiveRibbonTab,
   } = useApp();
 
-  const { showOnboardingWizard, setShowOnboardingWizard, canAccessModule, getInitialView, user } = useAuth();
+  const { showOnboardingWizard, setShowOnboardingWizard, canAccessModule, getInitialView, user, trial } = useAuth();
+  const canNavigate = useNavigationAccess();
 
   // A package change can revoke the currently open screen without changing the tenant.
   useEffect(() => {
     if (!canAccessModule(activeView)) setActiveView(getInitialView());
-  }, [user, activeView, canAccessModule, getInitialView, setActiveView]);
+    else if (hizliSection && isElectronicDocumentSection(hizliSection) &&
+      !allowsElectronicService(user?.serviceModuleIds, electronicDocumentSections[hizliSection].service)) {
+      setActiveView(getInitialView());
+    }
+  }, [user, activeView, hizliSection, canAccessModule, getInitialView, setActiveView]);
 
   // FAZ 17: Guard helper — erişim yoksa AccessDenied döndür
   const guard = (moduleId: string, component: React.ReactNode): React.ReactNode => {
@@ -136,7 +150,7 @@ const MainLayout: React.FC = () => {
   const renderActiveView = () => {
     if (!canAccessModule(activeView)) return <AccessDeniedView moduleId={activeView} />;
     switch (activeView) {
-      case 'hizmetler': return <ServiceCatalogView />;
+      case 'hizmetler': return <ServiceCatalogView onboarding={trial?.packageSelectionRequired} />;
       case 'dashboard': return <DashboardView />;
       case 'cari': return guard('cari', <CustomerListView />);
       case 'kullanici-hesaplari': return guard('kullanici-hesaplari', <UserAccountsPanel />);
@@ -152,13 +166,16 @@ const MainLayout: React.FC = () => {
       case 'alis': return guard('alis', <PurchaseInvoiceView />);
       case 'gider': return guard('gider', <ExpenseListView />);
       case 'stok': return guard('stok', <ProductListView />);
-      case 'kasa': return guard('kasa', <CashRegisterView />);
-      case 'banka': return guard('banka', <BankAccountView />);
+      case 'kasa': return guard('kasa', <CashManagementView />);
+      case 'banka': return guard('banka', <CashManagementView initialSection="bank" />);
       case 'ceksenet': return guard('ceksenet', <CheckNotesView />);
       case 'personel': return guard('personel', <EmployeeView />);
       case 'raporlar': return <ReportsView />;
       case 'ai': return guard('ai', <AIAssistantView />);
-      case 'ayarlar': return guard('ayarlar', <SettingsView />);
+      case 'ayarlar': return guard('ayarlar', <SettingsView
+        key={hizliSection ? hizliNavigationKey : 'settings'}
+        initialTab={hizliSection === 'settings' ? 'HIZLI_CONNECT' : hizliSection === 'xslt' ? 'TEMPLATES' : undefined}
+      />);
       case 'subscription':
       case 'customer-billing': return guard('customer-billing', <CustomerBillingPortalView />);
       case 'dealers':
@@ -192,10 +209,12 @@ const MainLayout: React.FC = () => {
       case 'whitelabel-settings': return guard('whitelabel-settings', <WhiteLabelSettingsView />);
       case 'companies':
       case 'tenants': return guard('companies', <CustomerManagementHub />);
-      case 'roles-permissions': return guard('roles-permissions', <RolesPermissionsView />);
+      case 'roles-permissions': return guard('roles-permissions', <UserAccountsPanel initialSection="roles" />);
       case 'hizlibilisim': return guard('hizlibilisim', <CustomerManagementHub initialSection="portfolio" />);
       case 'admin': return guard('admin', <AdminPanelView />);
-      case 'edonusum': return guard('edonusum', <EDonusumView />);
+      case 'edonusum': return guard('edonusum', hizliSection === 'transfer' ? <OperationsAssistant key={hizliNavigationKey} embeddedTransfer /> : hizliSection && isElectronicDocumentSection(hizliSection)
+        ? <ElectronicDocumentRegistryView key={hizliSection} section={hizliSection} />
+        : <EDonusumView />);
       case 'edonusummerkezi': return guard('edonusummerkezi', <EDonusumMerkeziView />);
       case 'gelen-belgeler': return guard('gelen-belgeler', <IncomingDocumentsView />);
       case 'support': return <SupportView />;
@@ -222,15 +241,14 @@ const MainLayout: React.FC = () => {
 
       <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
         {/* Sol Akıllı Menü */}
-        {!isFormDesigner && <Sidebar />}
+        {!isFormDesigner && <Sidebar canNavigate={canNavigate} />}
 
         {/* Ana Uygulama Gövdesi */}
         <div className="app-main">
           {/* Üst Başlık */}
           {!isFormDesigner && <Header />}
 
-          {/* Fluent Office Ribbon Bar (Modüllerde aktif, Dashboard'da ferah M3 düzeni) */}
-          {!isFormDesigner && activeView !== 'dashboard' && <RibbonBar />}
+          {!isFormDesigner && <RibbonBar canNavigate={canNavigate} />}
 
           {/* Aktif Modül İçeriği */}
           <main style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
@@ -283,8 +301,15 @@ const MainLayout: React.FC = () => {
 };
 
 const AppContent: React.FC<{ initialAuthScreen?: 'LANDING' | 'LOGIN' | 'REGISTER' }> = ({ initialAuthScreen = 'LANDING' }) => {
-  const { isAuthenticated, isLoading, getInitialView, activeTenant, trial } = useAuth();
+  const { isAuthenticated, isLoading, getInitialView, activeTenant, trial, user, canAccessModule } = useAuth();
   const [authScreen, setAuthScreen] = useState<'LANDING' | 'LOGIN' | 'REGISTER'>(initialAuthScreen);
+  const pathname = typeof window === 'undefined' ? '/' : window.location.pathname.replace(/\/$/, '');
+  const checkoutDocument = checkoutDocumentLinks.find(link => pathname === '/' + link.slug);
+  if (checkoutDocument) return <PublicCheckoutDocumentPage slug={checkoutDocument.slug} />;
+  const isPackageCheckout = pathname === '/paket-odeme' || pathname === '/odeme-sonucu';
+  if (isPackageCheckout && isAuthenticated && !isLoading) {
+    return pathname === '/paket-odeme' ? <PackageCheckoutPage /> : <PackageCheckoutResultPage />;
+  }
 
   // Check if landing on public payment link (/pay/:token)
   if (typeof window !== 'undefined' && window.location.pathname.startsWith('/pay/')) {
@@ -327,11 +352,11 @@ const AppContent: React.FC<{ initialAuthScreen?: 'LANDING' | 'LOGIN' | 'REGISTER
   }
 
   if (!isAuthenticated) {
-    if (authScreen === 'LOGIN') {
+    if (authScreen === 'LOGIN' || (isPackageCheckout && authScreen === 'LANDING')) {
       return (
         <LoginPage
           onRegisterClick={() => setAuthScreen('REGISTER')}
-          onLandingClick={() => setAuthScreen('LANDING')}
+          onLandingClick={() => isPackageCheckout ? window.location.assign('/') : setAuthScreen('LANDING')}
           onSuccessLogin={() => {}}
         />
       );
@@ -353,12 +378,16 @@ const AppContent: React.FC<{ initialAuthScreen?: 'LANDING' | 'LOGIN' | 'REGISTER
     );
   }
 
-  if (trial?.packageSelectionRequired) {
-    return <ServiceCatalogView key={activeTenant?.id} onboarding />;
-  }
-
+  const scope = workspaceKey(user?.id, activeTenant?.id);
+  const rememberLocation = !!scope && !trial?.decisionRequired && !trial?.packageSelectionRequired;
+  const saved = rememberLocation ? readWorkspaceLocation(scope) : undefined;
+  const links = getHizliBilisimLinks(canAccessModule, user?.serviceModuleIds);
+  const section = links.find(link => link.id === saved?.hizliSection)?.id;
+  const view = APP_VIEWS.find(item => item === saved?.view && canAccessModule(item) &&
+    (!saved.hizliSection || (section && hizliSectionView(section) === item)));
   return (
-    <AppProvider key={activeTenant?.id} initialView={getInitialView()}>
+    <AppProvider key={scope ?? activeTenant?.id} initialView={view ?? getInitialView()}
+      initialHizliSection={view ? section : undefined} rememberLocation={rememberLocation}>
       <MainLayout key={activeTenant?.id} />
     </AppProvider>
   );

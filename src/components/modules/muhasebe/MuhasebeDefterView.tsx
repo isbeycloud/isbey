@@ -89,7 +89,7 @@ export const MuhasebeDefterView: React.FC = () => {
                 <span>Yazdır</span>
               </button>
               <button
-                style={{ padding: '8px 14px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-md, 8px)', color: '#fff', fontSize: 'var(--fs-sm, 12px)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+                style={{ padding: '8px 14px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-md, 8px)', color: 'var(--text-on-primary)', fontSize: 'var(--fs-sm, 12px)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
               >
                 <Download size={14} />
                 <span>Excel İndir</span>

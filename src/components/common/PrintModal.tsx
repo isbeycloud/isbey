@@ -25,42 +25,37 @@ export const PrintModal: React.FC = () => {
   const [selectedDesignId, setSelectedDesignId] = useState<string>('');
 
   useEffect(() => {
-    if (printData?.open) {
-      api.getCompany().then(res => {
-        if (res.success) {
-          setCompany(res.company);
-          setTemplateSettings(res.company.documentSettings);
-        }
-      }).catch(err => console.error('Error fetching company for print:', err));
-      // FAZ 25.3-A3: varsayılan tasarımı getir (offline/localStorage fallback dahil)
+    if (!printData?.open) return;
+    let active = true;
+    api.getCompany().then(res => {
+      if (active && res.success) {
+        setCompany(res.company);
+        setTemplateSettings(res.company.documentSettings);
+      }
+    }).catch(err => console.error('Error fetching company for print:', err));
+    setDesignList([]);
+    setInvoiceDesign(undefined);
+    setSelectedDesignId('');
+    if (printData.type === 'A4_INVOICE') {
+      const wanted = printData.designId || printData.payload?.invoiceDesignId;
+      const selectDesign = (designs: InvoiceDesignConfig[]) => {
+        if (!active) return;
+        const chosen = designs.find(d => d.id === wanted) || designs.find(d => d.isDefault) || designs[0];
+        setDesignList(designs);
+        setSelectedDesignId(chosen?.id || '');
+        setInvoiceDesign(chosen);
+      };
       api.getInvoiceDesigns().then(res => {
-        if (res.success && Array.isArray(res.invoiceDesigns)) {
-          const designs = res.invoiceDesigns.map((d: any) => d);
-          setDesignList(designs);
-          // 2026-10-12: Fatura ekranından seçim geldiyse o kullanılır.
-          const wanted = (printData as any)?.designId;
-          const chosen = (wanted && designs.find((d: any) => d.id === wanted)) ||
-            designs.find((d: any) => d.isDefault) || designs[0];
-          setSelectedDesignId(chosen?.id || '');
-          if (chosen) setInvoiceDesign(chosen);
-          else setInvoiceDesign(undefined);
-        }
+        if (res.success && Array.isArray(res.invoiceDesigns)) selectDesign(res.invoiceDesigns);
       }).catch(() => {
         try {
           const raw = localStorage.getItem('isbey_invoice_designs_v1');
-          if (raw) {
-            const list = JSON.parse(raw) as InvoiceDesignConfig[];
-            setDesignList(list);
-            const wanted = (printData as any)?.designId;
-            const chosen = (wanted && list.find(d => d.id === wanted)) ||
-              list.find(d => d.isDefault) || list[0];
-            setSelectedDesignId(chosen?.id || '');
-            setInvoiceDesign(chosen);
-          }
+          if (raw) selectDesign(JSON.parse(raw));
         } catch { /* sessiz — varsayılan tema kullanılır */ }
       });
     }
-  }, [printData?.open]);
+    return () => { active = false; };
+  }, [printData]);
 
   if (!printData || !printData.open) return null;
 
@@ -232,7 +227,7 @@ export const PrintModal: React.FC = () => {
         </div>
 
         <div className="modal-body" style={{ background: '#525659', padding: '24px', overflowY: 'auto', display: 'flex', justifyContent: 'center' }}>
-          <div ref={printAreaRef} className="print-surface" style={{ background: '#ffffff', color: '#000000', boxShadow: '0 8px 24px rgba(0,0,0,0.3)', borderRadius: '4px' }}>
+          <div ref={printAreaRef} className="print-surface" style={{ background: 'var(--bg-surface)', color: 'var(--text-main)', boxShadow: '0 8px 24px rgba(0,0,0,0.3)', borderRadius: '4px' }}>
             <DocumentTemplateEngine
               type={type}
               payload={payload}

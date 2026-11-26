@@ -206,7 +206,7 @@ export const HizliConnectSettingsTab: React.FC = () => {
     return (
       <div className="card-panel" style={{ padding: '20px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px' }}>
-          <ShieldCheck size={18} style={{ color: '#b45309' }} />
+          <ShieldCheck size={18} style={{ color: 'var(--warning-text)' }} />
           <h4 style={{ fontSize: '14px', fontWeight: 800, margin: 0 }}>
             Hızlı Bilişim entegratör ayarları yalnız platform yöneticisine açıktır
           </h4>
@@ -232,7 +232,7 @@ export const HizliConnectSettingsTab: React.FC = () => {
           // 2026-09-13 (tasarım sadeleştirmesi): dekoratif gradyan yerine düz ikincil yüzey token'ı.
           background: 'var(--bg-surface-secondary)',
           padding: '16px 20px',
-          border: '1px solid rgba(26,86,219,0.2)',
+          border: '1px solid var(--info-border)',
           borderRadius: '10px',
         }}
       >
@@ -245,7 +245,7 @@ export const HizliConnectSettingsTab: React.FC = () => {
                 borderRadius: '10px',
                 // 2026-09-13 (tasarım sadeleştirmesi): dekoratif gradyan yerine düz birincil token.
                 background: 'var(--primary)',
-                color: '#fff',
+                color: 'var(--text-on-primary)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -306,7 +306,7 @@ export const HizliConnectSettingsTab: React.FC = () => {
               const pct = hasValues ? Math.round((rem / tot) * 100) : 0;
               return (
                 <>
-                  <div style={{ fontSize: '20px', fontWeight: 900, color: !hasValues ? 'var(--text-muted)' : rem > 100 ? 'var(--success)' : '#f59e0b', fontFamily: 'var(--font-mono)', marginBottom: '6px' }}>
+                  <div style={{ fontSize: '20px', fontWeight: 900, color: !hasValues ? 'var(--text-muted)' : rem > 100 ? 'var(--success)' : 'var(--warning-text)', fontFamily: 'var(--font-mono)', marginBottom: '6px' }}>
                     {typeof rem === 'number' ? rem.toLocaleString('tr-TR') : '—'}
                     <span style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)' }}>
                       {' / '}{typeof tot === 'number' ? tot.toLocaleString('tr-TR') : '—'}
@@ -316,7 +316,7 @@ export const HizliConnectSettingsTab: React.FC = () => {
                     <div style={{
                       height: '100%',
                       width: `${hasValues ? pct : 0}%`,
-                      background: !hasValues ? 'var(--border-color)' : rem > 200 ? 'var(--success)' : rem > 50 ? '#f59e0b' : '#ef4444',
+                      background: !hasValues ? 'var(--border-color)' : rem > 200 ? 'var(--success)' : rem > 50 ? 'var(--warning-solid)' : 'var(--danger-solid)',
                       borderRadius: '3px',
                       transition: 'width 0.5s ease',
                     }} />
@@ -373,10 +373,10 @@ export const HizliConnectSettingsTab: React.FC = () => {
           }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '5px' }}>
-                <Lock size={13} color="#f59e0b" />
+                <Lock size={13} color="var(--warning-text)" />
                 <span>UtilEncrypt Güvenli Şifreleme (Tek Seferlik)</span>
               </span>
-              <span style={{ fontSize: '10px', color: '#f59e0b', fontWeight: 600 }}>
+              <span style={{ fontSize: '10px', color: 'var(--warning-text)', fontWeight: 600 }}>
                 Localde şifre saklanmaz!
               </span>
             </div>
@@ -495,7 +495,7 @@ export const HizliConnectSettingsTab: React.FC = () => {
             {/* Sorgu Sonucu */}
             {vknResult && (
               <div style={{
-                background: vknResult.isEInvoiceUser ? 'rgba(22,163,74,0.08)' : 'rgba(2,132,199,0.08)',
+                background: vknResult.isEInvoiceUser ? 'var(--success-bg)' : 'var(--info-bg)',
                 border: `1px solid ${vknResult.isEInvoiceUser ? 'var(--success)' : 'var(--primary)'}`,
                 borderRadius: '8px',
                 padding: '10px 12px',
@@ -558,7 +558,7 @@ export const HizliConnectSettingsTab: React.FC = () => {
 
           {/* Hızlı Bilişim XSLT Fatura Tasarımları İçe Aktarma */}
           {/* 2026-09-13 (tasarım sadeleştirmesi): dekoratif gradyan yerine düz ikincil yüzey token'ı. */}
-          <div className="card-panel" style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px', border: '1px solid rgba(234, 88, 12, 0.3)', background: 'var(--bg-surface-secondary)' }}>
+          <div className="card-panel" style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px', border: '1px solid var(--warning-border)', background: 'var(--bg-surface-secondary)' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <h4 style={{ fontSize: '13px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-main)', margin: 0 }}>
                 <FileCode size={16} color="var(--warning)" />

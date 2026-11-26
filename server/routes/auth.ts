@@ -332,7 +332,7 @@ authRouter.post('/register-by-vkn', registerRateLimit, async (req: Request, res:
       fullName,
       email,
       phone: typeof phone === 'string' ? phone : undefined,
-      loginUrl: `${req.protocol}://${req.get('host') || 'bey360.com'}`,
+      loginUrl: process.env.PUBLIC_APP_URL || process.env.APP_PUBLIC_URL || 'https://isbey.com.tr',
     });
 
     // Not: `!result.ok` yerine `=== false` — bu repoda `strict: false` olduğu için

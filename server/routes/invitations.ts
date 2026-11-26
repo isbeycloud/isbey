@@ -1,4 +1,5 @@
-import { companyIdentity } from '../security/memberships';
+import { companyIdentity, isPlatformUser, membershipFor } from '../security/memberships';
+import { currentWarehouseIds } from '../security/warehouseAccess';
 import { Router, Request, Response } from 'express';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
@@ -70,6 +71,7 @@ invitationsRouter.post('/', requireAuth, requireRole('SUPER_ADMIN', 'ADMIN', 'CO
   try {
     await storage.runTransaction(draft => {
       if (!draft.invitations) draft.invitations = [];
+      if (!isPlatformUser(user)) newInvitation.allowedWarehouseIds = currentWarehouseIds(membershipFor(draft, user.id, tenantId));
       draft.invitations.unshift(newInvitation);
     });
 
@@ -219,6 +221,7 @@ invitationsRouter.post('/accept', async (req: Request, res: Response) => {
           userId: targetUser.id,
           roleSlug: inv.roleSlug,
           roleIds: [assignedRole.id],
+            allowedWarehouseIds: inv.allowedWarehouseIds,
           isOwner: false,
           status: 'active',
           joinedAt: now,
