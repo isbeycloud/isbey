@@ -3,9 +3,11 @@ import React, { useState, useEffect } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ServiceCatalogView } from './components/modules/billing/ServiceCatalogView';
 import { ToastProvider } from './context/ToastContext';
-import { APP_VIEWS, AppProvider, useApp } from './context/AppContext';
+import { APP_VIEWS, AppProvider, useApp, type WorkspaceForm } from './context/AppContext';
+import { FinancialNavigationNotice } from './components/common/FinancialNavigationNotice';
+import { canCreateNavigationAction } from './data/navigationSearch';
 import { getHizliBilisimLinks } from './components/layout/hizliBilisimLinks';
-import { readWorkspaceLocation, workspaceKey } from './utils/workspaceMemory';
+import { readWorkspaceLocation, readWorkspaceValue, workspaceKey } from './utils/workspaceMemory';
 import { Header } from './components/layout/Header';
 import { RibbonBar } from './components/layout/RibbonBar';
 import { Sidebar } from './components/layout/Sidebar';
@@ -249,6 +251,7 @@ const MainLayout: React.FC = () => {
           {!isFormDesigner && <Header />}
 
           {!isFormDesigner && <RibbonBar canNavigate={canNavigate} />}
+          <FinancialNavigationNotice />
 
           {/* Aktif Modül İçeriği */}
           <main style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
@@ -301,7 +304,7 @@ const MainLayout: React.FC = () => {
 };
 
 const AppContent: React.FC<{ initialAuthScreen?: 'LANDING' | 'LOGIN' | 'REGISTER' }> = ({ initialAuthScreen = 'LANDING' }) => {
-  const { isAuthenticated, isLoading, getInitialView, activeTenant, trial, user, canAccessModule } = useAuth();
+  const { isAuthenticated, isLoading, getInitialView, activeTenant, trial, user, canAccessModule, can } = useAuth();
   const [authScreen, setAuthScreen] = useState<'LANDING' | 'LOGIN' | 'REGISTER'>(initialAuthScreen);
   const pathname = typeof window === 'undefined' ? '/' : window.location.pathname.replace(/\/$/, '');
   const checkoutDocument = checkoutDocumentLinks.find(link => pathname === '/' + link.slug);
@@ -385,9 +388,18 @@ const AppContent: React.FC<{ initialAuthScreen?: 'LANDING' | 'LOGIN' | 'REGISTER
   const section = links.find(link => link.id === saved?.hizliSection)?.id;
   const view = APP_VIEWS.find(item => item === saved?.view && canAccessModule(item) &&
     (!saved.hizliSection || (section && hizliSectionView(section) === item)));
+  const draftExists = (name: string) => !!readWorkspaceValue(`${scope}.draft.${name}`);
+  let initialForm: WorkspaceForm | undefined;
+  const canInvoice = user?.role === 'SUPER_ADMIN' ||
+    user?.permissionCodes?.some(code => ['*', 'invoices.*', 'invoices.create'].includes(code));
+  if (saved?.form === 'invoice' && (view === 'satis' || view === 'alis') && canInvoice &&
+      draftExists(`invoice-${view === 'alis' ? 'PURCHASE' : 'SALES'}-`)) initialForm = 'invoice';
+  if (view && (saved?.form === 'payment' || saved?.form === 'collection') && canAccessModule('kasa') &&
+      canCreateNavigationAction('COLLECTIONS', can('add', 'COLLECTIONS'), user?.permissionCodes) &&
+      draftExists(`quick-finance-${saved.form.toUpperCase()}--`)) initialForm = saved.form;
   return (
     <AppProvider key={scope ?? activeTenant?.id} initialView={view ?? getInitialView()}
-      initialHizliSection={view ? section : undefined} rememberLocation={rememberLocation}>
+      initialHizliSection={view ? section : undefined} initialForm={initialForm} rememberLocation={rememberLocation}>
       <MainLayout key={activeTenant?.id} />
     </AppProvider>
   );

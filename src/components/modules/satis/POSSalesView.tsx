@@ -30,6 +30,7 @@ import { useToast } from '../../../context/ToastContext';
 import { useApp } from '../../../context/AppContext';
 import { soundFX } from '../../../utils/sound';
 import { usePriceListPricing } from '../../../hooks/usePriceListPricing';
+import { useWorkspaceDraft } from '../../../hooks/useWorkspaceDraft';
 import { CustomerSelectorModal } from '../../common/CustomerSelectorModal';
 import { QuickCustomerCreateModal } from '../../common/QuickCustomerCreateModal';
 import { ProductImageEditModal } from '../../common/ProductImageEditModal';
@@ -94,10 +95,24 @@ export const POSSalesView: React.FC = () => {
   // depo referansına düşüyordu. Liste tenant'a göre süzülmüş uçtan gelir.
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [warehouseId, setWarehouseId] = useState('');
+  const saleDraft = useWorkspaceDraft('pos', true, {
+    basket, selectedCustomerId, warehouseId, paymentType, cashRegisterId, bankAccountId, posAccountId, tenderedAmount,
+  }, basket.length > 0);
 
   const barcodeInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    saleDraft.start(saved => {
+      if (!Array.isArray(saved.basket)) return;
+      setBasket(saved.basket);
+      setSelectedCustomerId(saved.selectedCustomerId);
+      setWarehouseId(saved.warehouseId);
+      setPaymentType(saved.paymentType);
+      setCashRegisterId(saved.cashRegisterId);
+      setBankAccountId(saved.bankAccountId);
+      setPosAccountId(saved.posAccountId);
+      setTenderedAmount(saved.tenderedAmount);
+    });
     loadData();
     void loadAccounts();
     focusBarcodeInput();
@@ -135,7 +150,7 @@ export const POSSalesView: React.FC = () => {
       setCustomers(catalog.customers);
       setSelectedCustomerId(current => current || catalog.customers[0]?.id || '');
       setWarehouses(catalog.warehouses);
-      if (catalog.warehouses.length === 1) setWarehouseId(catalog.warehouses[0].id);
+      if (catalog.warehouses.length === 1) setWarehouseId(current => current || catalog.warehouses[0].id);
     } catch (err) {
       console.error(err);
     }
@@ -332,12 +347,12 @@ export const POSSalesView: React.FC = () => {
       showToast('Her ürün için geçerli bir birim fiyat giriniz.', 'warning');
       return;
     }
-    if (!selectedCustomerId) {
+    if (!selectedCustomer) {
       showToast('Lütfen bir müşteri seçiniz.', 'warning');
       return;
     }
     // 2026-10-17: Depo seçimi ZORUNLU — sunucu artık varsayılan seçmiyor.
-    if (!warehouseId) {
+    if (!warehouses.some(warehouse => warehouse.id === warehouseId)) {
       showToast(
         warehouses.length === 0
           ? 'Bu firma için tanımlı depo yok. Satış kaydedilemez; lütfen önce bir depo tanımlayın.'
@@ -385,6 +400,7 @@ export const POSSalesView: React.FC = () => {
       zeroTotalReason = cevap.trim();
     }
 
+    saleDraft.clear();
     setIsProcessing(true);
     try {
       const payload = {
@@ -423,11 +439,13 @@ export const POSSalesView: React.FC = () => {
         // Reset basket
         setBasket([]);
         setTenderedAmount('');
+        saleDraft.start(() => {});
         triggerRefresh();
         void loadData();
         focusBarcodeInput();
       }
     } catch (err: any) {
+      saleDraft.keepIfRejected(err);
       setRecovery(err instanceof FinancialStatusUncertainError ? err : undefined);
       showToast(err.message || 'Satış kaydedilemedi.', 'error');
     } finally {
@@ -450,6 +468,7 @@ export const POSSalesView: React.FC = () => {
         {canAccessModule('roles-permissions') && <button className="btn btn-secondary btn-sm" onClick={() => setPosAccountsOpen(true)}>POS Hesapları</button>}
         <button className="btn btn-secondary btn-sm" onClick={() => setCalculatorOpen(true)}><Calculator size={16} /> Para Üstü Hesaplama</button>
       </div>
+      {saleDraft.restored && <p role="status">Hızlı satış sepeti taslaktan geri yüklendi.</p>}
       {calculatorOpen && <ChangeCalculator total={grandTotal} close={() => setCalculatorOpen(false)} />}
       {posAccountsOpen && <Modal isOpen title="POS Hesapları" onClose={() => setPosAccountsOpen(false)}>
         <PosPaymentAccountsPanel canCreate onCreated={() => void loadAccounts()} />
@@ -867,6 +886,7 @@ export const POSSalesView: React.FC = () => {
               if (!('invoiceNo' in row)) return;
               setRecovery(undefined);
               setBasket([]);
+              saleDraft.start(() => {});
               setTenderedAmount('');
               triggerRefresh();
               void loadData();

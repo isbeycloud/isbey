@@ -5,6 +5,10 @@ import type { UserAccountsResponse, UserAccountMeResponse, UserAccountProfile, U
 import type { DebtTrackingResponse, DebtTrackingInput, DebtTrackingRow, DebtFollowup } from '../types/debtTracking';
 import type { DueAlertDirection, DueAlertKind, DueAlertResponse, DueAlertState } from '../types/dueAlerts';
 import type { TransferJob, TransferJobInput } from '../types/transferJob';
+import {
+  financialSession, forgetInterruptedFinancialWrite, holdFinancialNavigation, rememberInterruptedFinancialWrite,
+  type FinancialAction, type FinancialWriteKind, type InterruptedFinancialWrite,
+} from '../utils/financialNavigation';
 import type { AuditStreamEntry } from '../types/auditStream';
 import type { NotificationInbox, PlatformNoticeInput } from '../types/platformNotices';
 import type { SupportDeskTicket, SupportStatus } from '../types/supportDesk';
@@ -259,7 +263,17 @@ async function fetchXmlText(endpoint: string, label: string): Promise<string> {
   return text;
 }
 
+const financialPostPaths = new Set([
+  '/transfer-jobs', '/expenses', '/cash/transfer-to-bank', '/banks/transfer-to-cash', '/waybills/bulk-invoice',
+  '/efatura/hizli/create-model-invoice', '/efatura/hizli/send-invoice', '/v1/e-documents/incoming/bulk-transfer',
+  '/e-services/invoice-history/import', '/e-services/invoice-history/bulk-import', '/v1/package-checkout/start',
+]);
+const financialPostPattern = /^\/(?:v1\/e-documents\/incoming\/[^/]+\/convert|efatura\/incoming\/[^/]+\/convert-to-purchase|employees\/[^/]+\/pay|invoices\/[^/]+\/convert-return|(?:quotes(?:\/orders)?|waybills)\/[^/]+\/convert-to-invoice)$/;
+
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  const path = endpoint.split('?')[0];
+  const release = options.method === 'POST' && (financialPostPaths.has(path) || financialPostPattern.test(path))
+    ? holdFinancialNavigation() : undefined;
   try {
     const token = localStorage.getItem('isbey_token');
     const authHeaders: Record<string, string> = {};
@@ -296,10 +310,9 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   } catch (error: any) {
     if (error instanceof ApiError) throw error;
     throw new ApiError(error.message || 'Sunucuya bağlanılamadı. Lütfen internet bağlantınızı ve sunucu durumunu kontrol edin.');
-  }
+  } finally { release?.(); }
 }
 
-type FinancialKind = 'invoice' | 'cash' | 'bank';
 export type FinancialResource = Invoice | CashTransaction | BankTransaction;
 const financeKeys = new Map<string, string>();
 export class FinancialStatusUncertainError extends ApiError {
@@ -310,36 +323,69 @@ export class FinancialStatusUncertainError extends ApiError {
   }
 }
 
-function financialOperationStatus(key: string) {
-  return request<{ success: boolean; kind: FinancialKind; committedAt: string; resource: FinancialResource }>(
-    `/financial-operation-status/${encodeURIComponent(key)}`, { signal: AbortSignal.timeout(8000) },
+function financialOperationStatus(key: string, signal?: AbortSignal) {
+  const timeout = AbortSignal.timeout(8000);
+  return request<{ success: boolean; kind: FinancialWriteKind; committedAt: string; resource: FinancialResource }>(
+    `/financial-operation-status/${encodeURIComponent(key)}`, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout },
   );
 }
 
+function clearFinancialRetry(scope: string | undefined, slot: string, key: string) {
+  if (financeKeys.get(slot) === key) financeKeys.delete(slot);
+  try { if (sessionStorage.getItem(slot) === key) sessionStorage.removeItem(slot); } catch { /* Storage can be disabled. */ }
+  forgetInterruptedFinancialWrite(scope, key);
+}
+
+async function checkInterruptedFinancialOperation(scope: string, pending: InterruptedFinancialWrite, signal?: AbortSignal) {
+  const token = localStorage.getItem('isbey_token') || '';
+  if (financialSession(token).scope !== scope) throw new ApiError('Aktif oturum değişti.', 409);
+  let resource: FinancialResource | null;
+  try {
+    const status = await financialOperationStatus(pending.key, signal);
+    if (status.kind !== pending.kind) throw new ApiError('Kayıt türü doğrulanamadı.');
+    resource = status.resource;
+  } catch (error) {
+    if (!(error instanceof ApiError && error.status === 410 && error.code === 'ALREADY_COMMITTED')) throw error;
+    resource = null;
+  }
+  if (signal?.aborted || localStorage.getItem('isbey_token') !== token) throw new ApiError('Aktif oturum değişti.', 409);
+  clearFinancialRetry(scope, pending.slot, pending.key);
+  return resource;
+}
+
+function financialAction(endpoint: string, kind: FinancialWriteKind, data: unknown): FinancialAction {
+  if (kind === 'invoice') return endpoint === '/v1/pos/sales' ? 'retail' : 'invoice';
+  const type = data && typeof data === 'object' && 'type' in data ? data.type : undefined;
+  if (type === 'COLLECTION' || type === 'HAVALE_EFT_IN') return 'collection';
+  if (type === 'PAYMENT' || type === 'HAVALE_EFT_OUT') return 'payment';
+  return kind;
+}
+
 async function submitFinance<T extends FinancialResource, F extends 'invoice' | 'transaction'>(
-  endpoint: string, kind: FinancialKind, field: F, data: unknown,
+  endpoint: string, kind: FinancialWriteKind, field: F, data: unknown,
+): Promise<{ success: boolean; message: string } & Record<F, T>> {
+  const release = holdFinancialNavigation();
+  try { return await performFinancialWrite<T, F>(endpoint, kind, field, data); }
+  finally { release(); }
+}
+
+async function performFinancialWrite<T extends FinancialResource, F extends 'invoice' | 'transaction'>(
+  endpoint: string, kind: FinancialWriteKind, field: F, data: unknown,
 ): Promise<{ success: boolean; message: string } & Record<F, T>> {
   const token = localStorage.getItem('isbey_token') || '';
-  let identity = token;
-  try {
-    const claims = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
-    if (claims.userId && claims.tenantId) identity = JSON.stringify([claims.userId, claims.tenantId]);
-  } catch { /* Session tokens use a hash of the opaque session identity. */ }
+  const { scope, identity } = financialSession(token);
   const body = JSON.stringify(data);
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([identity, kind, body])));
+  const sameSession = () => (localStorage.getItem('isbey_token') || '') === token;
+  if (!sameSession()) throw new ApiError('Aktif oturum değişti. İşlemi yeniden açın.', 409);
   const slot = 'isbey_finance_' + Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
   let cached: string | null = null;
   try { cached = sessionStorage.getItem(slot); } catch { /* In-memory retry state remains available. */ }
   const key = cached || financeKeys.get(slot) || crypto.randomUUID();
   financeKeys.set(slot, key);
   try { sessionStorage.setItem(slot, key); } catch { /* In-memory retry state remains available. */ }
-  const clear = () => {
-    if (financeKeys.get(slot) !== key) return;
-    financeKeys.delete(slot);
-    try { if (sessionStorage.getItem(slot) === key) sessionStorage.removeItem(slot); } catch { /* Storage can be disabled. */ }
-  };
-  const sameSession = () => (localStorage.getItem('isbey_token') || '') === token;
-  if (!sameSession()) throw new ApiError('Aktif oturum değişti. İşlemi yeniden açın.', 409);
+  rememberInterruptedFinancialWrite(scope, { key, slot, kind, action: financialAction(endpoint, kind, data) });
+  const clear = () => clearFinancialRetry(scope, slot, key);
   try {
     const response = await request<{ success: boolean; message: string } & Record<F, T>>(endpoint, {
       method: 'POST', body, headers: { 'Idempotency-Key': key }, signal: AbortSignal.timeout(15000),
@@ -347,7 +393,8 @@ async function submitFinance<T extends FinancialResource, F extends 'invoice' | 
     clear();
     return response;
   } catch (error) {
-    if (error instanceof ApiError && error.status && error.status < 500 && error.status !== 408 && error.status !== 429 && ![401, 403].includes(error.status)) {
+    if (error instanceof ApiError && error.status && error.status >= 400 && error.status < 500 &&
+        ![401, 403, 408, 429].includes(error.status)) {
       if (error.code !== 'ALREADY_COMMITTED' && error.code !== 'RETRY_PAYLOAD_CHANGED') clear();
       throw error;
     }
@@ -579,6 +626,7 @@ export const api = {
   createInvoice: (data: any) => submitFinance<Invoice, 'invoice'>('/invoices', 'invoice', 'invoice', data),
   createRetailSale: (data: any) => submitFinance<Invoice, 'invoice'>('/v1/pos/sales', 'invoice', 'invoice', data),
   getFinancialOperationStatus: financialOperationStatus,
+  checkInterruptedFinancialOperation,
   deleteInvoice: (id: string) => request<{ success: boolean; message: string }>(`/invoices/${id}`, { method: 'DELETE' }),
   duplicateInvoice: (id: string) => request<{ success: boolean; invoice: Invoice; message: string }>(`/invoices/${id}/duplicate`, { method: 'POST' }),
   convertInvoiceToReturn: (id: string) => request<{ success: boolean; invoice: Invoice; message: string }>(`/invoices/${id}/convert-return`, { method: 'POST' }),

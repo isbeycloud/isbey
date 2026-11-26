@@ -3,6 +3,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Modal } from '../../common/Modal';
 import type { Customer, Product, InvoiceItem, InvoiceProfile, InvoiceCategory, InvoiceFormOptions, InvoicePreferenceSelection, Warehouse } from '../../../types';
 import { usePriceListPricing } from '../../../hooks/usePriceListPricing';
+import { loadDraftCustomer, useWorkspaceDraft } from '../../../hooks/useWorkspaceDraft';
 import { api, FinancialStatusUncertainError } from '../../../services/api';
 import { FinancialRecoveryButton } from '../../common/FinancialRecoveryButton';
 import { useToast } from '../../../context/ToastContext';
@@ -23,11 +24,12 @@ interface NewInvoiceModalProps {
   isOpen: boolean;
   onClose: () => void;
   invoiceType: 'SALES' | 'PURCHASE';
+  initialCustomer?: Customer;
 }
 
 type InvoiceDraftItem = Omit<InvoiceItem, 'discountAmount' | 'lineTotal' | 'lineGrandTotal' | 'vatAmount' | 'withholdingAmount' | 'withholdingRate'>;
 
-export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClose, invoiceType }) => {
+export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClose, invoiceType, initialCustomer }) => {
   const { showToast } = useToast();
   const { canAccessModule } = useAuth();
   const { triggerRefresh, openPrintModal, setActiveView } = useApp();
@@ -68,6 +70,15 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
   const [isTaxpayerChecking, setIsTaxpayerChecking] = useState(false);
   const [taxpayerError, setTaxpayerError] = useState('');
   const [taxpayerRetry, setTaxpayerRetry] = useState(0);
+  const resumedCustomerId = useRef<string | undefined>(undefined);
+  const resumedProfile = useRef<InvoiceProfile | undefined>(undefined);
+  const customerId = selectedCustomer?.id ?? resumedCustomerId.current;
+  const hasDraft = !!(customerId || notes || items.length || ettnNo || replacesDespatch || paymentType !== 'OPEN_ACCOUNT' ||
+    currency !== 'TRY' || exchangeRate !== 1 || invoiceCategory !== 'SATIS' || maturityDate || date !== new Date().toISOString().slice(0, 10));
+  const draft = useWorkspaceDraft(`invoice-${invoiceType}-${initialCustomer?.id ?? ''}`, isOpen, {
+    customerId, date, maturityDate, paymentType, warehouseId, notes, items, invoiceProfile, invoiceCategory,
+    taxTab, replacesDespatch, ettnNo, invoiceSelection, currency, exchangeRate,
+  }, hasDraft);
   // 2026-09-12: Üç değerli mükellefiyet alanları için açık tip (isEInvoiceUser: boolean | null)
   const [taxpayerInfo, setTaxpayerInfo] = useState<{
     vkn: string;
@@ -95,26 +106,60 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
   useEffect(() => {
     let active = true;
     if (isOpen) {
+      resumedCustomerId.current = undefined;
+      resumedProfile.current = undefined;
       resetForm();
+      draft.start(saved => {
+        if (!Array.isArray(saved.items)) return;
+        setDate(saved.date);
+        setMaturityDate(saved.maturityDate);
+        setPaymentType(saved.paymentType);
+        setWarehouseId(saved.warehouseId);
+        setNotes(saved.notes);
+        setItems(saved.items);
+        resumedProfile.current = saved.invoiceProfile;
+        setInvoiceProfile(saved.invoiceProfile);
+        setInvoiceCategory(saved.invoiceCategory);
+        setTaxTab(saved.taxTab);
+        setReplacesDespatch(saved.replacesDespatch);
+        setEttnNo(saved.ettnNo);
+        setInvoiceSelection(saved.invoiceSelection);
+        setCurrency(saved.currency);
+        setExchangeRate(saved.exchangeRate);
+        if (saved.customerId && saved.customerId !== initialCustomer?.id) {
+          resumedCustomerId.current = saved.customerId;
+          setSelectedCustomer(null);
+          void loadDraftCustomer(saved.customerId).then(customer => {
+            if (active && resumedCustomerId.current === customer.id) {
+              setSelectedCustomer(current => current ?? customer);
+            }
+          }).catch(() => { if (active) showToast('Taslağın cari kartı yüklenemedi. Cari kartı yeniden seçin.', 'warning'); });
+        }
+      });
       setInvoiceOptions(undefined);
       api.getInvoicePreferences(invoiceType).then(result => {
         if (!active) return;
         setInvoiceOptions(result);
         const defaultSeries = result.invoiceSeries.find(series => series.isDefault) || result.invoiceSeries[0];
-        setInvoiceSelection({ ...result.preferences, invoiceSeriesId: result.preferences.invoiceSeriesId || defaultSeries?.id || '' });
+        setInvoiceSelection(current => ({
+          invoiceSeriesId: result.invoiceSeries.some(series => series.id === current.invoiceSeriesId)
+            ? current.invoiceSeriesId : result.preferences.invoiceSeriesId || defaultSeries?.id || '',
+          invoiceDesignId: result.invoiceDesigns.some(design => design.id === current.invoiceDesignId)
+            ? current.invoiceDesignId : result.preferences.invoiceDesignId,
+        }));
       }).catch(err => console.error(err));
       // 2026-10-17: Faturaya yazılacak depo listesi (tenant'a göre süzülmüş uç).
       api.getProductMeta()
         .then(res => {
           if (active && res.success) {
             setWarehouses(res.warehouses || []);
-            if (res.warehouses?.length === 1) setWarehouseId(res.warehouses[0].id);
+            if (res.warehouses?.length === 1) setWarehouseId(current => current || res.warehouses[0].id);
           }
         })
         .catch(() => { if (active) setWarehouses([]); });
     }
     return () => { active = false; };
-  }, [isOpen, invoiceType]);
+  }, [isOpen, invoiceType, initialCustomer]);
   // Handle Taxpayer Check when Customer changes
   useEffect(() => {
     let active = true;
@@ -152,7 +197,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
         // GİB durumu bilinmiyor). Bilinmeyen durumu "e-Arşiv" diye göstermek
         // uydurma bir mükellefiyet iddiası olurdu; o yüzden ayrı ele alınır.
         if (res.taxpayer.isEInvoiceUser === true) {
-          setInvoiceProfile('TICARIFATURA');
+          setInvoiceProfile(resumedProfile.current && resumedProfile.current !== 'EARSIVFATURA' ? resumedProfile.current : 'TICARIFATURA');
           showToast(`✓ ${selectedCustomer?.title} GİB e-Fatura mükellefidir.`, 'success');
         } else if (res.taxpayer.isEInvoiceUser === false) {
           setInvoiceProfile('EARSIVFATURA');
@@ -196,10 +241,12 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
   }, [isOpen, selectedCustomer, items, date, maturityDate, paymentType, notes, invoiceProfile, invoiceCategory, currency, exchangeRate, taxpayerInfo, taxpayerError, isTaxpayerChecking, taxTab, replacesDespatch, ettnNo, warehouseId, warehouses, invoiceType, invoiceOptions, invoiceSelection, saving]);
 
   const resetForm = () => {
-    setSelectedCustomer(null);
-    setDate(new Date().toISOString().split('T')[0]);
-    setMaturityDate('');
+    const today = new Date().toISOString().split('T')[0];
+    setSelectedCustomer(initialCustomer ?? null);
+    setDate(today);
+    setMaturityDate(initialCustomer ? maturityFor(today, initialCustomer) : '');
     setPaymentType('OPEN_ACCOUNT');
+    setWarehouseId('');
     setNotes('');
     setItems([]);
     setQuickBarcode('');
@@ -214,11 +261,14 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
     setEttnNo('');
   };
 
-  const handleSelectCustomer = (cust: Customer) => {    setSelectedCustomer(cust);
-    const mat = new Date(new Date(date).getTime() + (cust.maturityDays || 30) * 24 * 3600 * 1000)
-      .toISOString()
-      .split('T')[0];
-    setMaturityDate(mat);
+  const maturityFor = (start: string, cust: Customer) =>
+    new Date(new Date(start).getTime() + (cust.maturityDays || 30) * 86400000).toISOString().split('T')[0];
+
+  const handleSelectCustomer = (cust: Customer) => {
+    resumedCustomerId.current = undefined;
+    resumedProfile.current = undefined;
+    setSelectedCustomer(cust);
+    setMaturityDate(maturityFor(date, cust));
   };
 
   const handleAddProductsToItems = (selection: ProductSelection[]) => {
@@ -387,7 +437,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
 
     // 2026-10-17: Depo seçimi ZORUNLU. Sunucu artık `'wh-1'`/ürünün kırık depo
     // referansı gibi yollara DÜŞMÜYOR; seçim yapılmadan hiç istek gönderilmez.
-    if (!warehouseId) {
+    if (!warehouses.some(warehouse => warehouse.id === warehouseId)) {
       showToast(
         warehouses.length === 0
           ? 'Bu firma için tanımlı depo yok. Fatura kaydedilemez; lütfen önce bir depo tanımlayın.'
@@ -431,6 +481,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
       zeroTotalReason = cevap.trim();
     }
 
+    draft.clear();
     setSaving(true);
     try {
       const res = await api.createInvoice({
@@ -462,6 +513,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
         openPrintModal('A4_INVOICE', `${res.invoice.invoiceNo} Faturası`, res.invoice);
       }
     } catch (err: any) {
+      draft.keepIfRejected(err);
       setRecovery(err instanceof FinancialStatusUncertainError ? err : undefined);
       showToast(err.message || 'Fatura kaydedilemedi.', 'error');
     } finally {
@@ -473,7 +525,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
     <>
       <Modal
         isOpen={isOpen}
-        onClose={onClose}
+        onClose={() => { if (!saving) onClose(); }}
         title={invoiceType === 'PURCHASE' ? 'Yeni Alış Faturası Girişi' : 'Yeni Satış & E-Fatura Oluştur'}
         size="full"
         footer={
@@ -489,9 +541,12 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
                 onClose();
                 openPrintModal('A4_INVOICE', row.invoiceNo + ' Faturası', row);
               }} />}
-              <button type="button" className="btn btn-secondary" onClick={onClose}>
-                İptal (ESC)
+              <button type="button" className="btn btn-secondary" onClick={onClose} disabled={saving}>
+                {hasDraft && draft.canKeep ? 'Taslağı sakla ve kapat' : 'İptal (ESC)'}
               </button>
+              {hasDraft && draft.canKeep && <button type="button" className="btn btn-secondary" disabled={saving} onClick={() => {
+                if (window.confirm('Bu fatura taslağı silinsin mi?')) { draft.clear(); onClose(); }
+              }}>Taslağı sil</button>}
               <button type="button" className="btn btn-primary" disabled={saving || (invoiceType === 'SALES' && (isTaxpayerChecking || !taxpayerInfo || !!taxpayerError))} onClick={handleSaveInvoice}>
                 Faturayı Kaydet ve Muhasebeleştir (CTRL+ENTER)
               </button>
@@ -500,6 +555,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
         }
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          {draft.restored && <p role="status">Fatura taslağı geri yüklendi.</p>}
           {taxpayerError && <div role="alert" style={{ color: 'var(--danger-text)' }}>{taxpayerError} <button type="button" className="btn btn-secondary" onClick={() => setTaxpayerRetry(n => n + 1)}>Tekrar sorgula</button></div>}
           
           {/* 1. CARİ VE E-DÖNÜŞÜM / SENARYO PANELİ */}

@@ -19,6 +19,7 @@ export const APP_VIEWS = [
   'developer-portal', 'marketplace-store', 'customer-billing', 'whitelabel-settings',
 ] as const;
 export type AppView = typeof APP_VIEWS[number];
+export type WorkspaceForm = 'invoice' | 'payment' | 'collection';
 
 export type RibbonTab = 
   | 'ANASAYFA' 
@@ -128,8 +129,8 @@ interface AppContextType {
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{
-  children: React.ReactNode; initialView?: AppView; initialHizliSection?: HizliBilisimSection; rememberLocation?: boolean;
-}> = ({ children, initialView, initialHizliSection, rememberLocation = false }) => {
+  children: React.ReactNode; initialView?: AppView; initialHizliSection?: HizliBilisimSection; initialForm?: WorkspaceForm; rememberLocation?: boolean;
+}> = ({ children, initialView, initialHizliSection, initialForm, rememberLocation = false }) => {
   const [activeView, setView] = useState<AppView>(initialView || 'dashboard');
   const [hizliSection, setHizliSection] = useState<HizliBilisimSection | null>(initialHizliSection ?? null);
   const [hizliNavigationKey, setHizliNavigationKey] = useState(0);
@@ -149,20 +150,23 @@ export const AppProvider: React.FC<{
   // Multi-Tenant State
   const { user, allowedTenants: tenants, activeTenant, switchCompany: switchAuthenticatedCompany, refreshProfile, canAccessModule, can } = useAuth();
   const activeTenantId = activeTenant?.id || '';
-  const locationKey = workspaceKey(user?.id, activeTenantId);
-  useLayoutEffect(() => {
-    if (rememberLocation && locationKey && canAccessModule(activeView)) {
-      writeWorkspaceLocation(locationKey, { view: activeView, hizliSection });
-    }
-  }, [rememberLocation, locationKey, activeView, hizliSection, canAccessModule]);
   
   const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState(false);
-  const [isFastCollectionOpen, setIsFastCollectionOpen] = useState(false);
-  const [isFastPaymentOpen, setIsFastPaymentOpen] = useState(false);
+  const [isFastCollectionOpen, setIsFastCollectionOpen] = useState(initialForm === 'collection');
+  const [isFastPaymentOpen, setIsFastPaymentOpen] = useState(initialForm === 'payment');
   const [isNewCustomerModalOpen, setIsNewCustomerModalOpen] = useState(false);
   const [isNewProductModalOpen, setIsNewProductModalOpen] = useState(false);
-  const [isNewInvoiceModalOpen, setIsNewInvoiceModalOpen] = useState(false);
+  const [isNewInvoiceModalOpen, setIsNewInvoiceModalOpen] = useState(initialForm === 'invoice');
   const [newInvoiceType, setNewInvoiceType] = useState<'SALES' | 'PURCHASE'>('SALES');
+  const locationKey = workspaceKey(user?.id, activeTenantId);
+  const openForm: WorkspaceForm | undefined =
+    isFastPaymentOpen ? 'payment' : isFastCollectionOpen ? 'collection'
+      : isNewInvoiceModalOpen && (activeView === 'satis' || activeView === 'alis') ? 'invoice' : undefined;
+  useLayoutEffect(() => {
+    if (rememberLocation && locationKey && canAccessModule(activeView)) {
+      writeWorkspaceLocation(locationKey, { view: activeView, hizliSection, form: openForm });
+    }
+  }, [rememberLocation, locationKey, activeView, hizliSection, openForm, canAccessModule]);
 
   // Phase 2 Modals
   const [isNewQuoteModalOpen, setIsNewQuoteModalOpen] = useState(false);

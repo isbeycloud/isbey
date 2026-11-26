@@ -2469,3 +2469,20 @@ html, body, #root {
 }
 
 
+
+
+.financial-navigation-notice {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border-color);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+.financial-navigation-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.financial-navigation-row p { margin: 0; }
