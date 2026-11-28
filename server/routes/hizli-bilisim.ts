@@ -2,6 +2,7 @@ import { validateProviderMatch } from '../security/providerMatching';
 import { migrateMemberships } from '../security/memberships';
 import { Router, Request, Response } from 'express';
 import { storage } from '../db/storage';
+import { matchesLoginAlias, userAccounts } from '../services/userAccounts';
 import { requireAuth, requireRole } from '../middleware/authGuards';
 import { resolveRequestTenantId } from '../security/policies';
 import { HizliBilisimClient } from '../services/hizliBilisim/hizliBilisimClient';
@@ -340,7 +341,7 @@ hizliBilisimRouter.post('/create-company', requireAuth, requireRole('SUPER_ADMIN
           createdUser.username = customAdminUsername.trim();
         }
 
-        if (draft.users.some(u => u.email?.toLowerCase() === adminEmail || u.username.toLowerCase() === createdUser!.username.toLowerCase())) throw new Error('E-posta veya kullanıcı adı zaten kayıtlı. Başka bir yetkili seçin.');
+        if (userAccounts.effectiveUsers(draft.users).some(u => matchesLoginAlias(u, adminEmail) || matchesLoginAlias(u, createdUser!.username))) throw new Error('E-posta veya kullanıcı adı zaten kayıtlı. Başka bir yetkili seçin.');
 
         draft.users.push(createdUser);
         migrateMemberships(draft);
@@ -433,6 +434,9 @@ hizliBilisimRouter.post('/create-user', requireAuth, requireRole('SUPER_ADMIN', 
         newUser.username = customUsername.trim();
       }
 
+      if (userAccounts.effectiveUsers(draft.users).some(u => matchesLoginAlias(u, newUser.username) || matchesLoginAlias(u, newUser.email))) {
+        throw new Error('E-posta veya kullanıcı adı zaten kayıtlı. Başka bir yetkili seçin.');
+      }
       draft.users.push(newUser);
 
       if (!draft.passwordResetTokens) draft.passwordResetTokens = [];
@@ -574,7 +578,7 @@ hizliBilisimRouter.post('/bulk-convert', requireAuth, requireRole('SUPER_ADMIN',
           if (createAdminUser) {
             const adminMap = HizliBilisimMapper.mapToCompanyAdmin(ext, mapped.tenant.id, mapped.tenant.companyCode || 'ISB-000000');
             createdUser = adminMap.user;
-            if (!ext.contactName?.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ext.email || '') || draft.users.some(u => u.email?.toLowerCase() === ext.email.toLowerCase() || u.username === createdUser!.username)) throw new Error('Geçerli ve benzersiz yetkili e-postası gerekli. Tekil üyelik oluşturma ekranını kullanın.');
+            if (!ext.contactName?.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ext.email || '') || userAccounts.effectiveUsers(draft.users).some(u => matchesLoginAlias(u, ext.email) || matchesLoginAlias(u, createdUser!.username))) throw new Error('Geçerli ve benzersiz yetkili e-postası gerekli. Tekil üyelik oluşturma ekranını kullanın.');
             draft.users.push(createdUser);
         migrateMemberships(draft);
 

@@ -43,3 +43,42 @@ test('account dialog keeps keyboard focus inside while loading and after the for
   await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0);
  } finally {release();}
 });
+
+
+test('platform manager edits account identity from another company’s details', async ({ page, request, adminSession }) => {
+  const headers = { Authorization: `Bearer ${adminSession.token}` };
+  const { companies } = await (await request.get('/api/companies', { headers })).json();
+  const company = companies.find((item: { id: string; status: string }) =>
+    item.id !== adminSession.activeTenant.id && item.status === 'ACTIVE');
+  expect(company).toBeTruthy();
+  const suffix = crypto.randomUUID().slice(0, 8);
+  const username = `firm-user-${suffix}`;
+  const newUsername = `firm-updated-${suffix}`;
+  const password = 'AccountTestPassword123!';
+  const created = await request.post('/api/users', { headers, data: {
+    username, fullName: 'Firma Test Yetkilisi', email: `${username}@example.test`,
+    password, role: 'SATIS', companyId: company.id,
+  } });
+  expect(created.status(), await created.text()).toBe(200);
+
+  await page.addInitScript(token => localStorage.setItem('isbey_token', token), adminSession.token);
+  await page.goto('/');
+  await page.locator('aside').getByRole('button', { name: 'Müşteri & Firmalar', exact: true }).click();
+  await page.getByRole('row').filter({ hasText: company.name }).getByRole('button', { name: 'Firma Detayı', exact: true }).click();
+  const details = page.locator('.modal-dialog').filter({ has: page.getByRole('heading', { name: /^Firma Detayı/ }) });
+  await details.getByRole('button', { name: /Kullanıcılar/ }).click();
+  await details.getByRole('row').filter({ hasText: username }).getByTitle('Düzenle', { exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Kullanıcı Hesabı', exact: true });
+  await expect(dialog.getByLabel('Kullanıcı adı', { exact: true })).toHaveValue(username);
+  await dialog.getByLabel('Kullanıcı adı', { exact: true }).fill(newUsername);
+  await dialog.getByLabel('Ad soyad', { exact: true }).fill('Güncel Firma Yetkilisi');
+  await dialog.getByLabel('İşlem için kendi mevcut şifreniz', { exact: true }).fill('admin123');
+  await dialog.getByRole('button', { name: 'Bilgileri Kaydet', exact: true }).click();
+  await expect(dialog.getByRole('status')).toContainText('kaydedildi');
+  await dialog.getByRole('button', { name: 'Geri', exact: true }).click();
+  await expect(details.getByRole('row').filter({ hasText: newUsername })).toContainText('Güncel Firma Yetkilisi');
+
+  const login = await request.post('/api/auth/login', { data: { username: newUsername, password } });
+  expect(login.status(), await login.text()).toBe(200);
+  expect((await login.json()).user.fullName).toBe('Güncel Firma Yetkilisi');
+});

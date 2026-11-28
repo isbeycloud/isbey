@@ -9,6 +9,7 @@ import type { DatabaseState, User, TenantUser } from '../db/schema';
 import type { UserAccountProfile, UserAccountMail, UserAccountReadiness } from '../../src/types/userAccounts';
 interface AccountOverride {
     userId: string;
+    username?: string;
     fullName: string;
     email: string;
     phone: string;
@@ -78,6 +79,10 @@ const fail = (message = 'Geçersiz hesap bilgisi.', status = 400): never => {
 };
 const uuid = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
 const normalized = (s: string) => s.trim().normalize('NFKC').toLowerCase();
+export function matchesLoginAlias(account: Pick<User, 'username' | 'email'>, alias: string): boolean {
+    const value = normalized(alias);
+    return !!value && (normalized(account.username) === value || normalized(account.email || '') === value);
+}
 const platform = (u: User) => ['SUPER_ADMIN', 'ADMIN'].includes(u.role);
 const activeMember = (m: TenantUser) => m.status === 'active' && !m.deletedAt;
 function text(v: unknown, limit: number, required = false): string {
@@ -105,8 +110,8 @@ function password(raw: Record<string, unknown>) {
     return raw.newPassword;
 }
 function profileInput(v: Record<string, unknown>) {
-    const email = normalized(text(v.email, 254, true));
-    if (!/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,63}$/i.test(email))
+    const email = normalized(text(v.email, 254));
+    if (email && !/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,63}$/i.test(email))
         return fail('Geçerli bir e-posta adresi girin.');
     return { fullName: text(v.fullName, 120, true), email, phone: text(v.phone, 40), department: text(v.department, 80), branch: text(v.branch, 80) };
 }
@@ -153,16 +158,21 @@ export class UserAccountsStore {
         const o = s.accounts.find(a => a.userId === user.id);
         if (!o)
             return { ...user, credentialVersion: '', accountRevision: '' };
-        return { ...user, fullName: o.fullName, email: o.email, phone: o.phone, department: o.department, branch: o.branch, passwordHash: o.passwordHash || user.passwordHash, passwordChangedAt: o.passwordChangedAt || user.passwordChangedAt, updatedAt: o.updatedAt, credentialVersion: o.credentialVersion, accountRevision: o.revision };
+        return { ...user, username: o.username ?? user.username, fullName: o.fullName, email: o.email, phone: o.phone, department: o.department, branch: o.branch, passwordHash: o.passwordHash || user.passwordHash, passwordChangedAt: o.passwordChangedAt || user.passwordChangedAt, updatedAt: o.updatedAt, credentialVersion: o.credentialVersion, accountRevision: o.revision };
+    }
+    private aliasTaken(db: DatabaseState, s: Sidecar, userId: string, alias: string): boolean {
+        return db.users.some(user => {
+            if (user.id === userId)
+                return false;
+            return matchesLoginAlias(this.merge(user, s), alias);
+        });
     }
     private ambiguousEmail(db: DatabaseState, s: Sidecar, target: EffectiveAccount): boolean {
-        const email = normalized(target.email);
-        return db.users.some(user => user.id !== target.id &&
-            (normalized(this.merge(user, s).email) === email || normalized(user.username) === email));
+        return this.aliasTaken(db, s, target.id, normalized(target.email));
     }
-    effectiveUsers(): EffectiveAccount[] {
+    effectiveUsers(users: readonly User[] = this.primary().users): EffectiveAccount[] {
         const s = this.read();
-        return this.primary().users.map(u => this.merge(u, s));
+        return users.map(u => this.merge(u, s));
     }
     effectiveProfile(user: User): EffectiveAccount {
         return this.merge(user, this.read());
@@ -252,6 +262,13 @@ export class UserAccountsStore {
         if (!this.manager(db, actor, tenantId) || !this.permission(db, actor, tenantId, 'users.view'))
             return fail('Kullanıcıları görüntüleme yetkiniz yok.', 403);
         return { success: true, users: db.users.filter(u => u.id === actor.id || this.eligible(db, u, tenantId)).map(u => this.safe(db, s, actor, this.merge(u, s), tenantId)), mailReadiness: this.mailReadiness() };
+    }
+    get(actorId: string, tenantId: string, targetId: string) {
+        const db = this.primary(), s = this.read(), actor = this.actor(db, s, actorId, tenantId);
+        if (!this.manager(db, actor, tenantId) || !this.permission(db, actor, tenantId, 'users.view'))
+            return fail('Kullanıcıları görüntüleme yetkiniz yok.', 403);
+        const target = this.target(db, s, actor, tenantId, targetId);
+        return { success: true, user: this.safe(db, s, actor, target, tenantId), mailReadiness: this.mailReadiness() };
     }
     me(actorId: string, tenantId: string) {
         const db = this.primary(), s = this.read(), actor = this.actor(db, s, actorId, tenantId);
@@ -349,7 +366,7 @@ export class UserAccountsStore {
         }
     }
     async updateProfile(actorId: string, tenantId: string, targetId: string, raw: unknown) {
-        const v = mutation(raw, ['fullName', 'email', 'phone', 'department', 'branch']), input = profileInput(v), fingerprint = this.fingerprint('PROFILE', targetId, v);
+        const v = mutation(raw, ['username', 'fullName', 'email', 'phone', 'department', 'branch']), input = profileInput(v), fingerprint = this.fingerprint('PROFILE', targetId, v);
         return this.transaction((db, s) => {
             const { actor, target } = this.authorize(db, s, actorId, tenantId, targetId, v);
             const old = this.prior(s, actorId, v.requestId as string, fingerprint);
@@ -357,17 +374,33 @@ export class UserAccountsStore {
                 return { result: { user: this.safe(db, s, actor, target, tenantId), requiresLogin: !!old.requiresLogin }, unchanged: true };
             if (target.accountRevision !== v.expectedRevision)
                 return fail('Hesap değişmiş. Listeyi yenileyin.', 409);
-            if (db.users.some(u => u.id !== targetId && (normalized(this.merge(u, s).email) === input.email || normalized(u.username) === input.email)))
+            let username = target.username;
+            if (v.username !== undefined && v.username !== target.username) {
+                if (typeof v.username !== 'string')
+                    return fail('Geçerli bir kullanıcı adı girin.');
+                username = v.username.trim().normalize('NFKC');
+                if (!/^[\p{L}\p{N}_.-]{3,64}$/u.test(username))
+                    return fail('Kullanıcı adı 3–64 karakter olmalı. Harf, rakam, nokta, tire ve alt çizgi kullanılabilir.');
+                if (this.aliasTaken(db, s, targetId, normalized(username)))
+                    return fail('Bu kullanıcı adı kullanılamıyor.', 409);
+            }
+            if (!input.email && target.email)
+                return fail('Geçerli bir e-posta adresi girin.');
+            if (this.aliasTaken(db, s, targetId, input.email))
                 return fail('Bu e-posta kullanılamıyor.', 409);
-            const o = this.override(target, s), emailChanged = normalized(target.email) !== input.email;
+            const o = this.override(target, s);
+            const credentialsChanged = normalized(target.email) !== input.email || target.username.toLowerCase() !== username.toLowerCase();
+            const requiresLogin = credentialsChanged && actorId === targetId;
             Object.assign(o, input, { revision: randomUUID(), updatedAt: this.now().toISOString() });
-            if (emailChanged) {
+            if (username !== target.username)
+                o.username = username;
+            if (credentialsChanged) {
                 o.credentialVersion = randomUUID();
                 s.resets.filter(r => r.userId === targetId).forEach(r => r.used = true);
             }
-            s.operations.push({ requestId: v.requestId as string, actorId, targetId, tenantId, action: 'PROFILE', fingerprint, createdAt: this.now().toISOString(), requiresLogin: emailChanged && actorId === targetId });
+            s.operations.push({ requestId: v.requestId as string, actorId, targetId, tenantId, action: 'PROFILE', fingerprint, createdAt: this.now().toISOString(), requiresLogin });
             this.audit(s, actorId, targetId, tenantId, 'PROFILE_UPDATED');
-            return { result: { user: this.safe(db, s, actor, this.merge(target, s), tenantId), requiresLogin: emailChanged && actorId === targetId } };
+            return { result: { user: this.safe(db, s, actor, this.merge(target, s), tenantId), requiresLogin } };
         });
     }
     async setPassword(actorId: string, tenantId: string, targetId: string, raw: unknown) {

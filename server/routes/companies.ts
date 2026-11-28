@@ -9,6 +9,7 @@ import { switchCompany } from './auth';
 import { isPlatformUser, membershipFor, companyIdentity } from '../security/memberships';
 import { Router, Request, Response } from 'express';
 import { storage } from '../db/storage';
+import { matchesLoginAlias, userAccounts } from '../services/userAccounts';
 import { requireAuth, requireRole } from '../middleware/authGuards';
 import bcrypt from 'bcryptjs';
 import type {
@@ -418,6 +419,9 @@ companiesRouter.post('/', requireAuth, requireRole('SUPER_ADMIN', 'ADMIN'), asyn
           allowedCompanyIds: [companyId],
           createdAt: new Date().toISOString(),
         };
+        if (userAccounts.effectiveUsers(draft.users).some(u => matchesLoginAlias(u, newUser.username) || matchesLoginAlias(u, newUser.email))) {
+          throw new Error('Yetkili kullanıcı adı veya e-posta zaten mevcut.');
+        }
         draft.users.push(newUser);
         migrateMemberships(draft);
       }

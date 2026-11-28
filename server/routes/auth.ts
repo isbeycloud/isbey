@@ -16,7 +16,7 @@ import { registerByVkn, TRIAL_DAYS } from '../services/registrationService';
 import { evaluateTrialGate, isPackageSelectionRequired } from '../services/trialGateService';
 // FAZ 28: Monitoring & Observability auth izleme
 import { MonitoringService } from '../services/monitoringService';
-import { userAccounts } from '../services/userAccounts';
+import { matchesLoginAlias, userAccounts } from '../services/userAccounts';
 
 export const authRouter = Router();
 
@@ -196,17 +196,19 @@ authRouter.post('/register', async (req: Request, res: Response) => {
   }
 
   const cleanEmail = email.trim().toLowerCase();
-  const db = storage.getState();
+  let accounts: ReturnType<typeof userAccounts.effectiveUsers>;
+  try { accounts = userAccounts.effectiveUsers(); }
+  catch { return res.status(503).json({ success: false, message: 'Güncel hesap bilgileri doğrulanamadı. Lütfen tekrar deneyin.' }); }
 
   // E-posta veya kullanıcı adı çakışması kontrolü
   const baseUsername = cleanEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '') || `user${Date.now()}`;
   let finalUsername = baseUsername;
   let counter = 1;
-  while (db.users.some(u => u.username.toLowerCase() === finalUsername.toLowerCase())) {
+  while (accounts.some(u => matchesLoginAlias(u, finalUsername))) {
     finalUsername = `${baseUsername}${counter++}`;
   }
 
-  if (db.users.some(u => u.email.toLowerCase() === cleanEmail)) {
+  if (accounts.some(u => matchesLoginAlias(u, cleanEmail))) {
     return res.status(400).json({
       success: false,
       message: 'Bu e-posta adresi ile kayıtlı bir kullanıcı zaten mevcut. Lütfen giriş yapınız.',
@@ -277,6 +279,10 @@ authRouter.post('/register', async (req: Request, res: Response) => {
 
     // Transaction içinde tenant, kullanıcı ve tüm varsayılan kaynakları oluştur
     await storage.runTransaction(draft => {
+      const currentAccounts = userAccounts.effectiveUsers(draft.users);
+      if (currentAccounts.some(u => matchesLoginAlias(u, cleanEmail) || matchesLoginAlias(u, finalUsername))) {
+        throw new Error('E-posta veya kullanıcı adı zaten mevcut.');
+      }
       storage.bootstrapNewTenant(newTenant, newAdminUser, draft);
     });
 

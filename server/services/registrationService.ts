@@ -18,6 +18,7 @@
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 import { storage } from '../db/storage';
+import { matchesLoginAlias, userAccounts } from './userAccounts';
 import type { Tenant, User, TenantModule } from '../db/schema';
 import { HizliBilisimClient, type RemoteHizliCustomer } from './hizliBilisim/hizliBilisimClient';
 import { queueAndSendMail } from './emailOutboxService';
@@ -85,7 +86,7 @@ export function generateTemporaryPassword(length = 12): string {
 }
 
 /** E-posta yerel kısmından kullanıcı adı; DB'de benzersiz olana kadar numaralanır. */
-function buildUsername(email: string, existing: { username: string }[]): string {
+function buildUsername(email: string, existing: Pick<User, 'username' | 'email'>[]): string {
   const base = (email.split('@')[0] || 'kullanici')
     .toLowerCase()
     .replace(/ğ/g, 'g').replace(/ü/g, 'u').replace(/ş/g, 's')
@@ -94,7 +95,7 @@ function buildUsername(email: string, existing: { username: string }[]): string 
     .slice(0, 24) || 'kullanici';
   let candidate = base;
   let counter = 1;
-  while (existing.some(u => u.username.toLowerCase() === candidate.toLowerCase())) {
+  while (existing.some(u => matchesLoginAlias(u, candidate))) {
     candidate = `${base}${counter++}`;
   }
   return candidate;
@@ -143,7 +144,7 @@ export async function registerByVkn(input: RegisterByVknInput): Promise<Register
   if (!isValidEmail(email)) return { ok: false, status: 400, code: 'INVALID_EMAIL', message: 'Geçerli bir e-posta adresi giriniz.' };
 
   const db = storage.getState();
-  if (db.users.some(u => u.email.toLowerCase() === email)) {
+  if (userAccounts.effectiveUsers(db.users).some(u => matchesLoginAlias(u, email))) {
     return { ok: false, status: 400, code: 'EMAIL_EXISTS', message: 'Bu e-posta adresi ile kayıtlı bir kullanıcı zaten mevcut. Lütfen giriş yapınız.' };
   }
   if ((db.tenants || []).some(t => normalizeVkn(t.taxNumber) === vkn && !t.isArchived)) {
@@ -224,13 +225,14 @@ export async function registerByVkn(input: RegisterByVknInput): Promise<Register
     if (draft.tenants.some(t => normalizeVkn(t.taxNumber) === vkn && !t.isArchived)) {
       throw new Error('Bu VKN/TCKN ile kayıtlı bir firma zaten mevcut.');
     }
-    if (draft.users.some(u => u.email.toLowerCase() === email)) {
+    const accounts = userAccounts.effectiveUsers(draft.users);
+    if (accounts.some(u => matchesLoginAlias(u, email))) {
       throw new Error('Bu e-posta adresi ile kayıtlı bir kullanıcı zaten mevcut.');
     }
 
     adminUser = {
       id: `usr-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
-      username: buildUsername(email, draft.users),
+      username: buildUsername(email, accounts),
       fullName,
       email,
       phone,

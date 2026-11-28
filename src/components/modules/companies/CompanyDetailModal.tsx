@@ -832,6 +832,7 @@ export const CompanyDetailModal: React.FC<CompanyDetailModalProps> = ({
         isOpen={!!resettingUser}
         onClose={() => setResettingUser(null)}
         user={resettingUser}
+        companyId={company.id}
       />
     </>
   );

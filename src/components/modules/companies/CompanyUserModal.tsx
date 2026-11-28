@@ -119,7 +119,7 @@ export const CompanyUserModal: React.FC<CompanyUserModalProps> = ({
     { value: 'RAPOR', label: 'Raporlama & Denetçi', desc: 'Sadece görüntüleme ve rapor alma yetkisi' },
   ];
 
-  if (Boolean(editingUser)) return <UserAccountDialog isOpen={isOpen} userId={editingUser?.id} onClose={() => { onSuccess(); onClose(); }} />;
+  if (Boolean(editingUser)) return <UserAccountDialog isOpen={isOpen} userId={editingUser?.id} companyId={company?.id} onClose={() => { onSuccess(); onClose(); }} />;
 
   return (
     <Modal

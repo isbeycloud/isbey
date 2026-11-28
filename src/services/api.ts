@@ -288,10 +288,11 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
 
 export const api = {
   getUserAccounts: () => request<UserAccountsResponse>('/user-accounts'),
+  getUserAccount: (id: string, companyId?: string) => request<UserAccountMeResponse>(`/user-accounts/${encodeURIComponent(id)}${buildQuery({ companyId })}`),
   getMyUserAccount: () => request<UserAccountMeResponse>('/user-accounts/me'),
-  updateUserAccountProfile: (id: string, input: UserAccountProfileInput) => request<{ success: boolean; user: UserAccountProfile; requiresLogin?: boolean }>(`/user-accounts/${encodeURIComponent(id)}/profile`, { method: 'PUT', body: JSON.stringify(input) }),
-  setUserAccountPassword: (id: string, input: UserAccountPasswordInput) => request<{ success: boolean; user: UserAccountProfile; requiresLogin: boolean }>(`/user-accounts/${encodeURIComponent(id)}/password`, { method: 'POST', body: JSON.stringify(input) }),
-  sendUserAccountPasswordEmail: (id: string, input: UserAccountPasswordEmailInput) => request<{ success: boolean; user: UserAccountProfile; mail?: UserAccountMail }>(`/user-accounts/${encodeURIComponent(id)}/password-email`, { method: 'POST', body: JSON.stringify(input) }),
+  updateUserAccountProfile: (id: string, input: UserAccountProfileInput, companyId?: string) => request<{ success: boolean; user: UserAccountProfile; requiresLogin?: boolean }>(`/user-accounts/${encodeURIComponent(id)}/profile${buildQuery({ companyId })}`, { method: 'PUT', body: JSON.stringify(input) }),
+  setUserAccountPassword: (id: string, input: UserAccountPasswordInput, companyId?: string) => request<{ success: boolean; user: UserAccountProfile; requiresLogin: boolean }>(`/user-accounts/${encodeURIComponent(id)}/password${buildQuery({ companyId })}`, { method: 'POST', body: JSON.stringify(input) }),
+  sendUserAccountPasswordEmail: (id: string, input: UserAccountPasswordEmailInput, companyId?: string) => request<{ success: boolean; user: UserAccountProfile; mail?: UserAccountMail }>(`/user-accounts/${encodeURIComponent(id)}/password-email${buildQuery({ companyId })}`, { method: 'POST', body: JSON.stringify(input) }),
   completePasswordSetup: (input: { token: string; newPassword: string; confirmPassword: string }) => request<{ success: boolean; message: string }>('/account-password-reset', { method: 'POST', body: JSON.stringify(input) }),
   getDebtTracking: () => request<DebtTrackingResponse>('/debt-tracking'),
   getDebtTrackingSummary: () => request<Pick<DebtTrackingResponse, 'success' | 'today' | 'counts'>>('/debt-tracking/summary'),

@@ -10,10 +10,10 @@ import './UserAccountsPanel.css';
 
 type Mode = 'PROFILE' | 'PASSWORD' | 'EMAIL';
 const mailLabels = { PENDING: 'Gönderim işleniyor', SENT: 'E-posta sunucusu kabul etti', FAILED: 'Gönderim başarısız', UNKNOWN: 'Gönderim doğrulanamadı' };
-export function UserAccountEditor({ initial, readiness, initialMode = 'PROFILE', onClose, onChanged, onBusyChange }: { initial: UserAccountProfile; readiness: UserAccountReadiness; initialMode?: Mode; onClose: () => void; onChanged: (user: UserAccountProfile) => void; onBusyChange?: (value: boolean) => void }) {
+export function UserAccountEditor({ initial, readiness, initialMode = 'PROFILE', companyId, emailOnly = false, onClose, onChanged, onBusyChange }: { initial: UserAccountProfile; readiness: UserAccountReadiness; initialMode?: Mode; companyId?: string; emailOnly?: boolean; onClose: () => void; onChanged: (user: UserAccountProfile) => void; onBusyChange?: (value: boolean) => void }) {
  const { user: actor, refreshProfile, logout } = useAuth();
- const [account, setAccount] = useState(initial), [mode, setMode] = useState<Mode>(initialMode);
- const [profile, setProfile] = useState({ fullName: initial.fullName, email: initial.email, phone: initial.phone, department: initial.department, branch: initial.branch });
+ const [account, setAccount] = useState(initial), [mode, setMode] = useState<Mode>(emailOnly ? 'EMAIL' : initialMode);
+ const [profile, setProfile] = useState({ username: initial.username, fullName: initial.fullName, email: initial.email, phone: initial.phone, department: initial.department, branch: initial.branch });
  const [actingPassword, setActingPassword] = useState(''), [newPassword, setNewPassword] = useState(''), [confirmPassword, setConfirmPassword] = useState('');
  const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false), [loginRequired, setLoginRequired] = useState(false), [showMembership, setShowMembership] = useState(false);
  const saving = useRef(false), mounted = useRef(true), requestIds = useRef({ PROFILE: crypto.randomUUID(), PASSWORD: crypto.randomUUID(), EMAIL: crypto.randomUUID() });
@@ -26,8 +26,12 @@ export function UserAccountEditor({ initial, readiness, initialMode = 'PROFILE',
   saving.current = true; setBusy(true); onBusyChange?.(true); setError(''); setNotice('');
   const base = { expectedRevision: account.revision, actingPassword, requestId: requestIds.current[mode] };
   try {
-   const result = mode === 'PROFILE' ? await api.updateUserAccountProfile(account.id, { ...base, ...profile }) : mode === 'PASSWORD' ? await api.setUserAccountPassword(account.id, { ...base, newPassword, confirmPassword }) : await api.sendUserAccountPasswordEmail(account.id, base);
+   const result = mode === 'PROFILE' ? await api.updateUserAccountProfile(account.id, { ...base, ...profile }, companyId) : mode === 'PASSWORD' ? await api.setUserAccountPassword(account.id, { ...base, newPassword, confirmPassword }, companyId) : await api.sendUserAccountPasswordEmail(account.id, base, companyId);
    if (!result.success) throw Error('Hesap işlemi tamamlanamadı.'); if (!mounted.current) return;
+   if (mode === 'PROFILE') {
+    const { username, fullName, email, phone, department, branch } = result.user;
+    setProfile({ username, fullName, email, phone, department, branch });
+   }
    setAccount(result.user); setActingPassword(''); setNewPassword(''); setConfirmPassword(''); requestIds.current[mode] = crypto.randomUUID();
    const requiresLogin = 'requiresLogin' in result && result.requiresLogin === true;
    setLoginRequired(requiresLogin); setNotice(requiresLogin ? 'Hesabınız güncellendi. Güvenlik nedeniyle yeniden giriş yapın.' : mode === 'EMAIL' ? 'Şifre belirleme e-postasını gönderim sunucusu kabul etti. Kullanıcı gelen ve spam klasörünü kontrol edebilir.' : mode === 'PASSWORD' ? 'Yeni şifre kaydedildi. Kullanıcının önceki oturumları geçersiz kılındı.' : 'İletişim bilgileri kaydedildi.');
@@ -39,14 +43,15 @@ export function UserAccountEditor({ initial, readiness, initialMode = 'PROFILE',
   <div className="account-editor-heading"><div><h3>{account.fullName || account.username}</h3><p>@{account.username} · {account.email || 'E-posta tanımlanmamış'}</p></div><button type="button" className="btn btn-secondary" disabled={busy} onClick={onClose}><ArrowLeft size={15} /> Geri</button></div>
   {notice && <p role="status" className="account-success">{notice}</p>}
   {loginRequired ? <button className="btn btn-primary" onClick={() => { logout(); window.location.assign('/'); }}>Yeniden Giriş Yap</button> : <>
-   <div className="account-tabs" aria-label="Hesap işlemleri">{([['PROFILE', 'İletişim Bilgileri', Pencil], ['PASSWORD', 'Yeni Şifre Belirle', KeyRound], ['EMAIL', 'Şifre E-postası', Mail]] as const).map(([id, label, Icon]) => <button key={id} type="button" className={`btn ${mode === id ? 'btn-primary' : 'btn-secondary'}`} disabled={busy} aria-pressed={mode === id} onClick={() => { setMode(id); setActingPassword(''); setNewPassword(''); setConfirmPassword(''); setError(''); setNotice(''); }}><Icon size={15} /> {label}</button>)}</div>
+   {!emailOnly && <div className="account-tabs" aria-label="Hesap işlemleri">{([['PROFILE', 'İletişim Bilgileri', Pencil], ['PASSWORD', 'Yeni Şifre Belirle', KeyRound], ['EMAIL', 'Şifre E-postası', Mail]] as const).map(([id, label, Icon]) => <button key={id} type="button" className={`btn ${mode === id ? 'btn-primary' : 'btn-secondary'}`} disabled={busy} aria-pressed={mode === id} onClick={() => { setMode(id); setActingPassword(''); setNewPassword(''); setConfirmPassword(''); setError(''); setNotice(''); }}><Icon size={15} /> {label}</button>)}</div>}
    {account.restrictionReason && <p className="account-note">{account.restrictionReason}</p>}
    {error && <p role="alert" className="account-error">{error} Girdileriniz korunuyor. Hesap değiştiyse yeniden yükleyin; doğrulanamayan e-posta gönderiminde önce alıcının gelen kutusunu kontrol edin.</p>}
    <form onSubmit={submit}>
     <fieldset disabled={busy || !allowed}>
-     {mode === 'PROFILE' && <><p className="account-note">Ad, e-posta ve iletişim bilgileri bu kişinin ortak hesabına aittir; yetkili olduğu diğer firmalarda da görünür. Firma rolleri ayrı yönetilir.</p><div className="account-form-grid">
+     {mode === 'PROFILE' && <><p className="account-note">Kullanıcı adı, ad soyad ve iletişim bilgileri ortak hesaba aittir. Değişiklikler hesabın bağlı olduğu tüm firmalarda görünür.</p><div className="account-form-grid">
+      <label>Kullanıcı adı<input required maxLength={64} value={profile.username} onChange={e => setProfile({ ...profile, username: e.target.value })} autoComplete="off" spellCheck={false} /></label>
       <label>Ad soyad<input required maxLength={120} value={profile.fullName} onChange={e => setProfile({ ...profile, fullName: e.target.value })} autoComplete="name" /></label>
-      <label>E-posta<input required type="email" maxLength={254} value={profile.email} onChange={e => setProfile({ ...profile, email: e.target.value })} autoComplete="email" /></label>
+      <label>E-posta<input required={!!account.email} type="email" maxLength={254} value={profile.email} onChange={e => setProfile({ ...profile, email: e.target.value })} autoComplete="email" /></label>
       <label>Telefon<input type="tel" maxLength={40} value={profile.phone} onChange={e => setProfile({ ...profile, phone: e.target.value })} autoComplete="tel" /></label>
       <label>Departman<input maxLength={80} value={profile.department} onChange={e => setProfile({ ...profile, department: e.target.value })} /></label>
       <label>Şube<input maxLength={80} value={profile.branch} onChange={e => setProfile({ ...profile, branch: e.target.value })} /></label>
@@ -59,7 +64,7 @@ export function UserAccountEditor({ initial, readiness, initialMode = 'PROFILE',
     {mode === 'EMAIL' && account.lastMail && <p className="account-note">Son gönderim: {mailLabels[account.lastMail.status]} · {new Date(account.lastMail.updatedAt).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' })}</p>}
     <div className="account-form-actions"><button type="button" className="btn btn-secondary" disabled={busy} onClick={onClose}>Vazgeç</button><button type="submit" className="btn btn-primary" disabled={busy || !allowed}>{busy ? 'İşleniyor…' : mode === 'PROFILE' ? 'Bilgileri Kaydet' : mode === 'PASSWORD' ? 'Yeni Şifreyi Kaydet' : 'Şifre Bağlantısını E-postala'}</button></div>
    </form>
-   {actor?.id !== account.id && <div className="account-membership"><button className="btn btn-secondary" onClick={() => setShowMembership(!showMembership)}>{showMembership ? 'Firma Yetkilerini Gizle' : 'Firma Yetkilerini Aç'}</button>{showMembership && <FirmMembershipEditor userId={account.id} />}</div>}
+   {!emailOnly && actor?.id !== account.id && <div className="account-membership"><button className="btn btn-secondary" onClick={() => setShowMembership(!showMembership)}>{showMembership ? 'Firma Yetkilerini Gizle' : 'Firma Yetkilerini Aç'}</button>{showMembership && <FirmMembershipEditor userId={account.id} initialTenantId={companyId} />}</div>}
   </>}
  </section>;
 }
@@ -83,18 +88,19 @@ function UserAccountsContent() {
  </section>;
 }
 
-export function UserAccountDialog({ userId, isOpen, onClose, initialMode = 'PROFILE' }: { userId?: string; isOpen: boolean; onClose: () => void; initialMode?: Mode }) {
+export function UserAccountDialog({ userId, isOpen, onClose, initialMode = 'PROFILE', companyId, emailOnly = false }: { userId?: string; isOpen: boolean; onClose: () => void; initialMode?: Mode; companyId?: string; emailOnly?: boolean }) {
  const { activeTenant } = useApp(); const { user } = useAuth();
  if (!isOpen) return null;
- return <UserAccountDialogContent key={`${activeTenant?.id}:${user?.id}:${userId || 'me'}`} userId={userId} onClose={onClose} initialMode={initialMode} />;
+ return <UserAccountDialogContent key={`${activeTenant?.id}:${user?.id}:${companyId || ''}:${userId || 'me'}:${emailOnly}`} userId={userId} onClose={onClose} initialMode={initialMode} companyId={companyId} emailOnly={emailOnly} />;
 }
-function UserAccountDialogContent({ userId, onClose, initialMode }: { userId?: string; onClose: () => void; initialMode: Mode }) {
+function UserAccountDialogContent({ userId, onClose, initialMode, companyId, emailOnly }: { userId?: string; onClose: () => void; initialMode: Mode; companyId?: string; emailOnly: boolean }) {
  const [account, setAccount] = useState<UserAccountProfile | null>(null), [readiness, setReadiness] = useState<UserAccountReadiness>({ ready: false, message: '' }), [error, setError] = useState('');
  const ref = useRef<HTMLDivElement>(null);
  const [dialogBusy, setDialogBusy] = useState(false);
  useEffect(() => { let cancelled = false; const previous = document.activeElement as HTMLElement | null;
-  const load = async () => { try { const result = userId ? await api.getUserAccounts() : await api.getMyUserAccount(); if (cancelled) return; const target = 'users' in result ? result.users.find(u => u.id === userId) : result.user; if (!result.success || !target) throw Error('Kullanıcı aktif firma kapsamında bulunamadı. İlgili firmaya geçip yeniden deneyin.'); setAccount(target); setReadiness(result.mailReadiness); } catch(e) { if (!cancelled) setError(e instanceof Error ? e.message : 'Hesap bilgisi alınamadı.'); } };
+  const load = async () => { try { const result = userId ? await api.getUserAccount(userId, companyId) : await api.getMyUserAccount(); if (cancelled) return; setAccount(result.user); setReadiness(result.mailReadiness); } catch(e) { if (!cancelled) setError(e instanceof Error ? e.message : 'Hesap bilgisi alınamadı.'); } };
   void load(); ref.current?.focus(); return () => { cancelled = true; previous?.focus(); };
- }, [userId]);
- return createPortal(<div className="modal-overlay user-account-overlay"><div className="modal-dialog user-account-dialog" role="dialog" aria-modal="true" aria-label="Kullanıcı Hesabı" tabIndex={-1} ref={ref} onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!dialogBusy) onClose(); } if (e.key === 'Tab') { const all = Array.from(ref.current?.querySelectorAll<HTMLElement>('input:not(:disabled),textarea:not(:disabled),select:not(:disabled),button:not(:disabled),summary') || []), first = all[0], last = all.at(-1); if (!first) { e.preventDefault(); ref.current?.focus(); } else if (document.activeElement === ref.current || !ref.current?.contains(document.activeElement)) { e.preventDefault(); (e.shiftKey ? last : first)?.focus(); } else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); } } }}><div className="modal-header"><h3>Kullanıcı Hesabı</h3>{!account && <button className="btn btn-secondary" aria-label="Hesap penceresini kapat" onClick={onClose}><X size={18} /></button>}</div><div className="modal-body">{error ? <p role="alert" className="account-error">{error}</p> : account ? <UserAccountEditor key={account.id} initial={account} readiness={readiness} initialMode={initialMode} onClose={onClose} onChanged={setAccount} onBusyChange={setDialogBusy} /> : <p role="status">Hesap bilgileri yükleniyor…</p>}</div></div></div>, document.body);
+ }, [userId, companyId]);
+ const title = emailOnly ? 'Şifre Bağlantısı Gönder' : 'Kullanıcı Hesabı';
+ return createPortal(<div className="modal-overlay user-account-overlay"><div className="modal-dialog user-account-dialog" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref} onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!dialogBusy) onClose(); } if (e.key === 'Tab') { const all = Array.from(ref.current?.querySelectorAll<HTMLElement>('input:not(:disabled),textarea:not(:disabled),select:not(:disabled),button:not(:disabled),summary') || []), first = all[0], last = all.at(-1); if (!first) { e.preventDefault(); ref.current?.focus(); } else if (document.activeElement === ref.current || !ref.current?.contains(document.activeElement)) { e.preventDefault(); (e.shiftKey ? last : first)?.focus(); } else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); } } }}><div className="modal-header"><h3>{title}</h3>{!account && <button className="btn btn-secondary" aria-label="Hesap penceresini kapat" onClick={onClose}><X size={18} /></button>}</div><div className="modal-body">{error ? <p role="alert" className="account-error">{error}</p> : account ? <UserAccountEditor key={account.id} initial={account} readiness={readiness} initialMode={initialMode} companyId={companyId} emailOnly={emailOnly} onClose={onClose} onChanged={setAccount} onBusyChange={setDialogBusy} /> : <p role="status">Hesap bilgileri yükleniyor…</p>}</div></div></div>, document.body);
 }
