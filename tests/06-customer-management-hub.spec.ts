@@ -131,7 +131,7 @@ test('firma detayında yönetici seçili firmayı otomatik eşleştirir ve ayarl
   await page.locator('aside').getByRole('button', { name: 'Müşteri & Firmalar', exact: true }).click();
   await page.getByRole('row').filter({ hasText: company.name }).getByRole('button', { name: 'Firma Detayı', exact: true }).click();
   await page.getByRole('button', { name: 'E-Belge', exact: true }).click();
-  const details = page.getByRole('dialog', { name: /Firma/ });
+  const details = page.locator('.modal-dialog').filter({ has: page.getByRole('heading', { name: /^Firma Detayı/ }) });
   await expect(details.getByText('Havuz eşleşmesi yok')).toBeVisible();
   const checkAndUpdate = details.getByRole('button', { name: 'Kontrol ve Güncelle', exact: true });
   await expect(checkAndUpdate).toHaveCSS('background-color', 'rgb(209, 33, 49)');
