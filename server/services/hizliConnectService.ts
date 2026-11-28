@@ -261,12 +261,12 @@ export class HizliConnectService {
       // UtilEncrypt yanıtı başarısız görünse bile `username`/`password` (HASH'ler)
       // taşıyabilir; hash'ler SecretKey ile üretilir ve log'da bulunmaları WS
       // şifresine giden yolu kısaltır. Yalnız iş mesajı + başarı bayrağı yazılır.
-      console.warn('[HIZLI_CONNECT] UtilEncrypt API hatası:', apiMsg, '| IsSucceeded:', !!d?.IsSucceeded);
+      console.warn('[HIZLI_CONNECT] UtilEncrypt isteği sağlayıcı tarafından reddedildi.');
       return { success: false, message: apiMsg };
     } catch (err: any) {
       // FAZ 12: Hata durumunda sahte hash ÜRETİLMEZ — gerçek hata döndürülür (CLAUDE.md kuralı)
       // 2026-09-13: Yanıtın TAMAMI değil, yalnız API iş mesajı log'lanır.
-      console.warn('[HIZLI_CONNECT] UtilEncrypt hatası:', err?.response?.data?.Message || err?.message);
+      console.warn('[HIZLI_CONNECT] UtilEncrypt bağlantısı tamamlanamadı.');
       return {
         success: false,
         message: `UtilEncrypt servisine ulaşılamadı: ${err?.response?.data?.Message || err.message}`,
@@ -331,13 +331,13 @@ export class HizliConnectService {
       // alanı taşıyabilir (kısmi/bozuk yanıt) — bu, JWT'nin log dosyasına
       // sızması demektir. Artık yalnız iş mesajı ve varlık boolean'ları yazılır;
       // yanıt gövdesi ve token ASLA log'lanmaz.
-      console.warn('[HIZLI_CONNECT] Login API hatası:', apiMsg, '| IsSucceeded:', !!d?.IsSucceeded, '| Token var mı:', !!token);
+      console.warn('[HIZLI_CONNECT] Login isteği sağlayıcı tarafından reddedildi.');
       return { success: false, message: apiMsg };
     } catch (err: any) {
       // FAZ 12: Simüle token ÜRETİLMEZ — gerçek hata döndürülür
       // 2026-09-13: `err.response.data`'nın TAMAMI log'lanmaz (token sızma yolu);
       // yalnız API'nin iş mesajı yazılır.
-      console.warn('[HIZLI_CONNECT] Login hatası:', err?.response?.data?.Message || err?.message);
+      console.warn('[HIZLI_CONNECT] Login bağlantısı tamamlanamadı.');
       return {
         success: false,
         message: `Login başarısız: ${err?.response?.data?.Message || err.message}`,

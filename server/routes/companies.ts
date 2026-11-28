@@ -1,6 +1,7 @@
 import { validSubscriptionDates } from '../security/erpSubscription';
 import { manageCompanyPackage, managedMonthlyRevenue, PackageManagementError } from '../services/companyPackageManagement';
-import { getCompanyHizliIntegration, HizliCompanyMatchError, matchAndSyncCompanyHizliPortfolio } from '../services/hizliBilisim/hizliPortfolioSettings';
+import { rateLimit } from '../middleware/productionSecurity';
+import { configureHizliWsConnection, getCompanyHizliIntegration, HizliCompanyMatchError, matchAndSyncCompanyHizliPortfolio } from '../services/hizliBilisim/hizliPortfolioSettings';
 import { migrateMemberships } from '../security/memberships';
 import { redactSecretsDeep } from '../security/credentialMask';
 // 2026-10-17: Şirket açılışında üretilen kasa/banka/depo AÇIK sahiplikle yazılır.
@@ -184,6 +185,19 @@ companiesRouter.get('/:id', requireAuth, requireRole('SUPER_ADMIN', 'ADMIN', 'CO
     res.status(500).json({ success: false, message: err.message });
   }
 });
+
+companiesRouter.post('/:id/hizli-ws-connection', requireRole('SUPER_ADMIN', 'ADMIN'),
+  rateLimit({ name: 'company-hizli-ws', windowMs: 60_000, max: 12 }), async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const result = await configureHizliWsConnection(String(req.params.id), req.body,
+        { userId: req.user.id, username: req.user.username, ipAddress: req.ip || '' });
+      return res.json({ success: true, ...result });
+    } catch (error) {
+      const status = error instanceof HizliCompanyMatchError ? error.status : 409;
+      return res.status(status).json({ success: false, message: error instanceof Error ? error.message : 'Firma bağlantısı güncellenemedi.' });
+    }
+  });
 
 companiesRouter.post('/:id/hizli-portfolio-sync', requireRole('SUPER_ADMIN', 'ADMIN'), async (req, res) => {
   const companyId = String(req.params.id);

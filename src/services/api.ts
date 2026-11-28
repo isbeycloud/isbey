@@ -33,6 +33,7 @@ import type {
   IntegrationSyncLog,
   HizliBilisimSettings,
   CompanyHizliIntegration,
+  HizliWsConnectionInput,
   SubscriptionPlan,
   Subscription,
   ProrationResult,
@@ -743,6 +744,14 @@ export const api = {
         hizliIntegration: CompanyHizliIntegration;
       };
     }>(`/admin/companies/${id}`),
+  getTenantHizliConnection: (signal?: AbortSignal) =>
+    request<{ success: boolean; hizliIntegration: CompanyHizliIntegration }>('/v1/e-invoice/settings/hizli-connection', { signal }),
+  saveTenantHizliConnection: (input: HizliWsConnectionInput, signal?: AbortSignal) =>
+    request<{ success: boolean; message: string; hizliIntegration: CompanyHizliIntegration }>(
+      '/v1/e-invoice/settings/hizli-connection', { method: 'POST', body: JSON.stringify(input), signal }),
+  saveCompanyHizliConnection: (id: string, input: HizliWsConnectionInput, signal?: AbortSignal) =>
+    request<{ success: boolean; message: string; hizliIntegration: CompanyHizliIntegration }>(
+      `/admin/companies/${encodeURIComponent(id)}/hizli-ws-connection`, { method: 'POST', body: JSON.stringify(input), signal }),
   syncCompanyHizliIntegration: (id: string) => request<{ success: boolean; changed: boolean; message: string; hizliIntegration: CompanyHizliIntegration }>(
     `/admin/companies/${encodeURIComponent(id)}/hizli-portfolio-sync`, { method: 'POST' }),
   createCompany: (data: any) =>
@@ -1266,6 +1275,7 @@ export const api = {
     request<{
       success: boolean;
       company: Tenant;
+      hizliIntegration: CompanyHizliIntegration;
       user?: User;
       activationLink?: string;
       message: string;
@@ -1278,7 +1288,7 @@ export const api = {
       message: string;
     }>('/admin/hizli-bilisim/create-user', { method: 'POST', body: JSON.stringify(data) }),
   matchHizliCompany: (data: { customerId: string; companyId: string }) =>
-    request<{ success: boolean; message: string }>('/admin/hizli-bilisim/match-company', { method: 'POST', body: JSON.stringify(data) }),
+    request<{ success: boolean; message: string; hizliIntegration: CompanyHizliIntegration }>('/admin/hizli-bilisim/match-company', { method: 'POST', body: JSON.stringify(data) }),
   bulkConvertHizli: (data: { customerIds: string[]; planIds: string[]; plan?: string; createAdminUser?: boolean }) =>
     request<{
       success: boolean;

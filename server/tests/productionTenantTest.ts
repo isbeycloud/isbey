@@ -21,6 +21,8 @@ const { migrateMemberships } = await import('../security/memberships');
 const { subscriptionState, validSubscriptionDates } = await import('../security/erpSubscription');
 const { dispatchHizliInvoice } = await import('../services/hizliInvoiceDispatch');
 const { HizliConnectService } = await import('../services/hizliConnectService');
+const { ensureTenantToken } = await import('../services/hizliTenantCredentialRegistry');
+const { decryptSecret } = await import('../security/credentialVault');
 const { HizliBilisimClient } = await import('../services/hizliBilisim/hizliBilisimClient');
 storage.update(db => {
   const t = db.tenants[0], u = db.users[0];
@@ -141,6 +143,58 @@ try {
   await call('/hizli/match-company', 'admin', 'POST', { customerId: 'ext-a', companyId: 'a' });
   await call('/hizli/match-company', 'admin', 'POST', { customerId: 'ext-a', companyId: 'a' });
   assert.equal(storage.getState().externalCustomers![0].isbeyCompanyId, 'a');
+  const ownWs = '/einvoice/settings/hizli-connection';
+  const adminWs = '/companies/a/hizli-ws-connection';
+  const credentials = { username: 'fixture-customer-login', password: ' fixture-customer-password ', environment: 'TEST' };
+  const readConnection = (await call(ownWs, 'a')).hizliIntegration;
+  assert.equal(readConnection.webServiceUsername, '1234567890');
+  assert.equal(readConnection.webServiceConfigured, false);
+  assert.equal((await call(ownWs, 'b')).hizliIntegration.webServiceUsername, undefined);
+  await call(adminWs, 'b', 'POST', credentials, 403);
+  await call(ownWs, 'b', 'POST', { ...credentials, companyId: 'a' }, 409);
+  await call(adminWs, 'admin', 'POST', { ...credentials, environment: 'PRODUCTION' }, 403);
+  await call(adminWs, 'admin', 'POST', { ...credentials, password: '  ' }, 400);
+
+  const originalEncrypt = HizliConnectService.utilEncrypt;
+  const originalLogin = HizliConnectService.login;
+  try {
+    HizliConnectService.utilEncrypt = async () => ({ success: false, message: 'Hatalı secretKey!' });
+    const rejected = await call(adminWs, 'admin', 'POST', credentials, 422);
+    assert.match(rejected.message, /Test ortamında.*SecretKey/);
+    assert.equal(storage.getState().tenantEinvoiceSettings?.find(s => s.tenantId === 'a')?.encryptedPassword, undefined);
+
+    HizliConnectService.utilEncrypt = async (secret, username, password, isTest) => {
+      assert.equal(secret, process.env.HIZLI_BILISIM_SECRET_KEY);
+      assert.equal(username, credentials.username);
+      assert.equal(password, credentials.password);
+      assert.equal(isTest, true);
+      return { success: true, hashedUsername: 'hashed-user', hashedPassword: 'hashed-pass' };
+    };
+    HizliConnectService.login = async () => ({ success: true, message: 'ok', token: 'fixture-ws-token', vkn: '1234567891' });
+    await call(ownWs, 'a', 'POST', credentials, 422);
+    assert.equal(storage.getState().tenantEinvoiceSettings?.find(s => s.tenantId === 'a')?.encryptedPassword, undefined);
+
+    HizliConnectService.login = async apiKey => {
+      assert.equal(apiKey, process.env.HIZLI_BILISIM_API_KEY);
+      return { success: true, message: 'ok', token: 'fixture-ws-token', vkn: '1234567890' };
+    };
+    const savedWs = await call(ownWs, 'a', 'POST', credentials);
+    assert.equal(savedWs.hizliIntegration.webServiceUsername, credentials.username);
+    assert.equal(savedWs.hizliIntegration.webServiceConfigured, true);
+    assert.doesNotMatch(JSON.stringify(savedWs), /fixture-customer-password|fixture-ws-token|hashed-pass|enc:v1/);
+    const settingsAfter = storage.getState().tenantEinvoiceSettings!.find(s => s.tenantId === 'a')!;
+    assert.equal(decryptSecret(settingsAfter.encryptedPassword, 'base64'), credentials.password);
+    assert.match(settingsAfter.encryptedPassword!, /^enc:v1:/);
+    assert.equal(settingsAfter.senderAliasGB, gb);
+    assert.equal(settingsAfter.senderAliasPK, pk);
+    assert.equal((await ensureTenantToken(settingsAfter, true)).token, 'fixture-ws-token');
+    assert.equal((await call(adminWs, 'admin', 'POST', credentials)).hizliIntegration.companyId, 'a');
+    assert.equal(storage.getState().tenantEinvoiceSettings?.some(s => s.tenantId === 'b'), false);
+  } finally {
+    HizliConnectService.utilEncrypt = originalEncrypt;
+    HizliConnectService.login = originalLogin;
+  }
+
   await call('/settings/company', 'a', 'PUT', { taxNumber: '9999999999' }, 400);
   await call('/companies/a', 'admin', 'PUT', { taxNumber: '9999999999' }, 400);
   storage.update(db => { db.externalCustomers!.push({ ...db.externalCustomers![0], id: 'duplicate', externalId: 'other-provider-id', isbeyCompanyId: undefined }); });

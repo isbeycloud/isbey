@@ -103,6 +103,10 @@ try {
   const convert = '/api/admin/hizli-bilisim/create-company';
   await call(convert, 'admin', 'POST', { customerId: 'ext', planIds: ['missing'] }, 400);
   const created = await call(convert, 'admin', 'POST', { customerId: 'ext', planIds: ['stok'], isTrial: true });
+  assert.equal(created.hizliIntegration.companyId, created.company.id);
+  assert.equal(created.hizliIntegration.poolMatched, true);
+  assert.equal(created.hizliIntegration.webServiceUsername, created.company.taxNumber);
+  assert.equal(created.hizliIntegration.webServiceConfigured, false);
   assert.deepEqual(created.company.selectedServicePlanIds, ['stok']); assert.equal('passwordHash' in created.user, false);
   assert.match(created.activationLink, /act_[a-f0-9]{64}/);
   const newUser = storage.getState().users.find(u => u.id === created.user.id)!;

@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
+import { HizliWsConnectionForm } from './HizliWsConnectionForm';
 import { Modal } from '../../common/Modal';
 import { api } from '../../../services/api';
 import { useToast } from '../../../context/ToastContext';
 import { useApp } from '../../../context/AppContext';
-import type { ExternalCustomer, Tenant } from '../../../types';
+import type { CompanyHizliIntegration, ExternalCustomer, Tenant } from '../../../types';
 import { Link2, Building, Check, Search, AlertCircle } from 'lucide-react';
 
 interface MatchCompanyModalProps {
@@ -27,6 +28,7 @@ export const MatchCompanyModal: React.FC<MatchCompanyModalProps> = ({
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [linked, setLinked] = useState<CompanyHizliIntegration>();
 
   useEffect(() => {
     if (isOpen) {
@@ -36,6 +38,7 @@ export const MatchCompanyModal: React.FC<MatchCompanyModalProps> = ({
 
   const loadCompanies = async () => {
     setLoading(true);
+    setLinked(undefined);
     try {
       const res = await api.getCompanies();
       if (res.success && res.companies) {
@@ -79,7 +82,8 @@ export const MatchCompanyModal: React.FC<MatchCompanyModalProps> = ({
         showToast(res.message, 'success');
         triggerRefresh();
         onSuccess();
-        onClose();
+        if (res.hizliIntegration && !res.hizliIntegration.webServiceConfigured) setLinked(res.hizliIntegration);
+        else onClose();
       }
     } catch (err: any) {
       showToast(err.message || 'Eşleştirme yapılamadı.', 'error');
@@ -95,6 +99,14 @@ export const MatchCompanyModal: React.FC<MatchCompanyModalProps> = ({
       title="🔗 Hızlı Bilişim Müşterisini İŞBEY Firmasıyla Eşleştir"
       size="medium"
     >
+      {linked ? <div style={{ display: 'grid', gap: 12 }}>
+        <HizliWsConnectionForm integration={linked} taxNumber={customer.taxNumber} management onSaved={setLinked} />
+        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <button type="button" className="btn btn-secondary" onClick={onClose}>
+            {linked.webServiceConfigured ? 'Tamam' : 'Müşteri ayarlardan tamamlasın'}
+          </button>
+        </div>
+      </div> : (
       <form onSubmit={handleMatch} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
         {/* Müşteri Kartı */}
         <div style={{
@@ -190,6 +202,7 @@ export const MatchCompanyModal: React.FC<MatchCompanyModalProps> = ({
           </button>
         </div>
       </form>
+      )}
     </Modal>
   );
 };

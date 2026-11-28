@@ -5,6 +5,7 @@ import { api } from '../../../services/api';
 import { useAuth } from '../../../context/AuthContext';
 import { useToast } from '../../../context/ToastContext';
 import { CompanyUserModal } from './CompanyUserModal';
+import { HizliWsConnectionForm } from '../hizlibilisim/HizliWsConnectionForm';
 import { PasswordResetModal } from './PasswordResetModal';
 import { DataGrid } from '../../common/DataGrid';
 import type { Column } from '../../common/DataGrid';
@@ -722,6 +723,16 @@ export const CompanyDetailModal: React.FC<CompanyDetailModalProps> = ({
               </p>}
             </div>
 
+            {canUpdateHizli && (hizliIntegration?.poolMatched || hizliIntegration?.environment) && (
+              <details key={company.id} className="card-panel" style={{ padding: 12 }}>
+                <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Hızlı Bilişim portal hesabını tanımla</summary>
+                <div style={{ marginTop: 8 }}>
+                  <HizliWsConnectionForm integration={hizliIntegration} taxNumber={company.taxNumber} management
+                    onSaved={next => setDetails(current => current?.hizliIntegration?.companyId === next.companyId
+                      ? { ...current, hizliIntegration: next } : current)} />
+                </div>
+              </details>
+            )}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <div className="card-panel" style={{ padding: '14px' }}>
                 <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600 }}>Gönderici Birim (GB) Posta Kutusu</div>

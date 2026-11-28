@@ -141,5 +141,22 @@ test('firma detayında yönetici seçili firmayı otomatik eşleştirir ve ayarl
   await expect(details.getByText('urn:mail:pk@example.test')).toBeVisible();
   await expect(details.getByText('HB-TEST')).toBeVisible();
   await expect(checkAndUpdate).toBeEnabled();
+  await page.route(`**/api/admin/companies/${company.id}/hizli-ws-connection`, route => {
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().postDataJSON()).toEqual({
+      username: 'portal-test-user', password: 'PendingPortalTestPassword', environment: 'TEST',
+    });
+    return route.fulfill({ json: { success: true, message: 'Portal hesabı doğrulandı.',
+      hizliIntegration: { ...integration, webServiceUsername: 'portal-test-user' } } });
+  });
+  await details.getByText('Hızlı Bilişim portal hesabını tanımla', { exact: true }).click();
+  const connection = details.getByRole('form', { name: 'Hızlı Bilişim Portal Bağlantısı' });
+  await connection.getByLabel('Hızlı Bilişim portal kullanıcı adı', { exact: true }).fill('portal-test-user');
+  const password = connection.getByLabel('Hızlı Bilişim portal şifresi', { exact: true });
+  await expect(password).toHaveAttribute('type', 'password');
+  await password.fill('PendingPortalTestPassword');
+  await connection.getByRole('button', { name: 'Bağlantıyı Doğrula ve Kaydet' }).click();
+  await expect(connection.getByRole('status')).toHaveText('Portal hesabı doğrulandı.');
+  await expect(password).toHaveValue('');
   expect(await page.evaluate(() => localStorage.getItem('isbey_token'))).toBe(adminSession.token);
 });

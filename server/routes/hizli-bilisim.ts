@@ -1,4 +1,5 @@
 import { validateProviderMatch } from '../security/providerMatching';
+import { applyHizliPortfolioSettings, getCompanyHizliIntegration, HizliCompanyMatchError, matchAndSyncCompanyHizliPortfolio, readNewHizliPortfolioSettings } from '../services/hizliBilisim/hizliPortfolioSettings';
 import { migrateMemberships } from '../security/memberships';
 import { Router, Request, Response } from 'express';
 import { storage } from '../db/storage';
@@ -303,6 +304,8 @@ hizliBilisimRouter.post('/create-company', requireAuth, requireRole('SUPER_ADMIN
       });
     }
 
+    const integrationSource = await readNewHizliPortfolioSettings(ext.taxNumber);
+
     // Execute in Atomic Transaction
     const result = await storage.runTransaction(async draft => {
       if (draft.externalCustomers?.find(c => c.id === ext.id)?.isbeyCompanyId || draft.tenants.some(t => t.taxNumber === ext.taxNumber)) throw new Error('Müşteri zaten bir firmaya bağlı.');
@@ -318,7 +321,7 @@ hizliBilisimRouter.post('/create-company', requireAuth, requireRole('SUPER_ADMIN
 
       // Push to collections
       draft.tenants.push(tenant);
-      validateProviderMatch(draft, ext.id, tenant.id);
+      applyHizliPortfolioSettings(draft, ext.id, tenant.id, integrationSource);
       draft.warehouses.push(defaultWarehouse);
       draft.cashRegisters.push(defaultCashRegister);
       draft.bankAccounts.push(defaultBankAccount);
@@ -398,6 +401,7 @@ hizliBilisimRouter.post('/create-company', requireAuth, requireRole('SUPER_ADMIN
     res.json({
       success: true,
       company: result.company,
+      hizliIntegration: getCompanyHizliIntegration(storage.getState(), result.company.id),
       user: result.user ? (({ passwordHash: _hash, ...safe }) => safe)(result.user) : undefined,
       activationLink: result.activationLink,
       message: `"${result.company.name}" firması ve çalışma ortamı başarıyla oluşturuldu.${result.user ? ' Yönetici hesabı ve aktivasyon bağlantısı hazırlandı.' : ''}`,
@@ -502,23 +506,8 @@ hizliBilisimRouter.post('/match-company', requireAuth, requireRole('SUPER_ADMIN'
       return res.status(404).json({ success: false, message: 'Müşteri veya Firma kaydı bulunamadı.' });
     }
 
-    await storage.runTransaction(draft => {
-      validateProviderMatch(draft, customerId, companyId);
-      const targetExt = draft.externalCustomers?.find(c => c.id === customerId);
-      if (targetExt) {
-        targetExt.isbeyCompanyId = company.id;
-        targetExt.isbeyCompanyCode = company.companyCode;
-        targetExt.status = 'MATCHED';
-        targetExt.syncedAt = new Date().toISOString();
-      }
-
-      const targetTenant = draft.tenants.find(t => t.id === companyId);
-      if (targetTenant) {
-        targetTenant.externalProvider = 'HIZLI_BILISIM';
-        targetTenant.externalCustomerId = ext.externalId;
-        targetTenant.syncedAt = new Date().toISOString();
-      }
-    });
+    const result = await matchAndSyncCompanyHizliPortfolio(company.id,
+      { userId: req.user.id, username: req.user.username, ipAddress: req.ip || '' }, ext.id);
 
     storage.addSyncLog({
       provider: 'HIZLI_BILISIM',
@@ -533,10 +522,10 @@ hizliBilisimRouter.post('/match-company', requireAuth, requireRole('SUPER_ADMIN'
 
     res.json({
       success: true,
-      message: `"${ext.companyName}" müşterisi "${company.name}" firması ile başarıyla eşleştirildi.`,
+      ...result,
     });
   } catch (err: any) {
-    res.status(409).json({ success: false, message: err.message });
+    res.status(err instanceof HizliCompanyMatchError ? err.status : 409).json({ success: false, message: err.message });
   }
 });
 
@@ -564,12 +553,13 @@ hizliBilisimRouter.post('/bulk-convert', requireAuth, requireRole('SUPER_ADMIN',
       }
 
       try {
+        const integrationSource = await readNewHizliPortfolioSettings(ext.taxNumber);
         await storage.runTransaction(async draft => {
           if (draft.externalCustomers?.find(c => c.id === ext.id)?.isbeyCompanyId || draft.tenants.some(t => t.taxNumber === ext.taxNumber)) throw new Error('Müşteri zaten bir firmaya bağlı.');
           const mapped = HizliBilisimMapper.mapToTenant(ext, { plan });
           applyServicePlans(mapped.tenant, selectedPlans(draft, planIds));
           draft.tenants.push(mapped.tenant);
-          validateProviderMatch(draft, ext.id, mapped.tenant.id);
+          applyHizliPortfolioSettings(draft, ext.id, mapped.tenant.id, integrationSource);
           draft.warehouses.push(mapped.defaultWarehouse);
           draft.cashRegisters.push(mapped.defaultCashRegister);
           draft.bankAccounts.push(mapped.defaultBankAccount);

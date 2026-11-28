@@ -1057,8 +1057,17 @@ export interface IntegrationSyncLog {
   createdAt: string;
 }
 
+export interface HizliWsConnectionInput {
+  username: string;
+  password: string;
+  environment: 'TEST' | 'PRODUCTION';
+}
+
 export interface CompanyHizliIntegration {
   companyId: string;
+  webServiceUsername?: string;
+  secretKeyConfigured?: boolean;
+  productionAllowed?: boolean;
   poolMatched: boolean;
   externalCustomerId?: string;
   webServiceConfigured: boolean;

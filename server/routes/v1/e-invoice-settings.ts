@@ -1,14 +1,34 @@
 import { Router, Request, Response } from 'express';
 import { storage } from '../../db/storage';
+import { rateLimit } from '../../middleware/productionSecurity';
 import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../../middleware/authGuards';
 import { TenantEinvoiceSettings } from '../../db/schema';
 import { ProviderFactory } from '../../services/providers/providerFactory';
 import { invalidateTenant } from '../../services/hizliTenantCredentialRegistry';
 import { encryptSecret } from '../../security/credentialVault';
+import { configureHizliWsConnection, getCompanyHizliIntegration, HizliCompanyMatchError } from '../../services/hizliBilisim/hizliPortfolioSettings';
 
 export const v1EinvoiceSettingsRouter = Router();
 
 v1EinvoiceSettingsRouter.use(requireAuth, resolveTenant);
+
+v1EinvoiceSettingsRouter.get('/settings/hizli-connection', requirePermission(PERMISSIONS.COMPANY_UPDATE), (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  return res.json({ success: true, hizliIntegration: getCompanyHizliIntegration(storage.getState(), req.tenantId!) });
+});
+
+v1EinvoiceSettingsRouter.post('/settings/hizli-connection', requirePermission(PERMISSIONS.COMPANY_UPDATE),
+  rateLimit({ name: 'tenant-hizli-ws', windowMs: 60_000, max: 12 }), async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const result = await configureHizliWsConnection(req.tenantId!, req.body,
+        { userId: req.user.id, username: req.user.username, ipAddress: req.ip || '' });
+      return res.json({ success: true, ...result });
+    } catch (error) {
+      const status = error instanceof HizliCompanyMatchError ? error.status : 409;
+      return res.status(status).json({ success: false, message: error instanceof Error ? error.message : 'Firma bağlantısı güncellenemedi.' });
+    }
+  });
 
 /**
  * GET /api/v1/e-invoice/settings

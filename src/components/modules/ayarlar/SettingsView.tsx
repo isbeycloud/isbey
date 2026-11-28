@@ -12,6 +12,7 @@ import { useApp } from '../../../context/AppContext';
 import { UserManagementTab } from './UserManagementTab';
 import { PriceListManagementTab } from './PriceListManagementTab';
 import { UserScopeTab } from './UserScopeTab';
+import { HizliTenantConnectionSettings } from './HizliTenantConnectionSettings';
 import { HizliConnectSettingsTab } from './HizliConnectSettingsTab';
 import { HizliBilisimIntegrationTab } from './HizliBilisimIntegrationTab';
 import { DocumentTemplateEngine } from '../../templates/DocumentTemplateEngine';
@@ -349,7 +350,12 @@ export const SettingsView: React.FC = () => {
       {activeTab === 'SCOPES' && <UserScopeTab />}
 
       {/* 0.1 HIZLI TEKNOLOJİ e-CONNECT ENTEGRASYONU */}
-      {visibleSetting('HIZLI_CONNECT') && activeTab === 'HIZLI_CONNECT' && <HizliConnectSettingsTab />}
+      {visibleSetting('HIZLI_CONNECT') && activeTab === 'HIZLI_CONNECT' && (
+        <div style={{ display: 'grid', gap: 16 }}>
+          <HizliTenantConnectionSettings />
+          {canAccessModule('platform-admin') && <HizliConnectSettingsTab />}
+        </div>
+      )}
 
       {/* 0.2 HIZLI BİLİŞİM MÜŞTERİ ENTEGRASYON AYARLARI */}
       {visibleSetting('HIZLI_BILISIM') && activeTab === 'HIZLI_BILISIM' && <HizliBilisimIntegrationTab />}

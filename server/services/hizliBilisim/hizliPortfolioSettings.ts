@@ -2,6 +2,8 @@ import type { AuditLog, DatabaseState, ExternalCustomer, Tenant, TenantEinvoiceS
 import type { CompanyHizliIntegration } from '../../../src/types';
 import { normalizeTaxIdentifier } from '../../../src/utils/taxIdentifiers';
 import { storage } from '../../db/storage';
+import { encryptSecret } from '../../security/credentialVault';
+import { invalidateTenant, verifyTenantWsConnection } from '../hizliTenantCredentialRegistry';
 import { validateProviderMatch } from '../../security/providerMatching';
 import { HizliBilisimClient, isHizliAlias } from './hizliBilisimClient';
 import { uzaktanHavuza } from './hizliBilisimSyncService';
@@ -86,8 +88,14 @@ export async function matchAndSyncCompanyHizliPortfolio(companyId: string, actor
     const matched = linkHizliPortfolioCustomer(external, tenant);
     if (setup.changed || matched) storage.addAuditLog({ ...actor, companyId, action: 'EINVOICE_SETTINGS_UPDATED', module: 'SETTINGS',
       details: matched ? 'Firma, VKN/TCKN üzerinden Hızlı Bilişim havuz kaydıyla eşleştirildi.' : 'Hızlı Bilişim havuz bilgileri firma ayarlarına işlendi.' });
-    return { changed: setup.changed || matched, matched, message: matched ? `Firma Hızlı Bilişim kaydıyla eşleştirildi. ${setup.message}` : setup.message };
+    return { changed: setup.changed || matched, matched, hizliIntegration: getCompanyHizliIntegration(draft, companyId), message: matched ? `Firma Hızlı Bilişim kaydıyla eşleştirildi. ${setup.message}` : setup.message };
   });
+}
+
+export async function readNewHizliPortfolioSettings(taxNumber: string, environment = HizliBilisimClient.portfolioEnvironment() ?? 'TEST') {
+  const identifier = normalizeTaxIdentifier(taxNumber);
+  const aliases: AliasLookup = identifier ? await HizliBilisimClient.readPortfolioAliases(identifier, environment) : { state: 'unavailable' };
+  return { identifier, environment, aliases };
 }
 
 export async function readHizliPortfolioSettings(db: DatabaseState, customerId: string, tenantId: string) {
@@ -119,6 +127,7 @@ export function applyHizliPortfolioSettings(db: DatabaseState, customerId: strin
   if (!existing) records.push(settings);
   let changed = !existing;
   if (settings.senderIdentifier !== source.identifier) { settings.senderIdentifier = source.identifier; changed = true; }
+  if (!settings.username?.trim() && !settings.encryptedPassword) { settings.username = source.identifier; changed = true; }
   if (!settings.senderTitle) { settings.senderTitle = external.title || tenant.name; changed = true; }
 
   let labels = 0;
@@ -137,7 +146,7 @@ export function applyHizliPortfolioSettings(db: DatabaseState, customerId: strin
     : source.aliases.state === 'unavailable' ? 'Hızlı Bilişim etiketleri şu anda sorgulanamadı.'
     : settings.senderAliasGB && settings.senderAliasPK ? 'Kayıtlı etiketler korundu.'
     : 'Sağlayıcı eksik alanlar için tekil bir GB veya PK etiketi döndürmedi.';
-  const credentials = settings.username?.trim() && settings.encryptedPassword ? '' : ' Firma web servis kullanıcı adı ve şifresi bekleniyor.';
+  const credentials = settings.username?.trim() && settings.encryptedPassword ? '' : ' Firma web servis bağlantısını portal şifresiyle tamamlayın.';
   return { changed, message: `${lookupStatus}${credentials}` };
 }
 
@@ -160,7 +169,75 @@ export function getCompanyHizliIntegration(db: DatabaseState, companyId: string)
   return {
     companyId, poolMatched, apiKeySource, webServiceConfigured,
     externalCustomerId: poolMatched ? linkedCustomer(db, companyId)?.externalId : undefined,
+    secretKeyConfigured: !!process.env.HIZLI_BILISIM_SECRET_KEY?.trim(),
+    productionAllowed: process.env.HIZLI_BILISIM_ALLOW_PROD === 'true',
+    webServiceUsername: settings?.username,
     environment: settings?.environment, senderAliasGB: settings?.senderAliasGB, senderAliasPK: settings?.senderAliasPK,
     defaultInvoiceProfile: settings?.defaultInvoiceProfile,
   };
+}
+
+
+export async function configureHizliWsConnection(companyId: string, body: unknown, actor: SyncActor) {
+  if (!body || typeof body !== 'object') throw new HizliCompanyMatchError('Bağlantı bilgileri gerekli.', 400);
+  const { username, password, environment } = body as Record<string, unknown>;
+  if (typeof username !== 'string' || !username.trim() || username.length > 128 || /[\u0000-\u001f\u007f]/.test(username)
+      || typeof password !== 'string' || !password.trim() || password.length > 512 ||
+      (environment !== 'TEST' && environment !== 'PRODUCTION')) {
+    throw new HizliCompanyMatchError('Web servis kullanıcı adı, şifre ve bağlantı ortamını kontrol edin.', 400);
+  }
+  if (environment === 'PRODUCTION' && process.env.HIZLI_BILISIM_ALLOW_PROD !== 'true') {
+    throw new HizliCompanyMatchError('Hızlı Bilişim canlı ortamı sunucuda kapalı.', 403);
+  }
+
+  const db = storage.getState();
+  const { identifier } = companyMatchCandidate(db, companyId);
+  const customer = linkedCustomer(db, companyId);
+  if (customer) validateProviderMatch(db, customer.id, companyId);
+  const existing = db.tenantEinvoiceSettings?.find(row => row.tenantId === companyId);
+  if (!existing && !customer) throw new HizliCompanyMatchError('Önce firmanın Hızlı Bilişim havuz eşleşmesini yapın.', 409);
+  if (existing?.status && existing.status !== 'ACTIVE') {
+    throw new HizliCompanyMatchError('Önce firmanın e-Dönüşüm bağlantısını etkinleştirin.', 409);
+  }
+
+  const existingSnapshot = JSON.stringify(existing);
+  const updatedAt = new Date().toISOString();
+  const proposal: TenantEinvoiceSettings = {
+    id: `set-${companyId}`, tenantId: companyId, providerId: 'HIZLI_TEKNOLOJI', status: 'ACTIVE', createdAt: updatedAt,
+    ...existing, username: username.trim(), encryptedPassword: encryptSecret(password), senderIdentifier: identifier, environment, updatedAt,
+  };
+  try {
+    await verifyTenantWsConnection(proposal);
+  } catch (error) {
+    throw new HizliCompanyMatchError((error as Error).message || 'Hızlı Bilişim bağlantısı doğrulanamadı.', 422);
+  }
+
+  if (environment !== existing?.environment || !existing?.senderAliasGB || !existing?.senderAliasPK) {
+    const { aliases } = await readNewHizliPortfolioSettings(identifier, environment);
+    if (environment !== existing?.environment) {
+      proposal.senderAliasGB = undefined;
+      proposal.senderAliasPK = undefined;
+    }
+    if (aliases.state === 'read') {
+      proposal.senderAliasGB ||= isHizliAlias(aliases.gb) ? aliases.gb.trim() : undefined;
+      proposal.senderAliasPK ||= isHizliAlias(aliases.pk) ? aliases.pk.trim() : undefined;
+    }
+  }
+
+  const hizliIntegration = await storage.runTransaction(draft => {
+    const current = companyMatchCandidate(draft, companyId);
+    const currentSettings = draft.tenantEinvoiceSettings?.find(row => row.tenantId === companyId);
+    const currentCustomer = linkedCustomer(draft, companyId);
+    if (current.identifier !== identifier || currentCustomer?.id !== customer?.id || JSON.stringify(currentSettings) !== existingSnapshot) {
+      throw new HizliCompanyMatchError('Firma bağlantı ayarları değişti. Yenileyip tekrar deneyin.', 409);
+    }
+    if (currentCustomer) validateProviderMatch(draft, currentCustomer.id, companyId);
+    if (currentSettings) Object.assign(currentSettings, proposal);
+    else (draft.tenantEinvoiceSettings ??= []).push(proposal);
+    storage.addAuditLog({ ...actor, companyId, action: 'EINVOICE_SETTINGS_UPDATED', module: 'SETTINGS',
+      details: 'Firma Hızlı Bilişim web servis bağlantısı doğrulandı ve kaydedildi.' });
+    return getCompanyHizliIntegration(draft, companyId);
+  });
+  invalidateTenant(companyId);
+  return { hizliIntegration, message: 'Hızlı Bilişim portal hesabı doğrulandı ve firma bağlantısı kaydedildi.' };
 }

@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
+import { HizliWsConnectionForm } from './HizliWsConnectionForm';
 import { Modal } from '../../common/Modal';
 import { api } from '../../../services/api';
 import { useToast } from '../../../context/ToastContext';
 import { useApp } from '../../../context/AppContext';
-import type { ExternalCustomer, SubscriptionPlan } from '../../../types';
+import type { CompanyHizliIntegration, ExternalCustomer, SubscriptionPlan } from '../../../types';
 import {
   Building,
   UserCheck,
@@ -39,6 +40,7 @@ export const ConvertToCompanyModal: React.FC<ConvertToCompanyModalProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [createdResult, setCreatedResult] = useState<{
     company: any;
+    hizliIntegration: CompanyHizliIntegration;
     user?: any;
     activationLink?: string;
   } | null>(null);
@@ -90,6 +92,7 @@ export const ConvertToCompanyModal: React.FC<ConvertToCompanyModalProps> = ({
         showToast(res.message, 'success');
         setCreatedResult({
           company: res.company,
+          hizliIntegration: res.hizliIntegration,
           user: res.user,
           activationLink: res.activationLink,
         });
@@ -202,6 +205,9 @@ export const ConvertToCompanyModal: React.FC<ConvertToCompanyModalProps> = ({
             </div>
           )}
 
+          {createdResult.hizliIntegration && <HizliWsConnectionForm integration={createdResult.hizliIntegration}
+            taxNumber={createdResult.company.taxNumber} management
+            onSaved={next => setCreatedResult(current => current ? { ...current, hizliIntegration: next } : current)} />}
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '6px' }}>
             <button type="button" className="btn btn-primary" onClick={handleCloseAll}>
               Tamamla ve Listeye Dön
