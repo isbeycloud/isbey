@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import express from 'express';
+import axios from 'axios';
 process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET ||= crypto.randomBytes(48).toString('hex');
 process.env.DATABASE_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'isbey-production-')), 'database.json');
@@ -20,6 +21,7 @@ const { migrateMemberships } = await import('../security/memberships');
 const { subscriptionState, validSubscriptionDates } = await import('../security/erpSubscription');
 const { dispatchHizliInvoice } = await import('../services/hizliInvoiceDispatch');
 const { HizliConnectService } = await import('../services/hizliConnectService');
+const { HizliBilisimClient } = await import('../services/hizliBilisim/hizliBilisimClient');
 storage.update(db => {
   const t = db.tenants[0], u = db.users[0];
   db.tenants = ['a', 'b'].map((id, i) => ({ ...t, id, name: id, title: id, taxNumber: `123456789${i}`, status: 'ACTIVE', isArchived: false, externalCustomerId: undefined,
@@ -103,6 +105,38 @@ try {
   assert.ok((await call('/sequence', 'b', 'POST', {})).value.endsWith('000001'));
   const year = new Date().getFullYear();
   await call('/settings/sequences', 'a', 'PUT', { sequences: { TEST: { prefix: 'TES', year, lastNumber: 0, length: 6 } } }, 400);
+  const sync = '/companies/a/hizli-portfolio-sync';
+  const initialDetail = await call('/companies/a', 'admin');
+  assert.equal(initialDetail.details.hizliIntegration.poolMatched, false);
+  await call(sync, 'a', 'POST', undefined, 403);
+  storage.update(db => {
+    db.tenants[0].taxNumber = '123.456.7890';
+    db.tenants[0].externalProvider = 'HIZLI_BILISIM';
+    db.tenants[0].externalCustomerId = 'HB-1234567890';
+  });
+  Object.assign(process.env, {
+    HIZLI_BILISIM_API_URL: 'https://econnecttest.hizliteknoloji.com.tr', HIZLI_BILISIM_ALLOW_PROD: 'false',
+    HIZLI_BILISIM_API_KEY: 'fixture-api', HIZLI_BILISIM_SECRET_KEY: 'fixture-secret',
+    HIZLI_BILISIM_WS_USERNAME: 'fixture-user', HIZLI_BILISIM_WS_PASSWORD: 'fixture-password',
+  });
+  const originalGet = axios.get;
+  HizliBilisimClient.getAuthToken = async () => ({ token: 'fixture-token' });
+  const gb = 'urn:mail:gb@example.test', pk = 'urn:mail:pk@example.test';
+  axios.get = (async (url: string) => {
+    assert.equal(url, 'https://econnecttest.hizliteknoloji.com.tr/HizliApi/RestApi/MusteriGetir?vergikimlikno=1234567890');
+    return { data: { musteri: { vknTckn: '1234567890', unvan: 'Firma A', etiketListesi: [{ etiketTuru: 0, etiket: gb }, { etiketTuru: 1, etiket: pk }] } } };
+  }) as typeof axios.get;
+  try {
+    const updated = await call(sync, 'admin', 'POST', { companyId: 'b' });
+    assert.equal(updated.matched, true);
+    assert.equal(updated.hizliIntegration.externalCustomerId, 'provider-a');
+    assert.equal(updated.hizliIntegration.senderAliasGB, gb);
+    assert.equal(updated.hizliIntegration.senderAliasPK, pk);
+    assert.doesNotMatch(JSON.stringify(updated), /fixture-(api|secret|user|password|token)/);
+    assert.deepEqual((await call('/companies/a', 'admin')).details.hizliIntegration, updated.hizliIntegration);
+    assert.equal((await call('/companies/b', 'admin')).details.hizliIntegration.poolMatched, false);
+    assert.equal((await call(sync, 'admin', 'POST')).changed, false);
+  } finally { axios.get = originalGet; }
   await call('/hizli/match-company', 'admin', 'POST', { customerId: 'ext-a', companyId: 'b' }, 409);
   await call('/hizli/match-company', 'admin', 'POST', { customerId: 'ext-a', companyId: 'a' });
   await call('/hizli/match-company', 'admin', 'POST', { customerId: 'ext-a', companyId: 'a' });

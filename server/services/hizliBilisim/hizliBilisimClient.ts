@@ -1,6 +1,14 @@
 import axios from 'axios';
 import { storage } from '../../db/storage';
 
+export const isHizliAlias = (value: unknown): value is string =>
+  typeof value === 'string' && /^urn:mail:[a-z0-9._%+@-]+$/i.test(value.trim()) && value.length <= 254;
+
+function uniqueAlias(values: unknown[]): string | undefined {
+  const aliases = [...new Set(values.filter(isHizliAlias).map(value => value.trim()))];
+  return aliases.length === 1 ? aliases[0] : undefined;
+}
+
 export interface RemoteHizliCustomer {
   externalId: string;
   companyName: string;
@@ -51,7 +59,7 @@ export class HizliBilisimClient {
 
   public static getConfig() {
     // FAZ 17: Credential'lar sadece .env'den okunur — hardcode fallback kaldırıldı
-    const apiUrl = process.env.HIZLI_BILISIM_API_URL;
+    const apiUrl = process.env.HIZLI_BILISIM_API_URL?.trim().replace(/\/+$/, '');
     const apiKey = process.env.HIZLI_BILISIM_API_KEY;
     const secretKey = process.env.HIZLI_BILISIM_SECRET_KEY;
     const wsUsername = process.env.HIZLI_BILISIM_WS_USERNAME;
@@ -336,6 +344,32 @@ export class HizliBilisimClient {
     }
   }
 
+  public static portfolioEnvironment(): 'TEST' | 'PRODUCTION' | undefined {
+    const url = process.env.HIZLI_BILISIM_API_URL?.trim().replace(/\/+$/, '').toLowerCase();
+    if (url === 'https://econnecttest.hizliteknoloji.com.tr') return 'TEST';
+    if (url === 'https://econnect.hizliteknoloji.com.tr' && process.env.HIZLI_BILISIM_ALLOW_PROD === 'true'
+      && process.env.HIZLI_BILISIM_IS_TEST_MODE !== 'true') return 'PRODUCTION';
+  }
+
+  public static async readPortfolioCustomer(vknTckn: string, environment: 'TEST' | 'PRODUCTION') {
+    if (!process.env.HIZLI_BILISIM_API_URL?.trim()) return { state: 'unavailable' as const };
+    if (this.portfolioEnvironment() !== environment) {
+      return { state: 'environment' as const };
+    }
+    try {
+      const customer = await this.musteriGetirCagri(vknTckn, true);
+      return { state: 'read' as const, customer };
+    } catch {
+      return { state: 'unavailable' as const };
+    }
+  }
+
+  public static async readPortfolioAliases(vknTckn: string, environment: 'TEST' | 'PRODUCTION') {
+    const result = await this.readPortfolioCustomer(vknTckn, environment);
+    if (result.state !== 'read') return { state: result.state };
+    return { state: 'read' as const, gb: result.customer?.gbEtiket, pk: result.customer?.pkEtiket };
+  }
+
   /**
    * 3b. Sınıflandırılmış tekil mükellef sorgusu (2026-10-01).
    *
@@ -385,7 +419,7 @@ export class HizliBilisimClient {
   /**
    * Ham çağrı: başarılıysa müşteri, bulunamazsa `null`, taşıma hatasında FIRLATIR.
    */
-  private static async musteriGetirCagri(vknTckn: string): Promise<RemoteHizliCustomer | null> {
+  private static async musteriGetirCagri(vknTckn: string, exactCustomer = false): Promise<RemoteHizliCustomer | null> {
     const auth = await this.getAuthToken();
     if (!auth.token) {
       const hata: any = new Error(auth.error || 'Hızlı Bilişim API oturumu açılamadı.');
@@ -411,14 +445,14 @@ export class HizliBilisimClient {
         const sube = m.subeListesi?.[0] || {};
         const contact = `${m.kaydedenAd || ''} ${m.kaydedenSoyad || ''}`.trim() || m.yetkiliKisi || m.unvan || 'Yetkili';
 
-        let pkEtiket = sube.efaturaPkEtiket || '';
-        let gbEtiket = sube.efaturaGbEtiket || '';
-        if (!pkEtiket && m.etiketListesi?.length > 0) {
-          const pk = m.etiketListesi.find((e: any) => e.etiketTuru === 1);
-          const gb = m.etiketListesi.find((e: any) => e.etiketTuru === 0);
-          if (pk?.etiket) pkEtiket = pk.etiket;
-          if (gb?.etiket) gbEtiket = gb.etiket;
-        }
+        const identityVerified = String(m.vknTckn ?? '').trim() === vknTckn;
+        if (exactCustomer && !identityVerified) throw new Error('Sağlayıcı müşteri kimliği doğrulanamadı.');
+        const branches: any[] = Array.isArray(m.subeListesi) ? m.subeListesi : [];
+        const aliases: any[] = Array.isArray(m.etiketListesi) ? m.etiketListesi : [];
+        const pkEtiket = identityVerified ? uniqueAlias([...branches.map(branch => branch?.efaturaPkEtiket),
+          ...aliases.filter(row => String(row?.etiketTuru) === '1').map(row => row.etiket)]) : undefined;
+        const gbEtiket = identityVerified ? uniqueAlias([...branches.map(branch => branch?.efaturaGbEtiket),
+          ...aliases.filter(row => String(row?.etiketTuru) === '0').map(row => row.etiket)]) : undefined;
 
         const address = sube.caddeAdi || sube.adres || `${sube.mahalle || ''} ${sube.cadde || ''}`.trim();
         // 2026-09-12: Şehir/il için sabit 'ADANA' fallback'i kaldırıldı — API veri
@@ -457,6 +491,9 @@ export class HizliBilisimClient {
           gbEtiket,
         };
       }
+
+      // A registry entry alone cannot establish an e-Connect customer relationship.
+      if (exactCustomer) return null;
 
       // 2. Mükellef Bilgisi Sorgulama Fallback (VKN veya TCKN)
       const isTckn = vknTckn.length === 11;

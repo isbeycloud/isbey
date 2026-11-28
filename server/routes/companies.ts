@@ -1,5 +1,6 @@
 import { validSubscriptionDates } from '../security/erpSubscription';
 import { manageCompanyPackage, managedMonthlyRevenue, PackageManagementError } from '../services/companyPackageManagement';
+import { getCompanyHizliIntegration, HizliCompanyMatchError, matchAndSyncCompanyHizliPortfolio } from '../services/hizliBilisim/hizliPortfolioSettings';
 import { migrateMemberships } from '../security/memberships';
 import { redactSecretsDeep } from '../security/credentialMask';
 // 2026-10-17: Şirket açılışında üretilen kasa/banka/depo AÇIK sahiplikle yazılır.
@@ -175,10 +176,21 @@ companiesRouter.get('/:id', requireAuth, requireRole('SUPER_ADMIN', 'ADMIN', 'CO
         warehouses,
         cashRegisters,
         bankAccounts,
+        hizliIntegration: getCompanyHizliIntegration(db, tenant.id),
       },
     });
   } catch (err: any) {
     res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+companiesRouter.post('/:id/hizli-portfolio-sync', requireRole('SUPER_ADMIN', 'ADMIN'), async (req, res) => {
+  const companyId = String(req.params.id);
+  try {
+    const result = await matchAndSyncCompanyHizliPortfolio(companyId, { userId: req.user.id, username: req.user.username, ipAddress: req.ip || '' });
+    return res.json({ success: true, ...result, hizliIntegration: getCompanyHizliIntegration(storage.getState(), companyId) });
+  } catch (error) {
+    return res.status(error instanceof HizliCompanyMatchError ? error.status : 409).json({ success: false, message: error instanceof Error ? error.message : 'Hızlı Bilişim entegrasyonu güncellenemedi.' });
   }
 });
 

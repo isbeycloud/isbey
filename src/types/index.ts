@@ -1057,6 +1057,18 @@ export interface IntegrationSyncLog {
   createdAt: string;
 }
 
+export interface CompanyHizliIntegration {
+  companyId: string;
+  poolMatched: boolean;
+  externalCustomerId?: string;
+  webServiceConfigured: boolean;
+  apiKeySource: 'company' | 'server' | 'missing';
+  environment?: 'TEST' | 'PRODUCTION';
+  senderAliasGB?: string;
+  senderAliasPK?: string;
+  defaultInvoiceProfile?: string;
+}
+
 export interface HizliBilisimSettings {
   apiUrl?: string;
   apiKey?: string;

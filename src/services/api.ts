@@ -32,6 +32,7 @@ import type {
   ExternalCustomer,
   IntegrationSyncLog,
   HizliBilisimSettings,
+  CompanyHizliIntegration,
   SubscriptionPlan,
   Subscription,
   ProrationResult,
@@ -738,8 +739,11 @@ export const api = {
         warehouses: any[];
         cashRegisters: any[];
         bankAccounts: any[];
+        hizliIntegration: CompanyHizliIntegration;
       };
     }>(`/admin/companies/${id}`),
+  syncCompanyHizliIntegration: (id: string) => request<{ success: boolean; changed: boolean; message: string; hizliIntegration: CompanyHizliIntegration }>(
+    `/admin/companies/${encodeURIComponent(id)}/hizli-portfolio-sync`, { method: 'POST' }),
   createCompany: (data: any) =>
     request<{ success: boolean; company: Tenant; message: string }>('/admin/companies', { method: 'POST', body: JSON.stringify(data) }),
   updateAdminCompany: (id: string, data: any) =>

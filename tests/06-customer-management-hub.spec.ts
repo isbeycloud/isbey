@@ -108,3 +108,38 @@ test('support access switches the real company context, records the reason and c
   expect(original.activeTenant.id).toBe(adminSession.activeTenant.id);
   expect(await (await request.get('/api/invoices', { headers })).json()).toEqual(invoicesBefore);
 });
+
+test('firma detayında yönetici seçili firmayı otomatik eşleştirir ve ayarlarını günceller', async ({ page, request }) => {
+  const headers = { Authorization: `Bearer ${adminSession.token}` };
+  const { companies } = await (await request.get('/api/companies', { headers })).json();
+  const company = companies.find((item: { id: string; status: string }) => item.id !== adminSession.activeTenant.id && item.status === 'ACTIVE');
+  expect(company).toBeTruthy();
+
+  const integration = { companyId: company.id, poolMatched: true, webServiceConfigured: true, apiKeySource: 'company', environment: 'TEST' };
+  await page.route(`**/api/admin/companies/${company.id}`, async route => {
+    const response = await route.fetch();
+    const result = await response.json();
+    return route.fulfill({ response, json: { ...result, details: { ...result.details, hizliIntegration: { companyId: company.id, poolMatched: false } } } });
+  });
+  await page.route(`**/api/admin/companies/${company.id}/hizli-portfolio-sync`, route => {
+    expect(route.request().method()).toBe('POST');
+    return route.fulfill({ json: { success: true, changed: true, message: 'Firma Hızlı Bilişim kaydıyla eşleştirildi. Sağlayıcıdan doğrulanan etiketler kaydedildi.',
+      hizliIntegration: { ...integration, externalCustomerId: 'HB-TEST', senderAliasGB: 'urn:mail:gb@example.test', senderAliasPK: 'urn:mail:pk@example.test' } } });
+  });
+  await page.addInitScript(token => localStorage.setItem('isbey_token', token), adminSession.token);
+  await page.goto('/');
+  await page.locator('aside').getByRole('button', { name: 'Müşteri & Firmalar', exact: true }).click();
+  await page.getByRole('row').filter({ hasText: company.name }).getByRole('button', { name: 'Firma Detayı', exact: true }).click();
+  await page.getByRole('button', { name: 'E-Belge', exact: true }).click();
+  const details = page.getByRole('dialog', { name: /Firma/ });
+  await expect(details.getByText('Havuz eşleşmesi yok')).toBeVisible();
+  const checkAndUpdate = details.getByRole('button', { name: 'Kontrol ve Güncelle', exact: true });
+  await expect(checkAndUpdate).toHaveCSS('background-color', 'rgb(209, 33, 49)');
+  await checkAndUpdate.click();
+  await expect(details.getByRole('status')).toContainText('Sağlayıcıdan doğrulanan etiketler kaydedildi.');
+  await expect(details.getByText('urn:mail:gb@example.test')).toBeVisible();
+  await expect(details.getByText('urn:mail:pk@example.test')).toBeVisible();
+  await expect(details.getByText('HB-TEST')).toBeVisible();
+  await expect(checkAndUpdate).toBeEnabled();
+  expect(await page.evaluate(() => localStorage.getItem('isbey_token'))).toBe(adminSession.token);
+});
