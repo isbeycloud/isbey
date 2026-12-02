@@ -49,8 +49,8 @@
 | `node tools/cok-surec-kilit-testi.mjs` | **9/9 PASS** |
 | `python3 tools/cari-tutarlilik-test.py` | **PASS** |
 | `python3 tools/mali-duzeltme-test.py` | **PASS** |
-| Playwright (üyelik spec) | **3 PASS / 1 FAIL** |
-| `oxlint` | **KOŞULAMADI** (Linux bağlayıcısı yok) |
+| Playwright (üyelik spec) | **4/4 PASS** (üçüncü tur — §9.1) |
+| `npm run lint` | **0 hata**, 879 uyarı (üçüncü tur — §9.2) |
 
 **Tek FAIL:** `storageWriteFailureTest` `/tmp` koşumunda düşer **çünkü kendi
 sözleşmesi `.verify-tmp` altında çalışmayı şart koşar**. Aynı test `.verify-tmp`
@@ -101,24 +101,19 @@ Her negatif kontrolden sonra dosya `diff` ile **birebir** doğrulandı.
 denetimi makine dışında anlamsızdır (yalnız yaş + `LOCK_STALE_MS`). Yatay
 ölçekleme yapılırsa paylaşılan kilit servisi gerekir — **bu iş kapsamı dışı**.
 
-**E2E:** 4 testten **3'ü geçiyor** (boş form, şifre tekrarı, mobil).
-"Kayıt → doğrulama → oturum" testi **geçmiyor**; bu ortamda kayıt yanıtı
-tarayıcıya ulaşmıyor. Kök neden bu VM'in kaynak sınırı (3,9 GB RAM, iki
-webServer + Chromium) — **kod hatası olduğu kanıtlanmadı, çözülmedi de**.
-HTTP düzeyinde aynı akış `uretimZinciriEntegrasyonTest` Z2b/Z3/Z4 ile
-**doğrulandı**; eksik olan yalnız tarayıcı katmanı.
-
-**`oxlint`:** Linux yerel bağlayıcısı yok. Windows'ta veya CI'da koşulmalı.
-**Geçti demiyorum.**
+**E2E ve lint — ÜÇÜNCÜ TURDA ÇÖZÜLDÜ.** Bu bölümün ilk hâli "kaynak sınırı"
+diyordu; **yanlıştı**. Gerçek neden kilidin üç kusuruydu (§9.1) ve düzeltildi:
+E2E **4/4**, lint **0 hata** (§9.2). Ayrıntı aşağıda.
 
 ---
 
 ## 7. ENGINELLER
 
-### 7.1 Git yazma kimliği YOK — commit/push YAPILAMADI
+### 7.1 Git yazma kimliği YOK — PUSH YAPILAMADI (yerel commit'ler hazır)
 
 `git push --dry-run` → `could not read Username`. `~/.isbey-deploy.env` yok,
-credential helper yok, `host.txt`'teki token'lar **iptal edilmiş** (docs/92).
+credential helper yok. **Yerel commit'ler alındı** (§9.3); eksik olan yalnız
+uzak depoya yazma yetkisi.
 
 **Gereken tek somut adım:** yeni bir fine-grained token üretip
 `$env:ISBEY_DEPLOY_ENV = "D:\İŞBEY\.verify-tmp\deploy.env"` ile
