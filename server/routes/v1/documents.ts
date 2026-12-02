@@ -1,8 +1,9 @@
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { storage } from '../../db/storage';
 import { DocumentCenterService } from '../../services/faz8/documentCenterService';
 // FAZ 25.2-C: tenantId yalnızca token'dan çözümlenir (query/body/header kaynağı yasak)
 import { resolveRequestTenantId } from '../../security/policies';
+import { isOwnedBy } from '../../security/tenantOwnership';
 
 const router = Router();
 
@@ -17,7 +18,7 @@ router.get('/', (req, res) => {
   const db = storage.getState();
 
   let list = (db.documents || []).filter(
-    d => (d.tenantId === tenantId || (!d.tenantId && tenantId === 'tnt-isbey')) && !d.isArchived
+    d => isOwnedBy(d, tenantId) && !d.isArchived
   );
 
   if (folder) list = list.filter(d => d.folderName === folder);
@@ -30,54 +31,8 @@ router.get('/', (req, res) => {
  * POST /api/v1/documents/upload
  * Yeni belge veya versiyon yükleme
  */
-router.post('/upload', async (req, res) => {
-  try {
-    const tenantId = resolveRequestTenantId(req);
-    const {
-      existingDocumentId,
-      category = 'OTHER',
-      folderName = 'Genel',
-      documentNo,
-      title,
-      description,
-      tags,
-      fileName,
-      fileSize = 100000,
-      mimeType = 'application/pdf',
-      fileUrl = 'https://isbey.cloud/sample-document.pdf',
-      uploadedByUserId = 'usr-admin',
-      uploadedByName = 'Yönetici',
-      changeSummary,
-      sharedWithMaliMusavir = true,
-    } = req.body;
-
-    if (!title || !fileName) {
-      return res.status(400).json({ success: false, message: 'Belge başlığı ve dosya adı zorunludur.' });
-    }
-
-    const doc = await DocumentCenterService.uploadDocument({
-      tenantId,
-      existingDocumentId,
-      category,
-      folderName,
-      documentNo,
-      title,
-      description,
-      tags,
-      fileName,
-      fileSize,
-      mimeType,
-      fileUrl,
-      uploadedByUserId,
-      uploadedByName,
-      changeSummary,
-      sharedWithMaliMusavir,
-    });
-
-    return res.status(201).json({ success: true, message: 'Belge başarıyla yüklendi.', document: doc });
-  } catch (err: any) {
-    return res.status(400).json({ success: false, message: err.message || 'Belge yükleme hatası.' });
-  }
+router.post('/upload', (_req, res) => {
+  res.status(503).json({ success: false, code: 'DOCUMENT_UPLOAD_UNAVAILABLE', message: 'Yeni dosya yükleme şu anda kapalı.' });
 });
 
 /**
@@ -113,14 +68,20 @@ router.post('/share', async (req, res) => {
  * GET /api/v1/documents/public-share/:token
  * Public güvenli paylaşım çözücü
  */
-router.get('/public-share/:token', (req, res) => {
+async function resolveShare(req: Request<{ token: string }>, res: Response) {
+  res.set('Cache-Control', 'no-store');
   try {
-    const password = req.query.password as string;
-    const result = DocumentCenterService.resolveShareToken(req.params.token, password);
+    const password = req.method === 'POST' ? req.body?.password : undefined;
+    if (password !== undefined && (typeof password !== 'string' || password.length > 256)) {
+      return res.status(400).json({ success: false, message: 'Geçersiz paylaşım şifresi.' });
+    }
+    const result = await DocumentCenterService.resolveShareToken(req.params.token, password);
     return res.json({ success: true, ...result });
   } catch (err: any) {
     return res.status(400).json({ success: false, message: err.message });
   }
-});
+}
+router.get('/public-share/:token', resolveShare);
+router.post('/public-share/:token', resolveShare);
 
 export default router;

@@ -169,7 +169,7 @@ export const EmployeeView: React.FC = () => {
       numeric: true,
       width: '130px',
       render: e => (
-        <span style={{ fontWeight: 700, color: e.balance > 0 ? '#10b981' : 'var(--text-muted)' }}>
+        <span style={{ fontWeight: 700, color: e.balance > 0 ? 'var(--success-text)' : 'var(--text-muted)' }}>
           {e.balance.toLocaleString('tr-TR')} ₺
         </span>
       ),

@@ -27,6 +27,7 @@
  */
 
 import crypto from 'crypto';
+import { normalizeTaxIdentifier } from '../../src/utils/taxIdentifiers';
 import type { TenantEinvoiceSettings } from '../db/schema';
 import { HizliConnectService, tokenStore } from './hizliConnectService';
 import { decryptSecret } from '../security/credentialVault';
@@ -54,6 +55,7 @@ interface TenantTokenEntry {
   token: string;
   expireDate: string; // ISO
   isTestMode: boolean;
+  senderIdentifier?: string;
 }
 
 // ─── Cache'ler (in-memory; sunucu yeniden başlayınca yeniden Login olur) ─────
@@ -101,13 +103,21 @@ function decodeB64(value: string | undefined): string {
  *   2) env (yalnızca kendi firmamız — geriye dönük uyum)
  * Bulamazsa HATA fırlatır — sahte kimlik ÜRETİLMEZ.
  */
+function encryptFailure(message: string | undefined, isTest: boolean) {
+  if (/secret\s*key/i.test(message || '')) {
+    const environment = isTest ? 'Test' : 'Canlı';
+    return `Hızlı Bilişim, ${environment} ortamında sunucunun SecretKey anahtarını kabul etmedi. Platform yöneticisi sunucu entegrasyon anahtarını ve firma ortamını kontrol etmeli.`;
+  }
+  return 'Hızlı Bilişim kimlik şifreleme adımı tamamlanamadı. Daha sonra tekrar deneyin.';
+}
+
 export function resolveTenantWsCredentials(settings: TenantEinvoiceSettings): TenantWsCredentials {
   const tenantUser = (settings.username || '').trim();
   const tenantPass = decodeB64(settings.encryptedPassword);
 
   if (tenantUser && tenantPass) {
-    const apiKey = decodeB64(settings.apiKeyEncrypted) || process.env.HIZLI_BILISIM_API_KEY || '';
-    const secretKey = process.env.HIZLI_BILISIM_SECRET_KEY || '';
+    const apiKey = decodeB64(settings.apiKeyEncrypted).trim() || process.env.HIZLI_BILISIM_API_KEY?.trim() || '';
+    const secretKey = process.env.HIZLI_BILISIM_SECRET_KEY?.trim() || '';
     if (!apiKey) {
       throw new Error(`[${settings.tenantId}] Firma bazlı ApiKey çözümlenemedi (settings.apiKeyEncrypted boş, HIZLI_BILISIM_API_KEY tanımsız).`);
     }
@@ -120,8 +130,8 @@ export function resolveTenantWsCredentials(settings: TenantEinvoiceSettings): Te
   // Fallback: env credential'ları (yalnızca KENDİ firmamız için geçerlidir)
   const envUser = process.env.HIZLI_BILISIM_WS_USERNAME || '';
   const envPass = process.env.HIZLI_BILISIM_WS_PASSWORD || '';
-  const envApiKey = process.env.HIZLI_BILISIM_API_KEY || '';
-  const envSecret = process.env.HIZLI_BILISIM_SECRET_KEY || '';
+  const envApiKey = process.env.HIZLI_BILISIM_API_KEY?.trim() || '';
+  const envSecret = process.env.HIZLI_BILISIM_SECRET_KEY?.trim() || '';
 
   if (envUser && envPass && envApiKey && envSecret) {
     const ownerVkn = (process.env.HIZLI_BILISIM_VKN || '').trim();
@@ -134,6 +144,28 @@ export function resolveTenantWsCredentials(settings: TenantEinvoiceSettings): Te
     `username/encryptedPassword yok ve HIZLI_BILISIM_* env credential'ları eksik. ` +
     `(Kaynak kodda credential saklanamaz — .env veya e-Fatura Ayarları doldurulmalı.)`
   );
+}
+
+/**
+ * Verifies the proposed tenant credentials without modifying the active session.
+ * Caller persists settings only after provider login returns the expected VKN/TCKN.
+ */
+export async function verifyTenantWsConnection(settings: TenantEinvoiceSettings) {
+  const isTest = settings.environment !== 'PRODUCTION';
+  HizliConnectService.getBaseUrl(isTest);
+  const { apiKey, secretKey, username, password } = resolveTenantWsCredentials(settings);
+  const enc = await HizliConnectService.utilEncrypt(secretKey, username, password, isTest);
+  if (!enc.success || !enc.hashedUsername || !enc.hashedPassword) {
+    throw new Error(encryptFailure(enc.message, isTest));
+  }
+  const login = await HizliConnectService.login(apiKey, enc.hashedUsername, enc.hashedPassword, isTest);
+  if (!login.success || !login.token) {
+    throw new Error('Hızlı Bilişim giriş doğrulanamadı. Firma web servis kullanıcı adını, portal şifresini ve bağlantı ortamını kontrol edin.');
+  }
+  const senderIdentifier = normalizeTaxIdentifier(login.vkn);
+  if (!senderIdentifier || senderIdentifier !== normalizeTaxIdentifier(settings.senderIdentifier)) {
+    throw new Error('Doğrulanan Hızlı Bilişim hesabının VKN/TCKN bilgisi seçili firmayla eşleşmiyor.');
+  }
 }
 
 // ─── Ana giriş: firma bazlı token garantisi ─────────────────────────────────
@@ -153,16 +185,19 @@ export function resolveTenantWsCredentials(settings: TenantEinvoiceSettings): Te
  */
 export async function ensureTenantToken(
   settings: TenantEinvoiceSettings,
-  isTest: boolean
+  isTest: boolean,
+  options?: { verifySender?: boolean; syncGlobal?: boolean },
 ): Promise<{ token: string; source: TenantWsCredentials['source'] }> {
   HizliConnectService.getBaseUrl(isTest); // Enforce the live lock even when a token is cached.
   const key = cacheKey(settings.tenantId, isTest);
+  const expectedSender = normalizeTaxIdentifier(settings.senderIdentifier);
 
   // 1) Geçerli token var mı?
   const cached = tenantTokenCache.get(key);
   if (
     cached &&
     cached.isTestMode === isTest &&
+    (!options?.verifySender || (expectedSender && cached.senderIdentifier === expectedSender)) &&
     cached.expireDate &&
     new Date(cached.expireDate).getTime() - TOKEN_REFRESH_BUFFER_MS > Date.now()
   ) {
@@ -178,7 +213,7 @@ export async function ensureTenantToken(
   if (!hashedCreds || hashedCreds.credFingerprint !== fingerprint || hashedCreds.isTestMode !== isTest) {
     const enc = await HizliConnectService.utilEncrypt(creds.secretKey, creds.username, creds.password, isTest);
     if (!enc.success || !enc.hashedUsername || !enc.hashedPassword) {
-      throw new Error(`[${settings.tenantId}] UtilEncrypt başarısız: ${enc.message}`);
+      throw new Error(encryptFailure(enc.message, isTest));
     }
     hashedCreds = {
       hashedUsername: enc.hashedUsername,
@@ -196,17 +231,23 @@ export async function ensureTenantToken(
     tenantTokenCache.delete(key);
     throw new Error(`[${settings.tenantId}] Hızlı Teknoloji Login başarısız: ${login.message}`);
   }
+  const senderIdentifier = normalizeTaxIdentifier(login.vkn);
+  if (options?.verifySender && (!senderIdentifier || senderIdentifier !== expectedSender)) {
+    tenantTokenCache.delete(key);
+    throw new Error('Web servis hesabı seçili firmanın VKN/TCKN bilgisiyle eşleşmiyor.');
+  }
 
   tenantTokenCache.set(key, {
     token: login.token,
     expireDate: login.expireDate || new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
     isTestMode: isTest,
+    senderIdentifier,
   });
 
   // Kendi firmamız (env kaynağı) için global tokenStore'u da senkronize et —
   // böylece efatura.ts / hizliTeknolojiProvider.testConnection gibi mevcut
   // akışlar aynı token'ı görür (davranış uyumu).
-  if (creds.source === 'env-default-firm') {
+  if (creds.source === 'env-default-firm' && options?.syncGlobal !== false) {
     tokenStore.token = login.token;
     tokenStore.expireDate = tenantTokenCache.get(key)!.expireDate;
     tokenStore.hashedUsername = hashedCreds.hashedUsername;

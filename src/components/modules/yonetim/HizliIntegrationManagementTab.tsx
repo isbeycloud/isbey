@@ -63,7 +63,7 @@ function ToggleSwitch({ on, disabled }: { on: boolean; disabled?: boolean }) {
   return (
     <div style={{
       width: '36px', height: '20px', borderRadius: '10px',
-      background: on ? '#16a34a' : '#cbd5e1',
+      background: on ? 'var(--success-solid)' : 'var(--bg-surface-hover)',
       position: 'relative', cursor: disabled ? 'not-allowed' : 'pointer',
       transition: 'background 0.2s', flexShrink: 0, opacity: disabled ? 0.5 : 1,
     }}>
@@ -71,7 +71,7 @@ function ToggleSwitch({ on, disabled }: { on: boolean; disabled?: boolean }) {
         position: 'absolute', top: '3px',
         left: on ? '19px' : '3px',
         width: '14px', height: '14px', borderRadius: '50%',
-        background: '#fff', transition: 'left 0.2s',
+        background: 'var(--bg-surface)', transition: 'left 0.2s',
         boxShadow: '0 1px 2px rgba(0,0,0,0.25)',
       }} />
     </div>
@@ -103,7 +103,7 @@ function ConfirmModal({ row, targetEnabled, onConfirm, onCancel, loading }: Conf
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             {targetEnabled
               ? <CheckCircle2 size={20} color="#16a34a" />
-              : <XCircle size={20} color="#dc2626" />}
+              : <XCircle size={20} color="var(--danger-text)" />}
             <span style={{ fontWeight: 700, fontSize: '15px' }}>
               {targetEnabled ? 'Entegrasyonu AÃ§' : 'Entegrasyonu Kapat'}
             </span>
@@ -120,8 +120,8 @@ function ConfirmModal({ row, targetEnabled, onConfirm, onCancel, loading }: Conf
           <div style={{ fontWeight: 700, color: 'var(--text-main)', marginBottom: '4px' }}>{row.tenantName}</div>
           <div>VKN: {row.taxNumber}</div>
           {targetEnabled
-            ? <div style={{ marginTop: '8px', color: '#16a34a' }}>Ä°ÅBEY ERP kullanÄ±cÄ± entegrasyonu aktif edilecek.</div>
-            : <div style={{ marginTop: '8px', color: '#dc2626' }}>Entegrasyon durdurulacak. <strong>Mevcut kullanÄ±cÄ±lar silinmeyecek.</strong></div>
+            ? <div style={{ marginTop: '8px', color: 'var(--success-text)' }}>Ä°ÅBEY ERP kullanÄ±cÄ± entegrasyonu aktif edilecek.</div>
+            : <div style={{ marginTop: '8px', color: 'var(--danger-text)' }}>Entegrasyon durdurulacak. <strong>Mevcut kullanÄ±cÄ±lar silinmeyecek.</strong></div>
           }
         </div>
         <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
@@ -278,7 +278,7 @@ export const HizliIntegrationManagementTab: React.FC = () => {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
           <h3 style={{ fontSize: '14px', fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: '7px' }}>
-            <Zap size={15} color="#0284c7" />
+            <Zap size={15} color="var(--info-text)" />
             HÄ±zlÄ± BiliÅŸim EntegrasyonlarÄ±
           </h3>
           <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '3px' }}>
@@ -355,9 +355,9 @@ export const HizliIntegrationManagementTab: React.FC = () => {
 
       {/* Hata bandÄ± */}
       {error && (
-        <div style={{ padding: '10px 14px', background: 'rgba(220,38,38,0.08)', border: '1px solid rgba(220,38,38,0.3)', borderRadius: '6px', fontSize: '12.5px', color: '#dc2626', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ padding: '10px 14px', background: 'var(--danger-bg)', border: '1px solid var(--danger-border)', borderRadius: '6px', fontSize: '12.5px', color: 'var(--danger-text)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <span>{error}</span>
-          <button onClick={() => setError(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#dc2626' }}><X size={14} /></button>
+          <button onClick={() => setError(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger-text)' }}><X size={14} /></button>
         </div>
       )}
 
@@ -401,7 +401,7 @@ export const HizliIntegrationManagementTab: React.FC = () => {
                   </td>
                   <td style={{ padding: '10px 12px' }}>
                     {row.environment
-                      ? <span style={{ fontSize: '11px', fontWeight: 700, color: row.environment === 'PRODUCTION' ? '#16a34a' : '#d97706' }}>{row.environment}</span>
+                      ? <span style={{ fontSize: '11px', fontWeight: 700, color: row.environment === 'PRODUCTION' ? 'var(--success-text)' : 'var(--warning-text)' }}>{row.environment}</span>
                       : <span style={{ color: 'var(--text-muted)' }}>â€”</span>}
                   </td>
                   <td style={{ padding: '10px 12px' }}>
@@ -432,7 +432,7 @@ export const HizliIntegrationManagementTab: React.FC = () => {
         {!loading && filtered.length > 0 && (
           <div style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-muted)', borderTop: '1px solid var(--border-color)', background: 'var(--bg-surface-secondary)' }}>
             {filtered.length} firma gÃ¶steriliyor{filtered.length !== integrations.length ? ` (toplam ${integrations.length})` : ''}
-            {!isSuperAdmin && <span style={{ marginLeft: '12px', color: '#d97706' }}>AÃ§ma/kapatma iÃ§in SUPER_ADMIN yetkisi gereklidir.</span>}
+            {!isSuperAdmin && <span style={{ marginLeft: '12px', color: 'var(--warning-text)' }}>AÃ§ma/kapatma iÃ§in SUPER_ADMIN yetkisi gereklidir.</span>}
           </div>
         )}
       </div>

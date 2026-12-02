@@ -61,7 +61,7 @@ async function login(page: Page, _request?: any) {
 /** Ayarlar → Belge & Fatura Tasarımları → ilk şablonun tasarımcısını aç. */
 async function openDesigner(page: Page) {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Ayarlar', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Üst menü' }).getByRole('button', { name: 'Ayarlar', exact: true }).click();
   await page.getByRole('button', { name: 'Belge & Fatura Tasarımları' }).click();
   // Şablon listesi sunucudan gelir; ilk kartın düzenle düğmesine bas.
   const edit = page.getByTitle('Tasarım Editöründe Düzenle').first();
@@ -86,6 +86,20 @@ async function waitEditor(page: Page) {
     { timeout: 45000 }
   );
 }
+
+test('A4 şablon listesi önizlemesi yerleşik XSLT motoru olmadan çalışır', async ({ page }) => {
+  await login(page);
+  await page.addInitScript(() => Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true }));
+  await page.goto('/');
+  await page.getByRole('navigation', { name: 'Üst menü' }).getByRole('button', { name: 'Ayarlar', exact: true }).click();
+  await page.getByRole('button', { name: 'Belge & Fatura Tasarımları' }).click();
+  await page.getByTitle('A4 Canlı Önizleme').first().click();
+  const dialog = page.getByRole('dialog', { name: /A4 Belge Önizleme.*Standart Modern e-Fatura/ });
+  const body = dialog.frameLocator('iframe').locator('body');
+  await expect(body).toContainText('EFT202600000189');
+  await expect(body).toContainText('Hazır Beton C35/45');
+  await expect(dialog.getByRole('button', { name: 'Yazdır / PDF' })).toBeEnabled();
+});
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SENARYO 1 — Giriş ve stüdyo açılışı
@@ -150,6 +164,7 @@ test('03 · doğrula düğmesi sunucudan gerçek sonuç alır', async ({ page, r
 
 test('04 · önizleme gerçek XSLT dönüşümü üretir (iframe dolu)', async ({ page, request }) => {
   await login(page, request);
+  await page.addInitScript(() => Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true }));
   await openDesigner(page);
   await openStudio(page);
   await waitEditor(page);

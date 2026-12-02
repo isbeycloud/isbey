@@ -432,6 +432,7 @@ test('K7: toplamı > 0 olanda gerekçe belgeye YAZILMAZ (şişme yok)', async ()
   assert.equal(res.status, 200, JSON.stringify(govde));
   assert.equal(govde.invoice.grandTotal, 120);
   assert.equal(govde.invoice.zeroTotalReason, undefined);
+  assert.equal(govde.invoice.paidAmount, 0, 'Ödeme yöntemi belirtilmeyen eski perakende kaydı açık hesap olarak kalmalı.');
 });
 
 test('K5b: legacy uçta 0 TL ALIŞ gerekçesiz kabul edilir (kapsam dışı)', async () => {

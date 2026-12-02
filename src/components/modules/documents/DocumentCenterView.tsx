@@ -2,16 +2,13 @@ import React, { useState, useEffect } from 'react';
 import {
   Folder,
   FileText,
-  UploadCloud,
   Share2,
   Eye,
-  History,
   Lock,
   Calendar,
   CheckCircle2,
   Copy,
   Download,
-  Plus,
   X,
   FileCheck,
   ShieldCheck,
@@ -25,22 +22,6 @@ export const DocumentCenterView: React.FC = () => {
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [selectedFolder, setSelectedFolder] = useState<string>('Tümü');
   const [isLoading, setIsLoading] = useState(true);
-
-  // Upload Modal
-  const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
-  const [targetExistingDocId, setTargetExistingDocId] = useState<string | null>(null);
-  const [uploadForm, setUploadForm] = useState({
-    title: '',
-    category: 'CONTRACT',
-    folderName: 'Sözleşmeler',
-    documentNo: '',
-    description: '',
-    fileName: '',
-    fileSize: 1048576,
-    mimeType: 'application/pdf',
-    fileUrl: 'https://isbey.cloud/sample-document.pdf',
-    changeSummary: '',
-  });
 
   // Preview Modal
   const [previewDoc, setPreviewDoc] = useState<DocumentItem | null>(null);
@@ -75,37 +56,6 @@ export const DocumentCenterView: React.FC = () => {
       showToast(err.message || 'Belgeler yüklenemedi.', 'error');
     } finally {
       setIsLoading(false);
-    }
-  };
-
-  const handleUploadSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      const res = await api.uploadDocumentItem({
-        ...uploadForm,
-        existingDocumentId: targetExistingDocId || undefined,
-      });
-
-      if (res.success) {
-        showToast(res.message, 'success');
-        setIsUploadModalOpen(false);
-        setTargetExistingDocId(null);
-        setUploadForm({
-          title: '',
-          category: 'CONTRACT',
-          folderName: 'Sözleşmeler',
-          documentNo: '',
-          description: '',
-          fileName: '',
-          fileSize: 1048576,
-          mimeType: 'application/pdf',
-          fileUrl: 'https://isbey.cloud/sample-document.pdf',
-          changeSummary: '',
-        });
-        loadDocs();
-      }
-    } catch (err: any) {
-      showToast(err.message || 'Belge yüklenemedi.', 'error');
     }
   };
 
@@ -162,17 +112,10 @@ export const DocumentCenterView: React.FC = () => {
             </div>
           </div>
 
-          <button
-            onClick={() => {
-              setTargetExistingDocId(null);
-              setIsUploadModalOpen(true);
-            }}
-            style={{ padding: '10px 18px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}
-          >
-            <UploadCloud size={18} />
-            <span>Yeni Belge Yükle</span>
-          </button>
+
         </div>
+
+        <p role="status" className="alert alert-info">Yeni dosya yükleme kapalı. Bu ekrandan mevcut belgeleri inceleyebilirsiniz.</p>
 
         {/* Klasörler Yatay Çubuğu */}
         <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '12px', marginBottom: '20px' }}>
@@ -185,7 +128,7 @@ export const DocumentCenterView: React.FC = () => {
                 borderRadius: 'var(--radius-sm, 6px)',
                 border: 'none',
                 background: selectedFolder === f ? 'var(--primary)' : 'var(--bg-surface-secondary)',
-                color: selectedFolder === f ? '#fff' : 'var(--text-muted)',
+                color: selectedFolder === f ? 'var(--text-on-primary)' : 'var(--text-muted)',
                 fontWeight: 700,
                 fontSize: 'var(--fs-sm, 12px)',
                 cursor: 'pointer',
@@ -259,7 +202,7 @@ export const DocumentCenterView: React.FC = () => {
                       <div style={{ display: 'flex', gap: '6px' }}>
                         <button
                           onClick={() => setPreviewDoc(d)}
-                          style={{ padding: '6px 10px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontSize: 'var(--fs-xs, 11px)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
+                          style={{ padding: '6px 10px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontSize: 'var(--fs-xs, 11px)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
                         >
                           <Eye size={12} />
                           <span>Gör</span>
@@ -270,29 +213,12 @@ export const DocumentCenterView: React.FC = () => {
                             setGeneratedShareToken(null);
                             setSharePassword('');
                           }}
-                          style={{ padding: '6px 10px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontSize: 'var(--fs-xs, 11px)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
+                          style={{ padding: '6px 10px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontSize: 'var(--fs-xs, 11px)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
                         >
                           <Share2 size={12} />
                           <span>Paylaş</span>
                         </button>
-                        <button
-                          onClick={() => {
-                            setTargetExistingDocId(d.id);
-                            setUploadForm({
-                              ...uploadForm,
-                              title: d.title,
-                              folderName: d.folderName,
-                              category: d.category,
-                              fileName: `v${d.currentVersion + 1}_${d.fileName}`,
-                              changeSummary: `v${d.currentVersion + 1} revizyonu`,
-                            });
-                            setIsUploadModalOpen(true);
-                          }}
-                          style={{ padding: '6px 10px', background: 'var(--bg-surface-secondary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--info)', fontSize: 'var(--fs-xs, 11px)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
-                        >
-                          <History size={12} />
-                          <span>+v{d.currentVersion + 1}</span>
-                        </button>
+
                       </div>
                     </td>
                   </tr>
@@ -302,108 +228,6 @@ export const DocumentCenterView: React.FC = () => {
           </table>
         </div>
       </div>
-
-      {/* Upload Modal */}
-      {isUploadModalOpen && (
-        <div className="modal-overlay" style={{ zIndex: 1100, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(10, 15, 30, 0.55)' }}>
-          <div style={{ width: '90vw', maxWidth: '520px', background: 'var(--bg-surface)', borderRadius: 'var(--radius-lg, 10px)', border: '1px solid var(--border-color)', padding: '24px', color: 'var(--text-main)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-              <h3 style={{ margin: 0, fontSize: 'var(--fs-lg, 16px)', fontWeight: 700 }}>
-                {targetExistingDocId ? 'Mevcut Belgeye Yeni Versiyon Yükle' : 'Yeni Arşiv Belgesi Yükle'}
-              </h3>
-              <button onClick={() => setIsUploadModalOpen(false)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}>
-                <X size={20} />
-              </button>
-            </div>
-
-            <form onSubmit={handleUploadSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: 'var(--fs-xs, 11px)', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>Belge Başlığı</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Örn: 2026 Ofis Kira Sözleşmesi"
-                  value={uploadForm.title}
-                  onChange={e => setUploadForm({ ...uploadForm, title: e.target.value })}
-                  style={{ width: '100%', padding: '8px 12px', background: 'var(--bg-surface-secondary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-main)', fontSize: 'var(--fs-sm, 12px)' }}
-                />
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: 'var(--fs-xs, 11px)', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>Klasör</label>
-                  <select
-                    value={uploadForm.folderName}
-                    onChange={e => setUploadForm({ ...uploadForm, folderName: e.target.value })}
-                    style={{ width: '100%', padding: '8px 12px', background: 'var(--bg-surface-secondary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-main)', fontSize: 'var(--fs-sm, 12px)' }}
-                  >
-                    <option value="Faturalar">Faturalar</option>
-                    <option value="Gider Belgeleri">Gider Belgeleri</option>
-                    <option value="Banka">Banka</option>
-                    <option value="Dekont">Dekont</option>
-                    <option value="Sözleşmeler">Sözleşmeler</option>
-                    <option value="Personel">Personel</option>
-                    <option value="Vergi">Vergi</option>
-                    <option value="Genel">Genel</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label style={{ display: 'block', fontSize: 'var(--fs-xs, 11px)', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>Belge / Evrak No</label>
-                  <input
-                    type="text"
-                    placeholder="Örn: SZL-001"
-                    value={uploadForm.documentNo}
-                    onChange={e => setUploadForm({ ...uploadForm, documentNo: e.target.value })}
-                    style={{ width: '100%', padding: '8px 12px', background: 'var(--bg-surface-secondary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-main)', fontSize: 'var(--fs-sm, 12px)' }}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: 'var(--fs-xs, 11px)', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>Dosya Adı (Simülasyon)</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Kira_Sozlesmesi_2026.pdf"
-                  value={uploadForm.fileName}
-                  onChange={e => setUploadForm({ ...uploadForm, fileName: e.target.value })}
-                  style={{ width: '100%', padding: '8px 12px', background: 'var(--bg-surface-secondary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-main)', fontSize: 'var(--fs-sm, 12px)' }}
-                />
-              </div>
-
-              {targetExistingDocId && (
-                <div>
-                  <label style={{ display: 'block', fontSize: 'var(--fs-xs, 11px)', fontWeight: 700, color: 'var(--info)', marginBottom: '4px' }}>Versiyon Değişiklik Notu</label>
-                  <input
-                    type="text"
-                    placeholder="Örn: Ek protokol maddesi eklendi."
-                    value={uploadForm.changeSummary}
-                    onChange={e => setUploadForm({ ...uploadForm, changeSummary: e.target.value })}
-                    style={{ width: '100%', padding: '8px 12px', background: 'var(--bg-surface-secondary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-main)', fontSize: 'var(--fs-sm, 12px)' }}
-                  />
-                </div>
-              )}
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '10px' }}>
-                <button
-                  type="button"
-                  onClick={() => setIsUploadModalOpen(false)}
-                  style={{ padding: '8px 16px', background: 'var(--bg-surface-secondary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-main)', cursor: 'pointer' }}
-                >
-                  İptal
-                </button>
-                <button
-                  type="submit"
-                  style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, cursor: 'pointer' }}
-                >
-                  Kaydet ve Arşivle
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
 
       {/* Preview Modal */}
       {previewDoc && (
@@ -444,7 +268,7 @@ export const DocumentCenterView: React.FC = () => {
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-              <button onClick={() => setPreviewDoc(null)} style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>
+              <button onClick={() => setPreviewDoc(null)} style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, cursor: 'pointer' }}>
                 Kapat
               </button>
             </div>
@@ -482,7 +306,7 @@ export const DocumentCenterView: React.FC = () => {
               {!generatedShareToken ? (
                 <button
                   onClick={handleCreateShareToken}
-                  style={{ padding: '10px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, cursor: 'pointer' }}
+                  style={{ padding: '10px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, cursor: 'pointer' }}
                 >
                   Paylaşım Bağlantısı Üret
                 </button>
@@ -494,7 +318,7 @@ export const DocumentCenterView: React.FC = () => {
                   </div>
                   <button
                     onClick={copyShareLink}
-                    style={{ width: '100%', padding: '8px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+                    style={{ width: '100%', padding: '8px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
                   >
                     <Copy size={14} />
                     <span>Bağlantıyı Kopyala</span>

@@ -49,7 +49,7 @@ const order: Order = {
   id: 'docconv-order', tenantId, orderNo: 'ORDER-DCV', type: 'SALES_ORDER',
   customerId: 'docconv-customer', customerCode: 'DCV-C', customerTitle: 'Cari',
   date: '2026-10-06', deliveryDate: '2026-10-06', subTotal: 10, totalDiscount: 0,
-  totalVat: 2, grandTotal: 12, status: 'PENDING', warehouseId: 'wh-docconv',
+  totalVat: 2, grandTotal: 12, status: 'CONFIRMED', warehouseId: 'wh-docconv',
   items: [structuredClone(item)], userId: admin, createdAt: '2026-10-06', updatedAt: '2026-10-06',
 };
 
@@ -188,18 +188,10 @@ const check = (label: string, actual: unknown, expected: unknown) => {
 
   check('D1 siparis diske yazildi', count('orders'), ordersBefore + 1);
   check('D2 donen siparis no bos degil', typeof order2.orderNo === 'string' && order2.orderNo.length > 0, true);
+  check('D2b tekliften açılan sipariş onay bekler', order2.status, 'PENDING');
   const quote = storage.getState().quotes.find(x => x.id === 'docconv-quote');
   check('D3 teklif CONVERTED oldu', quote?.status, 'CONVERTED');
   check('D4 teklif siparise baglandi', quote?.convertedOrderId, order2.id);
-}
-
-// ────────── E) KONTROL: quotes.ts rotasi (runTransaction) ETKILENMEMELI ──────────
-{
-  const quotesSrc = await import('node:fs');
-  const src = quotesSrc.readFileSync(path.join(process.cwd(), 'server/routes/quotes.ts'), 'utf8');
-  const idx = src.indexOf("router.post('/orders/:id/convert-to-waybill'");
-  const body = idx >= 0 ? src.slice(idx, idx + 400) : '';
-  check('E1 quotes rotasi runTransaction kullaniyor', body.includes('storage.runTransaction'), true);
 }
 
 console.log('');

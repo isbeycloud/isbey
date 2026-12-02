@@ -1,0 +1,80 @@
+.due-alerts-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.due-alerts-filters > div {
+  display: grid;
+  gap: 4px;
+  font-weight: 600;
+}
+.due-alerts-table {
+  overflow-x: auto;
+}
+.due-alerts-table small {
+  display: block;
+  color: var(--text-muted);
+}
+.due-alerts-note {
+  margin: 8px 0 0;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.due-alerts-table td:nth-child(n + 3) {
+  white-space: nowrap;
+}
+.due-alerts-link {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.due-alerts-table [data-due-state="overdue"] {
+  color: var(--danger);
+  font-weight: 600;
+}
+.due-alerts-table [data-due-state="today"] {
+  color: var(--primary);
+  font-weight: 600;
+}
+.due-alerts-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+.dashboard-due-alerts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.dashboard-due-card {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  padding: 12px 14px;
+  color: var(--text-main);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm, 6px);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dashboard-due-card:hover,
+.dashboard-due-card:focus-visible {
+  border-color: var(--primary);
+}
+
+.dashboard-due-card strong {
+  font-size: var(--fs-md, 14px);
+  font-variant-numeric: tabular-nums;
+}

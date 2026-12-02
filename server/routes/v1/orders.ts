@@ -3,7 +3,7 @@ import { storage } from '../../db/storage';
 import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../../middleware/authGuards';
 import { Order } from '../../db/schema';
 import { isOwnedBy, assertOwnedWarehouse } from '../../security/tenantOwnership';
-import { DocumentConversionService } from '../../services/documentConversionService';
+import { registerOrderFulfillmentRoutes } from '../orderFulfillmentRoutes';
 
 export const v1OrdersRouter = Router();
 
@@ -112,6 +112,9 @@ v1OrdersRouter.post('/', requirePermission(PERMISSIONS.QUOTES_CREATE), (req: Req
       productId: it.productId,
       productCode: it.productCode || '',
       productName: it.productName || '',
+      variantId: it.variantId,
+      variantName: it.variantName,
+      priceListId: it.priceListId,
       orderedQuantity: qty,
       shippedQuantity: 0,
       remainingQuantity: qty,
@@ -181,28 +184,4 @@ v1OrdersRouter.post('/', requirePermission(PERMISSIONS.QUOTES_CREATE), (req: Req
   res.status(201).json({ success: true, order: newOrder });
 });
 
-/**
- * POST /api/v1/orders/:id/convert-to-waybill
- */
-v1OrdersRouter.post('/:id/convert-to-waybill', requirePermission(PERMISSIONS.WAYBILLS_CREATE), async (req: Request, res: Response) => {
-  const tenantId = req.tenantId!;
-  const user = req.user!;
-  // 2026-10-17 GÜVENLİK: Sevk deposu istemciden seçilebilir; servis içinde
-  // SAHİPLİK kapısından geçer. Gönderilmezse siparişin deposu / firmanın TEK
-  // deposu kullanılır; belirsizse işlem açık hata ile durur.
-  const { warehouseId } = req.body || {};
-
-  try {
-    const waybill = await DocumentConversionService.convertOrderToWaybill(
-      String(req.params.id),
-      tenantId,
-      user.id,
-      user.fullName || user.username,
-      typeof warehouseId === 'string' && warehouseId.trim() !== '' ? warehouseId.trim() : undefined
-    );
-    res.json({ success: true, waybill });
-  } catch (err: any) {
-    // Depo kapısı hatası kendi kodunu korur (403/400).
-    res.status(err?.statusCode || 400).json({ success: false, code: err?.code, message: err.message });
-  }
-});
+registerOrderFulfillmentRoutes(v1OrdersRouter);

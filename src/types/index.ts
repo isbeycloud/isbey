@@ -2,6 +2,18 @@ export const APP_VERSION = '2.0.0';
 
 export type UserRole = 'SUPER_ADMIN' | 'ADMIN' | 'COMPANY_ADMIN' | 'MUHASEBE' | 'SATIS' | 'KASA' | 'DEPO' | 'PERSONEL' | 'SAHA' | 'RAPOR';
 
+export interface ServicePlanRequest {
+  id: string;
+  tenantId: string;
+  companyName: string;
+  planId: string;
+  planName: string;
+  period: 'MONTHLY' | 'YEARLY';
+  amount: number;
+  currency: string;
+  status: 'REQUESTED' | 'COMPLETED';
+}
+
 export interface UserPermission {
   module: string;
   canView: boolean;
@@ -20,6 +32,7 @@ export interface User {
   effectiveRoles?: UserRole[];
   permissionCodes?: string[];
   allowedMenuIds?: string[] | null;
+  allowedWarehouseIds?: string[] | null;
   id: string;
   username: string;
   fullName: string;
@@ -83,6 +96,17 @@ export interface InvoiceSeries {
   nextPreview?: string;
   createdAt?: string;
   updatedAt?: string;
+}
+
+export type InvoiceDirection = 'SALES' | 'PURCHASE';
+export interface InvoicePreferenceSelection {
+  invoiceSeriesId: string;
+  invoiceDesignId: string;
+}
+export interface InvoiceFormOptions {
+  invoiceSeries: InvoiceSeries[];
+  invoiceDesigns: Array<{ id: string; name: string; isDefault: boolean }>;
+  preferences: InvoicePreferenceSelection;
 }
 
 export interface UserSession {
@@ -313,6 +337,9 @@ export interface Company {
 export type CustomerType = 'CUSTOMER' | 'SUPPLIER' | 'BOTH';
 
 export interface Customer {
+  tenantId?: string;
+  currency?: string;
+  mobilePhone?: string;
   id: string;
   code: string;
   title: string;
@@ -338,6 +365,8 @@ export interface Customer {
   totalDebit: number;
   totalCredit: number;
   active: boolean;
+  status?: 'ACTIVE' | 'PASSIVE';
+  deletedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -428,6 +457,7 @@ export interface ProductVariant {
 }
 
 export interface Product {
+  partialVariantStock?: boolean;
   id: string;
   barcode: string;
   code: string;
@@ -483,6 +513,7 @@ export type InvoiceProfile = 'TICARIFATURA' | 'TEMELFATURA' | 'EARSIVFATURA' | '
 export type InvoiceCategory = 'SATIS' | 'IADE' | 'TEVKIFAT' | 'ISTISNA' | 'OZELMATRAH' | 'IHRACKAYITLI' | 'KONAKLAMA' | 'SGK';
 
 export interface InvoiceItem {
+  sourceOrderLine?: number;
   id?: string;
   invoiceId?: string;
   productId: string;
@@ -521,6 +552,8 @@ export interface InvoiceItem {
 export interface Invoice {
   id: string;
   invoiceNo: string;
+  invoiceSeriesId?: string;
+  invoiceDesignId?: string;
   type: 'SALES' | 'PURCHASE' | 'RETAIL_POS' | 'PROFORMA' | 'WAYBILL';
   status: 'ACTIVE' | 'CANCELLED';
   customerId: string;
@@ -537,6 +570,7 @@ export interface Invoice {
   paidAmount: number;
   paymentStatus: 'UNPAID' | 'PARTIAL' | 'PAID';
   paymentType?: 'CASH' | 'CREDIT_CARD' | 'BANK_TRANSFER' | 'OPEN_ACCOUNT' | 'SPLIT';
+  posAccountId?: string;
   cashRegisterId?: string;
   bankAccountId?: string;
   warehouseId: string;
@@ -627,6 +661,7 @@ export interface CashTransaction {
   type: string;
   direction: 'IN' | 'OUT';
   amount: number;
+  currency?: string;
   date: string;
   customerId?: string;
   customerTitle?: string;
@@ -654,11 +689,13 @@ export interface BankAccount {
 export interface BankTransaction {
   id: string;
   bankAccountId: string;
+  posAccountId?: string;
   bankAccountName: string;
   documentNo: string;
   type: string;
   direction: 'IN' | 'OUT';
   amount: number;
+  currency?: string;
   date: string;
   customerId?: string;
   customerTitle?: string;
@@ -782,6 +819,8 @@ export interface Quote {
   convertedInvoiceNo?: string;
   convertedOrderId?: string;
   convertedOrderNo?: string;
+  convertedWaybillId?: string;
+  convertedWaybillNo?: string;
   items: QuoteItem[];
   userId: string;
   createdAt: string;
@@ -789,6 +828,24 @@ export interface Quote {
 }
 
 export type OrderStatus = 'PENDING' | 'CONFIRMED' | 'PREPARING' | 'PARTIALLY_SHIPPED' | 'SHIPPED' | 'COMPLETED' | 'CANCELLED';
+
+export interface OrderFulfillment {
+  id: string;
+  orderNo: string;
+  warehouseId: string;
+  status: OrderStatus;
+  revision: string;
+  lines: { line: number; label: string; unit: string; ordered: number; shipped: number; billed: number; remaining: number }[];
+  waybills: { id: string; number: string; billed: boolean; invoiceNo?: string }[];
+  invoices: { id: string; number: string }[];
+}
+
+export interface OrderFulfillmentInput {
+  warehouseId: string;
+  expectedRevision: string;
+  lines: { line: number; quantity: number }[];
+  zeroTotalReason?: string;
+}
 
 export interface OrderItem {
   id?: string;
@@ -842,6 +899,7 @@ export type WaybillType = 'SALES_DESPATCH' | 'PURCHASE_DESPATCH';
 export type WaybillStatus = 'PENDING' | 'INVOICED' | 'CANCELLED';
 
 export interface WaybillItem {
+  sourceOrderLine?: number;
   id?: string;
   productId: string;
   /** 2026-10-12: Satırın varyantı (iz kaydı). */
@@ -863,6 +921,7 @@ export interface WaybillItem {
 }
 
 export interface Waybill {
+  providerDespatch?: { uuid: string; archiveOnly?: boolean };
   id: string;
   waybillNo: string;
   type: WaybillType;
@@ -880,6 +939,8 @@ export interface Waybill {
   invoiceNo?: string;
   sourceOrderId?: string;
   sourceOrderNo?: string;
+  sourceQuoteId?: string;
+  sourceQuoteNo?: string;
   notes?: string;
   items: WaybillItem[];
   userId: string;
@@ -895,6 +956,12 @@ export interface ExpenseCategory {
   color?: string;
 }
 
+export interface ExpenseAssignmentOption {
+  id: string;
+  name: string;
+  active: boolean;
+}
+
 export interface Expense {
   id: string;
   documentNo: string;
@@ -902,6 +969,8 @@ export interface Expense {
   expenseCategoryName: string;
   costCenterId?: string;
   costCenterName?: string;
+  employeeId?: string;
+  employeeName?: string;
   title: string;
   amount: number;
   vatRate: number;
@@ -1055,6 +1124,27 @@ export interface IntegrationSyncLog {
   details: string;
   status: 'SUCCESS' | 'WARNING' | 'ERROR';
   createdAt: string;
+}
+
+export interface HizliWsConnectionInput {
+  username: string;
+  password: string;
+  environment: 'TEST' | 'PRODUCTION';
+}
+
+export interface CompanyHizliIntegration {
+  companyId: string;
+  webServiceUsername?: string;
+  secretKeyConfigured?: boolean;
+  productionAllowed?: boolean;
+  poolMatched: boolean;
+  externalCustomerId?: string;
+  webServiceConfigured: boolean;
+  apiKeySource: 'company' | 'server' | 'missing';
+  environment?: 'TEST' | 'PRODUCTION';
+  senderAliasGB?: string;
+  senderAliasPK?: string;
+  defaultInvoiceProfile?: string;
 }
 
 export interface HizliBilisimSettings {

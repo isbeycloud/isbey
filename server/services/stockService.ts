@@ -7,7 +7,9 @@ import {
   Unit,
   Warehouse,
 } from '../db/schema';
-import { isOwnedBy, assertOwnedWarehouse, stockMovementOwnedFields } from '../security/tenantOwnership';
+import { isOwnedBy, assertOwnedWarehouse, stockMovementOwnedFields, writableWarehouses } from '../security/tenantOwnership';
+import { allowedWarehouseIds } from '../security/warehouseAccess';
+import { preserveOpeningStock, selectStockVariant, stockAtWarehouse } from './warehouseStock';
 
 export interface CreateProductParams {
   tenantId: string;
@@ -35,6 +37,7 @@ export interface CreateProductParams {
 export interface AdjustStockParams {
   tenantId: string;
   productId: string;
+  variantId?: string;
   warehouseId?: string;
   quantity: number; // pozitif = giriş, negatif = çıkış
   reason: string;
@@ -48,6 +51,7 @@ export interface AdjustStockParams {
 export interface WarehouseTransferParams {
   tenantId: string;
   productId: string;
+  variantId?: string;
   fromWarehouseId: string;
   toWarehouseId: string;
   quantity: number;
@@ -100,7 +104,7 @@ export class StockService {
     // AÇIK HATA (sessizce başka depoya düşme yok). Açılış stoğu yoksa ürün
     // deposuz kaydedilebilir (mevcut davranış).
     const requestedWhId = typeof warehouseId === 'string' && warehouseId.trim() !== '' ? warehouseId.trim() : undefined;
-    const ownedWhs = (db.warehouses || []).filter(w => isOwnedBy(w, tenantId));
+    const ownedWhs = writableWarehouses(db.warehouses, tenantId);
     const whId: string | undefined = requestedWhId ?? (ownedWhs.length === 1 ? ownedWhs[0].id : undefined);
     if (whId === undefined && initialStock > 0) {
       // Açılış stoğu yazılacak ama hedef depo belirsiz → AÇIK HATA (fırlatır).
@@ -109,7 +113,7 @@ export class StockService {
     // Açılış stoğu varsa depo kapısından geçmiş olmak ZORUNDA; yoksa ürün
     // deposuz kaydedilebilir (kapı yalnız depo belirtildiğinde çalışır).
     const openingWh: Warehouse | undefined =
-      whId !== undefined ? assertOwnedWarehouse(db.warehouses, whId, tenantId) : undefined;
+      whId !== undefined || allowedWarehouseIds(tenantId) !== null ? assertOwnedWarehouse(db.warehouses, whId, tenantId) : undefined;
 
     const newProduct: Product = {
       id: productId,
@@ -195,7 +199,6 @@ export class StockService {
       details: `'${name}' (${code}) ürünü ${initialStock} adet başlangıç stoğu ile oluşturuldu.`,
     });
 
-    storage.save();
     return newProduct;
   }
 
@@ -209,6 +212,7 @@ export class StockService {
     const {
       tenantId,
       productId,
+      variantId,
       warehouseId,
       quantity,
       reason,
@@ -219,7 +223,7 @@ export class StockService {
       username = 'Sistem',
     } = params;
 
-    if (quantity === 0) throw new Error('Düzeltme miktarı 0 olamaz.');
+    if (!Number.isFinite(quantity) || quantity === 0) throw new Error('Geçerli bir düzeltme miktarı girin.');
 
     const db = storage.getState();
     const product = (db.products || []).find(p => p.id === productId && isOwnedBy(p, tenantId));
@@ -236,9 +240,14 @@ export class StockService {
       !requestedWhId && typeof product.warehouseId === 'string' && product.warehouseId.trim() !== ''
         ? product.warehouseId.trim()
         : undefined;
-    const ownedWhs = (db.warehouses || []).filter(w => isOwnedBy(w, tenantId));
+    const ownedWhs = writableWarehouses(db.warehouses, tenantId);
     const fallbackWhId = ownedWhs.length === 1 ? ownedWhs[0].id : undefined;
     const wh = assertOwnedWarehouse(db.warehouses, requestedWhId ?? productWhId ?? fallbackWhId, tenantId);
+    const variant = selectStockVariant(product, variantId);
+    if (quantity < 0 && stockAtWarehouse(db, tenantId, product, wh.id, variant?.id) < -quantity) {
+      throw new Error('Seçilen depoda yetersiz stok.');
+    }
+    preserveOpeningStock(db, tenantId, product, userId);
     const now = new Date().toISOString();
     const isIncrease = quantity > 0;
     const absQty = Math.abs(quantity);
@@ -250,6 +259,8 @@ export class StockService {
       // 2026-10-17: tenantId + doğrulanmış depo kimliği/adı tek kaynaktan.
       ...stockMovementOwnedFields(tenantId, wh),
       productId: product.id,
+      variantId: variant?.id,
+      variantName: variant?.name,
       productCode: product.code,
       productName: product.name,
       documentNo: docNo,
@@ -286,7 +297,6 @@ export class StockService {
       details: `'${product.name}' ürününde ${quantity > 0 ? `+${absQty}` : `-${absQty}`} adet düzeltme yapıldı. Yeni Stok: ${product.currentStock}`,
     });
 
-    storage.save();
     return { movement, updatedStock: product.currentStock };
   }
 
@@ -300,6 +310,7 @@ export class StockService {
     const {
       tenantId,
       productId,
+      variantId,
       fromWarehouseId,
       toWarehouseId,
       quantity,
@@ -309,7 +320,7 @@ export class StockService {
       username = 'Sistem',
     } = params;
 
-    if (quantity <= 0) throw new Error('Transfer miktarı 0’dan büyük olmalıdır.');
+    if (!Number.isFinite(quantity) || quantity <= 0) throw new Error('Transfer miktarı 0’dan büyük olmalıdır.');
     if (fromWarehouseId === toWarehouseId) throw new Error('Kaynak ve hedef depo aynı olamaz.');
 
     const db = storage.getState();
@@ -321,6 +332,9 @@ export class StockService {
     // Artık ikisi de depo kapısından geçer. Fırlatan API → strict kapalıyken de güvenli.
     const fromWh = assertOwnedWarehouse(db.warehouses, fromWarehouseId, tenantId);
     const toWh = assertOwnedWarehouse(db.warehouses, toWarehouseId, tenantId);
+    const variant = selectStockVariant(product, variantId);
+    if (stockAtWarehouse(db, tenantId, product, fromWh.id, variant?.id) < quantity) throw new Error('Kaynak depoda yetersiz stok.');
+    preserveOpeningStock(db, tenantId, product, userId);
 
     const now = new Date().toISOString();
     const docNo = `WH-TRF-${Date.now()}`;
@@ -331,6 +345,8 @@ export class StockService {
       // 2026-10-17: tenantId + doğrulanmış depo alanları tek kaynaktan.
       ...stockMovementOwnedFields(tenantId, fromWh),
       productId: product.id,
+      variantId: variant?.id,
+      variantName: variant?.name,
       productCode: product.code,
       productName: product.name,
       documentNo: docNo,
@@ -353,6 +369,8 @@ export class StockService {
       // 2026-10-17: tenantId + doğrulanmış depo alanları tek kaynaktan.
       ...stockMovementOwnedFields(tenantId, toWh),
       productId: product.id,
+      variantId: variant?.id,
+      variantName: variant?.name,
       productCode: product.code,
       productName: product.name,
       documentNo: docNo,
@@ -384,7 +402,6 @@ export class StockService {
       details: `${product.name} ürününden ${quantity} ${product.unit} ${fromWh.name} ➔ ${toWh.name} deposuna transfer edildi.`,
     });
 
-    storage.save();
     return { outMove, inMove };
   }
 

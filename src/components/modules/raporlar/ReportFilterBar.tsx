@@ -250,7 +250,7 @@ export const ReportFilterBar: React.FC<Props> = ({
           </div>
 
           {error && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#ef4444', fontSize: '12px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--danger-text)', fontSize: '12px' }}>
               <AlertCircle size={14} />
               <span>{error}</span>
             </div>

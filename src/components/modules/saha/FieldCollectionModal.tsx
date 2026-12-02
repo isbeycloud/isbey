@@ -43,6 +43,8 @@ export const FieldCollectionModal: React.FC<FieldCollectionModalProps> = ({
   // GPS Konum
   const [location, setLocation] = useState<{ latitude?: number; longitude?: number; accuracy?: number } | null>(null);
   const [isLocating, setIsLocating] = useState(false);
+  const locationRequest = useRef(0);
+  const transactionId = useRef(crypto.randomUUID());
 
   // Fotoğraf
   const [photoUrl, setPhotoUrl] = useState<string>('');
@@ -58,9 +60,11 @@ export const FieldCollectionModal: React.FC<FieldCollectionModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
+      transactionId.current = crypto.randomUUID();
       loadCustomers();
       fetchLocation();
     }
+    return () => { locationRequest.current++; };
   }, [isOpen]);
 
   const loadCustomers = async () => {
@@ -73,10 +77,13 @@ export const FieldCollectionModal: React.FC<FieldCollectionModalProps> = ({
   };
 
   const fetchLocation = () => {
+    const request = ++locationRequest.current;
+    setLocation(null);
     if ('geolocation' in navigator) {
       setIsLocating(true);
       navigator.geolocation.getCurrentPosition(
         pos => {
+          if (locationRequest.current !== request) return;
           setLocation({
             latitude: pos.coords.latitude,
             longitude: pos.coords.longitude,
@@ -85,14 +92,13 @@ export const FieldCollectionModal: React.FC<FieldCollectionModalProps> = ({
           setIsLocating(false);
         },
         () => {
-          // Fallback demo coordinates
-          setLocation({ latitude: 41.0082, longitude: 28.9784, accuracy: 12 });
+          if (locationRequest.current !== request) return;
           setIsLocating(false);
         },
         { enableHighAccuracy: true, timeout: 5000 }
       );
     } else {
-      setLocation({ latitude: 41.0082, longitude: 28.9784, accuracy: 15 });
+      setIsLocating(false);
     }
   };
 
@@ -180,6 +186,7 @@ export const FieldCollectionModal: React.FC<FieldCollectionModalProps> = ({
         amount,
         currency,
         paymentMethod,
+        clientTransactionId: transactionId.current,
         description,
         latitude: location?.latitude,
         longitude: location?.longitude,
@@ -336,19 +343,21 @@ export const FieldCollectionModal: React.FC<FieldCollectionModalProps> = ({
               {/* GPS Konumu */}
               <div style={{ background: 'var(--bg-surface-secondary)', padding: '12px 16px', borderRadius: 'var(--radius-sm, 6px)', border: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <MapPin size={18} color="var(--success)" />
+                  <MapPin size={18} color={location ? 'var(--success)' : 'var(--text-muted)'} />
                   <div>
                     <div style={{ fontSize: 'var(--fs-sm, 12px)', fontWeight: 700, color: 'var(--text-main)' }}>
-                      GPS Konumu Doğrulandı
+                      {location ? 'GPS konumu alındı' : 'GPS konumu'}
                     </div>
                     <div style={{ fontSize: 'var(--fs-xs, 11px)', color: 'var(--text-muted)' }}>
-                      {location ? `Enlem: ${location.latitude?.toFixed(4)}, Boylam: ${location.longitude?.toFixed(4)} (±${location.accuracy}m)` : 'Konum alınıyor...'}
+                      {location ? `Enlem: ${location.latitude?.toFixed(4)}, Boylam: ${location.longitude?.toFixed(4)} (±${location.accuracy}m)` : isLocating ? 'Konum alınıyor…' : 'Konum alınamadı. Tahsilat konumsuz kaydedilebilir.'}
                     </div>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={fetchLocation}
+                  aria-label="Konumu yeniden al"
+                  disabled={isLocating}
                   style={{ background: 'transparent', border: 'none', color: 'var(--info)', cursor: 'pointer' }}
                 >
                   <RefreshCw size={14} />
@@ -425,7 +434,7 @@ export const FieldCollectionModal: React.FC<FieldCollectionModalProps> = ({
                     background: 'var(--primary)',
                     border: 'none',
                     borderRadius: 'var(--radius-sm, 6px)',
-                    color: '#fff',
+                    color: 'var(--text-on-primary)',
                     fontWeight: 700,
                     cursor: 'pointer',
                     display: 'flex',
@@ -475,7 +484,7 @@ export const FieldCollectionModal: React.FC<FieldCollectionModalProps> = ({
                 </button>
                 <button
                   onClick={onClose}
-                  style={{ padding: '10px 24px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, cursor: 'pointer' }}
+                  style={{ padding: '10px 24px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, cursor: 'pointer' }}
                 >
                   Kapat
                 </button>

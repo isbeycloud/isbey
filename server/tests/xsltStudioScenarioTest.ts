@@ -203,7 +203,8 @@ test('test XML uçları yalnız XML üretir; gönderim ucu çağırmaz', () => {
     false,
     'test XML uçlarında durum değiştiren metot var'
   );
-  assert.match(block, /requireAuth/, 'test XML uçları requireAuth ile korunmuyor');
+  assert.match(src.slice(0, start), /documentTemplatesRouter\.use\(requireAuth, resolveTenant, requirePermission\(/,
+    'test XML uçları router seviyesinde oturum, firma ve yetki denetimiyle korunmuyor');
 });
 
 test('test XML uçları kontör/kuyruk durumuna yazmıyor (salt okunur)', () => {

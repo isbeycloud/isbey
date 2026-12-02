@@ -38,6 +38,10 @@ const ALLOWED_WHILE_LOCKED: { method: string; pattern: string | RegExp }[] = [
   { method: 'POST', pattern: '/api/v1/e-donusum/choice' },
   { method: 'GET', pattern: '/api/v1/e-donusum/choice' },
   { method: 'POST', pattern: '/api/auth/logout' },
+  { method: 'GET', pattern: /^\/api\/e-services\/plan-requests\/?$/ },
+  { method: 'POST', pattern: /^\/api\/e-services\/plan-requests\/?$/ },
+  { method: 'GET', pattern: /^\/api\/v1\/package-checkout\/orders\/B360[a-f0-9]{32}$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/package-checkout\/orders\/B360[a-f0-9]{32}\/reconcile$/ },
 ];
 // Not: `/api/health` ve `/api/v1/plans` BU listede değildir — onlar public
 // uçtur ve bu kapı kimliksiz isteklere dokunmaz (`!req.tenantId` → next).

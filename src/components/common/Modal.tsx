@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useId } from 'react';
 import { X } from 'lucide-react';
 
 interface ModalProps {
@@ -18,6 +18,7 @@ export const Modal: React.FC<ModalProps> = ({
   footer,
   size = 'medium',
 }) => {
+  const titleId = useId();
   useEffect(() => {
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -34,11 +35,12 @@ export const Modal: React.FC<ModalProps> = ({
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className={`modal-dialog ${sizeClass}`} onClick={e => e.stopPropagation()}>
+      <div className={`modal-dialog ${sizeClass}`} role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={e => e.stopPropagation()}>
         <div className="modal-header">
-          <h3 className="modal-title">{title}</h3>
+          <h3 className="modal-title" id={titleId}>{title}</h3>
           <button
             onClick={onClose}
+            aria-label="Kapat"
             style={{
               background: 'transparent',
               border: 'none',

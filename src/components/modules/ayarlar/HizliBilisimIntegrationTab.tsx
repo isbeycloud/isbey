@@ -154,7 +154,7 @@ export const HizliBilisimIntegrationTab: React.FC = () => {
             borderRadius: '8px',
             // 2026-09-13 (tasarım sadeleştirmesi): dekoratif gradyan yerine düz birincil token (ikon bloğu).
             background: 'var(--primary)',
-            color: '#fff',
+            color: 'var(--text-on-primary)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -167,7 +167,7 @@ export const HizliBilisimIntegrationTab: React.FC = () => {
               <span className="badge badge-success" style={{ fontSize: '11px' }}>● Bağlı & Aktif</span>
             </div>
             <p style={{ margin: '3px 0 0', fontSize: '12.5px', color: 'var(--text-muted)' }}>
-              Son Senkronizasyon: <strong>{stats.lastSyncAt ? new Date(stats.lastSyncAt).toLocaleString('tr-TR') : 'Bugün 08:30'}</strong> · Durum: <span style={{ color: '#16a34a', fontWeight: 700 }}>{stats.lastSyncStatus || 'SUCCESS'}</span>
+              Son Senkronizasyon: <strong>{stats.lastSyncAt ? new Date(stats.lastSyncAt).toLocaleString('tr-TR') : 'Bugün 08:30'}</strong> · Durum: <span style={{ color: 'var(--success-text)', fontWeight: 700 }}>{stats.lastSyncStatus || 'SUCCESS'}</span>
             </p>
           </div>
         </div>
@@ -200,8 +200,8 @@ export const HizliBilisimIntegrationTab: React.FC = () => {
       {/* Test Sonuç Paneli */}
       {testResult && (
         <div style={{
-          background: testResult.success ? 'rgba(22,163,74,0.08)' : 'rgba(220,38,38,0.08)',
-          border: `1px solid ${testResult.success ? 'rgba(22,163,74,0.3)' : 'rgba(220,38,38,0.3)'}`,
+          background: testResult.success ? 'var(--success-bg)' : 'var(--danger-bg)',
+          border: `1px solid ${testResult.success ? 'var(--success-border)' : 'var(--danger-border)'}`,
           borderRadius: '8px',
           padding: '12px 14px',
           fontSize: '13px',
@@ -210,7 +210,7 @@ export const HizliBilisimIntegrationTab: React.FC = () => {
           alignItems: 'center',
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            {testResult.success ? <CheckCircle2 size={18} style={{ color: '#16a34a' }} /> : <AlertCircle size={18} style={{ color: '#dc2626' }} />}
+            {testResult.success ? <CheckCircle2 size={18} style={{ color: 'var(--success-text)' }} /> : <AlertCircle size={18} style={{ color: 'var(--danger-text)' }} />}
             <div>
               <strong>{testResult.message}</strong>
               <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>

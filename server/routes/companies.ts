@@ -1,5 +1,7 @@
 import { validSubscriptionDates } from '../security/erpSubscription';
 import { manageCompanyPackage, managedMonthlyRevenue, PackageManagementError } from '../services/companyPackageManagement';
+import { rateLimit } from '../middleware/productionSecurity';
+import { configureHizliWsConnection, getCompanyHizliIntegration, HizliCompanyMatchError, matchAndSyncCompanyHizliPortfolio } from '../services/hizliBilisim/hizliPortfolioSettings';
 import { migrateMemberships } from '../security/memberships';
 import { redactSecretsDeep } from '../security/credentialMask';
 // 2026-10-17: Şirket açılışında üretilen kasa/banka/depo AÇIK sahiplikle yazılır.
@@ -8,6 +10,7 @@ import { switchCompany } from './auth';
 import { isPlatformUser, membershipFor, companyIdentity } from '../security/memberships';
 import { Router, Request, Response } from 'express';
 import { storage } from '../db/storage';
+import { matchesLoginAlias, userAccounts } from '../services/userAccounts';
 import { requireAuth, requireRole } from '../middleware/authGuards';
 import bcrypt from 'bcryptjs';
 import type {
@@ -175,10 +178,34 @@ companiesRouter.get('/:id', requireAuth, requireRole('SUPER_ADMIN', 'ADMIN', 'CO
         warehouses,
         cashRegisters,
         bankAccounts,
+        hizliIntegration: getCompanyHizliIntegration(db, tenant.id),
       },
     });
   } catch (err: any) {
     res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+companiesRouter.post('/:id/hizli-ws-connection', requireRole('SUPER_ADMIN', 'ADMIN'),
+  rateLimit({ name: 'company-hizli-ws', windowMs: 60_000, max: 12 }), async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const result = await configureHizliWsConnection(String(req.params.id), req.body,
+        { userId: req.user.id, username: req.user.username, ipAddress: req.ip || '' });
+      return res.json({ success: true, ...result });
+    } catch (error) {
+      const status = error instanceof HizliCompanyMatchError ? error.status : 409;
+      return res.status(status).json({ success: false, message: error instanceof Error ? error.message : 'Firma bağlantısı güncellenemedi.' });
+    }
+  });
+
+companiesRouter.post('/:id/hizli-portfolio-sync', requireRole('SUPER_ADMIN', 'ADMIN'), async (req, res) => {
+  const companyId = String(req.params.id);
+  try {
+    const result = await matchAndSyncCompanyHizliPortfolio(companyId, { userId: req.user.id, username: req.user.username, ipAddress: req.ip || '' });
+    return res.json({ success: true, ...result, hizliIntegration: getCompanyHizliIntegration(storage.getState(), companyId) });
+  } catch (error) {
+    return res.status(error instanceof HizliCompanyMatchError ? error.status : 409).json({ success: false, message: error instanceof Error ? error.message : 'Hızlı Bilişim entegrasyonu güncellenemedi.' });
   }
 });
 
@@ -406,6 +433,9 @@ companiesRouter.post('/', requireAuth, requireRole('SUPER_ADMIN', 'ADMIN'), asyn
           allowedCompanyIds: [companyId],
           createdAt: new Date().toISOString(),
         };
+        if (userAccounts.effectiveUsers(draft.users).some(u => matchesLoginAlias(u, newUser.username) || matchesLoginAlias(u, newUser.email))) {
+          throw new Error('Yetkili kullanıcı adı veya e-posta zaten mevcut.');
+        }
         draft.users.push(newUser);
         migrateMemberships(draft);
       }

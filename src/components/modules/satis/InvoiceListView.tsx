@@ -1,12 +1,16 @@
 import React, { useState, useEffect } from 'react';
+import { useWorkspacePreference } from '../../../hooks/useWorkspacePreference';
 import { DataGrid } from '../../common/DataGrid';
 import type { Column } from '../../common/DataGrid';
 import type { Invoice } from '../../../types';
 import { api } from '../../../services/api';
 import { useApp } from '../../../context/AppContext';
+import { useAuth } from '../../../context/AuthContext';
 import { useToast } from '../../../context/ToastContext';
+import { allowsElectronicService } from '../../../data/serviceAccess';
 import { NewInvoiceModal } from './NewInvoiceModal';
 import { OfficialEInvoiceViewerModal } from '../edonusum/OfficialEInvoiceViewerModal';
+import { OutgoingInvoiceImportModal } from '../edonusum/ElectronicDocumentRegistryView';
 import {
   Plus,
   Printer,
@@ -25,6 +29,7 @@ import {
   Square,
   FileSpreadsheet,
   FileDown,
+  DownloadCloud,
   Layers,
   Sparkles,
 } from 'lucide-react';
@@ -40,11 +45,15 @@ export const InvoiceListView: React.FC = () => {
     triggerRefresh,
   } = useApp();
   const { showToast } = useToast();
+  const { user, canAccessModule } = useAuth();
+  const permissions = user?.permissionCodes ?? [];
+  const canImportOutgoing = canAccessModule('edonusum') && allowsElectronicService(user?.serviceModuleIds, 'EFATURA') &&
+    ['einvoice.view', 'invoices.create'].every(permission => permissions.some(code => code === '*' || code === permission || code === `${permission.split('.')[0]}.*`));
 
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'PAID' | 'PARTIAL' | 'UNPAID'>('ALL');
-  const [eInvoiceFilter, setEInvoiceFilter] = useState<'ALL' | 'SENT' | 'DRAFT' | 'MOCK'>('ALL');
+  const [statusFilter, setStatusFilter] = useWorkspacePreference('sales-payment-status', ['ALL', 'PAID', 'PARTIAL', 'UNPAID'], 'ALL');
+  const [eInvoiceFilter, setEInvoiceFilter] = useWorkspacePreference('sales-electronic-status', ['ALL', 'SENT', 'DRAFT', 'MOCK'], 'ALL');
 
   // Multi-select & Batch
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -53,6 +62,7 @@ export const InvoiceListView: React.FC = () => {
   // Official GİB Viewer Modal
   const [viewingInvoice, setViewingInvoice] = useState<Invoice | null>(null);
   const [isViewerModalOpen, setIsViewerModalOpen] = useState(false);
+  const [isOutgoingImportOpen, setIsOutgoingImportOpen] = useState(false);
 
   useEffect(() => {
     loadInvoices();
@@ -75,6 +85,8 @@ export const InvoiceListView: React.FC = () => {
   const handlePrint = (inv: Invoice, type: 'A4' | 'POS') => {
     if (type === 'POS') {
       openPrintModal('THERMAL_80MM', `POS Satış Fişi - ${inv.invoiceNo}`, inv);
+    } else if (inv.invoiceDesignId && !inv.eInvoiceUUID && (!inv.eInvoiceStatus || inv.eInvoiceStatus === 'DRAFT')) {
+      openPrintModal('A4_INVOICE', `Fatura - ${inv.invoiceNo}`, inv);
     } else {
       setViewingInvoice(inv);
       setIsViewerModalOpen(true);
@@ -319,12 +331,12 @@ export const InvoiceListView: React.FC = () => {
         <div>
           <span style={{ fontWeight: 700, color: 'var(--primary)' }}>{inv.invoiceNo}</span>
           {inv.invoiceCategory === 'IADE' && (
-            <span style={{ marginLeft: '4px', fontSize: '10px', background: '#fee2e2', color: '#b91c1c', padding: '1px 4px', borderRadius: '3px', fontWeight: 700 }}>
+            <span style={{ marginLeft: '4px', fontSize: '10px', background: 'var(--danger-bg)', color: 'var(--danger-text)', padding: '1px 4px', borderRadius: '3px', fontWeight: 700 }}>
               İADE
             </span>
           )}
           {inv.invoiceCategory === 'TEVKIFAT' && (
-            <span style={{ marginLeft: '4px', fontSize: '10px', background: '#ffedd5', color: '#c2410c', padding: '1px 4px', borderRadius: '3px', fontWeight: 700 }}>
+            <span style={{ marginLeft: '4px', fontSize: '10px', background: '#ffedd5', color: 'var(--warning-text)', padding: '1px 4px', borderRadius: '3px', fontWeight: 700 }}>
               TEVKİFAT
             </span>
           )}
@@ -368,8 +380,8 @@ export const InvoiceListView: React.FC = () => {
                 borderRadius: '4px',
                 fontSize: '11px',
                 fontWeight: 700,
-                backgroundColor: isSent ? '#dcfce7' : '#fef3c7',
-                color: isSent ? '#15803d' : '#b45309',
+                backgroundColor: isSent ? 'var(--success-bg)' : 'var(--warning-bg)',
+                color: isSent ? 'var(--success-text)' : 'var(--warning-text)',
               }}
             >
               {isSent ? <CheckCircle2 size={12} /> : <Clock size={12} />}
@@ -438,7 +450,7 @@ export const InvoiceListView: React.FC = () => {
           <button
             className="btn btn-secondary btn-sm"
             title="Resmi GİB Görselini İncele (HTML / XSLT)"
-            style={{ color: '#0284c7', padding: '4px 6px' }}
+            style={{ color: 'var(--info-text)', padding: '4px 6px' }}
             onClick={() => handleOpenViewer(inv)}
           >
             <Eye size={14} />
@@ -448,7 +460,7 @@ export const InvoiceListView: React.FC = () => {
             <button
               className="btn btn-primary btn-sm"
               title="Hızlı Teknoloji e-Connect ile GİB'e Gönder"
-              style={{ background: 'var(--primary)', border: 'none', color: '#fff', padding: '4px 8px', fontSize: '11px', display: 'flex', alignItems: 'center', gap: '3px' }}
+              style={{ background: 'var(--primary)', border: 'none', color: 'var(--text-on-primary)', padding: '4px 8px', fontSize: '11px', display: 'flex', alignItems: 'center', gap: '3px' }}
               onClick={() => handleSendHizliInvoice(inv)}
             >
               <Zap size={12} color="#fef08a" />
@@ -468,7 +480,7 @@ export const InvoiceListView: React.FC = () => {
           <button
             className="btn btn-secondary btn-sm"
             title="İade Faturasına Dönüştür"
-            style={{ color: '#ea580c', padding: '4px 6px' }}
+            style={{ color: 'var(--warning-text)', padding: '4px 6px' }}
             onClick={() => handleConvertReturn(inv)}
           >
             <RotateCcw size={13} />
@@ -492,7 +504,7 @@ export const InvoiceListView: React.FC = () => {
               style={{ padding: '4px 6px' }}
               onClick={() => handleDraftPdf(inv)}
             >
-              <FileDown size={13} color="#d97706" />
+              <FileDown size={13} color="var(--warning-text)" />
             </button>
           )}
 
@@ -550,7 +562,10 @@ export const InvoiceListView: React.FC = () => {
           </select>
         </div>
 
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+          {canImportOutgoing && <button type="button" className="btn btn-secondary btn-sm" onClick={() => setIsOutgoingImportOpen(true)}>
+            <DownloadCloud size={15} /> Giden e-Faturaları İçe Aktar
+          </button>}
           {/* 2026-10-12: TASLAK RAPORU — giden taslakların özet listesi. */}
           <button
             type="button"
@@ -588,8 +603,8 @@ export const InvoiceListView: React.FC = () => {
       {selectedIds.length > 0 && (
         <div
           style={{
-            background: '#eff6ff',
-            border: '1px solid #bfdbfe',
+            background: 'var(--info-bg)',
+            border: '1px solid var(--info-border)',
             borderRadius: '8px',
             padding: '10px 16px',
             display: 'flex',
@@ -597,7 +612,7 @@ export const InvoiceListView: React.FC = () => {
             justifyContent: 'space-between',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#1e40af', fontWeight: 600, fontSize: '13px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--info-text)', fontWeight: 600, fontSize: '13px' }}>
             <Layers size={16} />
             <span>{selectedIds.length} adet fatura seçildi</span>
           </div>
@@ -647,6 +662,7 @@ export const InvoiceListView: React.FC = () => {
         invoice={viewingInvoice}
         onInvoiceSent={() => triggerRefresh()}
       />
+      {canImportOutgoing && isOutgoingImportOpen && <OutgoingInvoiceImportModal onClose={() => setIsOutgoingImportOpen(false)} />}
     </div>
   );
 };

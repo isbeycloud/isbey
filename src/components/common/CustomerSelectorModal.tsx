@@ -12,6 +12,7 @@ interface CustomerSelectorModalProps {
   onSelect: (customer: Customer) => void;
   filterType?: CustomerType | 'ALL';
   title?: string;
+  providedCustomers?: Customer[];
 }
 
 export const CustomerSelectorModal: React.FC<CustomerSelectorModalProps> = ({
@@ -19,7 +20,8 @@ export const CustomerSelectorModal: React.FC<CustomerSelectorModalProps> = ({
   onClose,
   onSelect,
   filterType = 'ALL',
-  title = '🏢 Cari Hesap & Muhatap Seçimi',
+  title = 'Cari Hesap & Muhatap Seçimi',
+  providedCustomers,
 }) => {
   const { showToast } = useToast();
 
@@ -36,7 +38,8 @@ export const CustomerSelectorModal: React.FC<CustomerSelectorModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      loadCustomers();
+      if (providedCustomers) setLoading(false);
+      else loadCustomers();
       setSearchQuery('');
       setSelectedCustomerId(null);
       setTypeFilter(filterType);
@@ -44,7 +47,7 @@ export const CustomerSelectorModal: React.FC<CustomerSelectorModalProps> = ({
         searchInputRef.current?.focus();
       }, 100);
     }
-  }, [isOpen, filterType]);
+  }, [isOpen, filterType, providedCustomers]);
 
   const loadCustomers = async () => {
     setLoading(true);
@@ -61,7 +64,7 @@ export const CustomerSelectorModal: React.FC<CustomerSelectorModalProps> = ({
   };
 
   const filteredCustomers = useMemo(() => {
-    let result = customers;
+    let result = providedCustomers ?? customers;
 
     if (typeFilter !== 'ALL') {
       result = result.filter(c => c.type === typeFilter || c.type === 'BOTH');
@@ -103,7 +106,7 @@ export const CustomerSelectorModal: React.FC<CustomerSelectorModalProps> = ({
     }
 
     return result;
-  }, [customers, searchQuery, typeFilter, balanceFilter]);
+  }, [customers, providedCustomers, searchQuery, typeFilter, balanceFilter]);
 
 
   const handleSelect = (customer: Customer) => {
@@ -141,7 +144,7 @@ export const CustomerSelectorModal: React.FC<CustomerSelectorModalProps> = ({
               />
             </div>
 
-            <button
+            {!providedCustomers && <button
               type="button"
               className="btn btn-primary"
               onClick={() => setIsQuickCreateOpen(true)}
@@ -149,7 +152,7 @@ export const CustomerSelectorModal: React.FC<CustomerSelectorModalProps> = ({
             >
               <Plus size={16} />
               <span>+ Yeni Cari Ekle</span>
-            </button>
+            </button>}
           </div>
 
           {/* Filter Badges */}
@@ -213,7 +216,7 @@ export const CustomerSelectorModal: React.FC<CustomerSelectorModalProps> = ({
 
           {/* Risk Limit Warning Banner if selected customer exceeds risk limit */}
           {selectedCustomerObj && selectedCustomerObj.riskLimit > 0 && selectedCustomerObj.balance > selectedCustomerObj.riskLimit && (
-            <div style={{ background: '#fef2f2', border: '1px solid #ef4444', borderRadius: '8px', padding: '8px 12px', display: 'flex', alignItems: 'center', gap: '10px', color: '#b91c1c', fontSize: '12px' }}>
+            <div style={{ background: 'var(--danger-bg)', border: '1px solid var(--danger-border)', borderRadius: '8px', padding: '8px 12px', display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--danger-text)', fontSize: '12px' }}>
               <ShieldAlert size={18} />
               <div>
                 <strong>DİKKAT — Risk Limiti Aşılmış:</strong> {selectedCustomerObj.title} carisinin güncel bakiyesi ({selectedCustomerObj.balance.toLocaleString('tr-TR')} ₺), tanımlı risk limitinden ({selectedCustomerObj.riskLimit.toLocaleString('tr-TR')} ₺) fazladır!
@@ -248,14 +251,14 @@ export const CustomerSelectorModal: React.FC<CustomerSelectorModalProps> = ({
                   <tr>
                     <td colSpan={9} style={{ padding: '30px', textAlign: 'center', color: 'var(--text-muted)' }}>
                       <div>Aradığınız kriterlere uygun cari kart bulunamadı.</div>
-                      <button
+                      {!providedCustomers && <button
                         type="button"
                         className="btn btn-primary btn-sm"
                         style={{ marginTop: '10px' }}
                         onClick={() => setIsQuickCreateOpen(true)}
                       >
                         <Plus size={14} /> Yeni Cari Kart Ekle
-                      </button>
+                      </button>}
                     </td>
                   </tr>
                 ) : (
@@ -284,7 +287,7 @@ export const CustomerSelectorModal: React.FC<CustomerSelectorModalProps> = ({
                         <td style={{ padding: '8px 10px', fontWeight: 600 }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                             <span>{c.title}</span>
-                            {isRiskExceeded && <span title="Risk Limiti Aşıldı" style={{ color: '#ef4444' }}>⚠️</span>}
+                            {isRiskExceeded && <span title="Risk Limiti Aşıldı" style={{ color: 'var(--danger-text)' }}><AlertTriangle size={14} /></span>}
                           </div>
                           {c.address && <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{c.address}</div>}
                         </td>
@@ -302,7 +305,7 @@ export const CustomerSelectorModal: React.FC<CustomerSelectorModalProps> = ({
                         <td style={{ padding: '8px 10px', color: 'var(--text-muted)' }}>
                           {c.city || '-'}
                         </td>
-                        <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 700, color: isDebit ? '#ef4444' : isCredit ? '#10b981' : 'var(--text-muted)' }}>
+                        <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 700, color: isDebit ? 'var(--danger-text)' : isCredit ? 'var(--success-text)' : 'var(--text-muted)' }}>
                           {bal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
                           <div style={{ fontSize: '9px', fontWeight: 400, color: 'var(--text-muted)' }}>
                             {isDebit ? '(Borçlu)' : isCredit ? '(Alacaklı)' : '(Sıfır)'}
@@ -333,7 +336,7 @@ export const CustomerSelectorModal: React.FC<CustomerSelectorModalProps> = ({
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11px', color: 'var(--text-muted)' }}>
-            <span>💡 İpucu: Listeden bir cariye <strong>çift tıklayarak</strong> anında faturaya aktarabilirsiniz.</span>
+            <span>Listeden bir cariye <strong>çift tıklayarak</strong> faturaya aktarabilirsiniz.</span>
             <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>
               Kapat
             </button>
@@ -347,7 +350,6 @@ export const CustomerSelectorModal: React.FC<CustomerSelectorModalProps> = ({
         onClose={() => setIsQuickCreateOpen(false)}
         onCustomerCreated={handleQuickCreated}
         initialTitle={searchQuery}
-        defaultType={typeFilter === 'SUPPLIER' ? 'SUPPLIER' : 'CUSTOMER'}
       />
     </>
   );

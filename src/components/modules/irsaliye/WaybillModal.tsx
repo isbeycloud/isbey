@@ -1,13 +1,16 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Modal } from '../../common/Modal';
 import type { Customer, Product, Warehouse, WaybillItem, WaybillType } from '../../../types';
 import { api } from '../../../services/api';
 import { useToast } from '../../../context/ToastContext';
 import { useApp } from '../../../context/AppContext';
 import { usePriceListPricing } from '../../../hooks/usePriceListPricing';
+import { loadDraftCustomer, useWorkspaceDraft } from '../../../hooks/useWorkspaceDraft';
 import { CustomerSelectorModal } from '../../common/CustomerSelectorModal';
 import { ProductSelectorModal } from '../../common/ProductSelectorModal';
 import { QuickCustomerCreateModal } from '../../common/QuickCustomerCreateModal';
+import { QuantityInput } from '../../common/QuantityInput';
+import { validQuantity } from '../../../utils/quantityUnits';
 import { QuickProductCreateModal } from '../../common/QuickProductCreateModal';
 import { Plus, Trash2, Truck, Search, Package, Building } from 'lucide-react';
 
@@ -20,10 +23,13 @@ interface WaybillModalProps {
 export const WaybillModal: React.FC<WaybillModalProps> = ({
   isOpen,
   onClose,
-  waybillType = 'SALES_DESPATCH',
+  waybillType: initialType = 'SALES_DESPATCH',
 }) => {
   const { showToast } = useToast();
-  const { triggerRefresh, openPrintModal } = useApp();
+  const { triggerRefresh } = useApp();
+  const [waybillType, setWaybillType] = useState<WaybillType>(initialType);
+  const savingRef = useRef(false);
+  const [saving, setSaving] = useState(false);
 
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   // 2026-10-12: Fiyat listesi mantığı tek kaynakta (bkz. hooks/usePriceListPricing).
@@ -45,6 +51,14 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
   // eklenmiştir. Liste firmanın KENDİ depolarıyla sınırlıdır (sunucu süzer).
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [warehouseId, setWarehouseId] = useState('');
+  const resumedCustomerId = useRef<string | undefined>(undefined);
+  const customerId = selectedCustomer?.id ?? resumedCustomerId.current;
+  const today = new Date().toISOString().slice(0, 10);
+  const hasDraft = !!(customerId || items.length || notes || carrierTitle || plateNumber || driverName ||
+    waybillType !== initialType || date !== today || shipmentDate !== today);
+  const draft = useWorkspaceDraft(`waybill-${initialType}`, isOpen, {
+    customerId, waybillType, date, shipmentDate, warehouseId, carrierTitle, plateNumber, driverName, notes, items,
+  }, hasDraft);
 
   // Modals state
   const [isCustomerSelectorOpen, setIsCustomerSelectorOpen] = useState(false);
@@ -53,11 +67,34 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
   const [isQuickProductOpen, setIsQuickProductOpen] = useState(false);
 
   useEffect(() => {
-    if (isOpen) {
-      resetForm();
-      loadWarehouses();
-    }
-  }, [isOpen]);
+    if (!isOpen) return;
+    let active = true;
+    resumedCustomerId.current = undefined;
+    resetForm();
+    setWaybillType(initialType);
+    draft.start(saved => {
+      if (!Array.isArray(saved.items)) return;
+      setWaybillType(saved.waybillType);
+      setDate(saved.date);
+      setShipmentDate(saved.shipmentDate);
+      setWarehouseId(saved.warehouseId);
+      setCarrierTitle(saved.carrierTitle);
+      setPlateNumber(saved.plateNumber);
+      setDriverName(saved.driverName);
+      setNotes(saved.notes);
+      setItems(saved.items);
+      if (saved.customerId) {
+        resumedCustomerId.current = saved.customerId;
+        void loadDraftCustomer(saved.customerId).then(customer => {
+          if (active && resumedCustomerId.current === customer.id) {
+            setSelectedCustomer(current => current ?? customer);
+          }
+        }).catch(() => { if (active) showToast('Taslağın cari kartı yüklenemedi. Cari kartı yeniden seçin.', 'warning'); });
+      }
+    });
+    void loadWarehouses(() => active);
+    return () => { active = false; };
+  }, [isOpen, initialType]);
 
   /**
    * 2026-10-17: Depo listesi firmanın KENDİ depolarıyla sınırlıdır — sunucu
@@ -65,13 +102,13 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
    * kaydetme engellenir ve kullanıcı depo tanımlamaya yönlendirilir; başka
    * firmanın deposuna sessizce yazılması söz konusu değildir.
    */
-  const loadWarehouses = async () => {
+  const loadWarehouses = async (active: () => boolean) => {
     try {
       const mRes = await api.getProductMeta();
-      if (mRes.success) {
+      if (active() && mRes.success) {
         const list = mRes.warehouses || [];
         setWarehouses(list);
-        setWarehouseId(list.length > 0 ? list[0].id : '');
+        setWarehouseId(current => current || (list.length === 1 ? list[0].id : ''));
       }
     } catch (err) {
       console.warn('Depo listesi alinamadi:', err);
@@ -97,23 +134,6 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
     const lineTotal = unitPrice;
     const label = variant ? `${p.name} (${variant.name})` : p.name;
 
-    const existingIndex = items.findIndex(
-      it => it.productId === p.id && (it.variantId || undefined) === (variant?.id || undefined)
-    );
-    if (existingIndex >= 0) {
-      const updated = [...items];
-      const existing = updated[existingIndex];
-      const newQty = (existing.quantity || 1) + 1;
-      updated[existingIndex] = {
-        ...existing,
-        quantity: newQty,
-        lineTotal: newQty * existing.unitPrice,
-      };
-      setItems(updated);
-      showToast(`"${label}" miktarı artırıldı: ${newQty} ${p.unit}`, 'info');
-      return;
-    }
-
     const vRate = p.vatRate || 20;
     const newItem: WaybillItem = {
       productId: p.id,
@@ -131,7 +151,13 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
       lineTotal,
       lineGrandTotal: lineTotal * (1 + vRate / 100),
     };
-    setItems(prev => [...prev, newItem]);
+    setItems(prev => {
+      const existing = prev.find(row => row.productId === p.id && row.variantId === variant?.id);
+      if (!existing) return [...prev, newItem];
+      const quantity = existing.quantity + 1;
+      const lineTotal = quantity * existing.unitPrice * (1 - (existing.discount1 || 0) / 100) * (1 - (existing.discount2 || 0) / 100);
+      return prev.map(row => row === existing ? { ...row, quantity, lineTotal, lineGrandTotal: lineTotal * (1 + existing.vatRate / 100) } : row);
+    });
     trackProduct(p, unitPrice, variant);
     showToast(`"${label}" irsaliyeye eklendi.`, 'success');
   };
@@ -147,8 +173,8 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
         ...item,
         unitPrice,
         priceListId,
-        lineTotal: (Number(item.quantity) || 1) * unitPrice,
-        lineGrandTotal: (Number(item.quantity) || 1) * unitPrice * (1 + (Number(item.vatRate) || 0) / 100),
+        lineTotal: (Number(item.quantity) || 0) * unitPrice,
+        lineGrandTotal: (Number(item.quantity) || 0) * unitPrice * (1 + (Number(item.vatRate) || 0) / 100),
       }))
     );
   }, [selectedCustomer, repriceItems]);
@@ -157,7 +183,7 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
     const updated = [...items];
     const item = { ...updated[index], [field]: value };
 
-    const qty = Number(item.quantity) || 1;
+    const qty = Number(item.quantity) || 0;
     const price = Number(item.unitPrice) || 0;
     item.lineTotal = qty * price;
 
@@ -173,6 +199,7 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingRef.current) return;
     if (!selectedCustomer) {
       showToast('Lütfen sevk edilecek cariyi seçiniz.', 'warning');
       setIsCustomerSelectorOpen(true);
@@ -183,14 +210,21 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
       setIsProductSelectorOpen(true);
       return;
     }
+    if (items.some(item => !validQuantity(item.quantity, item.unit))) {
+      showToast('Her ürün için geçerli bir miktar giriniz.', 'warning');
+      return;
+    }
     // 2026-10-17: Depo ZORUNLU. Eski hâlde irsaliye ekranı `warehouseId`
     // hiç göndermiyordu; sunucu `'wh-1'` varsayıyordu (canlıda YOK).
     // Artık seçim yoksa kayıt başlatılmaz — başka firmaya yazma yolu kapalı.
-    if (!warehouseId) {
+    if (!warehouses.some(warehouse => warehouse.id === warehouseId)) {
       showToast('Depo seçimi zorunludur. Bu firma için tanımlı depo yoksa önce Depolar ekranından depo tanımlayın.', 'warning');
       return;
     }
 
+    savingRef.current = true;
+    draft.clear();
+    setSaving(true);
     try {
       const res = await api.createWaybill({
         type: waybillType,
@@ -209,10 +243,13 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
         showToast(res.message, 'success');
         triggerRefresh();
         onClose();
-        openPrintModal('WAYBILL', `Sevk İrsaliyesi (${res.waybill.waybillNo})`, res.waybill);
       }
     } catch (err: any) {
+      draft.keepIfRejected(err);
       showToast(err.message || 'İrsaliye kaydedilemedi.', 'error');
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   };
 
@@ -220,27 +257,39 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
     <>
       <Modal
         isOpen={isOpen}
-        onClose={onClose}
-        title={`🚚 Yeni ${waybillType === 'SALES_DESPATCH' ? 'Sevk İrsaliyesi (Müşteriye)' : 'Alış İrsaliyesi (Tedarikçiden)'} Oluştur`}
+        onClose={saving ? () => {} : onClose}
+        title={`Yeni ${waybillType === 'SALES_DESPATCH' ? 'Sevk İrsaliyesi (Müşteriye)' : 'Alış İrsaliyesi (Tedarikçiden)'} Oluştur`}
         size="full"
         footer={
           <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center' }}>
             <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-              💡 İrsaliye kaydedildiğinde ilgili ürünlerin stok çıkışı/girişi otomatik gerçekleşir.
+              İrsaliye kaydedildiğinde ilgili ürünlerin stok çıkışı/girişi otomatik gerçekleşir.
             </div>
             <div style={{ display: 'flex', gap: '8px' }}>
-              <button type="button" className="btn btn-secondary" onClick={onClose}>
-                İptal
+              <button type="button" className="btn btn-secondary" onClick={onClose} disabled={saving}>
+                {hasDraft && draft.canKeep ? 'Taslağı sakla ve kapat' : 'İptal'}
               </button>
-              <button type="button" className="btn btn-primary" onClick={handleSubmit}>
+              {hasDraft && draft.canKeep && <button type="button" className="btn btn-secondary" disabled={saving} onClick={() => {
+                if (window.confirm('Bu irsaliye taslağı silinsin mi?')) { draft.clear(); onClose(); }
+              }}>Taslağı sil</button>}
+              <button type="button" className="btn btn-primary" onClick={handleSubmit} disabled={saving}>
                 <Truck size={14} />
-                <span>İrsaliyeyi Kaydet & Yazdır</span>
+                <span>{saving ? 'Kaydediliyor…' : 'İrsaliyeyi Kaydet'}</span>
               </button>
             </div>
           </div>
         }
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          {draft.restored && <p role="status">İrsaliye taslağı geri yüklendi.</p>}
+          <label>İrsaliye türü <select className="form-select" value={waybillType} onChange={event => {
+            setWaybillType(event.target.value as WaybillType);
+            resumedCustomerId.current = undefined;
+            setSelectedCustomer(null);
+          }} disabled={saving}>
+            <option value="SALES_DESPATCH">Satış İrsaliyesi</option>
+            <option value="PURCHASE_DESPATCH">Alış İrsaliyesi</option>
+          </select></label>
           
           {/* Üst Paneller */}
           <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '14px' }}>
@@ -346,8 +395,9 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
               {/* 2026-10-17: Depo seçimi (ZORUNLU). Stok bu depodan düşer/eklenir;
                   liste yalnız firmanın kendi depolarını içerir. */}
               <div className="form-group" style={{ gridColumn: '1 / -1' }}>
-                <label className="form-label required">Sevk Edilecek Depo</label>
+                <label className="form-label required" htmlFor="waybill-warehouse">{waybillType === 'PURCHASE_DESPATCH' ? 'Malın gireceği depo' : 'Malın çıkacağı depo'}</label>
                 <select
+                  id="waybill-warehouse"
                   className="form-select"
                   value={warehouseId}
                   onChange={e => setWarehouseId(e.target.value)}
@@ -380,7 +430,7 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
               <div style={{ display: 'flex', gap: '6px' }}>
                 <button type="button" className="btn btn-primary btn-sm" onClick={() => setIsProductSelectorOpen(true)}>
                   <Package size={14} />
-                  <span>📦 Ürünler Penceresinden Ekle</span>
+                  <span>Ürünler Penceresinden Ekle</span>
                 </button>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => setIsQuickProductOpen(true)}>
                   <Plus size={14} />
@@ -418,13 +468,12 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
                       </td>
                       <td style={{ fontWeight: 600 }}>{item.productName}</td>
                       <td>
-                        <input
-                          type="number"
-                          min="1"
-                          className="form-input"
-                          style={{ width: '100%', padding: '4px', textAlign: 'center', fontSize: '12px' }}
+                        <QuantityInput
+                          key={`${item.productId}:${item.variantId || ''}`}
+                          unit={item.unit}
+                          label={`${item.productName} miktarı`}
                           value={item.quantity}
-                          onChange={e => handleUpdateItem(idx, 'quantity', e.target.value)}
+                          onChange={value => handleUpdateItem(idx, 'quantity', value)}
                         />
                       </td>
                       <td style={{ textAlign: 'center' }}>{item.unit}</td>
@@ -445,7 +494,7 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
                         <button
                           type="button"
                           onClick={() => handleRemoveItem(idx)}
-                          style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#ef4444' }}
+                          style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--danger-text)' }}
                         >
                           <Trash2 size={15} />
                         </button>
@@ -491,6 +540,7 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
         isOpen={isProductSelectorOpen}
         onClose={() => setIsProductSelectorOpen(false)}
         onSelect={handleAddProductToItems}
+        onSelectMany={selection => selection.forEach(({ product, variant }) => handleAddProductToItems(product, variant))}
         priceType={waybillType === 'PURCHASE_DESPATCH' ? 'PURCHASE' : 'SALE'}
       />
 
@@ -498,7 +548,6 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
         isOpen={isQuickCustomerOpen}
         onClose={() => setIsQuickCustomerOpen(false)}
         onCustomerCreated={cust => setSelectedCustomer(cust)}
-        defaultType={waybillType === 'PURCHASE_DESPATCH' ? 'SUPPLIER' : 'CUSTOMER'}
       />
 
       <QuickProductCreateModal

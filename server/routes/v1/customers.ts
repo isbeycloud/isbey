@@ -3,6 +3,9 @@ import { storage } from '../../db/storage';
 import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../../middleware/authGuards';
 import { Customer, AccountTransaction } from '../../db/schema';
 import { FinancialTransactionService } from '../../services/financialTransactionService';
+import { DEFAULT_CUSTOMER_CITY, DEFAULT_CUSTOMER_TYPE, validateCustomerTaxId } from '../../../src/utils/customerRegistration';
+
+const sortTurkish = new Intl.Collator('tr').compare;
 
 export const v1CustomersRouter = Router();
 
@@ -76,8 +79,8 @@ v1CustomersRouter.get('/', requirePermission(PERMISSIONS.CUSTOMERS_VIEW), (req: 
       return order === 'desc' ? valB - valA : valA - valB;
     }
     return order === 'desc'
-      ? String(valB).localeCompare(String(valA), 'tr')
-      : String(valA).localeCompare(String(valB), 'tr');
+      ? sortTurkish(String(valB), String(valA))
+      : sortTurkish(String(valA), String(valB));
   });
 
   const total = list.length;
@@ -117,7 +120,7 @@ v1CustomersRouter.post('/', requirePermission(PERMISSIONS.CUSTOMERS_CREATE), (re
 
   const {
     code,
-    type = 'CUSTOMER',
+    type = DEFAULT_CUSTOMER_TYPE,
     title,
     firstName,
     lastName,
@@ -146,6 +149,13 @@ v1CustomersRouter.post('/', requirePermission(PERMISSIONS.CUSTOMERS_CREATE), (re
 
   if (!title && (!firstName || !lastName)) {
     return res.status(400).json({ success: false, message: 'Cari ünvanı veya Ad/Soyad zorunludur.' });
+  }
+
+  const taxId = validateCustomerTaxId(taxNumber);
+  const identity = validateCustomerTaxId(nationalId, true);
+  const taxIdError = taxId.error || identity.error;
+  if (taxIdError) {
+    return res.status(400).json({ success: false, message: taxIdError });
   }
 
   const finalTitle = (title || `${firstName} ${lastName}`).trim();
@@ -179,15 +189,15 @@ v1CustomersRouter.post('/', requirePermission(PERMISSIONS.CUSTOMERS_CREATE), (re
     firstName,
     lastName,
     contactName: contactName || `${firstName || ''} ${lastName || ''}`.trim() || undefined,
-    taxNumber,
-    nationalId,
+    taxNumber: taxNumber == null ? undefined : taxId.value,
+    nationalId: nationalId == null ? undefined : identity.value,
     taxOffice,
     phone: phone || '',
     mobilePhone,
     email,
     website,
     address,
-    city,
+    city: city || DEFAULT_CUSTOMER_CITY,
     district,
     postalCode,
     country,
@@ -290,6 +300,15 @@ v1CustomersRouter.put('/:id', requirePermission(PERMISSIONS.CUSTOMERS_UPDATE), (
   delete updates.balance;
   delete updates.totalDebit;
   delete updates.totalCredit;
+
+  for (const field of ['taxNumber', 'nationalId'] as const) {
+    if (updates[field] === undefined || updates[field] === customer[field]) continue;
+    const taxId = validateCustomerTaxId(updates[field], field === 'nationalId');
+    if (taxId.error) {
+      return res.status(400).json({ success: false, message: taxId.error });
+    }
+    updates[field] = taxId.value;
+  }
 
   Object.assign(customer, updates, { updatedAt: new Date().toISOString() });
 

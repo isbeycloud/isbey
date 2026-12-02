@@ -20,6 +20,12 @@ export interface Column<T> {
   width?: string;
   align?: 'left' | 'center' | 'right';
 }
+export interface GridQuery {
+  page: number;
+  search: string;
+  sort?: string;
+  order: 'asc' | 'desc';
+}
 
 interface DataGridProps<T> {
   columns: Column<T>[];
@@ -29,11 +35,13 @@ interface DataGridProps<T> {
   actions?: React.ReactNode;
   showTotals?: boolean;
   totalColumns?: string[];
+  totalCurrencyLabel?: string;
   emptyMessage?: string;
   emptyIcon?: React.ReactNode;
   pageSize?: number;
   loading?: boolean;
   rowKey?: string;
+  remote?: { query: GridQuery; onChange: (query: GridQuery) => void; total: number; totals?: Record<string, number>; exportRows: () => Promise<T[]> };
 }
 
 export function DataGrid<T extends Record<string, any>>({
@@ -44,21 +52,34 @@ export function DataGrid<T extends Record<string, any>>({
   actions,
   showTotals = false,
   totalColumns = [],
+  totalCurrencyLabel = '₺',
   emptyMessage = 'Kayıt bulunamadı.',
   emptyIcon,
   pageSize = 15,
   loading = false,
   rowKey = 'id',
+  remote,
 }: DataGridProps<T>) {
-  const [searchTerm, setSearchTerm] = useState('');
-  const [sortKey, setSortKey] = useState<string | null>(null);
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
-  const [currentPage, setCurrentPage] = useState(1);
+  const [localSearch, setSearchTerm] = useState('');
+  const [localSort, setSortKey] = useState<string | null>(null);
+  const [localOrder, setSortDir] = useState<'asc' | 'desc'>('asc');
+  const [localPage, setLocalPage] = useState(1);
   const [density, setDensity] = useState<'compact' | 'comfortable'>('compact');
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState(false);
+  const searchTerm = remote?.query.search ?? localSearch;
+  const sortKey = remote ? remote.query.sort : localSort;
+  const sortDir = remote?.query.order ?? localOrder;
+  const currentPage = remote?.query.page ?? localPage;
+  const isRemote = Boolean(remote);
+  const setCurrentPage = (value: number | ((page: number) => number)) => {
+    if (remote) remote.onChange({ ...remote.query, page: typeof value === 'number' ? value : value(currentPage) });
+    else setLocalPage(value);
+  };
 
   // Search filtering
   const filteredData = useMemo(() => {
-    if (!searchTerm.trim()) return data;
+    if (isRemote || !searchTerm.trim()) return data;
     const q = searchTerm.toLowerCase();
     return data.filter(row => {
       return Object.values(row).some(val => {
@@ -66,11 +87,11 @@ export function DataGrid<T extends Record<string, any>>({
         return String(val).toLowerCase().includes(q);
       });
     });
-  }, [data, searchTerm]);
+  }, [data, searchTerm, isRemote]);
 
   // Sorting
   const sortedData = useMemo(() => {
-    if (!sortKey) return filteredData;
+    if (isRemote || !sortKey) return filteredData;
     return [...filteredData].sort((a, b) => {
       const valA = a[sortKey];
       const valB = b[sortKey];
@@ -85,17 +106,23 @@ export function DataGrid<T extends Record<string, any>>({
         ? String(valA).localeCompare(String(valB), 'tr')
         : String(valB).localeCompare(String(valA), 'tr');
     });
-  }, [filteredData, sortKey, sortDir]);
+  }, [filteredData, sortKey, sortDir, isRemote]);
 
   // Pagination
-  const totalPages = Math.max(1, Math.ceil(sortedData.length / pageSize));
+  const total = remote?.total ?? sortedData.length;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const paginatedData = useMemo(() => {
+    if (isRemote) return data;
     const start = (currentPage - 1) * pageSize;
     return sortedData.slice(start, start + pageSize);
-  }, [sortedData, currentPage, pageSize]);
+  }, [data, isRemote, sortedData, currentPage, pageSize]);
 
   const handleSort = (key: string, sortable?: boolean) => {
     if (sortable === false) return;
+    if (remote) {
+      remote.onChange({ ...remote.query, page: 1, sort: key, order: sortKey === key && sortDir === 'asc' ? 'desc' : 'asc' });
+      return;
+    }
     if (sortKey === key) {
       setSortDir(prev => (prev === 'asc' ? 'desc' : 'asc'));
     } else {
@@ -105,10 +132,17 @@ export function DataGrid<T extends Record<string, any>>({
   };
 
   // Export to CSV
-  const handleExportCSV = () => {
-    if (sortedData.length === 0) return;
+  const handleExportCSV = async () => {
+    let source = sortedData;
+    if (remote) {
+      setExportError(false); setExporting(true);
+      try { source = await remote.exportRows(); }
+      catch { setExportError(true); return; }
+      finally { setExporting(false); }
+    }
+    if (source.length === 0) return;
     const headers = columns.map(c => `"${c.title}"`).join(';');
-    const rows = sortedData.map(row => {
+    const rows = source.map(row => {
       return columns.map(col => {
         const val = row[col.key];
         return `"${val !== undefined && val !== null ? String(val).replace(/"/g, '""') : ''}"`;
@@ -126,13 +160,14 @@ export function DataGrid<T extends Record<string, any>>({
 
   // Totals calculation
   const totals = useMemo(() => {
+    if (isRemote) return remote?.totals ?? {};
     if (!showTotals || totalColumns.length === 0) return {};
     const res: Record<string, number> = {};
     totalColumns.forEach(key => {
       res[key] = sortedData.reduce((sum, row) => sum + (Number(row[key]) || 0), 0);
     });
     return res;
-  }, [sortedData, showTotals, totalColumns]);
+  }, [sortedData, showTotals, totalColumns, isRemote, remote?.totals]);
 
   const rowHeight = density === 'compact' ? 'var(--table-row-sm, 32px)' : 'var(--table-row-md, 42px)';
 
@@ -183,14 +218,15 @@ export function DataGrid<T extends Record<string, any>>({
               type="text"
               value={searchTerm}
               onChange={e => {
-                setSearchTerm(e.target.value);
-                setCurrentPage(1);
+                if (remote) remote.onChange({ ...remote.query, search: e.target.value, page: 1 });
+                else { setSearchTerm(e.target.value); setCurrentPage(1); }
               }}
+              maxLength={isRemote ? 120 : undefined}
               placeholder={searchPlaceholder}
               style={{
                 width: '100%',
                 padding: '6px 12px 6px 32px',
-                background: '#ffffff',
+                background: 'var(--bg-surface)',
                 border: '1px solid var(--ib-border, #e2e8f0)',
                 borderRadius: 'var(--ib-radius-sm, 4px)',
                 fontSize: 'var(--fs-sm, 12px)',
@@ -210,7 +246,7 @@ export function DataGrid<T extends Record<string, any>>({
               alignItems: 'center',
               gap: '4px',
               padding: '6px 10px',
-              background: '#ffffff',
+              background: 'var(--bg-surface)',
               border: '1px solid var(--ib-border, #e2e8f0)',
               borderRadius: 'var(--ib-radius-sm, 4px)',
               fontSize: 'var(--fs-sm, 12px)',
@@ -226,13 +262,14 @@ export function DataGrid<T extends Record<string, any>>({
 
           {/* Dışa Aktar CSV */}
           <button
-            onClick={handleExportCSV}
+            onClick={() => void handleExportCSV()}
+            disabled={exporting || (isRemote && loading)}
             style={{
               display: 'inline-flex',
               alignItems: 'center',
               gap: '4px',
               padding: '6px 10px',
-              background: '#ffffff',
+              background: 'var(--bg-surface)',
               border: '1px solid var(--ib-border, #e2e8f0)',
               borderRadius: 'var(--ib-radius-sm, 4px)',
               fontSize: 'var(--fs-sm, 12px)',
@@ -243,8 +280,9 @@ export function DataGrid<T extends Record<string, any>>({
             title="CSV Dışa Aktar"
           >
             <Download size={13} />
-            <span>Dışa Aktar</span>
+            <span>{exporting ? 'Hazırlanıyor…' : 'Dışa Aktar'}</span>
           </button>
+          {exportError && <span role="alert">Dışa aktarma tamamlanamadı.</span>}
 
           {actions}
         </div>
@@ -358,7 +396,7 @@ export function DataGrid<T extends Record<string, any>>({
                   style={{
                     height: rowHeight,
                     borderBottom: '1px solid var(--ib-border-light, #f1f5f9)',
-                    background: rIdx % 2 === 1 ? 'rgba(248, 250, 252, 0.5)' : '#ffffff',
+                    background: rIdx % 2 === 1 ? 'rgba(248, 250, 252, 0.5)' : 'var(--bg-surface)',
                     cursor: onRowClick ? 'pointer' : 'default',
                     transition: 'background 120ms ease',
                   }}
@@ -416,7 +454,7 @@ export function DataGrid<T extends Record<string, any>>({
                       {idx === 0 && !isTotalCol ? (
                         <span>Toplam</span>
                       ) : isTotalCol ? (
-                        <span>{totals[col.key].toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺</span>
+                        <span>{totals[col.key].toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {totalCurrencyLabel}</span>
                       ) : null}
                     </td>
                   );
@@ -441,7 +479,7 @@ export function DataGrid<T extends Record<string, any>>({
         }}
       >
         <div>
-          Toplam <b style={{ color: 'var(--ib-text, #1a1f2e)' }}>{sortedData.length}</b> kayıt (Sayfa {currentPage} / {totalPages})
+          Toplam <b style={{ color: 'var(--ib-text, #1a1f2e)' }}>{total}</b> kayıt (Sayfa {currentPage} / {totalPages})
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
@@ -450,7 +488,7 @@ export function DataGrid<T extends Record<string, any>>({
             onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
             style={{
               padding: '4px 8px',
-              background: '#ffffff',
+              background: 'var(--bg-surface)',
               border: '1px solid var(--ib-border, #e2e8f0)',
               borderRadius: '4px',
               cursor: currentPage <= 1 ? 'not-allowed' : 'pointer',
@@ -475,8 +513,8 @@ export function DataGrid<T extends Record<string, any>>({
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  background: isActive ? 'var(--ib-primary, #d12131)' : '#ffffff',
-                  color: isActive ? '#ffffff' : 'var(--ib-text, #1a1f2e)',
+                  background: isActive ? 'var(--ib-primary, #d12131)' : 'var(--bg-surface)',
+                  color: isActive ? 'var(--text-on-primary)' : 'var(--ib-text, #1a1f2e)',
                   border: '1px solid var(--ib-border, #e2e8f0)',
                   borderRadius: '4px',
                   fontWeight: 700,
@@ -493,7 +531,7 @@ export function DataGrid<T extends Record<string, any>>({
             onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
             style={{
               padding: '4px 8px',
-              background: '#ffffff',
+              background: 'var(--bg-surface)',
               border: '1px solid var(--ib-border, #e2e8f0)',
               borderRadius: '4px',
               cursor: currentPage >= totalPages ? 'not-allowed' : 'pointer',

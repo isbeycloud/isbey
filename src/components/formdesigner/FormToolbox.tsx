@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Briefcase, Calendar, ChevronDown, ChevronRight, CircleEllipsis, Image, Keyboard, Minus, PenLine, QrCode, Square, SquareCheck, Table2, Tag, Type, User, Hash, Calculator } from 'lucide-react';
 import { TOOLBOX_ITEMS, type ToolboxItem } from './formDesignerTypes';
 
 interface FormToolboxProps {
@@ -12,11 +13,10 @@ const GROUP_LABELS = {
   LAYOUT: 'Düzen',
 };
 
-const GROUP_COLORS = {
-  BASIC: '#1a56db',
-  ERP: '#16a34a',
-  DOCUMENT: '#d97706',
-  LAYOUT: '#6b7280',
+const ITEM_ICONS: Partial<Record<ToolboxItem['type'], typeof Type>> = {
+  LABEL: Type, TEXTBOX: Keyboard, NUMBERBOX: Hash, DATEPICKER: Calendar, CHECKBOX: SquareCheck,
+  CUSTOMER_FIELD: User, PRODUCT_TABLE: Table2, TOTALS_TABLE: Calculator, LOGO: Tag, IMAGE: Image,
+  QRCODE: QrCode, SIGNATURE: PenLine, DIVIDER: Minus, GROUP_BOX: Square, SPACER: CircleEllipsis,
 };
 
 export const FormToolbox: React.FC<FormToolboxProps> = ({ onDragStart }) => {
@@ -36,7 +36,7 @@ export const FormToolbox: React.FC<FormToolboxProps> = ({ onDragStart }) => {
   return (
     <div className="fd-toolbox">
       <div className="fd-toolbox-header">
-        🧰 Araç Kutusu
+        <Briefcase size={14} aria-hidden="true" /> Araç Kutusu
       </div>
 
       {/* Search */}
@@ -71,13 +71,13 @@ export const FormToolbox: React.FC<FormToolboxProps> = ({ onDragStart }) => {
                 <span style={{
                   display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                   width: 16, height: 16, borderRadius: 3,
-                  background: GROUP_COLORS[group] + '22',
-                  color: GROUP_COLORS[group],
+                  background: 'var(--primary-light)',
+                  color: 'var(--primary-text)',
                   fontSize: 10, fontWeight: 700,
                 }}>
-                  {collapsed ? '▶' : '▼'}
+                  {collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
                 </span>
-                <span style={{ color: GROUP_COLORS[group] }}>{GROUP_LABELS[group]}</span>
+                <span style={{ color: 'var(--text-secondary)' }}>{GROUP_LABELS[group]}</span>
                 <span style={{ marginLeft: 'auto', color: 'var(--text-light)', fontSize: 9 }}>{items.length}</span>
               </div>
 
@@ -85,7 +85,6 @@ export const FormToolbox: React.FC<FormToolboxProps> = ({ onDragStart }) => {
                 <ToolboxItemComponent
                   key={item.type}
                   item={item}
-                  color={GROUP_COLORS[group]}
                   onDragStart={onDragStart}
                 />
               ))}
@@ -116,12 +115,12 @@ export const FormToolbox: React.FC<FormToolboxProps> = ({ onDragStart }) => {
 
 interface ToolboxItemProps {
   item: ToolboxItem;
-  color: string;
   onDragStart: (item: ToolboxItem) => void;
 }
 
-const ToolboxItemComponent: React.FC<ToolboxItemProps> = ({ item, color, onDragStart }) => {
+const ToolboxItemComponent: React.FC<ToolboxItemProps> = ({ item, onDragStart }) => {
   const [isDragging, setIsDragging] = useState(false);
+  const Icon = ITEM_ICONS[item.type] || Square;
 
   return (
     <div
@@ -136,22 +135,22 @@ const ToolboxItemComponent: React.FC<ToolboxItemProps> = ({ item, color, onDragS
       onDragEnd={() => setIsDragging(false)}
       style={{
         opacity: isDragging ? 0.5 : 1,
-        borderLeft: `2px solid ${isDragging ? color : 'transparent'}`,
+        borderLeft: `2px solid ${isDragging ? 'var(--primary)' : 'transparent'}`,
       }}
     >
       {/* Icon */}
       <span style={{
         display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
         width: 22, height: 22,
-        background: color + '15',
+        background: 'var(--primary-light)',
         borderRadius: 4,
         fontSize: 12,
         fontWeight: 700,
-        color: color,
+        color: 'var(--primary-text)',
         flexShrink: 0,
-        border: `1px solid ${color}22`,
+        border: '1px solid var(--border-color)',
       }}>
-        {item.icon}
+        <Icon size={13} aria-hidden="true" />
       </span>
       <span style={{ fontSize: '11.5px', flex: 1 }}>{item.label}</span>
 

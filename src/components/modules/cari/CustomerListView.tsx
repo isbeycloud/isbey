@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useWorkspacePreference } from '../../../hooks/useWorkspacePreference';
 import { DataGrid } from '../../common/DataGrid';
 import type { Column } from '../../common/DataGrid';
 import type { Customer } from '../../../types';
@@ -8,9 +9,16 @@ import { api } from '../../../services/api';
 
 import { useApp } from '../../../context/AppContext';
 import { useAuth } from '../../../context/AuthContext';
+import { useToast } from '../../../context/ToastContext';
 import { CustomerModal } from './CustomerModal';
 import { CustomerStatementModal } from './CustomerStatementModal';
 import { CollectionPaymentModal } from './CollectionPaymentModal';
+import { CustomerCommunicationModal } from './CustomerCommunicationModal';
+import { CustomerAccountDialog, type CustomerAccountAction } from './CustomerAccountDialog';
+import { CustomerVoucherModal } from './CustomerVoucherModal';
+import { formatFinanceAmount } from '../../../utils/financeCurrency';
+import { NewInvoiceModal } from '../satis/NewInvoiceModal';
+import { QuoteModal } from '../teklif/QuoteModal';
 import {
   Plus,
   FileText,
@@ -20,17 +28,29 @@ import {
   Phone,
   Building,
   TrendingUp,
-  AlertCircle
+  AlertCircle,
+  MessageCircle
 } from 'lucide-react';
 
 export const CustomerListView: React.FC = () => {
-  const { isNewCustomerModalOpen, setIsNewCustomerModalOpen, refreshKey, setActiveView, setActiveRibbonTab } = useApp();
-  const { canAccessModule } = useAuth();
+  const { activeTenantId } = useApp();
+  const { user } = useAuth();
+  return <CustomerWorkspace key={`${activeTenantId}:${user?.id}`} />;
+};
+
+function CustomerWorkspace() {
+  const { isNewCustomerModalOpen, setIsNewCustomerModalOpen, refreshKey, triggerRefresh, setActiveView, setActiveRibbonTab } = useApp();
+  const { canAccessModule, activeTenant } = useAuth();
+  const { showToast } = useToast();
+  const [communicationCustomer, setCommunicationCustomer] = useState<Customer | null>(null);
+  useEffect(() => { setCommunicationCustomer(null); }, [activeTenant?.id]);
 
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [selectedType, setSelectedType] = useState<'ALL' | 'CUSTOMER' | 'SUPPLIER'>('ALL');
+  const [selectedType, setSelectedType] = useWorkspacePreference('customer-type', ['ALL', 'CUSTOMER', 'SUPPLIER'], 'ALL');
+  const [account, setAccount] = useState<Customer | null>(null);
+  const [accountAction, setAccountAction] = useState<{ id: CustomerAccountAction; customer: Customer }>();
 
   // Modal states
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
@@ -56,6 +76,9 @@ export const CustomerListView: React.FC = () => {
     }
   };
 
+  const currentAccount = account && (customers.find(row => row.id === account.id) ?? account);
+  const closeAccountAction = () => setAccountAction(undefined);
+
   const columns: Column<Customer>[] = [
     {
       key: 'code',
@@ -68,7 +91,7 @@ export const CustomerListView: React.FC = () => {
       title: 'Cari Ünvan / Firma Adı',
       render: c => (
         <div>
-          <div style={{ fontWeight: 600 }}>{c.title}</div>
+          <button className="due-alerts-link" type="button" onClick={event => { event.stopPropagation(); setAccount(c); }}>{c.title}</button>
           <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
             {c.contactName ? `${c.contactName} • ` : ''}{c.phone}
           </div>
@@ -112,10 +135,10 @@ export const CustomerListView: React.FC = () => {
             <span
               style={{
                 fontWeight: 700,
-                color: isDebt ? '#ef4444' : isCredit ? '#10b981' : 'var(--text-muted)',
+                color: isDebt ? 'var(--danger-text)' : isCredit ? 'var(--success-text)' : 'var(--text-muted)',
               }}
             >
-              {Math.abs(c.balance).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
+              {formatFinanceAmount(Math.abs(c.balance), c.currency)}
             </span>
             <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
               {isDebt ? '(Borçlu / Alacağımız)' : isCredit ? '(Alacaklı / Borcumuz)' : '(Sıfır Bakiye)'}
@@ -128,9 +151,10 @@ export const CustomerListView: React.FC = () => {
       key: 'actions',
       title: 'İşlemler',
       sortable: false,
-      width: '160px',
+      width: '205px',
       render: c => (
         <div style={{ display: 'flex', gap: '4px' }} onClick={e => e.stopPropagation()}>
+          <button className="btn btn-secondary btn-sm" title="Müşteri iletişim asistanı" aria-label={`${c.title} için mesaj hazırla`} onClick={() => setCommunicationCustomer(c)}><MessageCircle size={14} /></button>
           <button
             className="btn btn-secondary btn-sm"
             title="Cari Ekstre Aç"
@@ -144,7 +168,7 @@ export const CustomerListView: React.FC = () => {
             title="Tahsilat Al"
             onClick={() => setFastModalState({ open: true, mode: 'COLLECTION', customerId: c.id })}
           >
-            <DollarSign size={13} color="#10b981" />
+            <DollarSign size={13} color="var(--success-text)" />
           </button>
           <button
             className="btn btn-secondary btn-sm"
@@ -205,12 +229,24 @@ export const CustomerListView: React.FC = () => {
         data={customers}
         loading={loading}
         searchPlaceholder="Cari ünvan, kod, vergi no veya telefon ile ara..."
-        onRowClick={row => setStatementCustomer(row)}
+        onRowClick={row => setAccount(row)}
         showTotals={true}
         totalColumns={['balance', 'riskLimit']}
       />
 
       {/* Modals */}
+      {currentAccount && !accountAction && <CustomerAccountDialog key={currentAccount.id} customer={currentAccount} refreshKey={refreshKey}
+        close={() => setAccount(null)} onAction={id => setAccountAction({ id, customer: currentAccount })} />}
+      {(accountAction?.id === 'sale' || accountAction?.id === 'purchase') && <NewInvoiceModal isOpen
+        invoiceType={accountAction.id === 'sale' ? 'SALES' : 'PURCHASE'} initialCustomer={accountAction.customer} onClose={closeAccountAction} />}
+      {accountAction?.id === 'quote' && <QuoteModal isOpen initialCustomer={accountAction.customer}
+        quoteType={accountAction.customer.type === 'SUPPLIER' ? 'PURCHASE_QUOTE' : 'SALES_QUOTE'} onClose={closeAccountAction} />}
+      {(accountAction?.id === 'collection' || accountAction?.id === 'payment') && <CollectionPaymentModal isOpen
+        mode={accountAction.id === 'collection' ? 'COLLECTION' : 'PAYMENT'} defaultCustomerId={accountAction.customer.id} onClose={closeAccountAction} />}
+      {accountAction?.id === 'voucher' && <CustomerVoucherModal customer={accountAction.customer} onClose={closeAccountAction}
+        onSaved={message => { showToast(message, 'success'); triggerRefresh(); closeAccountAction(); }} />}
+      {accountAction?.id === 'statement' && <CustomerStatementModal isOpen customer={accountAction.customer} onClose={closeAccountAction} />}
+      {communicationCustomer && communicationCustomer.tenantId === activeTenant?.id && <CustomerCommunicationModal key={`${activeTenant?.id}:${communicationCustomer.id}`} customer={communicationCustomer} onClose={() => setCommunicationCustomer(null)} />}
       <CustomerModal
         isOpen={isNewCustomerModalOpen || !!editingCustomer}
         onClose={() => {
@@ -234,4 +270,4 @@ export const CustomerListView: React.FC = () => {
       />
     </div>
   );
-};
+}

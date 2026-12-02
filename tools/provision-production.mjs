@@ -38,7 +38,7 @@ const env = {
   NODE_ENV: 'production', HOST: '0.0.0.0',
   JWT_SECRET: secret(), WEBHOOK_SECRET: secret(), PAYMENT_WEBHOOK_SECRET: secret(),
   CREDENTIAL_ENCRYPTION_KEY: crypto.randomBytes(32).toString('hex'),
-  CORS_ALLOW_ORIGINS: 'https://bey360.com,https://www.bey360.com',
+  CORS_ALLOW_ORIGINS: 'https://isbey.com.tr,https://www.isbey.com.tr',
   LOCAL_DEV_ALLOW: 'false', TRUST_PROXY: 'loopback', ENABLE_HSTS: 'true',
   INTEGRATION_JOBS_ENABLED: 'false', HIZLI_BILISIM_ALLOW_PROD: 'false', HIZLI_BILISIM_IS_TEST_MODE: 'true',
   HIZLI_BILISIM_API_URL: 'https://econnecttest.hizliteknoloji.com.tr',
@@ -47,5 +47,5 @@ const env = {
 };
 fs.writeFileSync(path.join(target, 'database.prod.json'), JSON.stringify(state, null, 2), { mode: 0o600 });
 fs.writeFileSync(path.join(target, '.env'), Object.entries(env).map(([key, value]) => `${key}=${value}`).join('\n') + '\n', { mode: 0o600 });
-fs.writeFileSync(path.join(target, 'ADMIN-LOGIN.txt'), `Adres: https://bey360.com\nKullanıcı adı: admin\nŞifre: ${password}\n\nBu dosyayı GitHub veya FTP'ye yüklemeyin.\nFirma bilgilerini ilk girişte tamamlayın.\n`, { mode: 0o600 });
+fs.writeFileSync(path.join(target, 'ADMIN-LOGIN.txt'), `Adres: https://isbey.com.tr\nKullanıcı adı: admin\nŞifre: ${password}\n\nBu dosyayı GitHub veya FTP'ye yüklemeyin.\nFirma bilgilerini ilk girişte tamamlayın.\n`, { mode: 0o600 });
 console.log('Created a new empty production database, private environment and local administrator login file. No credentials printed.');

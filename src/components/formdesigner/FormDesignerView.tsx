@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   Save, Eye, EyeOff, Undo2, Redo2, Download, Upload,
   Plus, Trash2, Copy, RefreshCw, ArrowLeft, Settings,
-  Layers, FileText, CheckCircle, XCircle,
+  Layers, FileText, CheckCircle, XCircle, Move,
 } from 'lucide-react';
 import type {
   FormDesign,
@@ -530,7 +530,7 @@ export const FormDesignerView: React.FC<FormDesignerViewProps> = ({ designId, on
             {/* Status */}
             {selectedElementId && (
               <span style={{ fontSize: 10, color: 'var(--primary)', fontWeight: 600 }}>
-                📌 Eleman seçili — Taşımak için sürükle, silmek için Delete
+                <Move size={13} aria-hidden="true" /> Eleman seçili. Taşımak için sürükleyin, silmek için Delete tuşuna basın.
               </span>
             )}
           </div>

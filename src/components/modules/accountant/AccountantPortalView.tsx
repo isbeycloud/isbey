@@ -107,7 +107,7 @@ export const AccountantPortalView: React.FC = () => {
 
           <button
             onClick={() => setIsRequestModalOpen(true)}
-            style={{ padding: '10px 18px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}
+            style={{ padding: '10px 18px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}
           >
             <Plus size={18} />
             <span>Firmadan Evrak Talep Et</span>
@@ -164,7 +164,7 @@ export const AccountantPortalView: React.FC = () => {
                     }}>Firmaya geç / İşlem yap</button>
                     <button
                       onClick={() => handleViewMonthlyReport(c.tenantId)}
-                      style={{ padding: '6px 12px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontSize: 'var(--fs-xs, 11px)', fontWeight: 700, cursor: 'pointer' }}
+                      style={{ padding: '6px 12px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontSize: 'var(--fs-xs, 11px)', fontWeight: 700, cursor: 'pointer' }}
                     >
                       Aylık Kapanış Raporu
                     </button>
@@ -308,7 +308,7 @@ export const AccountantPortalView: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, cursor: 'pointer' }}
+                  style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, cursor: 'pointer' }}
                 >
                   Talebi İlet
                 </button>
@@ -373,7 +373,7 @@ export const AccountantPortalView: React.FC = () => {
               </button>
               <button
                 onClick={() => setSelectedReport(null)}
-                style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, cursor: 'pointer' }}
+                style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, cursor: 'pointer' }}
               >
                 Kapat
               </button>

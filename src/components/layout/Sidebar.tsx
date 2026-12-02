@@ -1,6 +1,7 @@
+import { sidebarItemStyle } from './sidebarItemStyle';
 import { BrandLogo } from '../common/BrandLogo';
-import React, { useEffect, useState } from 'react';
-import { api } from '../../services/api';
+import React, { useState } from 'react';
+import { getHizliBilisimLinks } from './hizliBilisimLinks';
 // 2026-09-13 (ölü kod temizliği): LayoutDashboard, Wallet, Calendar, Sparkles
 // burada içe aktarılıyordu ama hiçbir modül meta verisinde kullanılmıyordu.
 import {
@@ -16,7 +17,6 @@ import {
   ChevronRight,
   Building,
   Zap,
-  Crown,
   Briefcase,
   ShieldAlert,
   BookOpen,
@@ -37,9 +37,7 @@ import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import type { AppView, RibbonTab } from '../../context/AppContext';
 import { getMembershipSidebar } from '../../utils/modulePermissions';
-import { menuAllowsView } from '../../data/erpMenus';
-import { serviceAllowsView } from '../../data/serviceAccess';
-import { packageSidebar } from '../../utils/packageNavigation';
+import { orderSidebarGroups, packageSidebar } from '../../utils/packageNavigation';
 
 interface ModuleMeta {
   id: AppView;
@@ -48,47 +46,6 @@ interface ModuleMeta {
   orderNumber: string;
   icon: React.ReactNode;
   badge?: string;
-  badgeColor?: string;
-}
-
-/**
- * 2026-10-12: Kullanıcı kapsamı → sidebar modül eşlemesi. Kapsam menüleri
- * muhasebeci ekranındaki adlardır; burada uygulamanın modül kimliklerine
- * çevrilir. Eşlenmeyen modül KISITLANMAZ (varsayılan-açık).
- */
-const SCOPE_TO_MODULES: Record<string, string[]> = {
-  'dashboard': ['dashboard'],
-  'maas': ['personel'],
-  'vergi': ['vergi'],
-  'finansal-tablolar': ['muhasebe', 'raporlar'],
-  'alis-faturalari': ['alis', 'faturalar'],
-  'satis-faturalari': ['satis', 'faturalar'],
-  'cekler': ['ceksenet'],
-  'senetler': ['ceksenet'],
-  'masraflar': ['gider'],
-  'kdv-detaylari': ['vergi', 'muhasebe'],
-  'ba-bs': ['muhasebe', 'raporlar'],
-  'vadesi-gecenler': ['cari', 'raporlar'],
-  'stok-durum': ['stok'],
-  'banka-hareketleri': ['kasa', 'banka'],
-  'musteri-listesi': ['cari'],
-};
-
-/**
- * Kapsam menüsü kapalıysa ilgili modülleri gizler. Kapsam YOKSA (null) veya
- * menü belirtilmemişse modül AÇIK kalır.
- */
-function scopeAllowsModule(
-  scopeMenus: Partial<Record<string, boolean>> | null,
-  moduleId: string
-): boolean {
-  if (!scopeMenus) return true;
-  for (const [scopeKey, visible] of Object.entries(scopeMenus)) {
-    if (visible === false && (SCOPE_TO_MODULES[scopeKey] || []).includes(moduleId)) {
-      return false;
-    }
-  }
-  return true;
 }
 
 // ─── Tüm Modüllerin Meta Verisi (SÖZLEŞME: değişmedi — M3 reskin yalnız görsel) ──
@@ -102,7 +59,7 @@ const MODULE_META: Record<string, ModuleMeta> = {
   alis:               { id: 'alis',               ribbonTab: 'ALIS',        orderNumber: '4',  label: 'Alış Faturaları',      icon: <ShoppingBag size={18} /> },
   satis:              { id: 'satis',              ribbonTab: 'SATIS',       orderNumber: '5',  label: 'Satış Faturaları',     icon: <ShoppingCart size={18} /> },
   faturalar:          { id: 'faturalar',          ribbonTab: 'SATIS',       orderNumber: '5',  label: 'Faturalar',            icon: <Receipt size={18} /> },
-  kasa:               { id: 'kasa',               ribbonTab: 'KASA_BANKA',  orderNumber: '6',  label: 'Nakit / Banka',        icon: <Landmark size={18} /> },
+  kasa:               { id: 'kasa',               ribbonTab: 'KASA_BANKA',  orderNumber: '6',  label: 'Nakit / POS',          icon: <Landmark size={18} /> },
   banka:              { id: 'banka',              ribbonTab: 'KASA_BANKA',  orderNumber: '7',  label: 'Banka Hesapları',      icon: <Landmark size={18} /> },
   ceksenet:           { id: 'ceksenet',           ribbonTab: 'CEK_SENET',   orderNumber: '8',  label: 'Çek & Senet',          icon: <ClipboardList size={18} /> },
   irsaliye:           { id: 'irsaliye',           ribbonTab: 'IRSALIYE',    orderNumber: '9',  label: 'İrsaliyeler',          icon: <FileText size={18} /> },
@@ -111,32 +68,30 @@ const MODULE_META: Record<string, ModuleMeta> = {
   pos:                { id: 'pos',                ribbonTab: 'SATIS',       orderNumber: '12', label: 'Hızlı Satış (POS)',    icon: <Store size={18} /> },
   personel:           { id: 'personel',           ribbonTab: 'ANASAYFA',    orderNumber: '13', label: 'Personel',             icon: <Users2 size={18} /> },
   muhasebe:           { id: 'muhasebe',           ribbonTab: 'RAPORLAR',    orderNumber: '14', label: 'Muhasebe',             icon: <BookOpen size={18} /> },
-  edonusum:           { id: 'edonusum',           ribbonTab: 'SATIS',       orderNumber: '15', label: 'e-Belge & GİB',        icon: <Zap size={18} />,         badge: 'GİB',     badgeColor: '#d97706' },
-  edonusummerkezi:    { id: 'edonusummerkezi',    ribbonTab: 'SATIS',       orderNumber: '15', label: 'e-Dönüşüm Merkezi',   icon: <Zap size={18} />,         badge: 'e-D',     badgeColor: '#d97706' },
-  'gelen-belgeler':   { id: 'gelen-belgeler',     ribbonTab: 'ALIS',        orderNumber: '15', label: 'Gelen e-Belgeler',    icon: <Inbox size={18} />,       badge: 'GELEN',   badgeColor: '#2563eb' },
+  edonusum:           { id: 'edonusum',           ribbonTab: 'SATIS',       orderNumber: '15', label: 'e-Belge & GİB',        icon: <Zap size={18} />,         badge: 'GİB' },
+  edonusummerkezi:    { id: 'edonusummerkezi',    ribbonTab: 'SATIS',       orderNumber: '15', label: 'e-Dönüşüm Merkezi',   icon: <Zap size={18} />,         badge: 'e-D' },
+  'gelen-belgeler':   { id: 'gelen-belgeler',     ribbonTab: 'ALIS',        orderNumber: '15', label: 'Gelen e-Belgeler',    icon: <Inbox size={18} />,       badge: 'GELEN' },
   vergi:              { id: 'vergi',              ribbonTab: 'RAPORLAR',    orderNumber: '16', label: 'KDV / Beyanname',      icon: <FileText size={18} /> },
   raporlar:           { id: 'raporlar',           ribbonTab: 'RAPORLAR',    orderNumber: '17', label: 'Raporlar',             icon: <BarChart3 size={18} /> },
-  'rapor-tasarimci':  { id: 'rapor-tasarimci',    ribbonTab: 'RAPORLAR',    orderNumber: '17', label: 'Rapor Tasarım Merkezi', icon: <BarChart3 size={18} />, badge: 'NEW',  badgeColor: '#059669' },
-  'rapor-detay':      { id: 'rapor-detay',        ribbonTab: 'RAPORLAR',    orderNumber: '17', label: 'Detay Raporları',      icon: <BarChart3 size={18} />, badge: 'NEW',  badgeColor: '#059669' },
+  'rapor-tasarimci':  { id: 'rapor-tasarimci',    ribbonTab: 'RAPORLAR',    orderNumber: '17', label: 'Rapor Tasarım Merkezi', icon: <BarChart3 size={18} />, badge: 'NEW' },
+  'rapor-detay':      { id: 'rapor-detay',        ribbonTab: 'RAPORLAR',    orderNumber: '17', label: 'Detay Raporları',      icon: <BarChart3 size={18} />, badge: 'NEW' },
   ayarlar:            { id: 'ayarlar',            ribbonTab: 'AYARLAR',     orderNumber: '18', label: 'Ayarlar',              icon: <Settings size={18} /> },
   companies:          { id: 'companies',          ribbonTab: 'AYARLAR',     orderNumber: '19', label: 'Müşteri & Firmalar',    icon: <Building size={18} /> },
   tenants:            { id: 'tenants',            ribbonTab: 'AYARLAR',     orderNumber: '19', label: 'Tenant Yönetimi',      icon: <Building size={18} /> },
-  'roles-permissions':{ id: 'roles-permissions',  ribbonTab: 'AYARLAR',     orderNumber: '20', label: 'Roller & Yetkiler',    icon: <ShieldAlert size={18} /> },
-  admin:              { id: 'admin',              ribbonTab: 'AYARLAR',     orderNumber: '21', label: 'Yönetim Paneli',       icon: <Crown size={18} />,       badge: 'ADMIN',   badgeColor: '#7c3aed' },
-  'mali-musavir':     { id: 'mali-musavir',       ribbonTab: 'AYARLAR',     orderNumber: '22', label: 'Mali Müşavir Portalı', icon: <Briefcase size={18} />,   badge: 'SMMM',    badgeColor: '#4f46e5' },
+  'mali-musavir':     { id: 'mali-musavir',       ribbonTab: 'AYARLAR',     orderNumber: '22', label: 'Mali Müşavir Portalı', icon: <Briefcase size={18} />,   badge: 'SMMM' },
   'muhasebe-kontrol': { id: 'muhasebe-kontrol',   ribbonTab: 'RAPORLAR',    orderNumber: '23', label: 'Muhasebe Kontrol',     icon: <TrendingUp size={18} /> },
-  'platform-admin':   { id: 'platform-admin',     ribbonTab: 'AYARLAR',     orderNumber: '1',  label: 'Müşteri & Firmalar',  icon: <ShieldAlert size={18} />, badge: 'SUPER',   badgeColor: '#dc2626' },
-  'saas-admin':       { id: 'saas-admin',         ribbonTab: 'AYARLAR',     orderNumber: '1',  label: 'SaaS Yönetimi',        icon: <ShieldAlert size={18} />, badge: 'SAAS',    badgeColor: '#dc2626' },
-  hizlibilisim:       { id: 'hizlibilisim',       ribbonTab: 'AYARLAR',     orderNumber: '2',  label: 'Müşteri & Firmalar',        icon: <Users size={18} />,         badge: 'HB',     badgeColor: '#059669' },
-  dealers:            { id: 'dealers',            ribbonTab: 'AYARLAR',     orderNumber: '3',  label: 'Bayi Yönetimi',        icon: <Users size={18} />,       badge: 'BAYİ',    badgeColor: '#0369a1' },
+  'platform-admin':   { id: 'platform-admin',     ribbonTab: 'AYARLAR',     orderNumber: '1',  label: 'Müşteri & Firmalar',  icon: <ShieldAlert size={18} />, badge: 'SUPER' },
+  'saas-admin':       { id: 'saas-admin',         ribbonTab: 'AYARLAR',     orderNumber: '1',  label: 'SaaS Yönetimi',        icon: <ShieldAlert size={18} />, badge: 'SAAS' },
+  hizlibilisim:       { id: 'hizlibilisim',       ribbonTab: 'HIZLI_BILISIM', orderNumber: '99', label: 'Hızlı Bilişim',       icon: <Zap size={18} /> },
+  dealers:            { id: 'dealers',            ribbonTab: 'AYARLAR',     orderNumber: '3',  label: 'Bayi Yönetimi',        icon: <Users size={18} />,       badge: 'BAYİ' },
   subscription:       { id: 'subscription',       ribbonTab: 'AYARLAR',     orderNumber: '4',  label: 'Abonelik & SaaS',      icon: <CreditCard size={18} /> },
   'customer-billing': { id: 'customer-billing',   ribbonTab: 'AYARLAR',     orderNumber: '5',  label: 'Faturalama',           icon: <Receipt size={18} /> },
   'whitelabel-settings':{ id: 'whitelabel-settings', ribbonTab: 'AYARLAR',  orderNumber: '6',  label: 'White Label',          icon: <Store size={18} /> },
   'developer-portal': { id: 'developer-portal',   ribbonTab: 'AYARLAR',     orderNumber: '7',  label: 'Geliştirici API',      icon: <Code size={18} /> },
   'marketplace-store':{ id: 'marketplace-store',  ribbonTab: 'AYARLAR',     orderNumber: '8',  label: 'Marketplace',          icon: <Store size={18} /> },
-  'activity-logs':    { id: 'activity-logs',      ribbonTab: 'AYARLAR',     orderNumber: '9',  label: 'Audit & Loglar',       icon: <ClipboardList size={18} /> },
-  ai:                 { id: 'ai',                 ribbonTab: 'AI_ASISTAN',  orderNumber: '10', label: 'AI Asistan',           icon: <Bot size={18} />,         badge: 'AI',      badgeColor: '#6366f1' },
-  'ai-merkezi':       { id: 'ai-merkezi',         ribbonTab: 'AI_ASISTAN',  orderNumber: '10', label: 'AI Merkezi',           icon: <Bot size={18} />,         badge: 'AI',      badgeColor: '#6366f1' },
+  'activity-logs':    { id: 'activity-logs',      ribbonTab: 'AYARLAR',     orderNumber: '9',  label: 'Kullanıcı İzleme',    icon: <ClipboardList size={18} /> },
+  ai:                 { id: 'ai',                 ribbonTab: 'AI_ASISTAN',  orderNumber: '10', label: 'AI Asistan',           icon: <Bot size={18} />,         badge: 'AI' },
+  'ai-merkezi':       { id: 'ai-merkezi',         ribbonTab: 'AI_ASISTAN',  orderNumber: '10', label: 'AI Merkezi',           icon: <Bot size={18} />,         badge: 'AI' },
   otomasyon:          { id: 'otomasyon',          ribbonTab: 'AYARLAR',     orderNumber: '11', label: 'Otomasyon Stüdyosu',   icon: <Workflow size={18} /> },
   documents:          { id: 'documents',          ribbonTab: 'AYARLAR',     orderNumber: '12', label: 'Belge Merkezi',        icon: <FileText size={18} /> },
   support:            { id: 'support',            ribbonTab: 'ANASAYFA',    orderNumber: '99', label: 'Destek',               icon: <Briefcase size={18} /> },
@@ -147,7 +102,7 @@ const MODULE_META: Record<string, ModuleMeta> = {
 // Ölü veri kaldırıldı; modül erişim kararı zaten getSidebarModulesForRole ile
 // veriliyor (yan yana çalışan iki yetki kaynağı yanıltıcıydı).
 
-export const Sidebar: React.FC = () => {
+export const Sidebar: React.FC<{ canNavigate: (view: string) => boolean }> = ({ canNavigate }) => {
   const {
     activeView,
     setActiveView,
@@ -157,32 +112,21 @@ export const Sidebar: React.FC = () => {
     isMobileSidebarOpen,
     setIsMobileSidebarOpen,
     activeTenant,
+    hizliSection,
+    openHizliSection,
   } = useApp();
-  const { user, logout, canAccessModule } = useAuth();
+  const { user, logout } = useAuth();
 
   const userRole = user?.role || 'employee';
 
-  // 2026-10-12: Kullanıcı görünürlük KAPSAMI (muhasebeci yetki kısıtlaması).
-  // Kapsamı olan kullanıcıda kapalı menüler sidebar'dan gizlenir. Yükleme
-  // hatası menüleri ENGELLEMEZ (kapsam yok sayılır, tam görünüm).
-  const [scopeMenus, setScopeMenus] = useState<Partial<Record<string, boolean>> | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    api.getMyScope()
-      .then(res => {
-        if (!cancelled && res.success && res.scope) setScopeMenus(res.scope.menus || {});
-      })
-      .catch(() => { /* kapsam okunamazsa tam görünüm */ });
-    return () => { cancelled = true; };
-  }, []);
-
-  // FAZ 17: Role-based sidebar modüllerini al (SÖZLEŞME: aynen korunur)
-  const sidebarGroups = packageSidebar(
+  const eligibleGroups = packageSidebar(
     getMembershipSidebar(user?.effectiveRoles || [userRole], user?.permissionCodes),
-    id => canAccessModule(id) && menuAllowsView(user?.allowedMenuIds, id) && serviceAllowsView(user?.serviceMenuIds, id) && scopeAllowsModule(scopeMenus, id),
+    canNavigate,
   );
-  sidebarGroups.push({ groupLabel: 'HİZMETLER', moduleIds: ['hizmetler'] });
-  const managementViews: AppView[] = ['companies', 'tenants', 'platform-admin', 'saas-admin', 'hizlibilisim'];
+  const hizliLinks = getHizliBilisimLinks(canNavigate, user?.serviceModuleIds);
+  const [hizliExpanded, setHizliExpanded] = useState(false);
+  const sidebarGroups = orderSidebarGroups(eligibleGroups, hizliLinks.length > 0);
+  const managementViews: AppView[] = ['companies', 'tenants', 'platform-admin', 'saas-admin'];
   const managementEntry = managementViews.find(id => sidebarGroups.some(group => group.moduleIds.includes(id)));
 
   const handleNav = (id: AppView, ribbonTab: RibbonTab) => {
@@ -273,7 +217,7 @@ export const Sidebar: React.FC = () => {
         }}
         className="erp-sidebar-scroll"
       >
-        {sidebarGroups.map((group, gIdx) => {
+        {sidebarGroups.map(group => {
           const moduleItems = group.moduleIds
             .map(id => MODULE_META[id])
             .filter(Boolean);
@@ -281,8 +225,8 @@ export const Sidebar: React.FC = () => {
           if (moduleItems.length === 0) return null;
 
           return (
-            <div key={gIdx} style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-              {!isSidebarCollapsed && sidebarGroups.length > 1 && (
+            <div key={group.groupLabel} style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+              {!isSidebarCollapsed && sidebarGroups.length > 1 && group.groupLabel !== moduleItems[0].label && (
                 <div
                   style={{
                     /* 2026-09-13 (tasarım sadeleştirmesi): Grup başlıkları
@@ -299,33 +243,50 @@ export const Sidebar: React.FC = () => {
                 </div>
               )}
 
-              {moduleItems.map((item, idx) => {
-                const isActive = activeView === item.id || (item.id === managementEntry && managementViews.includes(activeView))
-                  || (item.id === 'faturalar' && ['alis', 'satis', 'edonusum', 'irsaliye'].includes(activeView));
+              {moduleItems.map(item => {
+                const isActive = (!hizliSection && activeView === item.id) || (item.id === managementEntry && managementViews.includes(activeView))
+                  || (item.id === 'hizlibilisim' && !!hizliSection);
+                if (item.id === 'hizlibilisim') {
+                  const expanded = !isSidebarCollapsed && hizliExpanded;
+                  return (
+                    <div key={item.id} className="hizli-sidebar-menu">
+                      <button
+                        type="button"
+                        className="erp-sidebar-item"
+                        style={sidebarItemStyle(isSidebarCollapsed, isActive)}
+                        aria-label={item.label}
+                        aria-expanded={expanded}
+                        aria-controls={expanded ? 'hizli-sidebar-links' : undefined}
+                        title={isSidebarCollapsed ? item.label : undefined}
+                        onClick={() => {
+                          if (isSidebarCollapsed) setIsSidebarCollapsed(false);
+                          setHizliExpanded(!expanded);
+                        }}
+                      >
+                        {item.icon}
+                        {!isSidebarCollapsed && <><span>{item.label}</span><ChevronRight size={14} /></>}
+                      </button>
+                      {expanded && (
+                        <nav id="hizli-sidebar-links" aria-label="Hızlı Bilişim işlemleri">
+                          {hizliLinks.map(link => (
+                            <button key={link.id} type="button" className="erp-sidebar-item hizli-sidebar-link"
+                              aria-current={link.id === hizliSection ? 'page' : undefined}
+                              onClick={() => openHizliSection(link.id)}>
+                              {link.label}
+                            </button>
+                          ))}
+                        </nav>
+                      )}
+                    </div>
+                  );
+                }
                 return (
                   <button
-                    key={`${item.id}-${idx}`}
+                    key={item.id}
                     onClick={() => handleNav(item.id, item.ribbonTab)}
                     title={isSidebarCollapsed ? item.label : undefined}
                     aria-current={isActive ? 'page' : undefined}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: isSidebarCollapsed ? 'center' : 'flex-start',
-                      gap: '12px',
-                      width: '100%',
-                      padding: isSidebarCollapsed ? '10px 0' : '10px 14px',
-                      borderRadius: 'var(--radius-sm, 6px)',
-                      border: 'none',
-                      background: isActive ? 'var(--primary-light)' : 'transparent',
-                      color: isActive ? 'var(--primary)' : 'var(--text-main)',
-                      fontWeight: isActive ? 600 : 500,
-                      fontSize: 'var(--fs-base, 13px)',
-                      cursor: 'pointer',
-                      textAlign: 'left',
-                      transition: 'background-color 140ms ease',
-                      position: 'relative',
-                    }}
+                    style={sidebarItemStyle(isSidebarCollapsed, isActive)}
                     onMouseEnter={e => { if (!isActive) e.currentTarget.style.background = 'var(--bg-surface-hover)'; }}
                     onMouseLeave={e => { if (!isActive) e.currentTarget.style.background = 'transparent'; }}
                     className="erp-sidebar-item"
@@ -355,10 +316,8 @@ export const Sidebar: React.FC = () => {
                               fontWeight: 600,
                               padding: '2px 6px',
                               borderRadius: 'var(--radius-xs, 4px)',
-                              background: item.badgeColor || 'var(--bg-surface-secondary)',
-                              /* 2026-09-13: Rozet zemini renkli (badgeColor) olduğu
-                                 için beyaz metin bilinçli olarak korundu. */
-                              color: '#ffffff',
+                              background: 'var(--bg-surface-hover)',
+                              color: 'var(--text-muted)',
                               lineHeight: 1.4,
                               flexShrink: 0,
                             }}

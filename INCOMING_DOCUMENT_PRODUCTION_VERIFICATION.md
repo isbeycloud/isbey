@@ -2,7 +2,7 @@
 
 **Tarih:** 2026-09-30 (güncelleme: 2026-10-01 — bkz. §9)
 **Canlı sürüm:** `814fb5b258507bf36355de06b2c3bb412bc827dc`
-**Ortam:** `https://bey360.com` (pilot firma, ortam TEST)
+**Ortam:** `https://isbey.com.tr` (pilot firma, ortam TEST)
 **Kapsam:** Deploy kanıtı → üretim veritabanı yedeği → canlı kontrollü senkron → idempotency → gerçek belgede liste→detay→kalem→XML→görsel zinciri → mutasyon yokluğu.
 
 > **Maskeleme notu:** Bu depo **herkese açıktır**. Rapor commit edilmeden önce taraf kimlikleri (VKN, unvan, belge no, ETTN, havuz id) `……` ile kısaltılarak maskelenmiştir; hiçbir kimlik alanı okunabilir bütünlükte bırakılmamıştır. **Adetler, tutarlar, hash'ler, sayaçlar, test sayıları ve tüm sonuçlar değiştirilmemiştir** — maskeleme yalnız kimlik alanlarına uygulanmıştır, kanıt değeri taşıyan hiçbir sayıya dokunulmamıştır.

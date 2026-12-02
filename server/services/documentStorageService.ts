@@ -3,21 +3,35 @@ import path from 'path';
 import { getDataDirectory } from '../config/environment';
 
 export class DocumentStorageService {
-  private static originalInvoicePath(tenantId: string, uuid: string): string {
+  private static originalPath(tenantId: string, uuid: string, directory: string): string {
     if (!/^[a-zA-Z0-9_-]{1,80}$/.test(tenantId) || !/^[a-zA-Z0-9_-]{1,80}$/.test(uuid)) {
       throw new Error('Belge arşiv kimliği geçersiz.');
     }
-    return path.join(this.getBaseStorageDir(), tenantId, 'original-invoices', `${uuid.toLowerCase()}.xml`);
+    return path.join(this.getBaseStorageDir(), tenantId, directory, `${uuid.toLowerCase()}.xml`);
   }
 
   public static readOriginalInvoice(tenantId: string, uuid: string): string | null {
-    const filePath = this.originalInvoicePath(tenantId, uuid);
+    const filePath = this.originalPath(tenantId, uuid, 'original-invoices');
     return fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : null;
   }
 
   /** Özgün dosya değiştirilemez; aynı içerikle tekrar ekleme yan etkisizdir. */
   public static saveOriginalInvoice(tenantId: string, uuid: string, xml: string): void {
-    const filePath = this.originalInvoicePath(tenantId, uuid);
+    this.saveOriginal(this.originalPath(tenantId, uuid, 'original-invoices'), xml);
+  }
+
+  public static readOriginalDespatch(tenantId: string, uuid: string, incoming: boolean): string | null {
+    const filePath = this.originalPath(tenantId, uuid, incoming ? 'original-despatch-incoming' : 'original-despatch-outgoing');
+    return fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : null;
+  }
+
+  public static saveOriginalDespatch(tenantId: string, uuid: string, incoming: boolean, xml: string): string {
+    const filePath = this.originalPath(tenantId, uuid, incoming ? 'original-despatch-incoming' : 'original-despatch-outgoing');
+    this.saveOriginal(filePath, xml);
+    return filePath;
+  }
+
+  private static saveOriginal(filePath: string, xml: string): void {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
     try { fs.writeFileSync(filePath, xml, { encoding: 'utf8', flag: 'wx' }); }
     catch (err: any) {

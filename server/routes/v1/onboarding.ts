@@ -15,21 +15,9 @@ router.get('/progress', (req, res) => {
   return res.json({ success: true, progress });
 });
 
-/**
- * POST /api/v1/onboarding/demo-data
- * Tek tıkla demo verileri oluşturur
- */
-router.post('/demo-data', async (req, res) => {
-  try {
-    const tenantId = resolveRequestTenantId(req);
-    const userId = req.body.userId || 'usr-admin';
-    const userName = req.body.userName || 'Şirket Sahibi';
-
-    const result = await OnboardingService.injectDemoData(tenantId, userId, userName);
-    return res.json(result);
-  } catch (err: any) {
-    return res.status(500).json({ success: false, message: err.message || 'Demo veriler oluşturulamadı.' });
-  }
+// Eski istemciler için demo işleminin kapalı olduğunu bildir.
+router.post('/demo-data', (_req, res) => {
+  res.status(503).json({ success: false, code: 'DEMO_DATA_UNAVAILABLE', message: 'Bu ekrandan demo veri oluşturma kapalı.' });
 });
 
 export default router;

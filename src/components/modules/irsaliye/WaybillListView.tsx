@@ -4,6 +4,7 @@ import type { Column } from '../../common/DataGrid';
 import type { Waybill } from '../../../types';
 import { api } from '../../../services/api';
 import { useApp } from '../../../context/AppContext';
+import { useWorkspacePreference } from '../../../hooks/useWorkspacePreference';
 import { useToast } from '../../../context/ToastContext';
 import { WaybillModal } from './WaybillModal';
 import { WaybillViewerModal } from './WaybillViewerModal';
@@ -14,7 +15,7 @@ export const WaybillListView: React.FC = () => {
   const { showToast } = useToast();
 
   const [waybills, setWaybills] = useState<Waybill[]>([]);
-  const [typeFilter, setTypeFilter] = useState<'ALL' | 'SALES_DESPATCH' | 'PURCHASE_DESPATCH'>('ALL');
+  const [typeFilter, setTypeFilter] = useWorkspacePreference('waybill-type', ['ALL', 'SALES_DESPATCH', 'PURCHASE_DESPATCH'], 'ALL');
   const [loading, setLoading] = useState(true);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkLoading, setBulkLoading] = useState(false);
@@ -74,7 +75,7 @@ export const WaybillListView: React.FC = () => {
     setSelectedIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
   };
 
-  const pendingWaybills = waybills.filter(w => w.status === 'PENDING');
+  const pendingWaybills = waybills.filter(w => w.status === 'PENDING' && !w.providerDespatch?.archiveOnly);
 
   const columns: Column<Waybill>[] = [
     {
@@ -82,7 +83,7 @@ export const WaybillListView: React.FC = () => {
       title: '',
       width: '40px',
       sortable: false,
-      render: w => w.status === 'PENDING' ? (
+      render: w => w.status === 'PENDING' && !w.providerDespatch?.archiveOnly ? (
         <input
           type="checkbox"
           checked={selectedIds.includes(w.id)}
@@ -137,6 +138,7 @@ export const WaybillListView: React.FC = () => {
       title: 'Durum',
       width: '130px',
       render: w => {
+        if (w.providerDespatch?.archiveOnly) return <span className="badge badge-info">Entegratör arşivi</span>;
         if (w.status === 'INVOICED') return (
           <div>
             <span className="badge badge-success">Faturalandı</span>
@@ -155,9 +157,9 @@ export const WaybillListView: React.FC = () => {
       render: w => (
         <div style={{ display: 'flex', gap: '4px' }} onClick={e => e.stopPropagation()}>
           <button className="btn btn-secondary btn-sm" title="XSLT Görüntüle / Yazdır" onClick={() => setPreviewWaybill(w)}>
-            <Printer size={13} />
+            <Printer size={13} /> Yazdır
           </button>
-          {w.status === 'PENDING' ? (
+          {w.status === 'PENDING' && !w.providerDespatch?.archiveOnly ? (
             <button className="btn btn-success btn-sm" title="Faturalandır" onClick={() => handleConvertToInvoice(w)}>
               <ArrowRight size={13} />
               <span>Faturalandır</span>
@@ -191,7 +193,7 @@ export const WaybillListView: React.FC = () => {
               onClick={handleBulkInvoice}
               disabled={bulkLoading}
               // 2026-09-13 (tasarım sadeleştirmesi): dekoratif gradyan yerine düz başarı token'ı.
-              style={{ background: 'var(--success)', color: '#fff', border: 'none' }}
+              style={{ background: 'var(--success)', color: 'var(--text-on-primary)', border: 'none' }}
             >
               <FileText size={14} />
               <span>{bulkLoading ? 'Faturalandırılıyor...' : `Toplu Faturalandır (${selectedIds.length})`}</span>
@@ -201,14 +203,14 @@ export const WaybillListView: React.FC = () => {
 
         <button className="btn btn-primary" onClick={() => setIsNewWaybillModalOpen(true)}>
           <Plus size={16} />
-          <span>Yeni İrsaliye Düzenle</span>
+          <span>{typeFilter === 'PURCHASE_DESPATCH' ? 'Yeni Alış İrsaliyesi' : 'Yeni İrsaliye Düzenle'}</span>
         </button>
       </div>
 
       {selectedIds.length > 0 && (
-        <div style={{ padding: '8px 12px', background: 'rgba(16, 185, 129, 0.1)', borderRadius: '8px', border: '1px solid #10b981', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px' }}>
-          <FileText size={14} color="#10b981" />
-          <span style={{ color: '#10b981', fontWeight: 600 }}>{selectedIds.length} irsaliye seçildi</span>
+        <div style={{ padding: '8px 12px', background: 'var(--success-bg)', borderRadius: '8px', border: '1px solid var(--success-border)', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px' }}>
+          <FileText size={14} color="var(--success-text)" />
+          <span style={{ color: 'var(--success-text)', fontWeight: 600 }}>{selectedIds.length} irsaliye seçildi</span>
           <span style={{ color: 'var(--text-muted)' }}>— Toplu faturalandırma için en az 2 irsaliye seçin, aynı cariye ait olmaları gerekir.</span>
           <button className="btn btn-secondary btn-sm" onClick={() => setSelectedIds([])} style={{ marginLeft: 'auto' }}>Seçimi Temizle</button>
         </div>
@@ -222,6 +224,7 @@ export const WaybillListView: React.FC = () => {
 
       <WaybillModal
         isOpen={isNewWaybillModalOpen}
+        waybillType={typeFilter === 'PURCHASE_DESPATCH' ? 'PURCHASE_DESPATCH' : 'SALES_DESPATCH'}
         onClose={() => setIsNewWaybillModalOpen(false)}
       />
       <WaybillViewerModal waybill={previewWaybill} onClose={() => setPreviewWaybill(null)} />

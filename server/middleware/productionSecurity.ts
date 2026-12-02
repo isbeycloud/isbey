@@ -95,6 +95,7 @@ export interface RateLimitOptions {
   max?: number;
   /** Bucket anahtarı öneki (istek başına ip+route ile birleşir) */
   name: string;
+  identifier?: (req: Request) => string;
 }
 
 export function rateLimit(options: RateLimitOptions) {
@@ -116,7 +117,7 @@ export function rateLimit(options: RateLimitOptions) {
     // dikkate alınır; elle başlık okuma tamamen kaldırılmıştır.
     const ip = req.ip || 'unknown';
 
-    const key = `${options.name}:${ip}`;
+    const key = `${options.name}:${options.identifier?.(req) || ip}`;
     const now = Date.now();
 
     let entry = rateBuckets.get(key);

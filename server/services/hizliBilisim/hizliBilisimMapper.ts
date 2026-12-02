@@ -2,6 +2,7 @@ import { randomUUID, randomBytes } from 'node:crypto';
 import { ExternalCustomer, Tenant, User, TenantPlan, CompanyService, Warehouse, CashRegister, BankAccount } from '../../db/schema';
 import { storage } from '../../db/storage';
 import bcrypt from 'bcryptjs';
+import { companyAdminUsername } from '../../../src/utils/companyAdminUsername';
 
 export class HizliBilisimMapper {
   /**
@@ -203,21 +204,19 @@ export class HizliBilisimMapper {
   public static mapToCompanyAdmin(
     ext: ExternalCustomer,
     companyId: string,
-    companyCode: string
+    usedNames: ReadonlySet<string> = new Set(),
   ): {
     user: User;
-    rawUsername: string;
     token: string;
     expiresAt: string;
   } {
-    const cleanUsername = ((ext.email || '').split('@')[0] || ext.contactName || ext.taxNumber)
-      .toLowerCase()
-      .replace(/ğ/g, 'g').replace(/ü/g, 'u').replace(/ş/g, 's').replace(/ı/g, 'i').replace(/ö/g, 'o').replace(/ç/g, 'c')
-      .replace(/[^a-z0-9_]/g, '_')
-      .slice(0, 20);
-
-    const uniqueUsername = `${cleanUsername}_${companyCode.toLowerCase().replace('-', '')}`;
-    const token = `act_${randomBytes(32).toString("hex")}`;
+    const base = companyAdminUsername(ext.contactName);
+    let uniqueUsername = base;
+    for (let sequence = 2; usedNames.has(uniqueUsername); sequence++) {
+      const suffix = `.${sequence}`;
+      uniqueUsername = `${base.slice(0, 48 - suffix.length).replace(/\.$/, '')}${suffix}`;
+    }
+    const token = randomBytes(32).toString('base64url');
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
 
     const user: User = {
@@ -255,7 +254,6 @@ export class HizliBilisimMapper {
 
     return {
       user,
-      rawUsername: uniqueUsername,
       token,
       expiresAt,
     };

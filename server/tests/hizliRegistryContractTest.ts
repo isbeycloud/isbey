@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import axios from 'axios';
 import { HizliConnectService as H } from '../services/hizliConnectService';
+import { findCustomerInGibRegistries } from '../services/gibUserList';
+import { invalidateTenant } from '../services/hizliTenantCredentialRegistry';
 
 const original = axios.get;
 const calls: string[] = [];
@@ -36,3 +38,38 @@ try {
   assert.equal((await H.getLastInvoiceIdAndDate(1, 'BTE2026', '', true)).success, true);
   console.log('PASS: mailbox query parameters, provider failures, company isolation, ambiguous aliases and prefix response contract.');
 } finally { axios.get = original; }
+
+const fallbackEnv = {
+  GIB_USER_LIST_URL: '', HIZLI_BILISIM_ALLOW_PROD: 'true', HIZLI_BILISIM_IS_TEST_MODE: 'false',
+  HIZLI_BILISIM_VKN: vkn, HIZLI_BILISIM_API_KEY: 'fixture', HIZLI_BILISIM_SECRET_KEY: 'fixture',
+  HIZLI_BILISIM_WS_USERNAME: 'fixture', HIZLI_BILISIM_WS_PASSWORD: 'fixture',
+};
+const savedEnv = new Map(Object.keys(fallbackEnv).map(key => [key, process.env[key]]));
+const { utilEncrypt, login, checkGibUser } = H;
+try {
+  Object.assign(process.env, fallbackEnv);
+  H.utilEncrypt = async () => ({ success: true, hashedUsername: 'fixture', hashedPassword: 'fixture' });
+  H.login = async () => ({ success: true, token: 'registry-token', message: 'ok', vkn });
+  H.checkGibUser = (async (identifier: string, token: string, isTest: boolean) => {
+    assert.equal(identifier, vkn);
+    assert.equal(token, 'registry-token');
+    assert.equal(isTest, false);
+    return { success: true, isEInvoiceUser: true, title: 'Fixture company', aliasPk: '', aliasGb: '', message: 'ok' };
+  }) as typeof H.checkGibUser;
+  assert.deepEqual(await findCustomerInGibRegistries(vkn), {
+    taxpayer: { identifier: vkn, title: 'Fixture company' }, source: 'HIZLI',
+  });
+  invalidateTenant('gib-public-registry');
+  H.login = async () => ({ success: true, token: 'wrong-company-token', message: 'ok', vkn: '1352523310' });
+  await assert.rejects(findCustomerInGibRegistries(vkn), { status: 502 });
+  console.log('PASS: customer registry fallback uses the isolated configured account and checks the login identity.');
+} finally {
+  invalidateTenant('gib-public-registry');
+  H.utilEncrypt = utilEncrypt;
+  H.login = login;
+  H.checkGibUser = checkGibUser;
+  for (const [key, value] of savedEnv) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+}

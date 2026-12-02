@@ -17,11 +17,16 @@ import {
 } from 'lucide-react';
 import { api } from '../../../services/api';
 import { useToast } from '../../../context/ToastContext';
+import { useAuth } from '../../../context/AuthContext';
 import type { FieldCollection, FieldCollectionReceipt } from '../../../types';
 import { FieldCollectionModal } from './FieldCollectionModal';
 
 export const FieldCollectionListView: React.FC = () => {
   const { showToast } = useToast();
+  const { user } = useAuth();
+  const permissions = user?.permissionCodes || [];
+  const canApprove = user?.role === 'SUPER_ADMIN' || permissions.some(code => ['*', 'cash.*', 'cash.update'].includes(code));
+  const canCancel = user?.role === 'SUPER_ADMIN' || permissions.some(code => ['*', 'cash.*', 'cash.delete', 'collections.*', 'collections.cancel'].includes(code));
   const [collections, setCollections] = useState<FieldCollection[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -135,7 +140,7 @@ export const FieldCollectionListView: React.FC = () => {
             </button>
             <button
               onClick={() => setIsModalOpen(true)}
-              style={{ padding: '10px 20px', borderRadius: 'var(--radius-sm, 6px)', border: 'none', background: 'var(--primary)', color: '#fff', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}
+              style={{ padding: '10px 20px', borderRadius: 'var(--radius-sm, 6px)', border: 'none', background: 'var(--primary)', color: 'var(--text-on-primary)', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}
             >
               <Plus size={18} />
               <span>Yeni Saha Tahsilatı Yap</span>
@@ -277,7 +282,7 @@ export const FieldCollectionListView: React.FC = () => {
                         >
                           <Printer size={14} />
                         </button>
-                        {c.status === 'PENDING_APPROVAL' && (
+                        {canApprove && c.status === 'PENDING_APPROVAL' && (
                           <button
                             onClick={() => handleApprove(c.id)}
                             title="Onayla"
@@ -286,7 +291,7 @@ export const FieldCollectionListView: React.FC = () => {
                             Onayla
                           </button>
                         )}
-                        {c.status !== 'CANCELLED' && (
+                        {canCancel && c.status !== 'CANCELLED' && (
                           <button
                             onClick={() => handleCancel(c.id)}
                             title="İptal Et"
@@ -352,7 +357,7 @@ export const FieldCollectionListView: React.FC = () => {
               </button>
               <button
                 onClick={() => setSelectedReceipt(null)}
-                style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, cursor: 'pointer' }}
+                style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, cursor: 'pointer' }}
               >
                 Tamam
               </button>

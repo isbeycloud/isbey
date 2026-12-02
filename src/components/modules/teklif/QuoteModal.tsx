@@ -1,13 +1,16 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Modal } from '../../common/Modal';
 import type { Customer, Product, QuoteItem } from '../../../types';
 import { api } from '../../../services/api';
 import { useToast } from '../../../context/ToastContext';
 import { useApp } from '../../../context/AppContext';
 import { usePriceListPricing } from '../../../hooks/usePriceListPricing';
+import { loadDraftCustomer, useWorkspaceDraft } from '../../../hooks/useWorkspaceDraft';
 import { CustomerSelectorModal } from '../../common/CustomerSelectorModal';
 import { ProductSelectorModal } from '../../common/ProductSelectorModal';
 import { QuickCustomerCreateModal } from '../../common/QuickCustomerCreateModal';
+import { QuantityInput } from '../../common/QuantityInput';
+import { validQuantity } from '../../../utils/quantityUnits';
 import { QuickProductCreateModal } from '../../common/QuickProductCreateModal';
 import { Plus, Trash2, Search, Package, Building } from 'lucide-react';
 
@@ -15,12 +18,18 @@ interface QuoteModalProps {
   isOpen: boolean;
   onClose: () => void;
   quoteType?: 'SALES_QUOTE' | 'PURCHASE_QUOTE';
+  initialCustomer?: Customer;
+  orderEntry?: { warehouseId: string };
 }
+
+const defaultTerms = '1. Fiyatlarımıza KDV dahildir.\n2. Teklifimiz 15 gün süreyle geçerlidir.\n3. Ödeme peşin veya 30 gün vadeli çek ile yapılacaktır.';
 
 export const QuoteModal: React.FC<QuoteModalProps> = ({
   isOpen,
   onClose,
   quoteType = 'SALES_QUOTE',
+  initialCustomer,
+  orderEntry,
 }) => {
   const { showToast } = useToast();
   const { triggerRefresh, openPrintModal } = useApp();
@@ -36,11 +45,16 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
   const [validUntil, setValidUntil] = useState(
     new Date(Date.now() + 15 * 86400000).toISOString().split('T')[0]
   );
-  const [termsAndConditions, setTermsAndConditions] = useState(
-    '1. Fiyatlarımıza KDV dahildir.\n2. Teklifimiz 15 gün süreyle geçerlidir.\n3. Ödeme peşin veya 30 gün vadeli çek ile yapılacaktır.'
-  );
+  const [termsAndConditions, setTermsAndConditions] = useState(defaultTerms);
   const [notes, setNotes] = useState('');
   const [items, setItems] = useState<QuoteItem[]>([]);
+  const [saving, setSaving] = useState(false);
+  const resumedCustomerId = useRef<string | undefined>(undefined);
+  const customerId = selectedCustomer?.id ?? resumedCustomerId.current;
+  const hasDraft = !!customerId || !!notes || items.length > 0 || termsAndConditions !== defaultTerms ||
+    date !== new Date().toISOString().slice(0, 10) || validUntil !== new Date(Date.now() + 15 * 86400000).toISOString().slice(0, 10);
+  const draft = useWorkspaceDraft(`quote-${quoteType}-${orderEntry?.warehouseId ?? 'offer'}-${initialCustomer?.id ?? ''}`,
+    isOpen, { customerId, date, validUntil, termsAndConditions, notes, items }, hasDraft);
 
   // Modals state
   const [isCustomerSelectorOpen, setIsCustomerSelectorOpen] = useState(false);
@@ -49,15 +63,33 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
   const [isQuickProductOpen, setIsQuickProductOpen] = useState(false);
 
   useEffect(() => {
-    if (isOpen) {
-      resetForm();
-    }
-  }, [isOpen]);
+    if (!isOpen) return;
+    let active = true;
+    resumedCustomerId.current = undefined;
+    resetForm();
+    draft.start(saved => {
+      if (!Array.isArray(saved.items)) return;
+      setDate(saved.date);
+      setValidUntil(saved.validUntil);
+      setTermsAndConditions(saved.termsAndConditions);
+      setNotes(saved.notes);
+      setItems(saved.items);
+      if (saved.customerId && saved.customerId !== initialCustomer?.id) {
+        resumedCustomerId.current = saved.customerId;
+        setSelectedCustomer(null);
+        void loadDraftCustomer(saved.customerId).then(customer => {
+          if (active) setSelectedCustomer(current => current ?? customer);
+        }).catch(() => { if (active) showToast('Taslağın cari kartı yüklenemedi. Cari kartı yeniden seçin.', 'warning'); });
+      }
+    });
+    return () => { active = false; };
+  }, [isOpen, initialCustomer, quoteType, orderEntry?.warehouseId]);
 
   const resetForm = () => {
-    setSelectedCustomer(null);
+    setSelectedCustomer(initialCustomer ?? null);
     setDate(new Date().toISOString().split('T')[0]);
     setValidUntil(new Date(Date.now() + 15 * 86400000).toISOString().split('T')[0]);
+    setTermsAndConditions(defaultTerms);
     setNotes('');
     setItems([]);
   };
@@ -70,28 +102,6 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
     const lineTotal = unitPrice;
     const vatAmount = lineTotal * (vatRate / 100);
     const label = variant ? `${p.name} (${variant.name})` : p.name;
-
-    const existingIndex = items.findIndex(
-      it => it.productId === p.id && (it.variantId || undefined) === (variant?.id || undefined)
-    );
-    if (existingIndex >= 0) {
-      const updated = [...items];
-      const existing = updated[existingIndex];
-      const newQty = (existing.quantity || 1) + 1;
-      const base = newQty * existing.unitPrice;
-      const discounted = base * (1 - (existing.discount1 || 0) / 100);
-      const vAmount = discounted * (existing.vatRate / 100);
-      updated[existingIndex] = {
-        ...existing,
-        quantity: newQty,
-        lineTotal: discounted,
-        vatAmount: vAmount,
-        lineGrandTotal: discounted + vAmount,
-      };
-      setItems(updated);
-      showToast(`"${label}" miktarı artırıldı: ${newQty} ${p.unit}`, 'info');
-      return;
-    }
 
     const newItem: QuoteItem = {
       productId: p.id,
@@ -110,7 +120,14 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
       lineTotal,
       lineGrandTotal: lineTotal + vatAmount,
     };
-    setItems(prev => [...prev, newItem]);
+    setItems(prev => {
+      const existing = prev.find(row => row.productId === p.id && row.variantId === variant?.id);
+      if (!existing) return [...prev, newItem];
+      const quantity = existing.quantity + 1;
+      const lineTotal = quantity * existing.unitPrice * (1 - existing.discount1 / 100) * (1 - existing.discount2 / 100);
+      const vatAmount = lineTotal * existing.vatRate / 100;
+      return prev.map(row => row === existing ? { ...row, quantity, lineTotal, vatAmount, lineGrandTotal: lineTotal + vatAmount } : row);
+    });
     trackProduct(p, unitPrice, variant);
     showToast(`"${label}" teklife eklendi.`, 'success');
   };
@@ -122,7 +139,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
   useEffect(() => {
     setItems(prevItems =>
       repriceItems(prevItems, (item, unitPrice, priceListId) => {
-        const qty = Number(item.quantity) || 1;
+        const qty = Number(item.quantity) || 0;
         const d1 = Number(item.discount1) || 0;
         const d2 = Number(item.discount2) || 0;
         const afterDisc = qty * unitPrice * (1 - d1 / 100) * (1 - d2 / 100);
@@ -143,7 +160,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
     const updated = [...items];
     const item = { ...updated[index], [field]: value };
 
-    const qty = Number(item.quantity) || 1;
+    const qty = Number(item.quantity) || 0;
     const price = Number(item.unitPrice) || 0;
     const d1 = Number(item.discount1) || 0;
     const d2 = Number(item.discount2) || 0;
@@ -174,8 +191,9 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     if (!selectedCustomer) {
-      showToast('Lütfen teklif verilecek cariyi seçiniz.', 'warning');
+      showToast('Lütfen cari seçin.', 'warning');
       setIsCustomerSelectorOpen(true);
       return;
     }
@@ -184,8 +202,22 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
       setIsProductSelectorOpen(true);
       return;
     }
+    if (items.some(item => !validQuantity(item.quantity, item.unit, !!orderEntry))) {
+      showToast('Her ürün için geçerli bir miktar giriniz.', 'warning');
+      return;
+    }
 
+    draft.clear();
+    setSaving(true);
     try {
+      if (orderEntry) {
+        await api.createOrder({ type: quoteType === 'PURCHASE_QUOTE' ? 'PURCHASE_ORDER' : 'SALES_ORDER',
+          customerId: selectedCustomer.id, warehouseId: orderEntry.warehouseId, date, deliveryDate: validUntil, notes, items });
+        showToast('Sipariş kaydedildi ve onaya gönderildi.', 'success');
+        triggerRefresh();
+        onClose();
+        return;
+      }
       const res = await api.createQuote({
         type: quoteType,
         customerId: selectedCustomer.id,
@@ -203,34 +235,36 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
         openPrintModal('QUOTE', `Fiyat Teklifi (${res.quote.quoteNo})`, res.quote);
       }
     } catch (err: any) {
-      showToast(err.message || 'Teklif kaydedilemedi.', 'error');
-    }
+      draft.keepIfRejected(err);
+      showToast(err.message || (orderEntry ? 'Sipariş kaydedilemedi.' : 'Teklif kaydedilemedi.'), 'error');
+    } finally { setSaving(false); }
   };
 
   return (
     <>
       <Modal
         isOpen={isOpen}
-        onClose={onClose}
-        title={`📄 Yeni ${quoteType === 'SALES_QUOTE' ? 'Satış Teklifi (Müşteriye)' : 'Alış Teklifi (Tedarikçiden)'} Hazırla`}
+        onClose={() => { if (!saving) onClose(); }}
+        title={orderEntry ? 'Yeni Sipariş' : `Yeni ${quoteType === 'SALES_QUOTE' ? 'Satış Teklifi (Müşteriye)' : 'Alış Teklifi (Tedarikçiden)'} Hazırla`}
         size="full"
         footer={
           <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center' }}>
-            <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-              💡 Merkezi Cari ve Ürün pencereleri ile tek tıkla teklif oluşturun.
-            </div>
             <div style={{ display: 'flex', gap: '8px' }}>
-              <button type="button" className="btn btn-secondary" onClick={onClose}>
-                İptal
+              <button type="button" className="btn btn-secondary" onClick={onClose} disabled={saving}>
+                {hasDraft && draft.canKeep ? 'Taslağı sakla ve kapat' : 'İptal'}
               </button>
-              <button type="button" className="btn btn-primary" onClick={handleSubmit}>
-                Teklifi Kaydet & Yazdır
+              {hasDraft && draft.canKeep && <button type="button" className="btn btn-secondary" disabled={saving} onClick={() => {
+                if (window.confirm('Bu belge taslağı silinsin mi?')) { draft.clear(); onClose(); }
+              }}>Taslağı sil</button>}
+              <button type="button" className="btn btn-primary" onClick={handleSubmit} disabled={saving}>
+                {orderEntry ? 'Siparişi Kaydet' : 'Teklifi Kaydet & Yazdır'}
               </button>
             </div>
           </div>
         }
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          {draft.restored && <p role="status">Belge taslağı geri yüklendi.</p>}
           
           {/* Cari & Tarih Paneli */}
           <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr', gap: '14px' }}>
@@ -291,7 +325,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
             {/* Tarihler & Proje Notu */}
             <div style={{ background: 'var(--bg-surface-secondary)', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '12px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
               <div className="form-group">
-                <label className="form-label required">Teklif Tarihi</label>
+                <label className="form-label required">{orderEntry ? 'Sipariş Tarihi' : 'Teklif Tarihi'}</label>
                 <input
                   type="date"
                   className="form-input"
@@ -301,7 +335,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
               </div>
 
               <div className="form-group">
-                <label className="form-label required">Geçerlilik Tarihi</label>
+                <label className="form-label required">{orderEntry ? 'Teslim Tarihi' : 'Geçerlilik Tarihi'}</label>
                 <input
                   type="date"
                   className="form-input"
@@ -311,7 +345,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
               </div>
 
               <div className="form-group" style={{ gridColumn: 'span 2' }}>
-                <label className="form-label">Teklif Notu / Proje Başlığı</label>
+                <label className="form-label">{orderEntry ? 'Sipariş Notu' : 'Teklif Notu / Proje Başlığı'}</label>
                 <input
                   type="text"
                   className="form-input"
@@ -330,7 +364,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
               <div style={{ display: 'flex', gap: '6px' }}>
                 <button type="button" className="btn btn-primary btn-sm" onClick={() => setIsProductSelectorOpen(true)}>
                   <Package size={14} />
-                  <span>📦 Ürünler Penceresinden Ekle</span>
+                  <span>Ürünler Penceresinden Ekle</span>
                 </button>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => setIsQuickProductOpen(true)}>
                   <Plus size={14} />
@@ -371,13 +405,12 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
                       </td>
                       <td style={{ fontWeight: 600 }}>{item.productName}</td>
                       <td>
-                        <input
-                          type="number"
-                          min="1"
-                          className="form-input"
-                          style={{ width: '100%', padding: '4px', textAlign: 'center', fontSize: '12px' }}
+                        <QuantityInput
+                          key={`${item.productId}:${item.variantId || ''}`}
+                          unit={item.unit}
+                          label={`${item.productName} miktarı`}
                           value={item.quantity}
-                          onChange={e => handleUpdateItem(idx, 'quantity', e.target.value)}
+                          onChange={value => handleUpdateItem(idx, 'quantity', value)}
                         />
                       </td>
                       <td style={{ textAlign: 'center' }}>{item.unit}</td>
@@ -425,7 +458,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
                         <button
                           type="button"
                           onClick={() => handleRemoveItem(idx)}
-                          style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#ef4444' }}
+                          style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--danger-text)' }}
                         >
                           <Trash2 size={15} />
                         </button>
@@ -439,7 +472,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
 
           {/* Şartname & Toplamlar */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 320px', gap: '16px' }}>
-            <div className="form-group">
+            <div className="form-group" hidden={!!orderEntry}>
               <label className="form-label" style={{ fontWeight: 600 }}>Teklif Şartnamesi & Genel Koşullar</label>
               <textarea
                 className="form-textarea"
@@ -455,7 +488,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
                 <strong>{subTotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺</strong>
               </div>
               {totalDiscount > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', marginBottom: '6px', color: '#ef4444' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', marginBottom: '6px', color: 'var(--danger-text)' }}>
                   <span>Toplam İskonto:</span>
                   <strong>-{totalDiscount.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺</strong>
                 </div>
@@ -485,6 +518,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
         isOpen={isProductSelectorOpen}
         onClose={() => setIsProductSelectorOpen(false)}
         onSelect={handleAddProductToItems}
+        onSelectMany={selection => selection.forEach(({ product, variant }) => handleAddProductToItems(product, variant))}
         priceType={quoteType === 'PURCHASE_QUOTE' ? 'PURCHASE' : 'SALE'}
       />
 
@@ -492,7 +526,6 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
         isOpen={isQuickCustomerOpen}
         onClose={() => setIsQuickCustomerOpen(false)}
         onCustomerCreated={cust => setSelectedCustomer(cust)}
-        defaultType={quoteType === 'PURCHASE_QUOTE' ? 'SUPPLIER' : 'CUSTOMER'}
       />
 
       <QuickProductCreateModal

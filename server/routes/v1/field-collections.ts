@@ -1,10 +1,12 @@
 import { Router } from 'express';
 import { storage } from '../../db/storage';
 import { FieldCollectionService } from '../../services/fieldCollectionService';
+import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../../middleware/authGuards';
 // FAZ 25.2-C: tenantId yalnızca token'dan çözümlenir (query/body/header kaynağı yasak)
 import { resolveRequestTenantId } from '../../security/policies';
 
 const router = Router();
+router.use(requireAuth, resolveTenant);
 
 /**
  * GET /api/v1/field-collections
@@ -38,11 +40,12 @@ router.get('/', (req, res) => {
 router.post('/', async (req, res) => {
   try {
     const tenantId = resolveRequestTenantId(req);
+    const user = req.user!;
     const result = await FieldCollectionService.createCollection({
       ...req.body,
       tenantId,
-      userId: req.body.userId || 'usr-saha',
-      userName: req.body.userName || 'Saha Personeli',
+      userId: user.id,
+      userName: user.fullName || user.username,
     });
 
     return res.status(201).json({
@@ -60,11 +63,11 @@ router.post('/', async (req, res) => {
  * POST /api/v1/field-collections/:id/approve
  * Onay bekleyen yüksek tutarlı tahsilatı onaylar
  */
-router.post('/:id/approve', async (req, res) => {
+router.post('/:id/approve', requirePermission(PERMISSIONS.CASH_UPDATE), async (req, res) => {
   try {
     const tenantId = resolveRequestTenantId(req);
-    const approvedBy = req.body.approvedBy || 'Yönetici';
-    const col = await FieldCollectionService.approveCollection(req.params.id, tenantId, approvedBy);
+    const user = req.user!;
+    const col = await FieldCollectionService.approveCollection(String(req.params.id), tenantId, user.id, user.fullName || user.username);
 
     return res.json({
       success: true,
@@ -80,11 +83,12 @@ router.post('/:id/approve', async (req, res) => {
  * POST /api/v1/field-collections/:id/cancel
  * Saha tahsilatını iptal eder ve ters kayıt oluşturur
  */
-router.post('/:id/cancel', async (req, res) => {
+router.post('/:id/cancel', requirePermission(PERMISSIONS.COLLECTIONS_CANCEL, PERMISSIONS.CASH_DELETE), async (req, res) => {
   try {
     const tenantId = resolveRequestTenantId(req);
-    const { reason = 'Hatalı Tutar Girişi', cancelledBy = 'Yönetici' } = req.body;
-    const col = await FieldCollectionService.cancelCollection(req.params.id, tenantId, reason, cancelledBy);
+    const user = req.user!;
+    const reason = typeof req.body?.reason === 'string' && req.body.reason.trim() ? req.body.reason.trim().slice(0, 300) : 'Hatalı tutar girişi';
+    const col = await FieldCollectionService.cancelCollection(String(req.params.id), tenantId, reason, user.id, user.fullName || user.username);
 
     return res.json({
       success: true,

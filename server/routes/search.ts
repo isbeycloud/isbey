@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { storage } from '../db/storage';
 // FAZ 25.2-A (C2): Arama uçları kimlik doğrulaması zorunlu — tenant scope token'dan alınır
 import { requireAuth } from '../middleware/authGuards';
+import { productsInWarehouses } from '../services/warehouseStock';
 
 export const searchRouter = Router();
 
@@ -198,7 +199,7 @@ searchRouter.get('/', async (req, res) => {
     const isPlatformCaller = req.user?.role === 'SUPER_ADMIN' || req.user?.role === 'ADMIN';
 
     const customers = (db.customers || []).filter(c => inTenant(c.tenantId, tenantId));
-    const products = (db.products || []).filter(p => inTenant(p.tenantId, tenantId));
+    const products = productsInWarehouses(db, tenantId);
     const invoices = (db.invoices || []).filter(inv => inTenant(inv.tenantId, tenantId));
     const waybills = (db.waybills || []).filter(wb => inTenant(wb.tenantId, tenantId));
     const quotes = (db.quotes || []).filter(qt => inTenant(qt.tenantId, tenantId));

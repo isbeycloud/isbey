@@ -3,6 +3,7 @@ import { storage } from '../../db/storage';
 import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../../middleware/authGuards';
 import { BankAccount } from '../../db/schema';
 import { FinancialTransactionService } from '../../services/financialTransactionService';
+import { randomUUID } from 'node:crypto';
 
 export const v1BanksRouter = Router();
 
@@ -31,14 +32,17 @@ v1BanksRouter.get('/', requirePermission(PERMISSIONS.BANK_VIEW), (req: Request, 
 v1BanksRouter.post('/', requirePermission(PERMISSIONS.BANK_CREATE), (req: Request, res: Response) => {
   const tenantId = req.tenantId!;
   const user = req.user!;
-  const db = storage.getState();
-
-  const { bankName, accountName, accountNo, branchName, iban, currency = 'TRY', openingBalance = 0 } = req.body;
-  if (!bankName) return res.status(400).json({ success: false, message: 'Banka adı zorunludur.' });
+  const { accountNo, branchName, iban, currency = 'TRY', openingBalance = 0 } = req.body || {};
+  const bankName = typeof req.body?.bankName === 'string' ? req.body.bankName.trim() : '';
+  const accountName = typeof req.body?.accountName === 'string' ? req.body.accountName.trim() : '';
+  if (!bankName || bankName.length > 80 || accountName.length > 80 || !['TRY', 'USD', 'EUR', 'GBP'].includes(currency) ||
+      typeof openingBalance !== 'number' || !Number.isFinite(openingBalance) || Math.abs(openingBalance) > 1e12) {
+    return res.status(400).json({ success: false, message: 'Geçerli bir banka adı, para birimi ve açılış bakiyesi girin.' });
+  }
 
   const now = new Date().toISOString();
   const newBank: BankAccount = {
-    id: `bank-${Date.now()}`,
+    id: `bank-${randomUUID()}`,
     tenantId,
     bankName,
     accountName: accountName || bankName,
@@ -48,28 +52,23 @@ v1BanksRouter.post('/', requirePermission(PERMISSIONS.BANK_CREATE), (req: Reques
     currency,
     openingBalance,
     balance: openingBalance,
-    isDefault: (db.bankAccounts || []).filter(b => b.tenantId === tenantId).length === 0,
+    isDefault: false,
     status: 'ACTIVE',
     active: true,
     createdAt: now,
     updatedAt: now,
   };
 
-  if (!db.bankAccounts) db.bankAccounts = [];
-  db.bankAccounts.push(newBank);
-
-  storage.addAuditLog({
-    userId: user.id,
-    username: user.fullName || user.username,
-    companyId: tenantId,
-    action: 'BANK_ACCOUNT_CREATED',
-    module: 'BANK',
-    documentNo: iban || bankName,
-    ipAddress: req.ip || '127.0.0.1',
-    details: `'${bankName}' hesabı (${currency}) açıldı. Bakiye: ${openingBalance}`,
+  storage.update(draft => {
+    newBank.isDefault = !(draft.bankAccounts || []).some(b => b.tenantId === tenantId);
+    (draft.bankAccounts ??= []).push(newBank);
+    draft.auditLogs.unshift({
+      id: `log-${randomUUID()}`, userId: user.id, username: user.fullName || user.username, companyId: tenantId,
+      action: 'BANK_ACCOUNT_CREATED', module: 'BANK', documentNo: iban || bankName,
+      ipAddress: req.ip || '127.0.0.1', timestamp: now,
+      details: `'${bankName}' hesabı (${currency}) açıldı. Bakiye: ${openingBalance}`,
+    });
   });
-
-  storage.save();
   res.status(201).json({ success: true, bankAccount: newBank });
 });
 

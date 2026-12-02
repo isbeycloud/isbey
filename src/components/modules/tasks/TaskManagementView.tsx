@@ -113,7 +113,7 @@ export const TaskManagementView: React.FC = () => {
 
           <button
             onClick={() => setIsTaskModalOpen(true)}
-            style={{ padding: '10px 18px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}
+            style={{ padding: '10px 18px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}
           >
             <Plus size={18} />
             <span>Yeni Görev Ata</span>
@@ -136,7 +136,7 @@ export const TaskManagementView: React.FC = () => {
                 borderRadius: 'var(--radius-sm, 6px)',
                 border: 'none',
                 background: filterStatus === f.id ? 'var(--primary)' : 'var(--bg-surface-secondary)',
-                color: filterStatus === f.id ? '#fff' : 'var(--text-muted)',
+                color: filterStatus === f.id ? 'var(--text-on-primary)' : 'var(--text-muted)',
                 fontWeight: 700,
                 fontSize: 'var(--fs-sm, 12px)',
                 cursor: 'pointer',
@@ -210,7 +210,7 @@ export const TaskManagementView: React.FC = () => {
                 {t.status !== 'IN_PROGRESS' && t.status !== 'COMPLETED' && (
                   <button
                     onClick={() => handleUpdateStatus(t.id, 'IN_PROGRESS')}
-                    style={{ flex: 1, padding: '6px', background: 'var(--info)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontSize: 'var(--fs-sm, 12px)', fontWeight: 700, cursor: 'pointer' }}
+                    style={{ flex: 1, padding: '6px', background: 'var(--info)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontSize: 'var(--fs-sm, 12px)', fontWeight: 700, cursor: 'pointer' }}
                   >
                     Başlat
                   </button>
@@ -218,7 +218,7 @@ export const TaskManagementView: React.FC = () => {
                 {t.status !== 'COMPLETED' && (
                   <button
                     onClick={() => handleUpdateStatus(t.id, 'COMPLETED')}
-                    style={{ flex: 1, padding: '6px', background: 'var(--success)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontSize: 'var(--fs-sm, 12px)', fontWeight: 700, cursor: 'pointer' }}
+                    style={{ flex: 1, padding: '6px', background: 'var(--success)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontSize: 'var(--fs-sm, 12px)', fontWeight: 700, cursor: 'pointer' }}
                   >
                     Tamamla
                   </button>
@@ -317,7 +317,7 @@ export const TaskManagementView: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, cursor: 'pointer' }}
+                  style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, cursor: 'pointer' }}
                 >
                   Görevi Oluştur
                 </button>

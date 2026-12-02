@@ -1,0 +1,141 @@
+.cash-management {
+  --account-space: clamp(12px, 1.7vw, 24px);
+  padding: var(--account-space);
+  gap: 16px;
+  min-width: 0;
+  background: var(--bg-app);
+}
+.cash-management-heading,
+.cash-management-detail-heading,
+.cash-management-controls,
+.cash-management-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.cash-management-heading,
+.cash-management-controls { justify-content: space-between; }
+.cash-management-heading h1 { margin: 0; font-size: clamp(20px, 2vw, 27px); color: var(--text-main); }
+.cash-management-heading p { margin: 4px 0 0; color: var(--text-muted); }
+.cash-management-tabs {
+  display: flex;
+  gap: 5px 12px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--border-color);
+}
+.cash-management-tabs button {
+  padding: 9px 7px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+}
+.cash-management-tabs button[aria-pressed="true"] { color: var(--primary); border-bottom-color: var(--primary); }
+.cash-management-subnav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cash-management-detail .cash-management-actions label { min-width: 130px; }
+.cash-account-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  align-items: start;
+  gap: 16px;
+}
+.cash-account-group,
+.cash-management-detail {
+  min-width: 0;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg, 12px);
+}
+.cash-account-group-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border-color);
+}
+.cash-account-group-title { display: flex; align-items: center; gap: 9px; color: var(--primary); }
+.cash-account-group-title h2 { margin: 0; font-size: var(--fs-md, 14px); color: var(--text-main); }
+.cash-account-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--text-main);
+  font-variant-numeric: tabular-nums;
+}
+.cash-account-totals span {
+  border-radius: var(--radius-sm, 6px);
+  background: var(--bg-surface-secondary);
+  padding: 4px 8px;
+  font-weight: 700;
+}
+.cash-account-list { list-style: none; margin: 0; padding: 4px 12px; }
+.cash-account-list li + li { border-top: 1px solid var(--border-color); }
+.cash-account-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 53px;
+  padding: 8px 4px;
+  border: none;
+  border-radius: var(--radius-sm, 6px);
+  background: transparent;
+  color: var(--text-main);
+  font: inherit;
+  text-align: start;
+}
+button.cash-account-row { cursor: pointer; }
+button.cash-account-row:hover,
+button.cash-account-row:focus-visible { background: var(--bg-surface-hover); }
+.cash-account-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cash-account-amount { margin-inline-start: auto; text-align: end; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cash-account-row small { display: block; margin-top: 2px; color: var(--text-muted); font-weight: 500; }
+.cash-account-row svg { flex: 0 0 auto; color: var(--text-muted); }
+.cash-account-status { padding: 12px 16px; margin: 0; color: var(--text-muted); }
+.cash-management-create { position: relative; }
+.cash-management-create-options {
+  position: absolute;
+  z-index: 5;
+  inset-inline-end: 0;
+  top: calc(100% + 5px);
+  min-width: 200px;
+  padding: 4px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md, 8px);
+  box-shadow: var(--shadow-md);
+}
+.cash-management-create-options button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 8px;
+  padding: 9px;
+  border: none;
+  background: transparent;
+  color: var(--text-main);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.cash-management-create-options button:hover,
+.cash-management-create-options button:focus-visible { background: var(--bg-surface-hover); }
+.cash-management-detail-heading { padding: 12px 16px; border-bottom: 1px solid var(--border-color); }
+.cash-management-detail-heading h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+.cash-management-detail-heading strong { margin-inline-start: auto; }
+.cash-management-controls label,
+.cash-management-form label { display: grid; gap: 4px; color: var(--text-muted); font-weight: 600; min-width: 0; }
+.cash-management-form { display: grid; gap: 12px; }
+.cash-management-form input, .cash-management-form select { width: 100%; }
+.cash-management-form-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.cash-management-form .cash-management-actions { justify-content: end; }
+@media (max-width: 460px) {
+  .cash-management-form-pair { grid-template-columns: 1fr; }
+  .cash-management-create-options { inset-inline-start: 0; inset-inline-end: auto; }
+}

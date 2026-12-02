@@ -171,7 +171,7 @@ export const WhiteLabelSettingsView: React.FC = () => {
                 </div>
 
                 <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '6px' }}>
-                  <button type="submit" style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <button type="submit" style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}>
                     <Save size={16} />
                     <span>Kaydet</span>
                   </button>
@@ -198,7 +198,7 @@ export const WhiteLabelSettingsView: React.FC = () => {
                   type="button"
                   onClick={handleVerifyDomain}
                   disabled={isVerifying}
-                  style={{ padding: '0 16px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer' }}
+                  style={{ padding: '0 16px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer' }}
                 >
                   {isVerifying ? 'Doğrulanıyor...' : 'Doğrula & SSL Kur'}
                 </button>
@@ -221,7 +221,7 @@ export const WhiteLabelSettingsView: React.FC = () => {
 
             {/* 2026-09-13: Önizleme yüzeyi kiracının seçtiği marka rengini taşır; iç yüzeyler tema token'ına çevrildi, marka renkleri veri olarak korundu. */}
             <div style={{ flex: 1, background: 'var(--bg-surface-secondary)', borderRadius: 'var(--radius-sm, 6px)', border: '1px solid var(--border-color)', padding: '30px 24px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center' }}>
-              <div style={{ width: '56px', height: '56px', borderRadius: 'var(--radius-sm, 6px)', background: profile.primaryColor, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: 700, fontSize: 'var(--fs-xl, 20px)', marginBottom: '14px' }}>
+              <div style={{ width: '56px', height: '56px', borderRadius: 'var(--radius-sm, 6px)', background: profile.primaryColor, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-on-primary)', fontWeight: 700, fontSize: 'var(--fs-xl, 20px)', marginBottom: '14px' }}>
                 {profile.brandName.slice(0, 1)}
               </div>
 
@@ -235,7 +235,7 @@ export const WhiteLabelSettingsView: React.FC = () => {
               <div style={{ width: '100%', maxWidth: '260px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 <div style={{ height: '36px', background: 'var(--bg-surface)', borderRadius: 'var(--radius-sm, 6px)', border: '1px solid var(--border-color)' }} />
                 <div style={{ height: '36px', background: 'var(--bg-surface)', borderRadius: 'var(--radius-sm, 6px)', border: '1px solid var(--border-color)' }} />
-                <button style={{ height: '38px', background: profile.primaryColor, border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)' }}>
+                <button style={{ height: '38px', background: profile.primaryColor, border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)' }}>
                   Giriş Yap
                 </button>
               </div>

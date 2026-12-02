@@ -8,6 +8,8 @@ import { useToast } from '../../../context/ToastContext';
 import { useApp } from '../../../context/AppContext';
 import { useAuth } from '../../../context/AuthContext';
 import { allowsElectronicService } from '../../../data/serviceAccess';
+import { invoiceDateWindows, recentInvoiceDates, todayInTurkey } from '../../../utils/invoiceDateRanges';
+import { OperationsAssistant } from '../ai/OperationsAssistant';
 import { IncomingMatchModal } from './IncomingMatchModal';
 import { IncomingDocumentDetail } from './IncomingDocumentDetail';
 import { DataGrid } from '../../common/DataGrid';
@@ -97,11 +99,14 @@ const DURUM_SECENEKLERI: Array<{ id: OperationalStatus | 'ALL'; etiket: string }
   { id: 'ERROR', etiket: 'Hata' },
 ];
 
-/** Senkron tarih aralığı seçenekleri — sunucudaki `DateRangePreset` ile aynı. */
-const ARALIK_SECENEKLERI: Array<{ id: DateRangePreset; etiket: string }> = [
+type AralikSecimi = DateRangePreset | 'LAST_90' | 'LAST_180' | 'LAST_365';
+const ARALIK_SECENEKLERI: Array<{ id: AralikSecimi; etiket: string }> = [
   { id: 'TODAY', etiket: 'Bugün' },
   { id: 'LAST_7', etiket: 'Son 7 Gün' },
   { id: 'LAST_30', etiket: 'Son 30 Gün' },
+  { id: 'LAST_90', etiket: 'Son 90 Gün' },
+  { id: 'LAST_180', etiket: 'Son 180 Gün' },
+  { id: 'LAST_365', etiket: 'Son 365 Gün' },
   { id: 'CUSTOM', etiket: 'Özel Tarih' },
 ];
 
@@ -126,12 +131,17 @@ function senkronRozeti(outcome: SyncDocumentOutcome) {
 }
 
 export const IncomingDocumentsView: React.FC = () => {
-  const { user } = useAuth();
+  const { activeTenant } = useAuth();
+  return <TenantIncomingDocumentsView key={activeTenant?.id} />;
+};
+
+const TenantIncomingDocumentsView: React.FC = () => {
+  const { user, canAccessModule, activeTenant } = useAuth();
   const despatchAllowed = allowsElectronicService(user?.serviceModuleIds, 'EIRSALIYE');
   const { showToast } = useToast();
-  const { incomingPreset } = useApp();
+  const { incomingPreset, refreshKey } = useApp();
 
-  const [sekme, setSekme] = useState<Sekme>('INVOICE');
+  const [sekme, setSekme] = useState<Sekme>(despatchAllowed && incomingPreset?.tur === 'DESPATCH' ? 'DESPATCH' : 'INVOICE');
   const [faturalar, setFaturalar] = useState<IncomingInvoice[]>([]);
   const [irsaliyeler, setIrsaliyeler] = useState<IncomingDespatch[]>([]);
   const [yukleniyor, setYukleniyor] = useState(true);
@@ -144,7 +154,7 @@ export const IncomingDocumentsView: React.FC = () => {
    * sayfalamasız çalışır — aralık verilmezse hesabın TÜM geçmişi tek yanıtta
    * dönebilir. Aralık, tek başına kullanılabilir tek hacim denetimidir.
    */
-  const [aralikOnAyar, setAralikOnAyar] = useState<DateRangePreset>('LAST_30');
+  const [aralikOnAyar, setAralikOnAyar] = useState<AralikSecimi>('LAST_30');
   const [ozelBaslangic, setOzelBaslangic] = useState('');
   const [ozelBitis, setOzelBitis] = useState('');
 
@@ -153,6 +163,10 @@ export const IncomingDocumentsView: React.FC = () => {
    * çekim sonucunu gördükten sonra kapatabilir.
    */
   const [syncSonucu, setSyncSonucu] = useState<SyncSummary | null>(null);
+  const [syncError, setSyncError] = useState('');
+  const [syncProgress, setSyncProgress] = useState('');
+  const syncSession = React.useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => syncSession.current?.abort(), []);
 
   const [sayfa, setSayfa] = useState(1);
   const [sayfalama, setSayfalama] = useState<Sayfalama>(BOS_SAYFALAMA);
@@ -170,8 +184,8 @@ export const IncomingDocumentsView: React.FC = () => {
   const [bitis, setBitis] = useState('');
   const [vkn, setVkn] = useState('');
   const [belgeNo, setBelgeNo] = useState('');
-  const [ettn, setEttn] = useState('');
-  const [suzgecAcik, setSuzgecAcik] = useState(false);
+  const [ettn, setEttn] = useState(incomingPreset?.ettn ?? '');
+  const [suzgecAcik, setSuzgecAcik] = useState(!!incomingPreset?.ettn);
 
   /** Eşleştirme ekranı için: hangi belge, hangi plan. */
   const [plan, setPlan] = useState<IngestionPlan | null>(null);
@@ -255,7 +269,7 @@ export const IncomingDocumentsView: React.FC = () => {
 
   useEffect(() => {
     yukle();
-  }, [yukle]);
+  }, [yukle, refreshKey]);
 
   /**
    * PANODAN GELEN ÖN SÜZGEÇ.
@@ -272,6 +286,11 @@ export const IncomingDocumentsView: React.FC = () => {
     if (!incomingPreset) return;
     setSekme(incomingPreset.tur === 'DESPATCH' && !despatchAllowed ? 'INVOICE' : incomingPreset.tur);
     setDurumSuzgeci(incomingPreset.durum);
+    if (incomingPreset.ettn) {
+      setBaslangic(''); setBitis(''); setVkn(''); setBelgeNo('');
+      setSuzgecAcik(true);
+    }
+    setEttn(incomingPreset.ettn ?? '');
     setSayfa(1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [incomingPreset?.nonce]);
@@ -300,39 +319,66 @@ export const IncomingDocumentsView: React.FC = () => {
 
   const suzgecVarMi = durumSuzgeci !== 'ALL' || !!baslangic || !!bitis || !!vkn.trim() || !!belgeNo.trim() || !!ettn.trim();
 
-  /**
-   * Entegratörden çeker. ⚠️ Stok/cari DEĞİŞMEZ — yalnız belgeler saklanır.
-   *
-   * 2026-09-29: Kullanıcı tarih aralığını seçer. Aralık SUNUCUYA ön ayar olarak
-   * gönderilir (`preset`); sunucu aralığı kendisi hesaplayıp sınırlar. Böylece
-   * tarayıcı saatiyle sunucu saati ayrışsa bile "son 7 gün" aynı günleri kapsar.
-   *
-   * Sonuç yalnız toast ile geçilmez: `syncSonucu` panelinde belge bazlı
-   * gösterilir. "12 bulundu / 8 yeni / 4 mükerrer" bilgisi kaybolursa kullanıcı
-   * çekimin çalışıp çalışmadığını anlayamaz.
-   */
+  /** Entegratörün tarih sınırına uyan dilimleri sırayla çeker ve sonuçlarını birleştirir. */
   const senkronizeEt = async () => {
+    if (syncSession.current) return;
+    const controller = new AbortController();
+    syncSession.current = controller;
     setSenkronEdiliyor(true);
+    setSyncSonucu(null);
+    setSyncError('');
+    let completed: SyncSummary | undefined;
+    let currentWindow = '';
     try {
-      const aralik = aralikOnAyar === 'CUSTOM'
-        ? { preset: 'CUSTOM' as const, startDate: ozelBaslangic || undefined, endDate: ozelBitis || undefined }
-        : { preset: aralikOnAyar };
-      const res = sekme === 'INVOICE'
-        ? await api.syncIncomingDocuments(aralik)
-        : await api.syncIncomingDespatches(aralik);
-      if (res.success) {
-        setSyncSonucu(res.result);
-        showToast(res.message, res.result?.errorCount ? 'warning' : 'success');
-        // Yeni belgeler listenin BAŞINA eklenir (tarihe göre azalan). Kullanıcı
-        // 2. sayfadaysa tazeleme onu eski sayfada bırakır ve "hiçbir şey gelmedi"
-        // sanır; bu yüzden 1. sayfaya dönülür.
-        if (sayfa !== 1) setSayfa(1);
-        else await yukle();
+      const dates = aralikOnAyar === 'CUSTOM' ? { startDate: ozelBaslangic, endDate: ozelBitis }
+        : recentInvoiceDates(aralikOnAyar === 'TODAY' ? 1 : Number(aralikOnAyar.slice(5)));
+      if (dates.endDate > todayInTurkey()) throw new Error('Bitiş tarihi bugünden ileri olamaz.');
+      const windows = invoiceDateWindows(dates.startDate, dates.endDate);
+      const sync = sekme === 'INVOICE' ? api.syncIncomingDocuments : api.syncIncomingDespatches;
+      for (const [index, window] of windows.entries()) {
+        if (controller.signal.aborted) return;
+        currentWindow = `${window.startDate} – ${window.endDate}`;
+        setSyncProgress(`Dönem ${index + 1}/${windows.length} çekiliyor…`);
+        const res = await sync({ preset: 'CUSTOM', ...window }, controller.signal);
+        if (!res.success || !res.result) throw new Error(res.message || 'Çekim sonucu alınamadı.');
+        const result = res.result;
+        if (!completed) completed = result;
+        else {
+          completed = {
+            ...completed,
+            dateRange: { startDate: completed.dateRange.startDate, endDate: result.dateRange.endDate },
+            foundCount: completed.foundCount + result.foundCount,
+            newCount: completed.newCount + result.newCount,
+            updatedCount: completed.updatedCount + result.updatedCount,
+            duplicateCount: completed.duplicateCount + result.duplicateCount,
+            errorCount: completed.errorCount + result.errorCount,
+            skippedCount: completed.skippedCount + result.skippedCount,
+            syncedCount: completed.syncedCount + result.syncedCount,
+            unreadableCount: completed.unreadableCount + result.unreadableCount,
+            documents: [...completed.documents, ...result.documents],
+            truncated: completed.truncated || result.truncated,
+            rangeAdjustment: completed.rangeAdjustment || result.rangeAdjustment,
+          };
+        }
       }
+      if (completed) showToast('Seçilen dönem sorgulandı.', completed.errorCount || completed.truncated ? 'warning' : 'success');
     } catch (err: any) {
-      showToast(err.message || 'Senkronizasyon başarısız.', 'error');
+      if (!controller.signal.aborted) {
+        const message = err.message || 'Senkronizasyon başarısız.';
+        setSyncError(currentWindow ? `${currentWindow} getirilemedi. ${message}` : message);
+        showToast(message, 'error');
+      }
     } finally {
-      setSenkronEdiliyor(false);
+      syncSession.current = undefined;
+      if (!controller.signal.aborted) {
+        setSyncSonucu(completed ?? null);
+        setSyncProgress('');
+        setSenkronEdiliyor(false);
+        if (completed) {
+          if (sayfa !== 1) setSayfa(1);
+          else await yukle();
+        }
+      }
     }
   };
 
@@ -526,7 +572,7 @@ export const IncomingDocumentsView: React.FC = () => {
    *   fatura   → alış faturası + stok girişi + tedarikçi borcu
    *   irsaliye → yalnız stok girişi (cari borç OLUŞMAZ)
    */
-  const onayla = async () => {
+  const onayla = async (splitCashPayments?: { cashRegisterId: string; amount: number }[]) => {
     if (!planHedefi || !plan) return;
     if (plan.blockedReason) {
       showToast(`Belge içeri aktarılamaz: ${plan.blockedReason}`, 'error');
@@ -536,9 +582,9 @@ export const IncomingDocumentsView: React.FC = () => {
     try {
       const govde = kararlariTopla();
       if (planHedefi.tur === 'INVOICE') {
-        const res = await api.convertIncomingDocument(planHedefi.kayit.id, govde);
+        const res = await api.convertIncomingDocument(planHedefi.kayit.id, { ...govde, splitCashPayments });
         if (res.success) {
-          showToast(`Alış faturası oluşturuldu: ${res.invoice?.invoiceNo || ''}. Stok girişi ve tedarikçi borcu işlendi.`, 'success');
+          showToast(splitCashPayments ? `${res.invoice?.invoiceNo || 'Alış faturası'} kaydedildi; iki kasa ödemesi işlendi.` : `Alış faturası oluşturuldu: ${res.invoice?.invoiceNo || ''}. Stok girişi ve tedarikçi borcu işlendi.`, 'success');
         }
       } else {
         const res = await api.approveIncomingDespatch(planHedefi.kayit.id, govde);
@@ -626,7 +672,7 @@ export const IncomingDocumentsView: React.FC = () => {
             <Eye size={13} />
           </button>
           {onaylanabilir(f.status) ? (
-            <button className="btn btn-primary btn-sm" onClick={() => planAc({ tur: 'INVOICE', kayit: f })}>
+            <button className="btn btn-primary btn-sm" onClick={e => { e.stopPropagation(); void planAc({ tur: 'INVOICE', kayit: f }); }}>
               <DownloadCloud size={13} />
               <span>İçeri Al</span>
             </button>
@@ -641,7 +687,7 @@ export const IncomingDocumentsView: React.FC = () => {
             <button
               className="btn btn-secondary btn-sm"
               title="Belgenin içeriğini yeniden çekmeyi dene"
-              onClick={() => tekrarDene(f.issueDate)}
+              onClick={e => { e.stopPropagation(); void tekrarDene(f.issueDate); }}
               disabled={senkronEdiliyor}
             >
               <RefreshCw size={12} />
@@ -708,11 +754,11 @@ export const IncomingDocumentsView: React.FC = () => {
           </button>
           {onaylanabilir(d.status) ? (
             <>
-              <button className="btn btn-primary btn-sm" onClick={() => planAc({ tur: 'DESPATCH', kayit: d })}>
+              <button className="btn btn-primary btn-sm" onClick={e => { e.stopPropagation(); void planAc({ tur: 'DESPATCH', kayit: d }); }}>
                 <Truck size={13} />
                 <span>Mal Girişi</span>
               </button>
-              <button className="btn btn-secondary btn-sm" title="Reddet" onClick={() => irsaliyeReddet(d)}>
+              <button className="btn btn-secondary btn-sm" title="Reddet" onClick={e => { e.stopPropagation(); void irsaliyeReddet(d); }}>
                 <XCircle size={13} />
               </button>
             </>
@@ -762,6 +808,7 @@ export const IncomingDocumentsView: React.FC = () => {
           <button
             className={`btn ${sekme === 'INVOICE' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
             onClick={() => sekmeDegistir('INVOICE')}
+            disabled={senkronEdiliyor}
           >
             <FileText size={14} />
             <span>Gelen e-Faturalar ({sekme === 'INVOICE' ? sayaclar.NEW + sayaclar.PENDING_MATCH + sayaclar.READY + sayaclar.INGESTED + sayaclar.ERROR : faturalar.length})</span>
@@ -769,13 +816,15 @@ export const IncomingDocumentsView: React.FC = () => {
           {despatchAllowed && <button
             className={`btn ${sekme === 'DESPATCH' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
             onClick={() => sekmeDegistir('DESPATCH')}
+            disabled={senkronEdiliyor}
           >
             <Truck size={14} />
             <span>Gelen e-İrsaliyeler ({sekme === 'DESPATCH' ? sayaclar.NEW + sayaclar.PENDING_MATCH + sayaclar.READY + sayaclar.INGESTED + sayaclar.ERROR : irsaliyeler.length})</span>
           </button>}
         </div>
 
-        <div style={{ display: 'flex', gap: '8px' }}>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+          {sekme === 'INVOICE' && <OperationsAssistant transferShortcut />}
           <button
             className={`btn ${suzgecVarMi ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => setSuzgecAcik(a => !a)}
@@ -794,10 +843,7 @@ export const IncomingDocumentsView: React.FC = () => {
         </div>
       </div>
 
-      {/* ── Senkron tarih aralığı ──────────────────────────────────────────
-          ⚠️ Aralık seçimi SÜS DEĞİLDİR: entegratörün gelen kutusu ucu
-          sayfalamasız çalıştığı için aralık, indirilecek belge hacmini
-          belirleyen TEK denetimdir. Seçim sunucuya ön ayar olarak gider. */}
+      {/* ── Senkron tarih aralığı ────────────────────────────────────────── */}
       <div
         style={{
           display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap',
@@ -820,21 +866,25 @@ export const IncomingDocumentsView: React.FC = () => {
           <>
             <input
               type="date" className="form-control" style={{ width: 'auto' }}
+              aria-label="Çekilecek dönem başlangıcı"
               value={ozelBaslangic} onChange={e => setOzelBaslangic(e.target.value)}
               disabled={senkronEdiliyor}
             />
             <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>—</span>
             <input
               type="date" className="form-control" style={{ width: 'auto' }}
+              aria-label="Çekilecek dönem bitişi"
               value={ozelBitis} onChange={e => setOzelBitis(e.target.value)}
               disabled={senkronEdiliyor}
             />
           </>
         )}
         <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-          En fazla 90 gün; daha geniş aralık sunucuda kısaltılır ve size bildirilir.
+          En fazla 366 gün. Uzun dönemler 90 günlük dilimlerle sorgulanır.
         </span>
       </div>
+      {syncProgress && <p role="status">{syncProgress}</p>}
+      {syncError && <p role="alert" style={{ color: 'var(--danger)' }}>{syncError}</p>}
 
       {/* ── SON SENKRONUN SONUCU ───────────────────────────────────────────
           "Kaç belge bulundu / kaçı yeni / kaçı mükerrer / kaçı hatalı" —
@@ -859,10 +909,10 @@ export const IncomingDocumentsView: React.FC = () => {
 
           <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginTop: '8px', fontSize: '12px' }}>
             <span><b>{syncSonucu.foundCount}</b> bulundu</span>
-            <span style={{ color: '#10b981' }}><b>{syncSonucu.newCount}</b> yeni</span>
+            <span style={{ color: 'var(--success-text)' }}><b>{syncSonucu.newCount}</b> yeni</span>
             <span style={{ color: 'var(--text-muted)' }}><b>{syncSonucu.duplicateCount}</b> zaten mevcut</span>
             {syncSonucu.updatedCount > 0 && (
-              <span style={{ color: '#10b981' }}><b>{syncSonucu.updatedCount}</b> güncellendi</span>
+              <span style={{ color: 'var(--success-text)' }}><b>{syncSonucu.updatedCount}</b> güncellendi</span>
             )}
             <span style={{ color: syncSonucu.errorCount ? 'var(--danger)' : 'var(--text-muted)' }}>
               <b>{syncSonucu.errorCount}</b> hatalı
@@ -880,8 +930,7 @@ export const IncomingDocumentsView: React.FC = () => {
 
           {syncSonucu.truncated && (
             <div style={{ marginTop: '6px', fontSize: '12px', color: 'var(--warning)' }}>
-              Tek çekimde en fazla 100 belge indirilir. Dönemi daraltıp tekrar çekin; işlenmeyen
-              belgeler kaybolmaz.
+              Her dilimde en fazla 100 belge indirilir. Kalan belgeler için aynı dönemi tekrar çekin.
             </div>
           )}
 
@@ -1079,6 +1128,7 @@ export const IncomingDocumentsView: React.FC = () => {
 
       {/* ── Eşleştirme / onay ekranı ───────────────────────────────────── */}
       <IncomingMatchModal
+        key={`${user?.id || ''}:${activeTenant?.id || ''}:${planHedefi?.kayit.id || ''}`}
         isOpen={plan !== null || planYukleniyor}
         loading={planYukleniyor}
         tur={planHedefi?.tur || 'INVOICE'}
@@ -1093,6 +1143,7 @@ export const IncomingDocumentsView: React.FC = () => {
         setYeniSatici={setYeniSatici}
         islemde={islemde}
         kur={kur}
+        canSplitCash={canAccessModule('kasa') && !!user?.permissionCodes?.some(code => ['*', 'cash.*', 'cash.create'].includes(code))}
         onClose={planKapat}
         onConfirm={onayla}
       />

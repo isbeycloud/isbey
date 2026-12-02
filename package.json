@@ -27,6 +27,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@tradik/xslt-processor": "1.3.5",
+    "@tradik/xslt3": "1.0.1",
+    "@xmldom/xmldom": "0.9.12",
     "axios": "^1.19.0",
     "bcryptjs": "^3.0.3",
     "canvas-confetti": "^1.9.4",

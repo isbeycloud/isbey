@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { storage } from '../db/storage';
+import { productsInWarehouses } from '../services/warehouseStock';
 import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../middleware/authGuards';
 
 export const reportsRouter = Router();
@@ -185,9 +186,8 @@ reportsRouter.get('/aging', requirePermission(PERMISSIONS.REPORTS_VIEW), (req, r
 reportsRouter.get('/stock-valuation', requirePermission(PERMISSIONS.REPORTS_VIEW), (req, res) => {
   const db = storage.getState();
   const tenantId = req.tenantId!;
-  const isOwned = ownedBy(tenantId);
 
-  const report = db.products.filter(isOwned).map(p => {
+  const report = productsInWarehouses(db, tenantId).map(p => {
     const costValue = p.currentStock * p.purchasePrice;
     const saleValue = p.currentStock * p.salePrice;
     const potentialProfit = saleValue - costValue;

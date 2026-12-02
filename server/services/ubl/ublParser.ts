@@ -293,11 +293,15 @@ function parseParty(partyNode: XmlNode | undefined): ParsedUblParty {
   const contact = childOf(partyNode, 'Contact');
   const phone = textOf(contact, 'Telephone');
   const email = textOf(contact, 'ElectronicMail');
+  const person = childOf(partyNode, 'Person');
+  const firstName = textOf(person, 'FirstName')?.trim();
+  const familyName = textOf(person, 'FamilyName')?.trim();
+  const personName = firstName && familyName ? `${firstName} ${familyName}` : '';
 
   return {
     taxNumber: (vergiNo?.text || '').replace(/[^0-9]/g, ''),
     scheme: attrOf(vergiNo || { attrs: {} } as XmlNode, 'schemeID') || '',
-    title: textOf(childOf(partyNode, 'PartyName'), 'Name') || '',
+    title: textOf(childOf(partyNode, 'PartyName'), 'Name')?.trim() || personName,
     ...(taxOffice ? { taxOffice } : {}),
     ...(city ? { city } : {}),
     ...(district ? { district } : {}),

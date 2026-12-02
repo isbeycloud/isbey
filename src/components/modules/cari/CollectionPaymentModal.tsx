@@ -1,9 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Modal } from '../../common/Modal';
 import type { Customer, CashRegister, BankAccount } from '../../../types';
-import { api } from '../../../services/api';
+import { api, FinancialStatusUncertainError } from '../../../services/api';
+import { FinancialRecoveryButton } from '../../common/FinancialRecoveryButton';
 import { useToast } from '../../../context/ToastContext';
 import { useApp } from '../../../context/AppContext';
+import { normalizeCurrency } from '../../../utils/financeCurrency';
+import { loadDraftCustomer, useWorkspaceDraft } from '../../../hooks/useWorkspaceDraft';
 import { CustomerSelectorModal } from '../../common/CustomerSelectorModal';
 import { QuickCustomerCreateModal } from '../../common/QuickCustomerCreateModal';
 import { Search, Plus, Building, ShieldAlert } from 'lucide-react';
@@ -13,6 +16,8 @@ interface CollectionPaymentModalProps {
   onClose: () => void;
   mode: 'COLLECTION' | 'PAYMENT';
   defaultCustomerId?: string;
+  defaultAccount?: { type: 'CASH' | 'BANK'; id: string };
+  lockAccountType?: boolean;
 }
 
 export const CollectionPaymentModal: React.FC<CollectionPaymentModalProps> = ({
@@ -20,69 +25,102 @@ export const CollectionPaymentModal: React.FC<CollectionPaymentModalProps> = ({
   onClose,
   mode,
   defaultCustomerId,
+  defaultAccount,
+  lockAccountType,
 }) => {
   const { showToast } = useToast();
   const { triggerRefresh } = useApp();
 
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
+  const [recovery, setRecovery] = useState<FinancialStatusUncertainError>();
+  const [saving, setSaving] = useState(false);
   const [cashRegisters, setCashRegisters] = useState<CashRegister[]>([]);
   const [bankAccounts, setBankAccounts] = useState<BankAccount[]>([]);
 
-  const [destinationType, setDestinationType] = useState<'CASH' | 'BANK'>('CASH');
+  const [destinationType, setDestinationType] = useState<'CASH' | 'BANK'>(defaultAccount?.type || 'CASH');
   const [cashRegisterId, setCashRegisterId] = useState('');
   const [bankAccountId, setBankAccountId] = useState('');
   const [amount, setAmount] = useState<number | string>('');
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
   const [description, setDescription] = useState('');
+  const preparedCustomerId = useRef<string | undefined>(undefined);
+  const customerId = selectedCustomer?.id ?? preparedCustomerId.current;
+  const validAccount = destinationType === 'CASH'
+    ? cashRegisters.some(account => account.id === cashRegisterId)
+    : bankAccounts.some(account => account.id === bankAccountId);
+  const initialType = defaultAccount?.type || 'CASH';
+  const hasDraft = amount !== '' || !!description || (customerId !== undefined && customerId !== defaultCustomerId) ||
+    destinationType !== initialType || date !== new Date().toISOString().slice(0, 10);
+  const draft = useWorkspaceDraft(`quick-finance-${mode}-${defaultCustomerId ?? ''}-${defaultAccount?.id ?? ''}`,
+    isOpen, { customerId, destinationType, cashRegisterId, bankAccountId, amount, date, description }, hasDraft);
 
   const [isCustomerSelectorOpen, setIsCustomerSelectorOpen] = useState(false);
   const [isQuickCustomerOpen, setIsQuickCustomerOpen] = useState(false);
 
   useEffect(() => {
-    if (isOpen) {
-      loadMeta();
-    }
-  }, [isOpen, defaultCustomerId]);
-
-  const loadMeta = async () => {
-    try {
-      const [cRes, cashRes, bnkRes] = await Promise.all([
-        api.getCustomers(),
-        api.getCashRegisters(),
-        api.getBankAccounts(),
-      ]);
-      if (cRes.success) {
-        if (defaultCustomerId) {
-          const found = cRes.customers.find(c => c.id === defaultCustomerId);
-          if (found) setSelectedCustomer(found);
-        }
-      }
-      if (cashRes.success) {
-        setCashRegisters(cashRes.cashRegisters);
-        if (cashRes.cashRegisters.length > 0) setCashRegisterId(cashRes.cashRegisters[0].id);
-      }
-      if (bnkRes.success) {
-        setBankAccounts(bnkRes.bankAccounts);
-        if (bnkRes.bankAccounts.length > 0) setBankAccountId(bnkRes.bankAccounts[0].id);
-      }
-    } catch (err) {
-      console.error(err);
-    }
-  };
+    if (!isOpen) return;
+    let active = true;
+    preparedCustomerId.current = defaultCustomerId;
+    setSelectedCustomer(null);
+    setRecovery(undefined);
+    setDestinationType(initialType);
+    setCashRegisterId('');
+    setBankAccountId('');
+    setAmount('');
+    setDescription('');
+    setDate(new Date().toISOString().slice(0, 10));
+    let restoredAccounts: { cashRegisterId: string; bankAccountId: string } | undefined;
+    draft.start(saved => {
+      if (!['CASH', 'BANK'].includes(saved.destinationType) || (lockAccountType && saved.destinationType !== initialType)) return;
+      preparedCustomerId.current = saved.customerId;
+      restoredAccounts = saved;
+      setDestinationType(saved.destinationType);
+      setCashRegisterId(saved.cashRegisterId);
+      setBankAccountId(saved.bankAccountId);
+      setAmount(saved.amount);
+      setDescription(saved.description);
+      setDate(saved.date);
+    });
+    const preferredId = defaultAccount?.id;
+    const selectAccount = (rows: { id: string }[], type: 'CASH' | 'BANK', current: string) => {
+      if (current || restoredAccounts) return rows.some(row => row.id === current) ? current : '';
+      return (defaultAccount?.type === type && rows.some(row => row.id === preferredId) ? preferredId : rows[0]?.id) || '';
+    };
+    if (preparedCustomerId.current) void loadDraftCustomer(preparedCustomerId.current).then(customer => {
+      if (active) setSelectedCustomer(current => current ?? customer);
+    }).catch(() => {});
+    if (!lockAccountType || defaultAccount?.type === 'CASH') void api.getCashRegisters().then(result => {
+      if (!active || !result.success) return;
+      const accounts = result.cashRegisters.filter(row => row.active !== false && normalizeCurrency(row.currency) === 'TRY');
+      setCashRegisters(accounts);
+      setCashRegisterId(current => selectAccount(accounts, 'CASH', current));
+    }).catch(() => {});
+    if (!lockAccountType || defaultAccount?.type === 'BANK') void api.getBankAccounts().then(result => {
+      if (!active || !result.success) return;
+      const accounts = result.bankAccounts.filter(row => row.active !== false && normalizeCurrency(row.currency) === 'TRY');
+      setBankAccounts(accounts);
+      setBankAccountId(current => selectAccount(accounts, 'BANK', current));
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [isOpen, mode, defaultCustomerId, defaultAccount?.type, defaultAccount?.id, lockAccountType]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving || !validAccount) return;
     const numAmt = Number(amount);
     if (!selectedCustomer) {
       showToast('Lütfen bir cari hesap seçiniz.', 'warning');
       setIsCustomerSelectorOpen(true);
       return;
     }
-    if (numAmt <= 0) {
+    if (!Number.isFinite(numAmt) || numAmt <= 0) {
       showToast('Lütfen geçerli bir tutar giriniz.', 'warning');
       return;
     }
 
+    setRecovery(undefined);
+    draft.clear();
+    setSaving(true);
     try {
       if (destinationType === 'CASH') {
         const res = await api.createCashTransaction({
@@ -114,7 +152,11 @@ export const CollectionPaymentModal: React.FC<CollectionPaymentModalProps> = ({
         }
       }
     } catch (err: any) {
+      draft.keepIfRejected(err);
+      setRecovery(err instanceof FinancialStatusUncertainError ? err : undefined);
       showToast(err.message || 'İşlem başarısız oldu.', 'error');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -122,25 +164,33 @@ export const CollectionPaymentModal: React.FC<CollectionPaymentModalProps> = ({
     <>
       <Modal
         isOpen={isOpen}
-        onClose={onClose}
-        title={mode === 'COLLECTION' ? '💵 Hızlı Nakit / Banka Tahsilatı (F8)' : '💳 Hızlı Cari Ödeme Yap (F9)'}
+        onClose={() => { if (!saving) onClose(); }}
+        title={mode === 'COLLECTION' ? 'Hızlı Cari Tahsilat (F8)' : 'Hızlı Cari Ödeme Yap (F9)'}
         size="medium"
         footer={
           <>
-            <button type="button" className="btn btn-secondary" onClick={onClose}>
-              İptal
+              {recovery && <FinancialRecoveryButton pending={recovery} confirmed={() => {
+                setRecovery(undefined); showToast('Kayıt doğrulandı.', 'success'); triggerRefresh(); onClose();
+              }} />}
+            <button type="button" className="btn btn-secondary" onClick={onClose} disabled={saving}>
+              {hasDraft && draft.canKeep ? 'Taslağı sakla ve kapat' : 'İptal'}
             </button>
+            {hasDraft && draft.canKeep && <button type="button" className="btn btn-secondary" disabled={saving} onClick={() => {
+              if (window.confirm('Bu işlem taslağı silinsin mi?')) { draft.clear(); onClose(); }
+            }}>Taslağı sil</button>}
             <button
               type="button"
               className={`btn ${mode === 'COLLECTION' ? 'btn-success' : 'btn-danger'}`}
+              disabled={saving || !validAccount}
               onClick={handleSubmit}
             >
-              {mode === 'COLLECTION' ? 'Tahsilatı Kaydet' : 'Ödemeyi Kaydet'}
+              {saving ? 'Kaydediliyor…' : mode === 'COLLECTION' ? 'Tahsilatı Kaydet' : 'Ödemeyi Kaydet'}
             </button>
           </>
         }
       >
         <form onSubmit={handleSubmit}>
+          {draft.restored && <p role="status">{mode === 'COLLECTION' ? 'Tahsilat' : 'Ödeme'} taslağı geri yüklendi.</p>}
           {/* Customer Selector Card */}
           <div className="form-group">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
@@ -174,7 +224,7 @@ export const CollectionPaymentModal: React.FC<CollectionPaymentModalProps> = ({
                   </div>
                   <div style={{ textAlign: 'right' }}>
                     <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>Bakiye:</div>
-                    <div style={{ fontSize: '12px', fontWeight: 800, color: selectedCustomer.balance > 0 ? '#ef4444' : '#10b981' }}>
+                    <div style={{ fontSize: '12px', fontWeight: 800, color: selectedCustomer.balance > 0 ? 'var(--danger-text)' : 'var(--success-text)' }}>
                       {selectedCustomer.balance.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
                     </div>
                   </div>
@@ -201,7 +251,7 @@ export const CollectionPaymentModal: React.FC<CollectionPaymentModalProps> = ({
 
 
         {/* Destination Type Toggle (Kasa vs Banka) */}
-        <div className="form-group">
+        {!lockAccountType && <div className="form-group">
           <label className="form-label required">Ödeme Kanalı</label>
           <div style={{ display: 'flex', gap: '8px' }}>
             <button
@@ -221,7 +271,7 @@ export const CollectionPaymentModal: React.FC<CollectionPaymentModalProps> = ({
               Banka / Havale / POS
             </button>
           </div>
-        </div>
+        </div>}
 
         {/* Specific Cash or Bank Select */}
         {destinationType === 'CASH' ? (
@@ -229,9 +279,11 @@ export const CollectionPaymentModal: React.FC<CollectionPaymentModalProps> = ({
             <label className="form-label required">İşlem Kasası</label>
             <select
               className="form-select"
+              aria-label="İşlem Kasası"
               value={cashRegisterId}
               onChange={e => setCashRegisterId(e.target.value)}
             >
+              <option value="">{cashRegisters.length ? 'İşlem kasası seçin' : 'Aktif TL kasası bulunamadı'}</option>
               {cashRegisters.map(c => (
                 <option key={c.id} value={c.id}>
                   {c.name} (Mevcut: {c.balance.toLocaleString('tr-TR')} ₺)
@@ -244,9 +296,11 @@ export const CollectionPaymentModal: React.FC<CollectionPaymentModalProps> = ({
             <label className="form-label required">Banka Hesabı</label>
             <select
               className="form-select"
+              aria-label="Banka Hesabı"
               value={bankAccountId}
               onChange={e => setBankAccountId(e.target.value)}
             >
+              <option value="">{bankAccounts.length ? 'Banka hesabı seçin' : 'Aktif TL banka hesabı bulunamadı'}</option>
               {bankAccounts.map(b => (
                 <option key={b.id} value={b.id}>
                   {b.bankName} - {b.accountName} (Mevcut: {b.balance.toLocaleString('tr-TR')} ₺)

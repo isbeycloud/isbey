@@ -2,6 +2,7 @@ import { allowsElectronicService } from '../../../data/serviceAccess';
 import React, { useState, useEffect } from 'react';
 import { EServiceApplications } from './EServiceApplications';
 import { InvoiceHistory } from './InvoiceHistory';
+import './EDonusumView.css';
 import { DataGrid } from '../../common/DataGrid';
 import type { Column } from '../../common/DataGrid';
 import type { Invoice } from '../../../types';
@@ -43,6 +44,7 @@ import {
 import { HizliInvoiceCreateModal } from './HizliInvoiceCreateModal';
 import { OfficialEInvoiceViewerModal } from './OfficialEInvoiceViewerModal';
 import { useAuth } from '../../../context/AuthContext';
+import { useWorkspacePreference } from '../../../hooks/useWorkspacePreference';
 
 type ETab = 'GIDEN' | 'GELEN' | 'DEFTER' | 'SORGULAMA' | 'KONTOR' | 'KILAVUZ';
 
@@ -56,7 +58,10 @@ export const EDonusumView: React.FC = () => {
   // yetki yoksa buton hiç gösterilmez (yanıltıcı yönlendirme yapılmaz).
   const canManageBilling = canAccessModule('customer-billing');
 
-  const [activeTab, setActiveTab] = useState<ETab>('GIDEN');
+  const [activeTab, setActiveTab] = useWorkspacePreference<ETab>('electronic-documents',
+    allowsElectronicService(user?.serviceModuleIds, 'EDEFTER')
+      ? ['GIDEN', 'GELEN', 'DEFTER', 'SORGULAMA', 'KONTOR', 'KILAVUZ']
+      : ['GIDEN', 'GELEN', 'SORGULAMA', 'KONTOR', 'KILAVUZ'], 'GIDEN');
   const [isHizliCreateModalOpen, setIsHizliCreateModalOpen] = useState(false);
   const [outgoing, setOutgoing] = useState<Invoice[]>([]);
   const [incoming, setIncoming] = useState<Invoice[]>([]);
@@ -454,7 +459,7 @@ export const EDonusumView: React.FC = () => {
       width: '180px',
       render: inv => (
         <div>
-          <div style={{ fontWeight: 700, color: '#7c3aed', fontFamily: 'var(--font-mono)' }}>{inv.invoiceNo}</div>
+          <div style={{ fontWeight: 700, color: 'var(--info-text)', fontFamily: 'var(--font-mono)' }}>{inv.invoiceNo}</div>
           <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>GELEN E-FATURA</div>
         </div>
       ),
@@ -548,68 +553,38 @@ export const EDonusumView: React.FC = () => {
 
   return (
     <div className="view-content-container">
-      <details><summary className="btn btn-secondary">Geçmiş e-Faturalar</summary><InvoiceHistory /></details>
       <details><summary className="btn btn-secondary">e-Hizmet Başvuru ve Ödeme</summary><EServiceApplications /></details>
-      {/* ─── Başlık Bandı ─── */}
-      <div style={{
-        // 2026-09-13 (tasarım sadeleştirmesi): dekoratif gradyan yerine düz koyu yüzey
-        // token'ı. Bant üzerindeki metin/ikon beyaz olduğu için koyu ton korunur.
-        background: 'var(--text-main)',
-        borderRadius: '12px',
-        padding: '14px 20px',
-        marginBottom: '14px',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        boxShadow: '0 4px 18px rgba(2,132,199,0.25)',
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <div style={{
-            width: '40px', height: '40px', borderRadius: '10px',
-            background: 'rgba(255,255,255,0.12)', border: '1px solid rgba(255,255,255,0.2)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-          }}>
-            <Zap size={20} color="#fbbf24" />
-          </div>
+      <div className="edonusum-banner">
+        <div className="edonusum-banner-heading">
+          <span className="edonusum-banner-icon"><Zap size={20} aria-hidden="true" /></span>
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <h2 style={{ fontSize: '15px', fontWeight: 900, color: '#fff', margin: 0 }}>Hızlı Bilişim e-Dönüşüm & e-Defter Merkezi</h2>
-              <span style={{ fontSize: '10px', fontWeight: 700, padding: '2px 8px', borderRadius: '20px', background: 'rgba(251,191,36,0.15)', border: '1px solid #fbbf24', color: '#fef08a' }}>
-                e-Connect Entegrasyonu
-              </span>
-            </div>
-            <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.6)', marginTop: '2px' }}>
-              GİB Özel Entegratör · e-Fatura · e-Arşiv · e-İrsaliye · e-SMM · e-Defter · Kontör Yönetimi
-            </div>
+            <h2>Hızlı Bilişim e-Dönüşüm & e-Defter Merkezi</h2>
+            <p>GİB Özel Entegratör · e-Connect</p>
           </div>
         </div>
-
-        {/* KPI Hızlı Sayaçlar */}
-        <div style={{ display: 'flex', gap: '16px' }}>
+        <dl className="edonusum-banner-metrics">
           {[
-            { label: 'Kalan Fatura Kontörü', value: credits.fatura.remaining ?? '—', color: '#38bdf8' },
-            { label: 'GİB Onaylı e-Belge', value: stats.approved, color: '#4ade80' },
-            // 2026-09-12: '2026 / 02 GİB' sabit metni kaldırıldı — berat dönemi
-            // gerçek veriden gelmiyorsa uydurma dönem yazılmaz.
-            { label: 'e-Defter Beratları', value: defterSequence?.year ? `${defterSequence.year}` : '—', color: '#fbbf24' },
-          ].map((s, i) => (
-            <div key={i} style={{ textAlign: 'center' }}>
-              <div style={{ fontSize: '18px', fontWeight: 900, color: s.color, fontFamily: 'var(--font-mono)' }}>{s.value}</div>
-              <div style={{ fontSize: '10px', color: 'rgba(255,255,255,0.5)', fontWeight: 600 }}>{s.label}</div>
+            { label: 'Kalan Fatura Kontörü', value: credits.fatura.remaining ?? '—' },
+            { label: 'GİB Onaylı e-Belge', value: stats.approved },
+            { label: 'e-Defter Beratları', value: defterSequence?.year ?? '—' },
+          ].map(metric => (
+            <div key={metric.label}>
+              <dt>{metric.label}</dt>
+              <dd>{metric.value}</dd>
             </div>
           ))}
-        </div>
+        </dl>
       </div>
 
       {/* ─── Sekmeler ─── */}
       <div style={{ display: 'flex', gap: '6px', marginBottom: '14px', flexWrap: 'wrap' }}>
         {[
-          { id: 'GIDEN' as ETab, label: 'Giden Faturalar', icon: <ArrowUpRight size={14} />, color: '#0284c7', count: outgoing.length },
-          { id: 'GELEN' as ETab, label: 'Gelen Faturalar', icon: <ArrowDownLeft size={14} />, color: '#7c3aed', count: incoming.length },
-          { id: 'DEFTER' as ETab, label: 'e-Defter (HizliDefter)', icon: <BookOpen size={14} />, color: '#ea580c', count: null },
-          { id: 'SORGULAMA' as ETab, label: 'GİB Mükellef Sorgula', icon: <Search size={14} />, color: '#16a34a', count: null },
-          { id: 'KONTOR' as ETab, label: 'Kontör & Kredi', icon: <CreditCard size={14} />, color: '#06b6d4', count: null },
-          { id: 'KILAVUZ' as ETab, label: 'GİB Kodları & Kurlar', icon: <Sliders size={14} />, color: '#8b5cf6', count: null },
+          { id: 'GIDEN' as ETab, label: 'Giden Faturalar', icon: <ArrowUpRight size={14} />, count: outgoing.length },
+          { id: 'GELEN' as ETab, label: 'Gelen Faturalar', icon: <ArrowDownLeft size={14} />, count: incoming.length },
+          { id: 'DEFTER' as ETab, label: 'e-Defter (HizliDefter)', icon: <BookOpen size={14} />, count: null },
+          { id: 'SORGULAMA' as ETab, label: 'GİB Mükellef Sorgula', icon: <Search size={14} />, count: null },
+          { id: 'KONTOR' as ETab, label: 'Kontör & Kredi', icon: <CreditCard size={14} />, count: null },
+          { id: 'KILAVUZ' as ETab, label: 'GİB Kodları & Kurlar', icon: <Sliders size={14} />, count: null },
         ].filter(tab => tab.id !== 'DEFTER' || allowsElectronicService(user?.serviceModuleIds, 'EDEFTER')).map(tab => (
           <button
             key={tab.id}
@@ -620,9 +595,9 @@ export const EDonusumView: React.FC = () => {
               gap: '7px',
               padding: '8px 14px',
               borderRadius: '8px',
-              border: activeTab === tab.id ? `2px solid ${tab.color}` : '1px solid var(--border-color)',
-              background: activeTab === tab.id ? `${tab.color}15` : 'var(--bg-surface)',
-              color: activeTab === tab.id ? tab.color : 'var(--text-muted)',
+              border: activeTab === tab.id ? '1px solid var(--primary)' : '1px solid var(--border-color)',
+              background: activeTab === tab.id ? 'var(--primary-light)' : 'var(--bg-surface)',
+              color: activeTab === tab.id ? 'var(--primary-text)' : 'var(--text-muted)',
               fontWeight: activeTab === tab.id ? 700 : 500,
               fontSize: '12.5px',
               cursor: 'pointer',
@@ -633,8 +608,8 @@ export const EDonusumView: React.FC = () => {
             <span>{tab.label}</span>
             {tab.count !== null && (
               <span style={{
-                background: activeTab === tab.id ? tab.color : 'var(--border-color)',
-                color: activeTab === tab.id ? '#fff' : 'var(--text-muted)',
+                background: activeTab === tab.id ? 'var(--primary)' : 'var(--bg-surface-hover)',
+                color: activeTab === tab.id ? 'var(--text-on-primary)' : 'var(--text-muted)',
                 borderRadius: '10px',
                 padding: '1px 6px',
                 fontSize: '10.5px',
@@ -654,7 +629,7 @@ export const EDonusumView: React.FC = () => {
           style={{
             // 2026-09-13 (tasarım sadeleştirmesi): dekoratif gradyan yerine düz birincil token.
             background: 'var(--primary)',
-            color: '#fff',
+            color: 'var(--text-on-primary)',
             fontWeight: 800,
             boxShadow: '0 2px 8px rgba(2,132,199,0.3)',
           }}
@@ -671,19 +646,27 @@ export const EDonusumView: React.FC = () => {
 
       {/* ─── 1. GİDEN FATURALAR ─── */}
       {activeTab === 'GIDEN' && (
+        <>
+        <details style={{ marginBottom: 14 }}><summary className="btn btn-secondary">Entegratördeki Giden Faturalar · ERP’ye Aktar</summary><InvoiceHistory /></details>
         <div className="card-panel" style={{ padding: '0' }}>
           <DataGrid
             columns={outColumns}
             data={outgoing}
             rowKey="id"
             loading={loading}
-            emptyMessage="Henüz gönderilmiş e-fatura bulunmuyor."
+            emptyMessage="ERP’de fatura kaydı bulunmuyor. Entegratördeki faturaları yukarıdan sorgulayabilirsiniz."
           />
         </div>
+        </>
       )}
 
       {/* ─── 2. GELEN FATURALAR ─── */}
       {activeTab === 'GELEN' && (
+        <>
+        {canAccessModule('gelen-belgeler') && <button className="btn btn-secondary btn-sm" type="button"
+          style={{ marginBottom: 14 }} onClick={() => setActiveView('gelen-belgeler')}>
+          Gelen Belgeleri Çek ve Aktar
+        </button>}
         <div className="card-panel" style={{ padding: '0' }}>
           <DataGrid
             columns={inColumns}
@@ -693,6 +676,7 @@ export const EDonusumView: React.FC = () => {
             emptyMessage="Gelen e-fatura posta kutunuzda bekleyen belge bulunmuyor."
           />
         </div>
+        </>
       )}
 
       {/* ─── 3. e-DEFTER (HizliDefter) ─── */}
@@ -704,7 +688,7 @@ export const EDonusumView: React.FC = () => {
               {/* 2026-09-12 (uydurma temizliği): `|| 1420` sabiti kaldırıldı —
                   e-Defter sıra bilgisi alınamadığında panel 1.420 gibi UYDURMA
                   bir yevmiye numarası gösteriyordu (mali belge numarası!). */}
-              <div style={{ fontSize: '22px', fontWeight: 900, color: '#ea580c', marginTop: '4px' }}>
+              <div style={{ fontSize: '22px', fontWeight: 900, color: 'var(--warning-text)', marginTop: '4px' }}>
                 {defterSequence?.lastYevmiyeNo ?? '—'}
               </div>
               <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
@@ -714,7 +698,7 @@ export const EDonusumView: React.FC = () => {
 
             <div className="card-panel" style={{ padding: '14px' }}>
               <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 700 }}>KEBİR KAYIT SAYISI</div>
-              <div style={{ fontSize: '22px', fontWeight: 900, color: '#0284c7', marginTop: '4px' }}>
+              <div style={{ fontSize: '22px', fontWeight: 900, color: 'var(--info-text)', marginTop: '4px' }}>
                 {defterSequence?.lastKebirNo ?? '—'}
               </div>
               <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Büyük Defter Kayıt Sayısı</div>
@@ -722,7 +706,7 @@ export const EDonusumView: React.FC = () => {
 
             <div className="card-panel" style={{ padding: '14px' }}>
               <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 700 }}>GİB İMZA & ZAMAN DAMGASI</div>
-              <div style={{ fontSize: '15px', fontWeight: 800, color: '#16a34a', marginTop: '6px' }}>
+              <div style={{ fontSize: '15px', fontWeight: 800, color: 'var(--success-text)', marginTop: '6px' }}>
                 ✓ TÜBİTAK / GİB Uyumlu
               </div>
               <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Hızlı Defter API Entegre</div>
@@ -733,7 +717,7 @@ export const EDonusumView: React.FC = () => {
           <div className="card-panel" style={{ padding: '16px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
               <h4 style={{ margin: 0, fontSize: '14px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <BookOpen size={16} color="#ea580c" />
+                <BookOpen size={16} color="var(--warning-text)" />
                 <span>e-Defter &amp; Berat Gönderim Çizelgesi</span>
               </h4>
               {/* 2026-09-12 (uydurma temizliği): Burada "Yeni Dönem Defteri
@@ -812,7 +796,7 @@ export const EDonusumView: React.FC = () => {
           {/* VKN / Mükellef Sorgulama */}
           <div className="card-panel" style={{ padding: '18px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
             <h4 style={{ fontSize: '13px', fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: '7px' }}>
-              <BadgeCheck size={16} color="#16a34a" />
+              <BadgeCheck size={16} color="var(--success-text)" />
               <span>GİB e-Fatura Mükellef Sorgulama (Canlı)</span>
             </h4>
             <p style={{ fontSize: '11.5px', color: 'var(--text-muted)', margin: 0 }}>
@@ -843,7 +827,7 @@ export const EDonusumView: React.FC = () => {
 
             {vknResult && (
               <div style={{
-                background: vknResult.isEInvoiceUser ? 'rgba(22,163,74,0.08)' : 'rgba(2,132,199,0.08)',
+                background: vknResult.isEInvoiceUser ? 'var(--success-bg)' : 'var(--info-bg)',
                 border: `1.5px solid ${vknResult.isEInvoiceUser ? 'var(--success)' : 'var(--primary)'}`,
                 borderRadius: '8px',
                 padding: '12px 14px',
@@ -867,7 +851,7 @@ export const EDonusumView: React.FC = () => {
           {/* ETTN Sorgulama */}
           <div className="card-panel" style={{ padding: '18px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
             <h4 style={{ fontSize: '13px', fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: '7px' }}>
-              <Activity size={16} color="#0284c7" />
+              <Activity size={16} color="var(--info-text)" />
               <span>ETTN / Belge No ile GİB Durum Sorgulama</span>
             </h4>
             <div style={{ display: 'flex', gap: '8px' }}>
@@ -893,8 +877,8 @@ export const EDonusumView: React.FC = () => {
 
             {queryResult && (
               <div style={{
-                background: queryResult.found ? 'rgba(22,163,74,0.08)' : 'rgba(239,68,68,0.08)',
-                border: `1px solid ${queryResult.found ? 'var(--success)' : '#ef4444'}`,
+                background: queryResult.found ? 'var(--success-bg)' : 'var(--danger-bg)',
+                border: `1px solid ${queryResult.found ? 'var(--success)' : 'var(--danger-border)'}`,
                 borderRadius: '8px',
                 padding: '12px 14px',
                 fontSize: '12.5px',
@@ -909,7 +893,7 @@ export const EDonusumView: React.FC = () => {
                     </div>
                   </div>
                 ) : (
-                  <div style={{ color: '#ef4444' }}>{queryResult.message}</div>
+                  <div style={{ color: 'var(--danger-text)' }}>{queryResult.message}</div>
                 )}
               </div>
             )}
@@ -925,9 +909,9 @@ export const EDonusumView: React.FC = () => {
                 gösteriyordu. e-Fatura kontörü artık gerçek API'den gelir; e-Defter
                 ve Arşiv/SMM kontörü için ise backend'de HİÇBİR kaynak yok —
                 değerler `null` ve "—" gösterilir (uydurma sayı yazılmaz). */}
-            <div className="card-panel" style={{ padding: '16px', borderLeft: '4px solid #0284c7' }}>
+            <div className="card-panel" style={{ padding: '16px', borderLeft: '4px solid var(--info-border)' }}>
               <div style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)' }}>E-FATURA / E-ARŞİV KONTÖRÜ</div>
-              <div style={{ fontSize: '26px', fontWeight: 900, color: '#0284c7', marginTop: '4px' }}>
+              <div style={{ fontSize: '26px', fontWeight: 900, color: 'var(--info-text)', marginTop: '4px' }}>
                 {credits.fatura.remaining ?? '—'}{' '}
                 <span style={{ fontSize: '14px', fontWeight: 500, color: 'var(--text-muted)' }}>
                   / {credits.fatura.total ?? '—'}
@@ -938,9 +922,9 @@ export const EDonusumView: React.FC = () => {
               </div>
             </div>
 
-            <div className="card-panel" style={{ padding: '16px', borderLeft: '4px solid #ea580c' }}>
+            <div className="card-panel" style={{ padding: '16px', borderLeft: '4px solid var(--warning-border)' }}>
               <div style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)' }}>E-DEFTER SAKLAMA PAKETİ</div>
-              <div style={{ fontSize: '26px', fontWeight: 900, color: '#ea580c', marginTop: '4px' }}>
+              <div style={{ fontSize: '26px', fontWeight: 900, color: 'var(--warning-text)', marginTop: '4px' }}>
                 {credits.defter.remaining ?? '—'}{' '}
                 <span style={{ fontSize: '14px', fontWeight: 500, color: 'var(--text-muted)' }}>
                   / {credits.defter.total ?? '—'} Ay
@@ -951,9 +935,9 @@ export const EDonusumView: React.FC = () => {
               </div>
             </div>
 
-            <div className="card-panel" style={{ padding: '16px', borderLeft: '4px solid #16a34a' }}>
+            <div className="card-panel" style={{ padding: '16px', borderLeft: '4px solid var(--success-border)' }}>
               <div style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)' }}>ARŞİV KASA & SMM KONTÖRÜ</div>
-              <div style={{ fontSize: '26px', fontWeight: 900, color: '#16a34a', marginTop: '4px' }}>
+              <div style={{ fontSize: '26px', fontWeight: 900, color: 'var(--success-text)', marginTop: '4px' }}>
                 {credits.arsiv.remaining ?? '—'}{' '}
                 <span style={{ fontSize: '14px', fontWeight: 500, color: 'var(--text-muted)' }}>
                   / {credits.arsiv.total ?? '—'}

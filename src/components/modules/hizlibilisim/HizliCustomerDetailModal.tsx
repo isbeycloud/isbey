@@ -3,6 +3,7 @@ import { Modal } from '../../common/Modal';
 import { api } from '../../../services/api';
 import { useToast } from '../../../context/ToastContext';
 import { useApp } from '../../../context/AppContext';
+import { PasswordResetModal } from '../companies/PasswordResetModal';
 import type { ExternalCustomer, Tenant, User } from '../../../types';
 import {
   Building,
@@ -17,6 +18,7 @@ import {
   CheckCircle2,
   AlertCircle,
   ExternalLink,
+  RefreshCw,
   Plus,
   Link2
 } from 'lucide-react';
@@ -44,12 +46,16 @@ export const HizliCustomerDetailModal: React.FC<HizliCustomerDetailModalProps> =
   const [loading, setLoading] = useState(false);
   const [customer, setCustomer] = useState<ExternalCustomer | null>(null);
   const [linkedCompany, setLinkedCompany] = useState<Tenant | null>(null);
-  const [linkedUser, setLinkedUser] = useState<User | null>(null);
+  const [linkedUser, setLinkedUser] = useState<Pick<User, 'id' | 'username' | 'fullName' | 'role' | 'active'> | null>(null);
   const [duplicateCheck, setDuplicateCheck] = useState<any>(null);
   const [creatingUser, setCreatingUser] = useState(false);
+  const [showPasswordEmail, setShowPasswordEmail] = useState(false);
+  const [syncingSettings, setSyncingSettings] = useState(false);
+  const [syncFeedback, setSyncFeedback] = useState<{ message: string; error?: boolean }>();
 
   useEffect(() => {
     if (isOpen && customerId) {
+      setSyncFeedback(undefined);
       loadDetail(customerId);
     }
   }, [isOpen, customerId]);
@@ -72,6 +78,20 @@ export const HizliCustomerDetailModal: React.FC<HizliCustomerDetailModalProps> =
   };
 
   if (!customer) return null;
+
+  const syncSettings = async () => {
+    if (syncingSettings || !linkedCompany) return;
+    setSyncingSettings(true);
+    setSyncFeedback(undefined);
+    try {
+      const result = await api.syncHizliCustomerSettings(customer.id);
+      setSyncFeedback({ message: result.message });
+    } catch (error) {
+      setSyncFeedback({ message: error instanceof Error ? error.message : 'Hızlı Bilişim bilgileri eşitlenemedi.', error: true });
+    } finally {
+      setSyncingSettings(false);
+    }
+  };
 
   const handleCreateUserOnly = async () => {
     setCreatingUser(true);
@@ -108,10 +128,11 @@ export const HizliCustomerDetailModal: React.FC<HizliCustomerDetailModalProps> =
   };
 
   return (
+    <>
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={`🏢 Hızlı Bilişim Müşteri Detayı — ${customer.companyName}`}
+      title={`Hızlı Bilişim Müşteri Detayı — ${customer.companyName}`}
       size="large"
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -138,8 +159,8 @@ export const HizliCustomerDetailModal: React.FC<HizliCustomerDetailModalProps> =
         {/* Duplicate Uyarısı */}
         {duplicateCheck?.hasDuplicate && !customer.isbeyCompanyId && (
           <div style={{
-            background: 'rgba(234, 88, 12, 0.1)',
-            border: '1px solid rgba(234, 88, 12, 0.3)',
+            background: 'var(--warning-bg)',
+            border: '1px solid var(--warning-border)',
             borderRadius: '8px',
             padding: '12px 14px',
             display: 'flex',
@@ -147,7 +168,7 @@ export const HizliCustomerDetailModal: React.FC<HizliCustomerDetailModalProps> =
             justifyContent: 'space-between',
             gap: '10px',
           }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#ea580c', fontSize: '13px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--warning-text)', fontSize: '13px' }}>
               <AlertCircle size={18} />
               <span>{duplicateCheck.message}</span>
             </div>
@@ -242,6 +263,17 @@ export const HizliCustomerDetailModal: React.FC<HizliCustomerDetailModalProps> =
               Bu müşteri henüz bir İŞBEY firmasına dönüştürülmedi veya eşleştirilmedi.
             </div>
           )}
+          {linkedCompany && (
+            <div style={{ marginTop: 12 }}>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={syncSettings} disabled={syncingSettings || loading}>
+                <RefreshCw size={14} className={syncingSettings ? 'spin' : ''} />
+                {syncingSettings ? 'Hızlı Bilişim bilgileri eşitleniyor…' : 'Hızlı Bilişim Bilgilerini Eşitle'}
+              </button>
+              {syncFeedback && <p role={syncFeedback.error ? 'alert' : 'status'} style={{ margin: '8px 0 0', color: syncFeedback.error ? 'var(--danger-text)' : 'var(--text-main)' }}>
+                {syncFeedback.message}
+              </p>}
+            </div>
+          )}
         </div>
 
         {/* Alt İşlem Butonları */}
@@ -251,6 +283,11 @@ export const HizliCustomerDetailModal: React.FC<HizliCustomerDetailModalProps> =
           </button>
 
           <div style={{ display: 'flex', gap: '8px' }}>
+            {linkedCompany && linkedUser?.active && (
+              <button type="button" className="btn btn-secondary" onClick={() => setShowPasswordEmail(true)}>
+                <Mail size={15} /> Şifre Bağlantısı Gönder
+              </button>
+            )}
             {!customer.isbeyCompanyId && (
               <>
                 <button
@@ -296,5 +333,7 @@ export const HizliCustomerDetailModal: React.FC<HizliCustomerDetailModalProps> =
         </div>
       </div>
     </Modal>
+    {linkedCompany && <PasswordResetModal isOpen={isOpen && showPasswordEmail} onClose={() => setShowPasswordEmail(false)} user={linkedUser} companyId={linkedCompany.id} />}
+    </>
   );
 };

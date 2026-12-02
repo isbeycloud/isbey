@@ -1,16 +1,19 @@
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
+import { randomUUID } from 'node:crypto';
 import { storage } from '../db/storage';
 import { Expense, ExpenseCategory } from '../db/schema';
 import { requireAuth, resolveTenant, requirePermission, PERMISSIONS } from '../middleware/authGuards';
 import { cashRegisterIdOf, bankAccountIdOf, isOwnedBy, isOwnedByParent, ownedFields } from '../security/tenantOwnership';
 
 const router = Router();
-router.use(requireAuth, resolveTenant);
-router.use((req, res, next) => {
-  const scope = (storage.getState().userScopes || []).find(s => s.userId === req.user.id && s.tenantId === req.tenantId);
+const userScope = (db: ReturnType<typeof storage.getState>, req: Request) =>
+  db.userScopes?.find(s => s.userId === req.user.id && s.tenantId === req.tenantId);
+export function requireExpenseScope(req: Request, res: Response, next: NextFunction) {
+  const scope = userScope(storage.getState(), req);
   if (scope?.menus?.masraflar === false) return res.status(403).json({ success: false, message: 'Masraflar ekranına erişim yetkiniz kapalı.' });
   next();
-});
+}
+router.use(requireAuth, resolveTenant, requireExpenseScope);
 
 class ExpenseError extends Error {
   constructor(message: string, readonly status = 400) { super(message); }
@@ -27,17 +30,28 @@ const live = (record: object) => {
   return !fields.deletedAt && !fields.isDeleted;
 };
 function visibleAccounts(db: ReturnType<typeof storage.getState>, req: Request) {
-  const scope = (db.userScopes || []).find(s => s.userId === req.user.id && s.tenantId === req.tenantId);
+  const scope = userScope(db, req);
   return {
     cash: db.cashRegisters.filter(a => isOwnedBy(a, req.tenantId!) && live(a) && (!scope?.cashRegisterIds?.length || scope.cashRegisterIds.includes(a.id))),
     banks: db.bankAccounts.filter(a => isOwnedBy(a, req.tenantId!) && live(a) && (!scope?.bankAccountIds?.length || scope.bankAccountIds.includes(a.id))),
   };
 }
-function visibleExpense(expense: Expense, db: ReturnType<typeof storage.getState>, req: Request) {
+export function visibleExpense(expense: Expense, db: ReturnType<typeof storage.getState>, req: Request) {
   if (!isOwnedBy(expense, req.tenantId!) || !live(expense)) return false;
   const accounts = visibleAccounts(db, req);
-  return (!expense.cashRegisterId || accounts.cash.some(a => a.id === expense.cashRegisterId))
+  const employeeIds = userScope(db, req)?.employeeIds;
+  return (!expense.employeeId || !employeeIds?.length || employeeIds.includes(expense.employeeId))
+    && (!expense.cashRegisterId || accounts.cash.some(a => a.id === expense.cashRegisterId))
     && (!expense.bankAccountId || accounts.banks.some(a => a.id === expense.bankAccountId));
+}
+function resolveAssignment(db: ReturnType<typeof storage.getState>, req: Request, employeeId: unknown, costCenterId: unknown) {
+  const tenantId = req.tenantId!;
+  const scope = userScope(db, req)?.employeeIds;
+  const employee = employeeId ? db.employees.find(row => row.id === employeeId && isOwnedBy(row, tenantId) && live(row) && (!scope?.length || scope.includes(row.id))) : undefined;
+  const center = costCenterId ? db.costCenters?.find(row => row.id === costCenterId && isOwnedBy(row, tenantId) && live(row)) : undefined;
+  if (employeeId && !employee) throw new ExpenseError('Çalışan bulunamadı.', 404);
+  if (costCenterId && !center) throw new ExpenseError('Proje veya masraf merkezi bulunamadı.', 404);
+  return { employeeId: employee?.id, employeeName: employee?.fullName, costCenterId: center?.id, costCenterName: center?.name };
 }
 function fail(res: Response, error: unknown) {
   return res.status(error instanceof ExpenseError ? error.status : 500).json({ success: false, message: error instanceof ExpenseError ? error.message : 'Masraf işlemi tamamlanamadı. Lütfen tekrar deneyin.' });
@@ -46,12 +60,19 @@ function fail(res: Response, error: unknown) {
 // GET /api/expenses
 router.get('/', requirePermission(PERMISSIONS.EXPENSES_VIEW), (req: Request, res: Response) => {
   try {
-    const { categoryId, startDate, endDate } = req.query;
+    const { categoryId, startDate, endDate, employeeId, costCenterId, assignment } = req.query;
     const db = storage.getState();
     let expenses = (db.expenses || []).filter(e => visibleExpense(e, db, req));
 
     if (categoryId && categoryId !== 'ALL') {
       expenses = expenses.filter(e => e.expenseCategoryId === categoryId);
+    }
+    if (employeeId) expenses = expenses.filter(e => e.employeeId === employeeId);
+    if (costCenterId) expenses = expenses.filter(e => e.costCenterId === costCenterId);
+    if (assignment === 'employee') expenses = expenses.filter(e => Boolean(e.employeeId));
+    if (assignment === 'project') {
+      const projects = new Set((db.costCenters || []).filter(row => row.type === 'PROJECT' && isOwnedBy(row, req.tenantId!)).map(row => row.id));
+      expenses = expenses.filter(e => e.costCenterId && projects.has(e.costCenterId));
     }
     if (startDate) {
       expenses = expenses.filter(e => e.date >= String(startDate));
@@ -80,6 +101,16 @@ router.get('/', requirePermission(PERMISSIONS.EXPENSES_VIEW), (req: Request, res
   } catch (error: any) {
     fail(res, error);
   }
+});
+
+router.get('/assignments', requirePermission(PERMISSIONS.EXPENSES_VIEW), (req, res) => {
+  const db = storage.getState();
+  const scope = userScope(db, req)?.employeeIds;
+  const employees = db.employees.filter(row => isOwnedBy(row, req.tenantId!) && live(row) && (!scope?.length || scope.includes(row.id)))
+    .map(({ id, fullName, active }) => ({ id, name: fullName, active }));
+  const projects = (db.costCenters || []).filter(row => row.type === 'PROJECT' && isOwnedBy(row, req.tenantId!) && live(row))
+    .map(({ id, name, active }) => ({ id, name, active }));
+  res.json({ success: true, employees, projects });
 });
 
 // GET /api/expenses/categories
@@ -131,6 +162,8 @@ router.post('/', requirePermission(PERMISSIONS.EXPENSES_CREATE), async (req: Req
       cashRegisterId,
       bankAccountId,
       supplierId,
+      employeeId,
+      costCenterId,
       receiptNo,
       notes,
     } = req.body;
@@ -143,6 +176,7 @@ router.post('/', requirePermission(PERMISSIONS.EXPENSES_CREATE), async (req: Req
     if (!['CASH', 'BANK', 'OTHER'].includes(paymentMethod) || !['number', 'string'].includes(typeof vatRate) || !Number.isFinite(numVat) || numVat < 0 || numVat > 100) throw new ExpenseError('Geçerli ödeme yöntemi ve KDV oranı girilmelidir.');
 
     const result = await storage.runTransaction(async draft => {
+      const assignment = resolveAssignment(draft, req, employeeId, costCenterId);
       const category = draft.expenseCategories?.find(c => c.id === expenseCategoryId && visibleCategory(c, req.tenantId!));
       if (!category) throw missing();
       const accounts = visibleAccounts(draft, req);
@@ -205,7 +239,7 @@ router.post('/', requirePermission(PERMISSIONS.EXPENSES_CREATE), async (req: Req
       }
 
       const newExpense: Expense = {
-        id: `exp-${Date.now()}`,
+        id: `exp-${randomUUID()}`,
         documentNo,
         expenseCategoryId,
         expenseCategoryName: category.name,
@@ -223,6 +257,7 @@ router.post('/', requirePermission(PERMISSIONS.EXPENSES_CREATE), async (req: Req
         supplierId,
         receiptNo,
         notes,
+        ...assignment,
         ...ownedFields(req.tenantId!),
         userId: req.user.id,
         createdAt: new Date().toISOString(),
@@ -246,6 +281,25 @@ router.post('/', requirePermission(PERMISSIONS.EXPENSES_CREATE), async (req: Req
 
     res.json({ success: true, message: 'Masraf kaydı başarıyla kaydedildi.', expense: result });
   } catch (error: any) {
+    fail(res, error);
+  }
+});
+
+router.patch('/:id/assignment', requirePermission(PERMISSIONS.EXPENSES_UPDATE), async (req, res) => {
+  try {
+    const { employeeId, costCenterId } = req.body || {};
+    const expense = await storage.runTransaction(draft => {
+      const row = (draft.expenses || []).find(e => e.id === req.params.id && visibleExpense(e, draft, req));
+      if (!row) throw missing();
+      Object.assign(row, resolveAssignment(draft, req,
+        employeeId === undefined ? row.employeeId : employeeId,
+        costCenterId === undefined ? row.costCenterId : costCenterId));
+      storage.addAuditLog({ userId: req.user.id, username: req.user.username, action: 'UPDATE', module: 'GİDER',
+        documentNo: row.documentNo, ipAddress: req.ip || '', details: 'Masrafın çalışan ve proje bilgileri güncellendi.' });
+      return row;
+    });
+    res.json({ success: true, expense, message: 'Masraf bağlantıları güncellendi.' });
+  } catch (error) {
     fail(res, error);
   }
 });

@@ -122,6 +122,41 @@ test('selecting products resolves catalog unit names and codes without inventing
   expect(writes).toBe(0);
 });
 
+test('e-Fatura records explicit zero VAT and calculates withholding on VAT-inclusive prices', async ({ page, adminSession }) => {
+  await page.addInitScript(token => localStorage.setItem('isbey_token', token), adminSession.token);
+  await page.goto('/');
+  await page.locator('aside').getByText('Faturalar', { exact: true }).click();
+  await page.getByRole('button', { name: /e-Fatura & e-Arşiv Portalı/ }).first().click();
+  await page.getByRole('button', { name: 'Yeni e-Fatura / e-Arşiv Oluştur', exact: true }).click();
+
+  const category = page.getByRole('combobox', { name: 'Fatura Tipi', exact: true });
+  const vatRate = page.getByRole('combobox', { name: '1. satır KDV oranı' });
+  const row = vatRate.locator('xpath=ancestor::tr');
+  await row.getByPlaceholder('Ürün adı yazın veya listeden seçin...').fill('Vergi Test Kalemi');
+  await row.locator('td').nth(4).locator('input').fill('120');
+  await category.selectOption('ISTISNA');
+  const exemption = row.getByRole('combobox', { name: /istisna ve gerekçe/ });
+  await expect(exemption).toHaveValue('');
+  await exemption.selectOption('302');
+  await expect(vatRate).toHaveValue('0');
+  const exportModel = async () => {
+    const pending = page.waitForEvent('download');
+    await page.getByTitle('Fatura Modelini JSON/XML olarak indir').click();
+    return JSON.parse(fs.readFileSync((await (await pending).path())!, 'utf8'));
+  };
+  let model = await exportModel();
+  expect(model.invoiceLines[0].lineTaxes[0]).toMatchObject({ Tax_Exem_Code: '302', Tax_Amnt: 0 });
+
+  await category.selectOption('TEVKIFAT');
+  await vatRate.selectOption('20');
+  await row.getByRole('combobox', { name: /tevkifat kodu/ }).selectOption('602');
+  await page.getByRole('button', { name: 'KDV Dahil', exact: true }).click();
+  model = await exportModel();
+  expect(model.invoiceheader).toMatchObject({ Kdv_Statu: true, LineExtensionAmount: 100, TaxInclusiveAmount: 120, PayableAmount: 102 });
+  expect(model.invoiceLines[0].lineTaxes[0]).toMatchObject({ Tevkifat_Perc: 90, Tevkifat_Amnt: 18 });
+  expect(model.invoiceLines[0].lineTaxes[0]).not.toHaveProperty('Tax_Exem_Code');
+});
+
 test('standard and generated XSLT display all 95 catalog units while leaving source unit codes untouched', async ({ page }) => {
   const generated = XsltEngineService.generateXslt('EFATURA', {
     theme:'CLASSIC',primaryColor:'#333333',secondaryColor:'#555555',fontFamily:'Arial',fontSize:12,

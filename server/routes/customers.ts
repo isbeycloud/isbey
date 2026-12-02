@@ -1,7 +1,13 @@
 import { Router } from 'express';
 import { storage } from '../db/storage';
 import { Customer } from '../db/schema';
+import { customerCommunicationRouter } from './customerCommunication';
 import { requireAuth, resolveTenant, requirePermission, PERMISSIONS } from '../middleware/authGuards';
+import { rateLimit } from '../middleware/productionSecurity';
+import { findCustomerInGibRegistries, GibUserListError } from '../services/gibUserList';
+import { DEFAULT_CUSTOMER_CITY, DEFAULT_CUSTOMER_TYPE, validateCustomerTaxId } from '../../src/utils/customerRegistration';
+import { runFinancialWrite } from '../services/financialWrite';
+import { parseCustomerVoucher, recordCustomerVoucher } from '../services/customerVoucher';
 
 export const customersRouter = Router();
 
@@ -13,6 +19,31 @@ customersRouter.use((req, res, next) => {
 });
 
 // List all customers (Tenant Isolated)
+customersRouter.use('/:customerId/communication', customerCommunicationRouter);
+
+customersRouter.post('/tax-id-lookup', requirePermission(PERMISSIONS.CUSTOMERS_CREATE, PERMISSIONS.CUSTOMERS_UPDATE), rateLimit({
+  name: 'customer-tax-id-lookup',
+  windowMs: 60_000,
+  max: 60,
+  identifier: req => `${req.tenantId}:${req.user!.id}`,
+}), async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const taxId = validateCustomerTaxId(req.body?.taxNumber);
+  if (taxId.error || !taxId.value) {
+    return res.status(400).json({ success: false, message: taxId.error || 'VKN veya TCKN giriniz.' });
+  }
+
+  try {
+    const result = await findCustomerInGibRegistries(taxId.value);
+    return res.json({ success: true, ...result });
+  } catch (error) {
+    if (error instanceof GibUserListError) {
+      return res.status(error.status).json({ success: false, message: error.message });
+    }
+    throw error;
+  }
+});
+
 customersRouter.get('/', requirePermission(PERMISSIONS.CUSTOMERS_VIEW), (req, res) => {
   const { type, search } = req.query;
   const db = storage.getState();
@@ -52,6 +83,10 @@ customersRouter.get('/:id', requirePermission(PERMISSIONS.CUSTOMERS_VIEW), (req,
 
 // Get customer statement (Cari Ekstre)
 customersRouter.get('/:id/statement', requirePermission(PERMISSIONS.CUSTOMERS_VIEW), (req, res) => {
+  const recent = req.query.recent;
+  if (recent !== undefined && (typeof recent !== 'string' || !/^(?:[1-9]|1[0-9]|20)$/.test(recent))) {
+    return res.status(400).json({ success: false, message: 'Son hareket sayısı 1 ile 20 arasında olmalıdır.' });
+  }
   const db = storage.getState();
   const customer = db.customers.find(c => c.id === req.params.id && c.tenantId === req.tenantId);
   if (!customer) {
@@ -74,7 +109,7 @@ customersRouter.get('/:id/statement', requirePermission(PERMISSIONS.CUSTOMERS_VI
   res.json({
     success: true,
     customer,
-    statement: statementRows,
+    statement: recent === undefined ? statementRows : statementRows.slice(-Number(recent)).reverse(),
     summary: {
       totalDebit: customer.totalDebit,
       totalCredit: customer.totalCredit,
@@ -85,12 +120,36 @@ customersRouter.get('/:id/statement', requirePermission(PERMISSIONS.CUSTOMERS_VI
   });
 });
 
+customersRouter.post('/vouchers', requirePermission(PERMISSIONS.CUSTOMERS_VIEW), requirePermission(PERMISSIONS.CUSTOMERS_UPDATE), async (req, res) => {
+  try {
+    const input = parseCustomerVoucher(req.body);
+    const tenantId = req.tenantId!;
+    const user = req.user!;
+    const transaction = await runFinancialWrite(req, 'customer-voucher', draft => {
+      const row = recordCustomerVoucher(draft, tenantId, user.id, input);
+      storage.addAuditLog({ tenantId, userId: user.id, username: user.username, action: 'CREATE', module: 'CUSTOMER',
+        documentNo: row.documentNo, ipAddress: req.ip || '127.0.0.1',
+        details: `${input.type} · ${input.side} · ${input.amount} · ${input.customerId}${input.counterpartId ? ` / ${input.counterpartId}` : ''}` });
+      return row;
+    });
+    res.status(201).json({ success: true, transaction, message: `${transaction.documentNo} numaralı cari fiş kaydedildi.` });
+  } catch (error: any) {
+    res.status(error.statusCode || 503).json({ success: false, code: error.code,
+      message: error.statusCode ? error.message : 'Cari fiş kaydı doğrulanamadı.' });
+  }
+});
+
 // Create Customer
 customersRouter.post('/', requirePermission(PERMISSIONS.CUSTOMERS_CREATE), async (req, res) => {
   const { title, contactName, taxNumber, taxOffice, phone, email, address, city, district, iban, type, riskLimit, maturityDays, notes, priceListId } = req.body;
 
   if (!title || !phone) {
     return res.status(400).json({ success: false, message: 'Ünvan ve Telefon alanları zorunludur.' });
+  }
+
+  const taxId = validateCustomerTaxId(taxNumber);
+  if (taxId.error) {
+    return res.status(400).json({ success: false, message: taxId.error });
   }
 
   try {
@@ -104,15 +163,15 @@ customersRouter.post('/', requirePermission(PERMISSIONS.CUSTOMERS_CREATE), async
         code,
         title,
         contactName: contactName || '',
-        taxNumber: taxNumber || '',
+        taxNumber: taxId.value,
         taxOffice: taxOffice || '',
         phone,
         email: email || '',
         address: address || '',
-        city: city || 'İstanbul',
+        city: city || DEFAULT_CUSTOMER_CITY,
         district: district || '',
         iban: iban || '',
-        type: type || 'CUSTOMER',
+        type: type || DEFAULT_CUSTOMER_TYPE,
         // 2026-10-12: Carinin satış fiyat listesi. Boş/verilmemişse belge satırı
         // ürünün taban `salePrice`'ına düşer (mevcut davranış korunur).
         priceListId: priceListId || undefined,
@@ -132,8 +191,8 @@ customersRouter.post('/', requirePermission(PERMISSIONS.CUSTOMERS_CREATE), async
     });
 
     storage.addAuditLog({
-      userId: 'admin',
-      username: 'admin',
+      userId: req.user?.id || 'system',
+      username: req.user?.username || 'system',
       action: 'CREATE',
       module: 'CUSTOMER',
       documentNo: newCustomer.code,
@@ -163,6 +222,12 @@ customersRouter.put('/:id', requirePermission(PERMISSIONS.CUSTOMERS_UPDATE), asy
         throw new Error('Cari kart bulunamadı.');
       }
 
+      if (updateData.taxNumber !== undefined && updateData.taxNumber !== customer.taxNumber) {
+        const taxId = validateCustomerTaxId(updateData.taxNumber);
+        if (taxId.error) throw new Error(taxId.error);
+        updateData.taxNumber = taxId.value;
+      }
+
       Object.assign(customer, {
         ...updateData,
         updatedAt: new Date().toISOString(),
@@ -172,8 +237,8 @@ customersRouter.put('/:id', requirePermission(PERMISSIONS.CUSTOMERS_UPDATE), asy
     });
 
     storage.addAuditLog({
-      userId: 'admin',
-      username: 'admin',
+      userId: req.user?.id || 'system',
+      username: req.user?.username || 'system',
       action: 'UPDATE',
       module: 'CUSTOMER',
       documentNo: updated.code,

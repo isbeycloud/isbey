@@ -47,17 +47,17 @@ export const CompanyDeleteConfirmModal: React.FC<CompanyDeleteConfirmModalProps>
     >
       <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
         <div style={{
-          background: 'rgba(239, 68, 68, 0.08)',
-          border: '1.5px solid rgba(239, 68, 68, 0.3)',
+          background: 'var(--danger-bg)',
+          border: '1.5px solid var(--danger-border)',
           borderRadius: '10px',
           padding: '16px',
           display: 'flex',
           gap: '12px',
           alignItems: 'flex-start',
         }}>
-          <ShieldAlert size={26} color="#ef4444" style={{ flexShrink: 0, marginTop: '2px' }} />
+          <ShieldAlert size={26} color="var(--danger-text)" style={{ flexShrink: 0, marginTop: '2px' }} />
           <div>
-            <div style={{ fontWeight: 800, color: '#ef4444', fontSize: '14px' }}>
+            <div style={{ fontWeight: 800, color: 'var(--danger-text)', fontSize: '14px' }}>
               DİKKAT: Firma Kaldırma İşlemi
             </div>
             <div style={{ fontSize: '12px', color: 'var(--text-main)', marginTop: '4px', lineHeight: 1.5 }}>
@@ -77,7 +77,7 @@ export const CompanyDeleteConfirmModal: React.FC<CompanyDeleteConfirmModalProps>
               onChange={e => setHardDelete(e.target.checked)}
               style={{ width: '16px', height: '16px' }}
             />
-            <span style={{ color: hardDelete ? '#dc2626' : 'var(--text-main)' }}>
+            <span style={{ color: hardDelete ? 'var(--danger-text)' : 'var(--text-main)' }}>
               Kalıcı olarak tamamen sil (Tüm veriler, cariler, faturalar geri getirilemez şekilde silinir)
             </span>
           </label>

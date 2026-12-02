@@ -17,6 +17,8 @@ import React, { useState, useEffect } from 'react';
 import type { User, CashRegister, BankAccount, Employee, ScopeMenuKey, UserVisibilityScope } from '../../../types';
 import { api } from '../../../services/api';
 import { useToast } from '../../../context/ToastContext';
+import { useAuth } from '../../../context/AuthContext';
+import { UserInvoicePreferences } from './UserInvoicePreferences';
 import { ShieldCheck, Save, RotateCcw, User as UserIcon } from 'lucide-react';
 
 /** Ekran görüntüsündeki menü listesi (sabit sıra). */
@@ -69,7 +71,7 @@ function Toggle({ on, onChange, label }: { on: boolean; onChange: () => void; la
           width: '18px',
           height: '18px',
           borderRadius: '50%',
-          background: '#fff',
+          background: 'var(--bg-surface)',
           transition: 'left 0.15s ease',
           boxShadow: '0 1px 3px rgba(0,0,0,0.25)',
         }}
@@ -80,6 +82,7 @@ function Toggle({ on, onChange, label }: { on: boolean; onChange: () => void; la
 
 export const UserScopeTab: React.FC = () => {
   const { showToast } = useToast();
+  const { canAccessModule } = useAuth();
 
   const [users, setUsers] = useState<User[]>([]);
   const [selectedUserId, setSelectedUserId] = useState('');
@@ -251,6 +254,7 @@ export const UserScopeTab: React.FC = () => {
         </p>
       ) : (
         <>
+          {canAccessModule('faturalar') && <UserInvoicePreferences key={selectedUserId} userId={selectedUserId} />}
           <div style={{ display: 'flex', gap: '8px', marginBottom: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
             <button className="btn btn-primary btn-sm" onClick={handleSave} disabled={saving || loading}>
               <Save size={13} /> {saving ? 'Kaydediliyor…' : 'Kaydet'}

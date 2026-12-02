@@ -124,7 +124,7 @@ export const TenantEditModal: React.FC<TenantEditModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={`⚙️ Kiracı Şirket Yönetimi — ${tenant.name}`}
+      title={`Kiracı Şirket Yönetimi — ${tenant.name}`}
       size="large"
     >
       <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
@@ -137,10 +137,10 @@ export const TenantEditModal: React.FC<TenantEditModalProps> = ({
               value={form.status}
               onChange={e => setForm({ ...form, status: e.target.value as TenantStatus })}
             >
-              <option value="ACTIVE">🟢 Aktif (Erişim Açık)</option>
-              <option value="TRIAL">🟡 Deneme Sürecinde</option>
-              <option value="SUSPENDED">🔴 Askıda (Kilitli)</option>
-              <option value="EXPIRED">⚪ Süresi Dolmuş</option>
+              <option value="ACTIVE">Aktif (Erişim Açık)</option>
+              <option value="TRIAL">Deneme Sürecinde</option>
+              <option value="SUSPENDED">Askıda (Kilitli)</option>
+              <option value="EXPIRED">Süresi Dolmuş</option>
             </select>
           </div>
 

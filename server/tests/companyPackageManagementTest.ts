@@ -14,6 +14,7 @@ const { generateToken } = await import('../routes/auth');
 const { requireAuth } = await import('../middleware/authGuards');
 const { companiesRouter } = await import('../routes/companies');
 const { tenantsRouter } = await import('../routes/tenants');
+const { createEServicesRouter } = await import('../routes/e-services');
 const { migrateMemberships } = await import('../security/memberships');
 const { serviceModules } = await import('../services/serviceEntitlements');
 const { managedMonthlyRevenue } = await import('../services/companyPackageManagement');
@@ -43,6 +44,7 @@ const financialBefore = Object.fromEntries(financialKeys.map(k => [k, JSON.strin
 const tokens = Object.fromEntries(storage.getState().users.map(u => [u.id, generateToken(u, 'a')]));
 const app = express(); app.use(express.json()); app.use('/api', requireAuth);
 app.use('/api/companies', companiesRouter); app.use('/api/tenants', tenantsRouter);
+app.use('/api/e-services', createEServicesRouter());
 const server = app.listen(0, '127.0.0.1'); await new Promise<void>(r => server.once('listening', r));
 const base = `http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}`;
 let checks = 0;
@@ -119,7 +121,18 @@ try {
   assert.equal(tenant().status, 'EXPIRED'); assert.equal(tenant().license!.status, 'EXPIRED');
   assert.equal(storage.getState().subscriptions[0].status, 'expired');
   assert.equal(managedMonthlyRevenue(tenant()), 0);
-  await call('PUT', route, 'admin', payload());
+  await call('POST', '/api/e-services/plan-requests', 'owner', { planId: 'large', period: 'YEARLY' }, 201);
+  const received = (await call('GET', '/api/e-services/plan-requests')).requests[0];
+  assert.equal(received.amount, 2000);
+  const fulfilment = { requestId: received.id, amount: received.amount, autoRenew: false };
+  await call('PUT', route, 'owner', payload(fulfilment), 403);
+  await call('PUT', '/api/companies/b/package', 'admin', payload({ ...fulfilment, expectedUpdatedAt: storage.getState().tenants[1].updatedAt }), 409);
+  await call('PUT', route, 'admin', payload({ ...fulfilment, amount: 1 }), 400);
+  assert.equal(storage.getState().servicePlanRequests![0].status, 'REQUESTED');
+  await call('PUT', route, 'admin', payload(fulfilment));
+  assert.equal(storage.getState().servicePlanRequests![0].status, 'COMPLETED');
+  assert.equal(JSON.parse(storage.getState().auditLogs[0].details).requestId, received.id);
+  await call('PUT', route, 'admin', payload(fulfilment), 409);
   assert.equal(tenant().status, 'ACTIVE'); assert.equal(tenant().license!.status, 'ACTIVE');
   assert.equal(storage.getState().subscriptions[0].status, 'active');
   const beforeProtected = JSON.stringify(tenant().commercialSubscription);
@@ -134,5 +147,6 @@ try {
   const persisted = JSON.parse(fs.readFileSync(process.env.DATABASE_PATH!, 'utf8'));
   assert.equal(persisted.tenants[0].commercialSubscription.billingMode, 'PAID');
   assert.equal(persisted.subscriptions.length, 1);
+  assert.equal(persisted.servicePlanRequests[0].status, 'COMPLETED');
   console.log(`Company package management: ${checks} HTTP checks PASS; authorization, persistence, quotas, trial entitlements, audit and financial invariants PASS`);
 } finally { await new Promise<void>(resolve => server.close(() => resolve())); }

@@ -4,7 +4,7 @@ import type { Waybill } from '../../../types';
 import { Modal } from '../../common/Modal';
 import { downloadDocumentXml, renderDocumentVisual } from '../../../utils/documentVisual';
 
-export const WaybillViewerModal: React.FC<{ waybill: Waybill | null; onClose: () => void }> = ({ waybill, onClose }) => {
+export const WaybillViewerModal: React.FC<{ waybill: Pick<Waybill, 'id' | 'waybillNo'> | null; onClose: () => void }> = ({ waybill, onClose }) => {
   const [html, setHtml] = useState('');
   const [xml, setXml] = useState('');
   const [previewNote, setPreviewNote] = useState('');
@@ -16,16 +16,20 @@ export const WaybillViewerModal: React.FC<{ waybill: Waybill | null; onClose: ()
   useEffect(() => {
     setHtml(''); setXml(''); setError(''); setPreviewNote('');
     if (!waybillId) return;
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     setLoading(true);
-    api.getErpWaybillVisual(waybillId).then(response => {
-      if (cancelled) return;
-      setHtml(renderDocumentVisual(response));
+    api.getErpWaybillVisual(waybillId, signal).then(async response => {
+      if (signal.aborted) return;
       setXml(response.xml);
-      setPreviewNote(response.xmlSource === 'erp' ? 'ERP kaydından önizleme' : '');
-    }).catch(err => { if (!cancelled) setError(err.message || 'İrsaliye görünümü yüklenemedi.'); })
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
+      const rendered = await renderDocumentVisual(response, { signal });
+      if (signal.aborted) return;
+      setHtml(rendered.html);
+      setPreviewNote(response.xmlSource === 'erp' ? 'ERP kaydından önizleme'
+        : rendered.source === 'embedded' ? 'Özgün XML ve belgenin gömülü XSLT’si' : 'Özgün XML · Standart XSLT');
+    }).catch(err => { if (!signal.aborted) setError(err.message || 'İrsaliye görünümü yüklenemedi.'); })
+      .finally(() => { if (!signal.aborted) setLoading(false); });
+    return () => controller.abort();
   }, [waybillId, retry]);
   return <Modal isOpen={!!waybill} onClose={onClose} title={`İrsaliye — ${waybill?.waybillNo || ''}`} size="large">
     <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
@@ -36,6 +40,6 @@ export const WaybillViewerModal: React.FC<{ waybill: Waybill | null; onClose: ()
     {loading ? <p role="status">İrsaliye XSLT ile hazırlanıyor...</p> : error ? <div role="alert"><p>{error}</p>
       <button className="btn btn-secondary" onClick={() => setRetry(value => value + 1)}>Yeniden dene</button></div>
       : html ? <iframe ref={frame} title="İrsaliye XSLT Önizleme" srcDoc={html} sandbox="allow-same-origin allow-modals"
-        style={{ width: '100%', height: '70vh', border: 0, background: '#fff' }} /> : null}
+        style={{ width: '100%', height: '70vh', border: 0, background: 'var(--bg-surface)' }} /> : null}
   </Modal>;
 };

@@ -15,6 +15,8 @@ process.env.ISBEY_DATA_DIR = path.join(path.dirname(process.env.DATABASE_PATH!),
 
 const { storage } = await import('../db/storage');
 const { customersRouter } = await import('../routes/customers');
+const { financialOperationStatusRouter } = await import('../routes/financialOperationStatus');
+const { v1CustomersRouter } = await import('../routes/v1/customers');
 const { resolveTenant } = await import('../middleware/authGuards');
 const tenantId = 'tnt-search-test';
 storage.update(db => {
@@ -37,6 +39,8 @@ const app = express();
 app.use(express.json());
 app.get('/unresolved-tenant', resolveTenant, (_req, res) => res.json({ success: true }));
 app.use('/api/customers', customersRouter);
+app.use('/api/v1/customers', v1CustomersRouter);
+app.use('/api/financial-operation-status', financialOperationStatusRouter);
 // Test hatasını HTTP yanıtına taşı; başarısız arama 500 olarak gözlemlenir.
 app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   res.status(500).json({ success: false, message: err.message });
@@ -96,7 +100,70 @@ try {
   const statement = await fetch(`${base}/${original.id}/statement`, { headers });
   assert.equal(statement.status, 200);
   assert.deepEqual((await statement.json()).statement.map((t: { id: string }) => t.id), ['owned']);
-  console.warn('customerSearchTest: null telefon, tenant izolasyonu, güncelleme alanları ve ekstre izolasyonu PASS.');
+
+  storage.update(db => {
+    db.currentTransactions = [];
+    db.customers = db.customers.map(c => ({ ...c, active: true, status: 'ACTIVE', currency: c.id === 'with-phone' ? 'EUR' : 'TRY' }));
+    db.accountTransactions = [{ id: 'legacy-opening', tenantId, customerId: 'missing-phone', transactionType: 'OPENING',
+      documentType: 'OPENING', documentNo: 'DEVIR-TEST', debit: 7.25, credit: 0, date: '2026-01-01', description: 'Eski açılış', createdAt: '2026-01-01T08:00:00Z' }];
+  });
+  const financialSnapshots = () => {
+    const db = storage.getState();
+    return structuredClone([db.invoices, db.stockMovements, db.cashTransactions, db.bankTransactions]);
+  };
+  const otherLedgers = financialSnapshots();
+  const opening = { customerId: original.id, type: 'OPENING_BALANCE', side: 'DEBIT', date: '2026-01-01', amount: 100.25, description: 'Açılış fişi testi' };
+  const post = (body: unknown, key = crypto.randomUUID(), authorization = headers.Authorization) => fetch(`${base}/vouchers`, {
+    method: 'POST', body: JSON.stringify(body), headers: { ...headers, Authorization: authorization, 'Idempotency-Key': key },
+  });
+  const openingKey = crypto.randomUUID();
+  const pair = await Promise.all([post(opening, openingKey), post(opening, openingKey)]);
+  for (const response of pair) assert.equal(response.status, 201);
+  const [created, replay] = await Promise.all(pair.map(response => response.json()));
+  assert.equal(created.transaction.id, replay.transaction.id);
+  const recovery = await fetch(`${base.replace('/customers', '/financial-operation-status')}/${openingKey}`, { headers });
+  assert.equal(recovery.status, 200);
+  assert.equal((await recovery.json()).resource.id, created.transaction.id);
+  assert.equal((await post({ ...opening, amount: 105 }, openingKey)).status, 409);
+  assert.equal((await post({ ...opening, type: 'CARRY_FORWARD' })).status, 409);
+  assert.equal((await post({ ...opening, type: 'CARRY_FORWARD', customerId: 'missing-phone' })).status, 409);
+  assert.equal((await post({ ...opening, type: 'CARRY_FORWARD', customerId: 'empty-phone', side: 'CREDIT', amount: 50 })).status, 201);
+  const transfer = { ...opening, type: 'TRANSFER', side: 'CREDIT', amount: 30.1, counterpartId: 'missing-phone', date: '2026-03-10' };
+  assert.equal((await post(transfer, crypto.randomUUID(), '')).status, 401);
+  for (const [candidate, status] of [
+    [{ ...transfer, counterpartId: original.id }, 400],
+    [{ ...transfer, counterpartId: 'other-tenant' }, 404],
+    [{ ...transfer, customerId: 'other-tenant' }, 404],
+    [{ ...transfer, counterpartId: 'with-phone' }, 409],
+    [{ ...transfer, amount: 0.123 }, 400],
+    [{ ...transfer, date: '2026-02-30' }, 400],
+  ] as const) assert.equal((await post(candidate)).status, status, JSON.stringify(candidate));
+  assert.equal(storage.getState().currentTransactions.length, 2, 'Başarısız fiş kısmi hareket yazmamalı.');
+  const transferResponse = await post(transfer);
+  assert.equal(transferResponse.status, 201);
+  const { transaction: transferRow } = await transferResponse.json();
+  const entries = storage.getState().currentTransactions.filter(row => row.documentNo === transferRow.documentNo);
+  assert.deepEqual(entries.map(row => [row.customerId, row.debit, row.credit]), [[original.id, 0, 30.1], ['missing-phone', 30.1, 0]]);
+  const getStatement = async (id: string) => (await fetch(`${base}/${id}/statement`, { headers })).json();
+  const target = await getStatement('missing-phone');
+  assert.deepEqual(target.statement.map((row: { documentType: string }) => row.documentType), ['OPENING_BALANCE', 'TRANSFER']);
+  assert.equal(target.summary.currentBalance, 37.35, 'Eski açılış ve virman karşı kaydı bakiyeye bir kez yansımalı.');
+  const adjustment = { ...opening, date: '2026-03-15', amount: 15.55 };
+  assert.equal((await post({ ...adjustment, type: 'DEBIT_VOUCHER' })).status, 201);
+  assert.equal((await post({ ...adjustment, type: 'CREDIT_VOUCHER', side: 'CREDIT', amount: 8.7 })).status, 201);
+  const main = await getStatement(original.id);
+  assert.deepEqual(main.statement.map((row: { documentType: string; runningBalance: number }) => [row.documentType, row.runningBalance]),
+    [['OPENING_BALANCE', 100.25], ['TRANSFER', 70.15], ['DEBIT_VOUCHER', 85.7], ['CREDIT_VOUCHER', 77]]);
+  assert.equal(main.summary.currentBalance, 77);
+  assert.equal((await getStatement('empty-phone')).summary.currentBalance, -50);
+  const legacyUrl = base.replace('/api/customers', '/api/v1/customers');
+  const legacyStatement = await fetch(`${legacyUrl}/missing-phone/statement`, { headers });
+  assert.equal(legacyStatement.status, 200);
+  const legacy = (await legacyStatement.json()).data;
+  assert.deepEqual(legacy.transactions.map((row: { documentNo: string }) => row.documentNo), ['DEVIR-TEST', transferRow.documentNo]);
+  assert.equal(legacy.summary.openingBalance, 7.25);
+  assert.deepEqual(financialSnapshots(), otherLedgers, 'Cari fiş kasa, banka, stok veya fatura hareketi oluşturmamalı.');
+  console.warn('customerSearchTest: arama, ekstre izolasyonu, cari fişler, virman ve mükerrer kayıt koruması PASS.');
 } finally {
   await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve()));
 }

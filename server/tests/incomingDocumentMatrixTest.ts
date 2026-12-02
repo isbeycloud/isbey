@@ -46,6 +46,8 @@ import { IncomingInvoiceService } from '../services/incomingInvoiceService';
 import { IncomingDespatchService } from '../services/incomingDespatchService';
 import { DocumentConversionService } from '../services/documentConversionService';
 import { parseUblDocument } from '../services/ubl/ublParser';
+import { createIncomingTransferCards, inspectIncomingTransfer } from '../services/incomingBulkTransfer';
+import { transferIncomingItem } from '../services/invoiceTransferOperations';
 import { matchLine, discountPercentForLine } from '../services/ubl/incomingDocumentMapper';
 import { ProviderFactory } from '../services/providers/providerFactory';
 import { IncomingDocumentError } from '../errors/incomingDocumentError';
@@ -196,6 +198,136 @@ async function senkronlaVeAl(uuid: string, xml: string, no: string, kind: 'INVOI
 }
 
 const U = (n: number) => `aaaaaaaa-bbbb-cccc-dddd-${String(n).padStart(12, '0')}`;
+
+test('Toplu aktarım planı tutar değişiminde geri alınır ve tekrar aktarımı engeller', async () => {
+  const uuid = U(82), number = 'MTX-BULK-1';
+  const xml = faturaXml({
+    uuid, belgeNo: number, saticiVkn: SATICI_VKN, saticiUnvan: tedarikci.title,
+    aliciVkn: ALICI_VKN, aliciUnvan: tenant.title,
+    satirlar: [{ no: '1', ad: prdEslesen.name, kod: prdEslesen.code, miktar: 1, fiyat: 100, kdv: 20 }],
+  }).replace('>ALIS</cbc:InvoiceTypeCode>', '>SATIS</cbc:InvoiceTypeCode>');
+  const record = await senkronlaVeAl(uuid, xml, number);
+  const before = izSayilari();
+  const preview = inspectIncomingTransfer(tenantId, record);
+  assert.equal(preview.state, 'ready', preview.issue);
+  assert.ok(preview.transfer);
+  assert.equal(preview.computed, 120);
+  assert.equal(izSayilari(), before);
+  await assert.rejects(() => IncomingInvoiceService.approveAndConvert(record.id, tenantId, 'usr-test', 'Test',
+    { ...preview.transfer!.decisions, expectedGrandTotalCents: 11999 }), /önizlemeden farklı/);
+  assert.equal(izSayilari(), before);
+  const item = { id: record.id, revision: preview.revision! };
+  const actor = { id: 'usr-test', name: 'Test' };
+  const access = { supplier: true, product: true };
+  assert.equal((await transferIncomingItem(tenantId, actor, { ...item, revision: '0'.repeat(64) }, access)).outcome, 'review');
+  const processed = await transferIncomingItem(tenantId, actor, item, access);
+  assert.equal(processed.outcome, 'imported');
+  assert.equal(storage.getState().invoices.find(invoice => invoice.invoiceNo === processed.invoiceNo)?.grandTotal, 120);
+  const count = izSayilari();
+  assert.equal((await transferIncomingItem(tenantId, actor, item, access)).outcome, 'done');
+  assert.equal(izSayilari(), count);
+  const updated = storage.getState().incomingInvoices!.find(row => row.id === record.id)!;
+  assert.equal(inspectIncomingTransfer(tenantId, updated).state, 'done');
+});
+
+test('Toplu döviz aktarımı XML kurunu kullanır ve iki belgede aynı cari ile stok kartını açar', async () => {
+  const rows = [];
+  const rate = '<cac:PricingExchangeRate><cbc:SourceCurrencyCode>USD</cbc:SourceCurrencyCode><cbc:TargetCurrencyCode>TRY</cbc:TargetCurrencyCode><cbc:CalculationRate>40</cbc:CalculationRate></cac:PricingExchangeRate>';
+  for (const serial of [83, 84, 85]) {
+    const uuid = U(serial), number = `MTX-BULK-${serial}`;
+    const xml = faturaXml({
+      uuid, belgeNo: number, paraBirimi: 'USD', saticiVkn: '2223334445', saticiUnvan: 'Yeni Tedarikçi',
+      aliciVkn: ALICI_VKN, aliciUnvan: tenant.title,
+      satirlar: [{ no: '1', ad: 'Yeni stok kalemi', miktar: 1, fiyat: 100, kdv: 20 }],
+    }).replace('>ALIS</cbc:InvoiceTypeCode>', '>SATIS</cbc:InvoiceTypeCode>')
+      .replace('</cac:AccountingCustomerParty>', '</cac:AccountingCustomerParty>' + (serial === 85 ? '' : rate));
+    rows.push(await senkronlaVeAl(uuid, xml, number));
+  }
+  assert.match(inspectIncomingTransfer(tenantId, rows[0]).issue, /Tedarikçi/);
+  const permissions = { supplier: true, product: true };
+  assert.match(inspectIncomingTransfer(tenantId, rows[2], permissions).issue, /XML kuru/);
+  const initial = rows.slice(0, 2).map(row => inspectIncomingTransfer(tenantId, row, permissions));
+  for (const proposal of initial) {
+    assert.equal(proposal.state, 'ready', proposal.issue);
+    assert.equal(proposal.exchangeRate, 40);
+    assert.equal(proposal.declaredTry, 4800);
+    assert.equal(proposal.newSupplier, 'Yeni Tedarikçi');
+    assert.equal(proposal.newProducts.length, 1);
+  }
+  const cashCount = storage.getState().cashTransactions.length;
+  const registers = storage.getState().cashRegisters.length;
+  const commit = (index: number, invalid = false) => storage.runTransactionForTenant(tenantId, async draft => {
+    const record = draft.incomingInvoices!.find(row => row.id === rows[index].id)!;
+    const proposal = inspectIncomingTransfer(tenantId, record, permissions);
+    assert.equal(proposal.revision, initial[index].revision);
+    assert.ok(proposal.transfer);
+    createIncomingTransferCards(draft, tenantId, proposal.transfer, 'usr-test', 'Test');
+    const decisions = { ...proposal.transfer.decisions };
+    if (invalid) decisions.expectedGrandTotalCents--;
+    return IncomingInvoiceService.approveAndConvert(record.id, tenantId, 'usr-test', 'Test', decisions);
+  });
+  await assert.rejects(() => commit(0, true), /önizlemeden farklı/);
+  assert.ok(!storage.getState().customers.some(c => c.id === initial[0].transfer!.decisions.supplierId));
+  const first = await commit(0), second = await commit(1);
+  assert.equal(first.customerId, second.customerId);
+  assert.equal(first.items[0].productId, second.items[0].productId);
+  assert.equal(first.grandTotal, 4800);
+  assert.equal(second.grandTotal, 4800);
+  assert.equal(storage.getState().cashTransactions.length, cashCount);
+  assert.equal(storage.getState().cashRegisters.length, registers);
+});
+
+test('Toplu alış aktarımı eşleşmeyen cariyi ve ürünü listeler, doğrulanan kartları kullanır', async () => {
+  const customer = { ...tedarikci, id: 'bulk-manual-customer', taxNumber: '', code: '320.00991', title: 'Mevcut cari' };
+  const foreignProduct = { ...prdEslesen, id: 'bulk-foreign-product', tenantId: 'other-tenant' };
+  const wrongUnit = { ...prdEslesen, id: 'bulk-unit-product', code: 'MTX-KG', unit: 'Kg' };
+  storage.update(db => { db.customers.push(customer); db.products.push(foreignProduct, wrongUnit); });
+  const uuid = U(86), number = 'MTX-BULK-MANUAL';
+  const xml = faturaXml({
+    uuid, belgeNo: number, saticiVkn: '2223334446', saticiUnvan: 'Dış Kaynak Tedarikçi',
+    aliciVkn: ALICI_VKN, aliciUnvan: tenant.title,
+    satirlar: [{ no: '1', ad: 'Dış Kaynak Ürün', kod: 'EXT-100', miktar: 2, fiyat: 50, kdv: 20 }],
+  }).replace('>ALIS</cbc:InvoiceTypeCode>', '>SATIS</cbc:InvoiceTypeCode>');
+  const record = await senkronlaVeAl(uuid, xml, number);
+  const before = izSayilari();
+  const access = { supplier: false, product: false, matchCustomer: true, matchProduct: true };
+  const pending = inspectIncomingTransfer(tenantId, record, access);
+  assert.equal(pending.state, 'review');
+  assert.equal(pending.matching.party?.taxNumber, '2223334446');
+  assert.deepEqual(pending.matching.lines.map(line => [line.lineNo, line.code]), [['1', 'EXT-100']]);
+  const match = (productId: string, customerId = customer.id) => ({ customerId, lines: [{ lineNo: '1', productId }] });
+  for (const invalid of [match(foreignProduct.id), match(wrongUnit.id), match(prdEslesen.id, tedarikci.id)]) {
+    assert.equal(inspectIncomingTransfer(tenantId, record, access, invalid).state, 'review');
+  }
+  const matches = match(prdEslesen.id);
+  assert.equal(inspectIncomingTransfer(tenantId, record, { ...access, matchProduct: false }, matches).state, 'review');
+  const approved = inspectIncomingTransfer(tenantId, record, access, matches);
+  assert.equal(approved.state, 'ready', approved.issue);
+  assert.equal(izSayilari(), before);
+  const item = { id: record.id, revision: approved.revision!, matches };
+  const actor = { id: 'usr-test', name: 'Test' };
+  assert.equal((await transferIncomingItem(tenantId, actor, { ...item, matches: match(wrongUnit.id) }, access)).outcome, 'review');
+  assert.equal(izSayilari(), before);
+  const processed = await transferIncomingItem(tenantId, actor, item, access);
+  assert.equal(processed.outcome, 'imported', processed.message);
+  const saved = storage.getState().invoices.find(invoice => invoice.invoiceNo === processed.invoiceNo);
+  assert.equal(saved?.customerId, customer.id);
+  assert.equal(saved?.items[0].productId, prdEslesen.id);
+  assert.equal(saved?.grandTotal, 120);
+  assert.equal(storage.getState().stockMovements.find(move => move.documentNo === processed.invoiceNo)?.productId, prdEslesen.id);
+  assert.equal(storage.getState().customers.find(card => card.id === customer.id)?.taxNumber, '');
+});
+
+test('Şahıs tedarikçisinin adı ve soyadı XML Person alanından okunur', () => {
+  const xml = faturaXml({
+    uuid: U(81), belgeNo: 'MTX-PERSON-1', saticiVkn: SATICI_VKN, saticiUnvan: 'Ticari Ünvan',
+    aliciVkn: ALICI_VKN, aliciUnvan: tenant.title,
+    satirlar: [{ no: '1', ad: 'Kalem', kod: 'MTX-100', miktar: 1, fiyat: 10, kdv: 20 }],
+  });
+  const person = '<cac:Person><cbc:FirstName> Ayşe </cbc:FirstName><cbc:FamilyName> Yılmaz </cbc:FamilyName></cac:Person>';
+  assert.equal(parseUblDocument(xml.replace('</cac:PartyName>', '</cac:PartyName>' + person)).supplier.title, 'Ticari Ünvan');
+  assert.equal(parseUblDocument(xml.replace(/<cac:PartyName>[\s\S]*?<\/cac:PartyName>/, person)).supplier.title, 'Ayşe Yılmaz');
+});
 
 // ════════════════════════════════════════════════════════════════════════════
 // A — TEK SATIRLIK FATURA
@@ -544,6 +676,37 @@ test('F5) aynı para biriminde İKİNCİ fatura aynı kasayı kullanır (kasa ç
   // Planda artık kasa MEVCUT olarak görünmeli (exists:true)
   const plan = IncomingInvoiceService.getIngestionPlan(kayit.id, tenantId);
   assert.equal(plan.currencyConversion!.cashRegister.exists, true, 'ikinci belgede kasa mevcut görünmeli');
+});
+
+test('Dövizli alış faturası iki kasadan ödenir; fazla ödeme ve mükerrer aktarım kayıt üretmez', async () => {
+  const uuid = U(77), number = 'MTX-SPLIT-USD';
+  const xml = faturaXml({ uuid, belgeNo: number, paraBirimi: 'USD', saticiVkn: SATICI_VKN, saticiUnvan: tedarikci.title,
+    aliciVkn: ALICI_VKN, aliciUnvan: tenant.title, satirlar: [{ no: '1', ad: 'İthal Kalem', kod: 'MTX-100', miktar: 1, fiyat: 100, kdv: 20 }] });
+  const kayit = await senkronlaVeAl(uuid, xml, number);
+  const usd = storage.getState().cashRegisters.find(c => c.tenantId === tenantId && c.currency === 'USD')!;
+  const tl = { ...usd, id: 'matrix-split-try', code: 'SPLIT-TRY', currency: 'TRY', name: 'TL kasa' };
+  storage.update(db => db.cashRegisters.push(tl));
+  const snapshot = () => JSON.stringify(storage.getState());
+  const before = snapshot();
+  const convert = (amount: number, second = tl.id) => IncomingInvoiceService.approveAndConvert(kayit.id, tenantId, 'usr-test', 'Matris Test', {
+    currencyConversion: { documentCurrency: 'USD', exchangeRate: 40 },
+    splitCashPayments: [{ cashRegisterId: usd.id, amount: 50 }, { cashRegisterId: second, amount }],
+  });
+  await assert.rejects(() => convert(2800.01), /toplamını aşamaz/);
+  await assert.rejects(() => convert(60, usd.id), /farklı kasa/);
+  await assert.rejects(() => convert(60, 'başka-kasa'), /erişiminiz yok/);
+  assert.equal(snapshot(), before);
+  const invoice = await convert(1800);
+  assert.equal(invoice.grandTotal, 4800); assert.equal(invoice.paidAmount, 3800); assert.equal(invoice.paymentStatus, 'PARTIAL');
+  const state = storage.getState();
+  const cash = state.cashTransactions.filter(t => t.relatedDocumentId === invoice.id);
+  assert.deepEqual(cash.map(t => [t.cashRegisterId, t.currency, t.amount, t.direction]), [[usd.id, 'USD', 50, 'OUT'], [tl.id, 'TRY', 1800, 'OUT']]);
+  const ledger = state.currentTransactions.filter(t => t.relatedInvoiceId === invoice.id);
+  assert.deepEqual(ledger.map(t => [t.documentType, t.debit, t.credit]), [['PURCHASE_INVOICE', 0, 4800], ['PAYMENT', 2000, 0], ['PAYMENT', 1800, 0]]);
+  assert.equal(state.stockMovements.filter(t => t.documentId === invoice.id).length, 1);
+  const after = snapshot();
+  await assert.rejects(() => convert(1800), /zaten/);
+  assert.equal(snapshot(), after);
 });
 
 test('F6) TL faturada döviz bilgisi ÜRETİLMEZ ve akış değişmez', async () => {

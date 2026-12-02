@@ -2,16 +2,18 @@ import { test, expect, type Page } from '@playwright/test';
 
 let token = '';
 
-test('özgün belgenin karekod verisi şablon betikleri çalışmadan görünür', async ({ page }) => {
+test('özgün XSLT yerleşik motor olmadan doğru tutarı ve karekodu gösterir', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true }));
   await page.route('**/erp-invoices/*/visual', route => route.fulfill({ json: {
     success: true, renderedBy: 'client', templateSource: 'embedded', xmlSource: 'provider', documentNumber: 'BTF2026000000144',
-    xml: '<Invoice><ID>BTF2026000000144</ID></Invoice>',
-    xslt: `<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:template match="/"><html><body><h1><xsl:value-of select="/*/ID"/></h1><div id="qrcode"><img id="qrkod" src=""/></div><div id="qrvalue" style="display:none">{"no":"BTF2026000000144","ettn":"test-uuid"}</div><script>window.parent.__unsafe=true</script></body></html></xsl:template></xsl:stylesheet>`,
+    xml: '<Invoice><ID>BTF2026000000144</ID><LegalMonetaryTotal><PayableAmount>30000</PayableAmount></LegalMonetaryTotal></Invoice>',
+    xslt: `<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:decimal-format name="tr" decimal-separator="," grouping-separator="."/><xsl:template match="/"><html><body><h1><xsl:value-of select="/*/ID"/></h1><p>Ödenecek <xsl:value-of select="format-number(normalize-space(/*/LegalMonetaryTotal), '#.##0,00', 'tr')"/> TL</p><div id="qrcode"><img id="qrkod" src=""/></div><div id="qrvalue" style="display:none">{"no":"BTF2026000000144","ettn":"test-uuid"}</div><script>window.parent.__unsafe=true</script></body></html></xsl:template></xsl:stylesheet>`,
   } }));
   await openApp(page, 'Satış Faturaları');
   await page.getByTitle('Resmi GİB Görselini İncele (HTML / XSLT)').first().click();
   const frame = page.frameLocator('#einvoice-preview-iframe');
   await expect(frame.locator('body')).toContainText('BTF2026000000144');
+  await expect(frame.locator('body')).toContainText('30.000,00 TL');
   await expect(frame.getByAltText('Fatura karekodu')).toHaveAttribute('src', /^data:image\/gif;base64,/);
   await expect(frame.locator('script')).toHaveCount(0);
   await expect(page.getByText('BTF2026000000144', { exact: true })).toBeVisible();
@@ -27,10 +29,7 @@ test.beforeAll(async ({ request }) => {
 async function openApp(page: Page, menu: string) {
   await page.addInitScript(value => localStorage.setItem('isbey_token', value), token);
   await page.goto('/');
-  if (['Satış Faturaları', 'Alış Faturaları'].includes(menu)) {
-    await page.locator('aside').getByText('Faturalar', { exact: true }).click();
-    await page.getByRole('button', { name: menu, exact: true }).click();
-  } else await page.locator('aside').getByText(menu, { exact: true }).click();
+  await page.locator('aside').getByText(menu, { exact: true }).click();
 }
 
 test('satış faturası oturumla alınır, XSLT ile görünür ve XML indirilebilir', async ({ page }) => {

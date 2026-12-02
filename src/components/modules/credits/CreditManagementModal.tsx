@@ -147,7 +147,7 @@ export const CreditManagementModal: React.FC<CreditManagementModalProps> = ({
                   fontWeight: 600,
                   fontSize: 'var(--fs-sm, 12px)',
                   background: activeTab === 'packages' ? 'var(--primary)' : 'var(--bg-surface-secondary)',
-                  color: activeTab === 'packages' ? '#fff' : 'var(--text-main)',
+                  color: activeTab === 'packages' ? 'var(--text-on-primary)' : 'var(--text-main)',
                 }}
               >
                 Kontör Satın Al
@@ -162,7 +162,7 @@ export const CreditManagementModal: React.FC<CreditManagementModalProps> = ({
                   fontWeight: 600,
                   fontSize: 'var(--fs-sm, 12px)',
                   background: activeTab === 'history' ? 'var(--primary)' : 'var(--bg-surface-secondary)',
-                  color: activeTab === 'history' ? '#fff' : 'var(--text-main)',
+                  color: activeTab === 'history' ? 'var(--text-on-primary)' : 'var(--text-main)',
                 }}
               >
                 Hareket Geçmişi
@@ -189,7 +189,7 @@ export const CreditManagementModal: React.FC<CreditManagementModalProps> = ({
                     }}
                   >
                     {pkg.isPopular && (
-                      <div style={{ position: 'absolute', top: '-10px', right: '16px', background: 'var(--primary)', color: '#fff', padding: '2px 8px', borderRadius: 'var(--radius-sm, 6px)', fontSize: 'var(--fs-xs, 11px)', fontWeight: 700 }}>
+                      <div style={{ position: 'absolute', top: '-10px', right: '16px', background: 'var(--primary)', color: 'var(--text-on-primary)', padding: '2px 8px', borderRadius: 'var(--radius-sm, 6px)', fontSize: 'var(--fs-xs, 11px)', fontWeight: 700 }}>
                         Avantajlı
                       </div>
                     )}
@@ -233,7 +233,7 @@ export const CreditManagementModal: React.FC<CreditManagementModalProps> = ({
                         borderRadius: 'var(--radius-sm, 6px)',
                         border: 'none',
                         background: 'var(--primary)',
-                        color: '#fff',
+                        color: 'var(--text-on-primary)',
                         fontWeight: 700,
                         fontSize: 'var(--fs-sm, 12px)',
                         cursor: 'pointer',

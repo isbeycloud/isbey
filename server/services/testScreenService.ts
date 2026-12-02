@@ -105,7 +105,7 @@ export class TestScreenService {
         note: 'UNSET ise webhook uçları 503 ile reddeder (fail-closed — güvenli ama işlevsiz).',
       },
       {
-        id: 'ENV-004', category: 'Ortam', title: 'Bey360 WS kimlikleri (.env — kaynak kodda değil)',
+        id: 'ENV-004', category: 'Ortam', title: 'İŞBEY WS kimlikleri',
         status: wsCredsSet ? 'PASS' : 'WARN',
         actual: 'WS_USERNAME/HASHED_USERNAME ' + (wsCredsSet ? 'SET' : 'UNSET'),
         note: 'Firma bazlı registry: TenantEinvoiceSettings > env fallback > fail-closed (docs/21).',

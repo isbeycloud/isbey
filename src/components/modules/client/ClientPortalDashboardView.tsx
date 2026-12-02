@@ -15,22 +15,18 @@ import {
   Sparkles,
   ArrowUpRight,
   ArrowDownRight,
-  Database,
   Layers,
   ShoppingBag,
 } from 'lucide-react';
 import { api } from '../../../services/api';
-import { useToast } from '../../../context/ToastContext';
 import { useApp } from '../../../context/AppContext';
 
 export const ClientPortalDashboardView: React.FC = () => {
-  const { showToast } = useToast();
   const { setActiveView, setActiveRibbonTab, setIsFastCollectionOpen, setIsFastPaymentOpen } = useApp();
 
   const [dashboard, setDashboard] = useState<any>(null);
   const [onboarding, setOnboarding] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [isInjectingDemo, setIsInjectingDemo] = useState(false);
 
   useEffect(() => {
     loadData();
@@ -50,21 +46,6 @@ export const ClientPortalDashboardView: React.FC = () => {
       // ignore
     } finally {
       setIsLoading(false);
-    }
-  };
-
-  const handleInjectDemoData = async () => {
-    setIsInjectingDemo(true);
-    try {
-      const res = await api.injectDemoData();
-      if (res.success) {
-        showToast(res.message, 'success');
-        loadData();
-      }
-    } catch (err: any) {
-      showToast(err.message || 'Demo veriler oluşturulamadı.', 'error');
-    } finally {
-      setIsInjectingDemo(false);
     }
   };
 
@@ -92,14 +73,6 @@ export const ClientPortalDashboardView: React.FC = () => {
             </div>
           </div>
 
-          <button
-            onClick={handleInjectDemoData}
-            disabled={isInjectingDemo}
-            style={{ padding: '10px 18px', background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-main)', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
-          >
-            <Database size={16} />
-            <span>{isInjectingDemo ? 'Yükleniyor...' : 'Demo Verileri Oluştur'}</span>
-          </button>
         </div>
 
         {/* Hızlı İşlemler Butonları */}
@@ -110,28 +83,28 @@ export const ClientPortalDashboardView: React.FC = () => {
           <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
             <button
               onClick={() => { setActiveView('satis'); setActiveRibbonTab('SATIS'); }}
-              style={{ padding: '10px 16px', borderRadius: 'var(--radius-sm, 6px)', background: 'var(--primary)', border: 'none', color: '#fff', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+              style={{ padding: '10px 16px', borderRadius: 'var(--radius-sm, 6px)', background: 'var(--primary)', border: 'none', color: 'var(--text-on-primary)', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
             >
               <Plus size={16} />
               <span>+ Yeni Fatura</span>
             </button>
             <button
               onClick={() => setIsFastCollectionOpen(true)}
-              style={{ padding: '10px 16px', borderRadius: 'var(--radius-sm, 6px)', background: 'var(--success)', border: 'none', color: '#fff', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+              style={{ padding: '10px 16px', borderRadius: 'var(--radius-sm, 6px)', background: 'var(--success)', border: 'none', color: 'var(--text-on-primary)', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
             >
               <DollarSign size={16} />
               <span>+ Yeni Tahsilat (F8)</span>
             </button>
             <button
               onClick={() => setIsFastPaymentOpen(true)}
-              style={{ padding: '10px 16px', borderRadius: 'var(--radius-sm, 6px)', background: 'var(--danger)', border: 'none', color: '#fff', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+              style={{ padding: '10px 16px', borderRadius: 'var(--radius-sm, 6px)', background: 'var(--danger)', border: 'none', color: 'var(--text-on-primary)', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
             >
               <DollarSign size={16} />
               <span>+ Yeni Gider (F9)</span>
             </button>
             <button
               onClick={() => setActiveView('documents')}
-              style={{ padding: '10px 16px', borderRadius: 'var(--radius-sm, 6px)', background: 'var(--primary)', border: 'none', color: '#fff', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+              style={{ padding: '10px 16px', borderRadius: 'var(--radius-sm, 6px)', background: 'var(--primary)', border: 'none', color: 'var(--text-on-primary)', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
             >
               <UploadCloud size={16} />
               <span>+ Belge Yükle</span>

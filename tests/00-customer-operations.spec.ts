@@ -64,12 +64,14 @@ test('direct signup selects a package once and can later request a plan', async 
   await page.getByPlaceholder('10 veya 11 hane').fill('1234567890');
   await page.getByRole('button', { name: '14 Günlük Ücretsiz Denemeyi Başlat' }).click();
 
-  // Kayıt → oturum token'ı yazılır, kullanıcı hizmet kataloğuna düşer.
+  // Kayıttan sonra Ana Sayfa açılır ve paket seçimine geçilebilir.
   expect(sentBodies).toHaveLength(1);
   expect(sentBodies[0]).not.toHaveProperty('password');
   expect(sentBodies[0]).not.toHaveProperty('companyName');
   expect(sentBodies[0].vknTckn).toBe('1234567890');
   expect(sentBodies[0].email).toBe(`catalog-${stamp}@example.test`);
+  await expect(page.getByRole('heading', { name: 'Genel Bakış', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Deneme Paketini Seç' }).click();
   await expect(page.getByRole('heading', { name: 'Paketinizi seçin', exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => localStorage.getItem('isbey_token'))).toBe(seeded.token);
   await expect(page.getByRole('heading', { name: 'e-Dönüşüm hizmetleri' })).toHaveCount(0);

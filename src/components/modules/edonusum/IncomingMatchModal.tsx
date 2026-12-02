@@ -1,6 +1,7 @@
 import { formatUnitLabel } from '../../../utils/unitDisplay';
 import React, { useMemo, useRef, useState, useEffect } from 'react';
-import type { IngestionPlan, Product } from '../../../types';
+import type { CashRegister, IngestionPlan, Product } from '../../../types';
+import { api } from '../../../services/api';
 import { Modal } from '../../common/Modal';
 import {
   AlertTriangle, CheckCircle2, HelpCircle, ArrowRight, PackagePlus, UserPlus,
@@ -54,7 +55,8 @@ interface Props {
     hata?: string;
   };
   onClose: () => void;
-  onConfirm: () => void;
+  canSplitCash?: boolean;
+  onConfirm: (payments?: { cashRegisterId: string; amount: number }[]) => void;
 }
 
 /** Eşleşme yöntemini kullanıcı diline çevirir. */
@@ -86,7 +88,7 @@ const miktar = (n: number) =>
 export const IncomingMatchModal: React.FC<Props> = ({
   isOpen, loading, tur, plan, urunler, cariler,
   urunSecimi, setUrunSecimi, saticiSecimi, setSaticiSecimi,
-  yeniSatici, setYeniSatici, islemde, kur, onClose, onConfirm,
+  yeniSatici, setYeniSatici, islemde, kur, canSplitCash, onClose, onConfirm,
 }) => {
   const irsaliyeMi = tur === 'DESPATCH';
 
@@ -103,6 +105,34 @@ export const IncomingMatchModal: React.FC<Props> = ({
    * sunucudadır. Varsayılan kur (1.0) kullanmak 1 USD = 1 TL yazmak olurdu.
    */
   const kurYok = dovizMi && (!kur || (!kur.yukleniyor && !kur.rate));
+  const [split, setSplit] = useState(false);
+  const [cash, setCash] = useState<CashRegister[]>([]);
+  const [cashError, setCashError] = useState('');
+  const [cashLoading, setCashLoading] = useState(false);
+  const [allocations, setAllocations] = useState([{ cashRegisterId: '', amount: '' }, { cashRegisterId: '', amount: '' }]);
+  const cashCurrency = (value: string) => ({ TL: 'TRY', '₺': 'TRY', '$': 'USD', '€': 'EUR', '£': 'GBP' } as Record<string, string>)[value] || value;
+  const eligibleCash = cash.filter(c => c.active !== false && ['TRY', doviz?.documentCurrency].includes(cashCurrency(c.currency)));
+  const payments = allocations.map(row => ({ cashRegisterId: row.cashRegisterId, amount: Number(row.amount) }));
+  const totalPaid = payments.reduce((total, row) => {
+    const account = eligibleCash.find(c => c.id === row.cashRegisterId);
+    return total + Math.round(row.amount * (account && cashCurrency(account.currency) !== 'TRY' ? kur?.rate || 0 : 1) * 100);
+  }, 0) / 100;
+  const splitValid = canSplitCash && dovizMi && !cashLoading && !cashError && payments[0].cashRegisterId !== payments[1].cashRegisterId &&
+    payments.every((row, i) => eligibleCash.some(c => c.id === row.cashRegisterId) && /^\d+(?:\.\d{1,2})?$/.test(allocations[i].amount) && Number.isFinite(row.amount) && row.amount > 0) &&
+    Number.isFinite(totalPaid) && totalPaid <= Math.round((doviz?.documentPayable || 0) * (kur?.rate || 0) * 100) / 100;
+
+  useEffect(() => {
+    if (!isOpen) { setSplit(false); setAllocations([{ cashRegisterId: '', amount: '' }, { cashRegisterId: '', amount: '' }]); }
+  }, [isOpen]);
+  useEffect(() => {
+    if (!split || !isOpen || !canSplitCash) return;
+    let cancelled = false;
+    setCashLoading(true); setCashError(''); setCash([]);
+    api.getCashRegisters().then(result => { if (!cancelled) setCash(result.cashRegisters); })
+      .catch(() => { if (!cancelled) setCashError('Kasalar yüklenemedi. Seçeneği kapatıp yeniden açın.'); })
+      .finally(() => { if (!cancelled) setCashLoading(false); });
+    return () => { cancelled = true; };
+  }, [split, isOpen, canSplitCash]);
 
   /** Toplu eşleştirme yardımcıları (100 satırlık fatura için). */
   const [yalnizEksik, setYalnizEksik] = useState(false);
@@ -217,8 +247,8 @@ export const IncomingMatchModal: React.FC<Props> = ({
         </button>
         <button
           className="btn btn-primary"
-          onClick={onConfirm}
-          disabled={islemde || !!plan.blockedReason || kurYok || !!kur?.yukleniyor}
+          onClick={() => onConfirm(split ? payments : undefined)}
+          disabled={islemde || !!plan.blockedReason || kurYok || !!kur?.yukleniyor || (split && !splitValid)}
           title={
             plan.blockedReason
               ? `İçeri aktarılamaz: ${plan.blockedReason}`
@@ -248,6 +278,24 @@ export const IncomingMatchModal: React.FC<Props> = ({
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           {/* ── Engelliyse: neden içeri alınamıyor ─────────────────────── */}
+          {dovizMi && canSplitCash && !plan.blockedReason && <fieldset className="card-panel" style={{ padding: 12 }} disabled={islemde}>
+            <legend>Ödeme</legend>
+            <label><input type="checkbox" checked={split} onChange={e => setSplit(e.target.checked)} /> İki kasadan ödeme kaydet</label>
+            {split && <div style={{ display: 'grid', gap: 8, marginTop: 10 }}>
+              <p style={{ margin: 0 }}>Bugün yapılan ödemeleri her kasanın kendi para biriminde girin. Ödenmeyen tutar cari borç olarak kalır.</p>
+              {cashLoading && <p role="status">Kasalar yükleniyor…</p>}
+              {cashError && <p role="alert">{cashError}</p>}
+              {!cashLoading && !cashError && eligibleCash.length < 2 && <p role="status">İki aktif TL veya {doviz?.documentCurrency} kasası gerekir.</p>}
+              {allocations.map((row, i) => <div key={i} style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                <label>{i + 1}. kasa<select className="form-input" value={row.cashRegisterId} onChange={e => setAllocations(old => old.map((item, j) => j === i ? { cashRegisterId: e.target.value, amount: '' } : item))}>
+                  <option value="">Kasa seçin</option>{eligibleCash.filter(c => c.id !== allocations[1 - i].cashRegisterId).map(c => <option key={c.id} value={c.id}>{c.name} ({cashCurrency(c.currency)})</option>)}
+                </select></label>
+                <label>{i + 1}. ödeme tutarı<input className="form-input" type="number" min="0.01" step="0.01" inputMode="decimal" value={row.amount} onChange={e => setAllocations(old => old.map((item, j) => j === i ? { ...item, amount: e.target.value } : item))} /></label>
+              </div>)}
+              <strong>Ödemelerin TL karşılığı: {tutar(Number.isFinite(totalPaid) ? totalPaid : undefined)}</strong>
+              {totalPaid > Math.round((doviz?.documentPayable || 0) * (kur?.rate || 0) * 100) / 100 && <p role="alert">Ödeme toplamı fatura tutarını aşamaz.</p>}
+            </div>}
+          </fieldset>}
           {plan.blockedReason && (
             <div style={{
               display: 'flex', gap: '8px', alignItems: 'flex-start', padding: '10px 12px',
@@ -266,7 +314,7 @@ export const IncomingMatchModal: React.FC<Props> = ({
           {/* ── DÖVİZ DÖNÜŞÜMÜ (2026-10-03) ─────────────────────────────── */}
           {dovizMi && doviz && (
             <div style={{
-              padding: '12px', background: 'rgba(37,99,235,0.06)',
+              padding: '12px', background: 'var(--info-bg)',
               border: '1px solid var(--primary)', borderRadius: 'var(--radius-md, 8px)',
               fontSize: '13px',
             }}>
@@ -326,7 +374,7 @@ export const IncomingMatchModal: React.FC<Props> = ({
                 </div>
               )}
 
-              {doviz.cashRegister && (
+              {!split && doviz.cashRegister && (
                 <div style={{ marginTop: '10px', paddingTop: '8px', borderTop: '1px solid var(--border-color)' }}>
                   <div style={{ fontSize: '10px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
                     Hedef döviz kasası
@@ -336,7 +384,7 @@ export const IncomingMatchModal: React.FC<Props> = ({
                   </div>
                   <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>
                     {doviz.cashRegister.exists
-                      ? `Bu ${doviz.documentCurrency} kasası mevcut; tutar bu kasaya işlenecek.`
+                      ? `Bu ${doviz.documentCurrency} kasası faturaya bağlanır; ödeme hareketi oluşmaz.`
                       : `Bu para biriminde kasa henüz yok; içeri alırken "${doviz.cashRegister.name}" kasası otomatik açılacak.`}
                   </div>
                 </div>
@@ -372,7 +420,7 @@ export const IncomingMatchModal: React.FC<Props> = ({
           {/* ── Belgenin kendi uyarıları — SESSİZ KALMAZ ───────────────── */}
           {plan.document.warnings.length > 0 && (
             <div style={{
-              padding: '10px 12px', background: 'rgba(217,119,6,0.08)',
+              padding: '10px 12px', background: 'var(--warning-bg)',
               border: '1px solid var(--warning)', borderRadius: 'var(--radius-md, 8px)', fontSize: '12px',
             }}>
               <b style={{ color: 'var(--warning)' }}>Belge uyarıları</b>
@@ -645,7 +693,7 @@ export const IncomingMatchModal: React.FC<Props> = ({
               alınamayan bir stok/cari hareketi demektir. */}
           <div style={{
             display: 'flex', gap: '8px', alignItems: 'flex-start', padding: '10px 12px',
-            background: 'rgba(16,185,129,0.08)', border: '1px solid var(--success)',
+            background: 'var(--success-bg)', border: '1px solid var(--success)',
             borderRadius: 'var(--radius-md, 8px)', fontSize: '12px',
           }}>
             <ArrowRight size={15} color="var(--success)" style={{ marginTop: '2px', flexShrink: 0 }} />
@@ -732,7 +780,7 @@ export const IncomingMatchModal: React.FC<Props> = ({
                   ama kaç satırın yeni kart açacağı sessiz kalmamalıdır. */}
               {yeniKartSayisi > 0 && (
                 <div style={{ fontSize: '11px', color: 'var(--warning)' }}>
-                  ⚠ {yeniKartSayisi} satır bir karta bağlı değil; kaydedilirken bu satırlar için belgedeki
+                  <AlertTriangle size={13} aria-hidden="true" /> {yeniKartSayisi} satır bir karta bağlı değil; kaydedilirken bu satırlar için belgedeki
                   bilgilerle YENİ stok kartı açılacak. Kart açmak istemiyorsanız satırlara mevcut kart seçin.
                 </div>
               )}

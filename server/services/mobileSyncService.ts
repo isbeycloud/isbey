@@ -1,7 +1,8 @@
 import { storage } from '../db/storage';
 import { MobileSyncQueue, DatabaseState } from '../db/schema';
 import { FieldCollectionService } from './fieldCollectionService';
-import { isOwnedBy, assertOwnedWarehouse, stockMovementOwnedFields } from '../security/tenantOwnership';
+import { isOwnedBy, assertOwnedWarehouse, stockMovementOwnedFields, writableWarehouses } from '../security/tenantOwnership';
+import { preserveOpeningStock, stockAtWarehouse } from './warehouseStock';
 
 export interface SyncOperationItem {
   clientTransactionId: string;
@@ -15,6 +16,7 @@ export interface SyncBatchRequest {
   userId: string;
   userName: string;
   deviceId: string;
+  canCountStock?: boolean;
   lastSyncAt?: string;
   operations: SyncOperationItem[];
 }
@@ -90,6 +92,7 @@ export class MobileSyncService {
             }
           });
         } else if (op.operationType === 'STOCK_COUNT') {
+          if (req.canCountStock === false) throw new Error('Stok sayımı kaydetme yetkiniz yok.');
           // 2026-10-12: Stok sayım FİŞİ + FARK İŞLEME. Sayım onaylanınca:
           //  1. Sayım fişi kaydedilir (SAY-xxxx, COMPLETED).
           //  2. Her satırın farkı stok hareketi olarak yazılır: fazla (counted >
@@ -115,7 +118,7 @@ export class MobileSyncService {
               typeof op.payload?.warehouseId === 'string' && op.payload.warehouseId.trim()
                 ? op.payload.warehouseId.trim()
                 : undefined;
-            const ownedWhs = (draft.warehouses || []).filter(w => isOwnedBy(w, tenantId));
+            const ownedWhs = writableWarehouses(draft.warehouses, tenantId);
             const warehouse = assertOwnedWarehouse(
               draft.warehouses,
               requestedWhId ?? (ownedWhs.length === 1 ? ownedWhs[0].id : undefined),
@@ -139,9 +142,7 @@ export class MobileSyncService {
               // Varyantlı üründe varyantsız satır GEÇEMEZ (belirsiz stok).
               if (Array.isArray(product.variants) && product.variants.length > 0 && !variant) continue;
               const counted = Math.max(0, Number((raw as any).countedQuantity) || 0);
-              const system = variant
-                ? Number(variant.currentStock) || 0
-                : Number(product.currentStock) || 0;
+              const system = stockAtWarehouse(draft, tenantId, product, warehouseId, variant?.id);
               const variance = Math.round((counted - system) * 1000) / 1000;
               cleanItems.push({
                 productId: product.id,
@@ -159,6 +160,7 @@ export class MobileSyncService {
               // Fark hareketi (sıfır fark atlanır).
               if (variance !== 0) {
                 const qty = Math.abs(variance);
+                preserveOpeningStock(draft, tenantId, product, userId, product.warehouseId || warehouseId);
                 draft.stockMovements.push({
                   id: `sm-${Date.now()}-${product.id.slice(-4)}-${cleanItems.length}`,
                   // 2026-10-17: tenantId + doğrulanmış depo kimliği/adı tek kaynaktan.

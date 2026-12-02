@@ -159,8 +159,8 @@ export function renderOutgoingDraftHtml(
 
   const tenant = db.tenants.find(t => t.id === tenantId);
   const customer = db.customers.find(c => c.id === inv.customerId);
-  const design = (db.invoiceDesigns || []).find(d => (d as any).tenantId === tenantId && (d as any).isDefault)
-    || (db.invoiceDesigns || []).find(d => (d as any).tenantId === tenantId);
+  const designs = (db.invoiceDesigns || []).filter(d => d.tenantId === tenantId);
+  const design = designs.find(d => d.id === inv.invoiceDesignId) || designs.find(d => d.isDefault) || designs[0];
   const accent = (design as any)?.accentColor || '#d12131';
 
   const rows = (inv.items || []).map((it, i) => `

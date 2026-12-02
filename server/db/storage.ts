@@ -1,4 +1,8 @@
 import { scopedState, tenantContext } from './tenantConfiguration';
+import { requestAuditContext } from './auditContext';
+import { verifyWarehouseChanges } from '../security/warehouseAccess';
+import { affectedBalances, balanceGroups, type BalanceScope } from './affectedBalances';
+import { saveIdentitySnapshot } from './identitySnapshot';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { migrateMemberships } from '../security/memberships';
 import fs from 'fs';
@@ -68,8 +72,33 @@ class StorageManager {
   }
 
   private seedDefaultDocumentTemplates(state: DatabaseState) {
+    const primaryTenant = state.tenants?.find(tenant => tenant.id === 'tnt-isbey') ?? state.tenants?.[0];
+    // Starter designs are available in the editor. Output uses the standard
+    // document renderer until the firm selects or saves a default design.
+    for (const template of state.documentTemplates || []) {
+      if (template.createdBy === 'system' && template.version === 1 && !template.defaultSelectedAt &&
+          template.id === `tmpl-${template.documentType.toLowerCase()}-default`) {
+        template.isDefault = false;
+      }
+    }
+    // The original company record predated tenant IDs. Keep its existing designs
+    // and versions under the corresponding primary tenant.
+    if (primaryTenant?.id === 'tnt-isbey' && state.company?.id && state.company.id !== primaryTenant.id) {
+      const legacyCompanyId = state.company.id;
+      const canonicalDefaultTypes = new Set(state.documentTemplates
+        ?.filter(template => template.companyId === primaryTenant.id && template.isDefault)
+        .map(template => template.documentType));
+      for (const template of state.documentTemplates || []) {
+        if (template.companyId !== legacyCompanyId) continue;
+        template.companyId = primaryTenant.id;
+        if (canonicalDefaultTypes.has(template.documentType)) template.isDefault = false;
+      }
+      for (const version of state.documentTemplateVersions || []) {
+        if (version.companyId === legacyCompanyId) version.companyId = primaryTenant.id;
+      }
+    }
     if (!state.documentTemplates || state.documentTemplates.length === 0) {
-      const defaultCompanyId = state.company?.id || state.tenants?.[0]?.id || 'tnt-isbey';
+      const defaultCompanyId = primaryTenant?.id || 'tnt-isbey';
       
       const docTypes: Array<{ type: import('./schema').DocumentType; name: string; theme: any }> = [
         { type: 'EFATURA', name: 'Standart Modern e-Fatura', theme: 'MODERN' },
@@ -135,7 +164,7 @@ class StorageManager {
           xsltPath: filePath,
           version: 1,
           isActive: true,
-          isDefault: true,
+          isDefault: false,
           createdBy: 'system',
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
@@ -250,6 +279,12 @@ class StorageManager {
       }
     }
 
+    // Kurulu firmalarda da yeni sistem rolü üyelik ekranında seçilebilir.
+    if (!state.roles.some(role => role.isSystem && role.slug === 'warehouse_operator')) {
+      const { id, name, description } = ROLE_DEFINITIONS.warehouse_operator;
+      state.roles.push({ id, name, description, slug: 'warehouse_operator', tenantId: null, isSystem: true,
+        permissions: [...ROLE_PERMISSIONS.warehouse_operator], createdAt: now, updatedAt: now });
+    }
     // 3b. Sistem rollerine eksik izinleri ekle.
     for (const rol of state.roles || []) {
       if (!rol.isSystem) continue;
@@ -369,6 +404,7 @@ class StorageManager {
           formDesigns: parsed.formDesigns || initialDatabaseState.formDesigns || [],
           // FAZ 25.3: Fatura + Rapor tasarım koleksiyonları (eski DB'de yoksa boş dizi)
           invoiceDesigns: parsed.invoiceDesigns || [],
+          userInvoicePreferences: parsed.userInvoicePreferences || [],
           reportDesigns: parsed.reportDesigns || [],
           documentTemplates: parsed.documentTemplates || [],
           documentTemplateVersions: parsed.documentTemplateVersions || [],
@@ -406,6 +442,8 @@ class StorageManager {
           creditWallets: parsed.creditWallets || initialDatabaseState.creditWallets || [],
           creditPackages: parsed.creditPackages && parsed.creditPackages.length > 0 ? parsed.creditPackages : initialDatabaseState.creditPackages || [],
           paymentOrders: parsed.paymentOrders || [],
+          garantiPackageOrders: parsed.garantiPackageOrders || [],
+          posPaymentAccounts: parsed.posPaymentAccounts || [],
           payments: parsed.payments || initialDatabaseState.payments || [],
           billingInvoices: parsed.billingInvoices || initialDatabaseState.billingInvoices || [],
           usageRecords: parsed.usageRecords || initialDatabaseState.usageRecords || [],
@@ -473,6 +511,7 @@ class StorageManager {
           systemHealthIndicators: parsed.systemHealthIndicators || [],
           tenantSuccessMetrics: parsed.tenantSuccessMetrics || [],
           tenantDataExportJobs: parsed.tenantDataExportJobs || [],
+          financialWriteReceipts: parsed.financialWriteReceipts || {},
         };
         this.seedDefaultDocumentTemplates(loadedState);
         this.seedDefaultRolesAndPermissions(loadedState);
@@ -1583,8 +1622,10 @@ class StorageManager {
     try {
       this.ensureDataDir();
       const tempFile = DATA_FILE + '.tmp';
-      fs.writeFileSync(tempFile, JSON.stringify(state, null, 2), 'utf-8');
+      fs.writeFileSync(tempFile, JSON.stringify(state), 'utf-8');
+      const written = fs.statSync(tempFile, { bigint: true });
       replaceFileWithRetry(tempFile, DATA_FILE);
+      saveIdentitySnapshot(DATA_FILE, written, state);
     } catch (err) {
       console.error('[STORAGE] Error saving:', err);
       throw err;
@@ -1595,14 +1636,30 @@ class StorageManager {
     return scopedState(this.transactionDraft.getStore() || this.db, tenantId);
   }
 
-  public update(updater: (draft: DatabaseState) => void): void {
+  private balancedState?: DatabaseState;
+  private revision = 0;
+  private commitListeners = new Set<() => void>();
+  public getRevision() { return this.revision; }
+  public onCommit(listener: () => void) { this.commitListeners.add(listener); }
+  private committed() {
+    this.revision++;
+    for (const listener of this.commitListeners) {
+      try { listener(); }
+      catch { console.warn('[STORAGE] Commit listener failed.'); }
+    }
+  }
+
+  public update(updater: (draft: DatabaseState) => void, balancesUnchanged = false): void {
     const current = this.transactionDraft.getStore();
     if (current) { updater(scopedState(current)); return; }
     if (this.transactionBusy) throw new Error('Veritabanı işlemi sürüyor; işlemi tekrar deneyin.');
     const clone: DatabaseState = JSON.parse(JSON.stringify(this.db));
     updater(scopedState(clone));
+    verifyWarehouseChanges(this.db, clone);
     this.saveDatabase(clone);
+    this.balancedState = balancesUnchanged && this.balancedState === this.db ? clone : undefined;
     this.db = clone;
+    this.committed();
   }
 
   public async runTransaction<T>(action: (draft: DatabaseState) => T | Promise<T>): Promise<T> {
@@ -1616,9 +1673,12 @@ class StorageManager {
     const clone: DatabaseState = JSON.parse(JSON.stringify(this.db));
     try {
       const result = await this.transactionDraft.run(clone, () => action(scopedState(clone)));
-      this.recalculateBalances(clone);
+      verifyWarehouseChanges(this.db, clone);
+      this.recalculateBalances(clone, this.balancedState === this.db ? affectedBalances(this.db, clone) : undefined);
       this.saveDatabase(clone);
       this.db = clone;
+      this.balancedState = clone;
+      this.committed();
       return result;
     } catch (error) {
       console.error('[TRANSACTION ROLLBACK]', error);
@@ -1654,23 +1714,32 @@ class StorageManager {
   public addAuditLog(log: Omit<AuditLog, 'id' | 'timestamp'>) {
     const newLog: AuditLog = {
       ...log,
+      tenantId: log.tenantId || log.companyId || tenantContext.getStore(),
       id: 'log-' + Date.now() + '-' + Math.random().toString(36).substr(2, 5),
       timestamp: new Date().toISOString(),
     };
     this.update(draft => {
       draft.auditLogs.unshift(newLog);
       if (draft.auditLogs.length > 5000) draft.auditLogs = draft.auditLogs.slice(0, 5000);
-    });
+    }, true);
+    const context = requestAuditContext.getStore();
+    if (context) context.recorded = true;
   }
 
   public save() {
     this.saveDatabase(this.db);
+    this.balancedState = undefined;
+    this.committed();
   }
 
-  public recalculateBalances(state: DatabaseState) {
+  public recalculateBalances(state: DatabaseState, scope?: BalanceScope) {
+    const customerGroups = balanceGroups(state.currentTransactions, row => row.customerId, scope?.customers);
+    const productGroups = balanceGroups(state.stockMovements, row => row.productId, scope?.products);
+    const cashGroups = balanceGroups(state.cashTransactions, row => row.cashRegisterId, scope?.cash);
+    const bankGroups = balanceGroups(state.bankTransactions, row => row.bankAccountId, scope?.banks);
     for (const cust of state.customers) {
-      const txs = state.currentTransactions
-        .filter(t => t.customerId === cust.id)
+      if (scope && !scope.customers.has(cust.id)) continue;
+      const txs = (customerGroups.get(cust.id) || [])
         .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
       let debit = 0, credit = 0;
       for (const t of txs) {
@@ -1684,7 +1753,7 @@ class StorageManager {
     }
 
     for (const prod of state.products) {
-      const mvs = state.stockMovements.filter(m => m.productId === prod.id);
+      const mvs = productGroups.get(prod.id) || [];
       if (mvs.length > 0) {
         let inQty = 0, outQty = 0;
         // 2026-10-12: Varyant bazlı toplamlar. Varyantlı harekette (variantId
@@ -1725,26 +1794,28 @@ class StorageManager {
     }
 
     for (const cash of state.cashRegisters) {
-      const txs = state.cashTransactions.filter(c => c.cashRegisterId === cash.id);
+      const txs = cashGroups.get(cash.id) || [];
       if (txs.length > 0) {
         let inAmt = 0, outAmt = 0;
         for (const t of txs) {
           if (t.direction === 'IN') inAmt += Number(t.amount || 0);
           else outAmt += Number(t.amount || 0);
         }
-        cash.balance = Math.round((inAmt - outAmt) * 100) / 100;
+        const opening = txs.some(t => t.type === 'OPENING') ? 0 : Number(cash.openingBalance) || 0;
+        cash.balance = Math.round((opening + inAmt - outAmt) * 100) / 100;
       }
     }
 
     for (const bnk of state.bankAccounts) {
-      const txs = state.bankTransactions.filter(b => b.bankAccountId === bnk.id);
+      const txs = bankGroups.get(bnk.id) || [];
       if (txs.length > 0) {
         let inAmt = 0, outAmt = 0;
         for (const t of txs) {
           if (t.direction === 'IN') inAmt += Number(t.amount || 0);
           else outAmt += Number(t.amount || 0);
         }
-        bnk.balance = Math.round((inAmt - outAmt) * 100) / 100;
+        const opening = txs.some(t => t.type === 'OPENING') ? 0 : Number(bnk.openingBalance) || 0;
+        bnk.balance = Math.round((opening + inAmt - outAmt) * 100) / 100;
       }
     }
   }
@@ -1843,7 +1914,7 @@ class StorageManager {
     if (this.db.integrationSyncLogs.length > 200) {
       this.db.integrationSyncLogs = this.db.integrationSyncLogs.slice(0, 200);
     }
-    this.saveDatabase(this.db);
+    this.save();
   }
 
   /**
@@ -1938,6 +2009,7 @@ class StorageManager {
     if (!target.notifications) target.notifications = [];
     target.notifications.unshift({
       id: `notif-welcome-${tenant.id}`,
+      tenantId: tenant.id,
       type: 'SYSTEM_INFO',
       severity: 'SUCCESS',
       title: `🎉 İŞBEY CLOUD'a Hoş Geldiniz!`,
@@ -1948,7 +2020,7 @@ class StorageManager {
     });
 
     if (!draft) {
-      this.saveDatabase(this.db);
+      this.save();
     }
   }
 }

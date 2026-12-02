@@ -25,7 +25,7 @@ Kanıtlanmamış bir test başarılı gösterilmez.
 İki kez sohbet çıktısında görünen üç kimlik **güvenilmez** durumdadır.
 
 **Kullanıcı yapacak:**
-1. Hostinger panelinden bey360.com SSH parolasını değiştir.
+1. Hostinger panelinden isbey.com.tr SSH parolasını değiştir.
 2. GitHub → Settings → Developer settings → Personal access tokens:
    `ghp_…` ve `github_pat_11CPLBFEI…` token'larını **revoke** et.
 3. Yeni bir **fine-grained** token üret: yalnız `isbeycloud/isbey` deposu,

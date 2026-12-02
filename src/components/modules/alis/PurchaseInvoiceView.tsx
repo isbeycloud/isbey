@@ -30,6 +30,7 @@ export const PurchaseInvoiceView: React.FC = () => {
     setNewInvoiceType,
     refreshKey,
     triggerRefresh,
+    openPrintModal,
   } = useApp();
   const { showToast } = useToast();
 
@@ -64,6 +65,10 @@ export const PurchaseInvoiceView: React.FC = () => {
   };
 
   const handlePrint = (inv: Invoice) => {
+    if (inv.invoiceDesignId && !inv.eInvoiceUUID && (!inv.eInvoiceStatus || inv.eInvoiceStatus === 'DRAFT')) {
+      openPrintModal('A4_INVOICE', `Alış Faturası - ${inv.invoiceNo}`, inv);
+      return;
+    }
     setViewingInvoice(inv);
     setIsViewerModalOpen(true);
   };
@@ -348,7 +353,7 @@ export const PurchaseInvoiceView: React.FC = () => {
             style={{ padding: '4px 6px' }}
             onClick={() => handleDraftPdf(inv)}
           >
-            <FileDown size={13} color="#d97706" />
+            <FileDown size={13} color="var(--warning-text)" />
           </button>
           <button
             className="btn btn-secondary btn-sm"

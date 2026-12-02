@@ -17,6 +17,7 @@ const { default: efatura } = await import('../routes/efatura');
 const { invoicesRouter } = await import('../routes/invoices');
 const { v1InvoicesRouter } = await import('../routes/v1/invoices');
 const { ElectronicDocumentService } = await import('../services/electronicDocumentService');
+const { UblInvoiceBuilder } = await import('../services/ubl/ublInvoiceBuilder');
 const T = 'recipient-fixture';
 const settings = { tenantId: T, environment: 'TEST', senderIdentifier: '1111111111', senderAliasGB: 'urn:mail:sender@example.test', defaultInvoicePrefix: 'BTF' } as any;
 storage.update(db => {
@@ -66,6 +67,62 @@ try {
   r = await post('/invoices', inputs); assert.equal(r.status, 200); assert.equal(r.body.invoice.invoiceProfile, 'EARSIVFATURA');
   registered = true;
   r = await post('/v1/invoices', { ...inputs, invoiceProfile: 'EARSIVFATURA', tenantId: 'other' }); assert.equal(r.status, 201); assert.equal(r.body.invoice.invoiceProfile, 'TICARIFATURA'); assert.equal(r.body.invoice.tenantId, T);
+
+  const first = inputs.items[0];
+  const withholding = { ...inputs, invoiceCategory: 'TEVKIFAT', items: [
+    { ...first, withholdingCode: '602', withholdingRate: 0.01 },
+    { ...first, withholdingCode: '627' },
+    first,
+  ] };
+  r = await post('/invoices', withholding);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.invoice.totalVat, 60);
+  assert.equal(r.body.invoice.totalWithholding, 28);
+  assert.equal(r.body.invoice.grandTotal, 332);
+  assert.deepEqual(r.body.invoice.items.map((item: any) => item.withholdingAmount), [18, 10, undefined]);
+  const exportXml = () => UblInvoiceBuilder.buildXml({ invoice: r.body.invoice, tenant: storage.getState().tenants[0],
+    customer: storage.getState().customers[0], uuid: crypto.randomUUID() });
+  assert.match(exportXml(), /<cac:WithholdingTaxTotal>[\s\S]*?<cbc:TaxTypeCode>602<\/cbc:TaxTypeCode>/);
+  assert.match(exportXml(), /<cbc:TaxInclusiveAmount currencyID="TRY">360.00/);
+  assert.match(exportXml(), /<cbc:PayableAmount currencyID="TRY">332.00/);
+
+  const exemption = { ...inputs, invoiceCategory: 'ISTISNA', items: [
+    { ...first, vatRate: 0, exemptionReasonCode: '302' },
+    first,
+  ] };
+  r = await post('/invoices', exemption);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.invoice.totalVat, 20);
+  assert.equal(r.body.invoice.grandTotal, 220);
+  assert.match(exportXml(), /<cbc:TaxExemptionReasonCode>302<\/cbc:TaxExemptionReasonCode>/);
+
+  const taxModel = model();
+  r = await post('/efatura/hizli/create-model-invoice', { model: {
+    ...taxModel,
+    invoiceheader: { ...taxModel.invoiceheader, InvoiceTypeCode: 'TEVKIFAT', Kdv_Statu: true },
+    invoiceLines: [{ ...taxModel.invoiceLines[0], Price_Amount: 120, lineTaxes: [
+      { Tax_Code: '0015', Tax_Perc: 20, Tevkifat_Code: '602', Tevkifat_Perc: 1, Tevkifat_Amnt: 0 },
+    ] }],
+  } });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.invoice.hizliModel.invoiceheader.TaxInclusiveAmount, 120);
+  assert.equal(r.body.invoice.totalWithholding, 18);
+  assert.equal(r.body.invoice.items[0].withholdingRate, 0.9);
+  assert.equal(r.body.invoice.grandTotal, 102);
+
+  const financialState = () => {
+    const { invoices, stockMovements, currentTransactions, customers, sequences } = storage.getState();
+    return JSON.stringify({ invoices, stockMovements, currentTransactions, customers, sequences });
+  };
+  const beforeInvalidTax = financialState();
+  r = await post('/invoices', { ...exemption, items: [first] });
+  assert.equal(r.status, 400);
+  r = await post('/efatura/hizli/create-model-invoice', { model: {
+    ...taxModel, invoiceheader: { ...taxModel.invoiceheader, InvoiceTypeCode: 'ISTISNA' },
+  } });
+  assert.equal(r.status, 400);
+  assert.ok(financialState() === beforeInvalidTax, 'Vergi hatasında fatura, stok, cari ve belge sırası değişmemeli.');
+
   failing = true;
   const before = JSON.stringify(storage.getState()), beforeQueries = queries;
   for (const [route, body] of [['/efatura/hizli/create-model-invoice', { model: model() }], ['/invoices', inputs], ['/v1/invoices', inputs]] as const) {

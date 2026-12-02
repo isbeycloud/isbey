@@ -76,9 +76,14 @@ storage.update(db => {
 
   db.stockMovements = [] as any;
   db.invoices = [
-    { id: 'inv-a', tenantId: A, invoiceNo: 'A-1', type: 'SALES', customerId: 'c-a', customerTitle: 'Musteri A', warehouseId: 'w-a', items: [], subtotal: 0, vatTotal: 0, total: 0, status: 'DRAFT', eInvoiceStatus: 'DRAFT', createdAt: now, updatedAt: now },
-    { id: 'inv-b', tenantId: B, invoiceNo: 'B-GIZLI', type: 'SALES', customerId: 'c-b', customerTitle: 'Musteri B GIZLI', warehouseId: 'w-b', items: [], subtotal: 0, vatTotal: 0, total: 999, status: 'DRAFT', eInvoiceStatus: 'DRAFT', createdAt: now, updatedAt: now },
+    { id: 'inv-a', tenantId: A, invoiceNo: 'A-1', type: 'SALES', invoiceProfile: 'EARSIVFATURA', customerId: 'c-a', customerTitle: 'Musteri A', warehouseId: 'w-a', items: [], subtotal: 0, vatTotal: 0, total: 0, status: 'DRAFT', eInvoiceStatus: 'DRAFT', createdAt: now, updatedAt: now },
+    { id: 'inv-b', tenantId: B, invoiceNo: 'B-GIZLI', type: 'SALES', invoiceProfile: 'EARSIVFATURA', customerId: 'c-b', customerTitle: 'Musteri B GIZLI', warehouseId: 'w-b', items: [], subtotal: 0, vatTotal: 0, total: 999, status: 'DRAFT', eInvoiceStatus: 'DRAFT', createdAt: now, updatedAt: now },
   ] as any;
+  const template = db.documentTemplates!.find(item => item.documentType === 'EFATURA')!;
+  db.documentTemplates = [
+    { ...template, id: 'template-a', companyId: A },
+    { ...template, id: 'template-b', companyId: B },
+  ];
 });
 
 // NOT: `invoices.ts` ADLI dışa aktarım kullanır; `waybills.ts`/`quotes.ts` default.
@@ -92,6 +97,8 @@ const { v1InvoicesRouter } = await import('../routes/v1/invoices');
 const { v1CashRouter } = await import('../routes/v1/cash');
 const { v1BanksRouter } = await import('../routes/v1/banks');
 const { v1EDocumentsRouter } = await import('../routes/v1/e-documents');
+const { selectProviderDocumentRows } = await import('../services/hizliDocumentDirectory');
+const { documentTemplatesRouter } = await import('../routes/document-templates');
 const { v1WaybillsRouter } = await import('../routes/v1/waybills');
 const { paymentsRouter: v1PaymentsRouter } = await import('../routes/v1/payments');
 
@@ -107,6 +114,7 @@ app.use('/api/v1/invoices', v1InvoicesRouter);
 app.use('/api/v1/cash', v1CashRouter);
 app.use('/api/v1/banks', v1BanksRouter);
 app.use('/api/v1/e-documents', v1EDocumentsRouter);
+app.use('/api/document-templates', documentTemplatesRouter);
 app.use('/api/v1/waybills', v1WaybillsRouter);
 app.use('/api/v1/payments', v1PaymentsRouter);
 app.use((err: any, _req: any, res: any, _next: any) => {
@@ -146,6 +154,41 @@ function expectAllowed(label: string, r: { status: number }) {
 }
 
 try {
+  const providerSample = [
+    { AppType: 1, ProfileId: 'TEMELFATURA', DocumentId: 'INVOICE' },
+    { AppType: 3, ProfileId: 'EARSIVFATURA', DocumentId: 'ARCHIVE' },
+    { AppType: 3, ProfileId: 'TEMELIRSALIYE', DocumentId: 'DESPATCH' },
+    { AppType: 4, ProfileId: 'TEMELIRSALIYE', DocumentId: 'OUTGOING-DESPATCH' },
+  ];
+  const numbers = (section: Parameters<typeof selectProviderDocumentRows>[0]) =>
+    selectProviderDocumentRows(section, providerSample).map(row => row.number);
+  assert.deepEqual(numbers('incoming-invoice'), ['INVOICE']);
+  assert.deepEqual(numbers('incoming-archive'), ['ARCHIVE']);
+  assert.deepEqual(numbers('incoming-despatch'), ['DESPATCH']);
+  assert.deepEqual(numbers('outgoing-archive'), ['ARCHIVE']);
+  assert.deepEqual(numbers('outgoing-despatch'), ['OUTGOING-DESPATCH']);
+  const billingRows = selectProviderDocumentRows('outgoing-invoice', [
+    { AppType: 2, DocumentId: 'VALID', PayableAmount: '1138.47', DocumentCurrencyCode: 'try', LineCountNumeric: '3' },
+    { AppType: 2, DocumentId: 'UNKNOWN', PayableAmount: '', DocumentCurrencyCode: 'TRY', LineCountNumeric: -1 },
+  ]);
+  assert.deepEqual(billingRows.find(row => row.number === 'VALID')?.payment, { amount: 1138.47, currency: 'TRY' });
+  assert.equal(billingRows.find(row => row.number === 'VALID')?.lineCount, 3);
+  assert.equal(billingRows.find(row => row.number === 'UNKNOWN')?.payment, undefined);
+  assert.equal(billingRows.find(row => row.number === 'UNKNOWN')?.lineCount, undefined);
+
+  const archive = await call('/api/v1/e-documents/registry/outgoing-archive', 'GET', tokenA);
+  expectAllowed('A firması giden e-Arşiv listesi', archive);
+  assert.deepEqual(archive.body.data.map((row: { id: string }) => row.id), ['inv-a']);
+  const incomingArchive = await call('/api/v1/e-documents/registry/incoming-archive', 'GET', tokenA);
+  assert.deepEqual(incomingArchive.body.data, []);
+
+  const templates = await call(`/api/document-templates?companyId=${B}`, 'GET', tokenA);
+  expectAllowed('A firması XSLT listesi', templates);
+  assert.deepEqual(templates.body.templates.map((row: { id: string }) => row.id), ['template-a']);
+  expectAllowed('A firması kendi XSLT şablonu', await call('/api/document-templates/template-a', 'GET', tokenA));
+  expectDenied('A firması B firmasının XSLT şablonunu okuyamaz', await call('/api/document-templates/template-b/xslt', 'GET', tokenA));
+  expectDenied('A firması B firmasının XSLT varsayılanını değiştiremez', await call('/api/document-templates/template-b/set-default', 'POST', tokenA));
+
   // ── 1. OKUMA (GET /:id) ────────────────────────────────────────────────
   expectDenied('GET /api/invoices/:id (B faturasi)',
     await call('/api/invoices/inv-b', 'GET', tokenA));

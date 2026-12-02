@@ -21,7 +21,9 @@ import {
 import { Line } from 'react-chartjs-2';
 import { useApp } from '../../../context/AppContext';
 import { api } from '../../../services/api';
+import { useAuth } from '../../../context/AuthContext';
 import type { StatusCounts } from '../../../types';
+import { DashboardDueAlerts } from '../finans/DashboardDueAlerts';
 
 ChartJS.register(
   CategoryScale,
@@ -61,6 +63,9 @@ const KpiCell: React.FC<{
 );
 
 export const DashboardView: React.FC = () => {
+  const { trial, canAccessModule } = useAuth();
+  const canReadInvoices = canAccessModule('faturalar');
+  const canReadIncoming = canAccessModule('edonusum');
   const {
     setActiveView,
     setActiveRibbonTab,
@@ -149,9 +154,11 @@ export const DashboardView: React.FC = () => {
     };
 
     fetchDashboard();
-    fetchInvoices();
-    fetchIncomingCounts();
-  }, [refreshKey]);
+    if (canReadInvoices) fetchInvoices();
+    else setInvoices([]);
+    if (canReadIncoming) fetchIncomingCounts();
+    else { setFaturaSayac(null); setIrsaliyeSayac(null); }
+  }, [refreshKey, canReadInvoices, canReadIncoming]);
 
   const formatCurrency = (val: number) => {
     return new Intl.NumberFormat('tr-TR', {
@@ -410,6 +417,11 @@ export const DashboardView: React.FC = () => {
 
   return (
     <div className="m3-dashboard-canvas">
+      {trial?.packageSelectionRequired && <section className="alert alert-info" style={{ marginBottom: 16 }}>
+        <strong>Deneme hesabınız hazır</strong>
+        <p>Paket seçerek firmanızın çalışma alanlarını açabilirsiniz.</p>
+        <button type="button" className="btn btn-primary" onClick={() => { setActiveRibbonTab('AYARLAR'); setActiveView('hizmetler'); }}>Deneme Paketini Seç</button>
+      </section>}
       {/* ─── 1. SAYFA BAŞLIĞI + TARİH/KAPSAM (tek satır) ───
           2026-09-15 (kompozisyon kararı): Önceki sürümde "Merhaba Ahmet,"
           başlığı 20px ile ekranın en büyük tipografik anıydı. Her gün açılan
@@ -484,6 +496,8 @@ export const DashboardView: React.FC = () => {
           )}
         </div>
       </div>
+
+      <DashboardDueAlerts />
 
       {/* ─── VERİ ALINAMADI UYARISI ─── */}
       {/* KURAL: API hatasında sahte veri gösterilmez; hata açıkça bildirilir. */}
@@ -676,11 +690,11 @@ export const DashboardView: React.FC = () => {
               {/* Özel Legend */}
               <div style={{ display: 'flex', alignItems: 'center', gap: '16px', fontSize: 'var(--fs-sm, 12px)', fontWeight: 600 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <span style={{ width: '8px', height: '8px', borderRadius: '2px', background: '#d12131' }} />
+                  <span style={{ width: '8px', height: '8px', borderRadius: '2px', background: 'var(--primary)' }} />
                   <span style={{ color: 'var(--text-secondary)' }}>Gelir</span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <span style={{ width: '8px', height: '8px', borderRadius: '2px', background: '#f97316' }} />
+                  <span style={{ width: '8px', height: '8px', borderRadius: '2px', background: 'var(--warning-solid)' }} />
                   <span style={{ color: 'var(--text-secondary)' }}>Gider</span>
                 </div>
               </div>
@@ -980,7 +994,7 @@ export const DashboardView: React.FC = () => {
                       alignItems: 'center',
                       justifyContent: 'center',
                       color: item.isToday
-                        ? '#ffffff'
+                        ? 'var(--text-on-primary)'
                         : item.isCurrentMonth
                         ? 'var(--text-main)'
                         : 'var(--border-strong)',

@@ -30,7 +30,7 @@ export const ImpersonationBanner: React.FC = () => {
         // 2026-09-13 (tasarım sadeleştirmesi): dekoratif gradyan yerine düz uyarı
         // token'ı. Beyaz metin okunurluğu için --warning (açık ton) seçildi.
         background: 'var(--warning)',
-        color: '#ffffff',
+        color: 'var(--text-on-primary)',
         padding: '8px 20px',
         display: 'flex',
         justifyContent: 'space-between',
@@ -54,8 +54,8 @@ export const ImpersonationBanner: React.FC = () => {
           display: 'flex',
           alignItems: 'center',
           gap: '6px',
-          background: '#ffffff',
-          color: '#b45309',
+          background: 'var(--bg-surface)',
+          color: 'var(--warning-text)',
           border: 'none',
           padding: '4px 12px',
           borderRadius: '6px',

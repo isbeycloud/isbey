@@ -3,7 +3,7 @@
 ## FTP'de tamamlananlar
 
 - Derlenmiş arayüz ve SPA yönlendirmesi `/public_html` içine yüklendi.
-- `https://bey360.com/index.html` ve `/login`, yerel `dist/index.html` ile birebir eşleşiyor.
+- `https://isbey.com.tr/index.html` ve `/login`, yerel `dist/index.html` ile birebir eşleşiyor.
 - Ana JavaScript ve CSS dosyaları HTTPS üzerinden indirildi; SHA-256 değerleri yerel derlemeyle eşleşti.
 - Ana sayfanın sorgu parametresiz adresinde eski içerik CDN önbelleğinden gelebiliyor. Hosting panelinden alan adı önbelleği temizlenmeli.
 - Node.js sunucu arşivi `/nodejs/isbey-release-2026-09-23T06-34-15-310Z.tar.gz` konumunda. FTP üzerinden geri okunarak SHA-256 doğrulandı; yanındaki `.sha256` dosyası kontrol değerini içerir.
@@ -17,7 +17,7 @@ Hosting paneli veya SSH erişimiyle:
 
 1. Node.js 24 ve kalıcı disk kullanan tek uygulama sürecini hazırlayın.
 2. Arşivi web kökü dışında açın; bağımlılıkları `npm ci --omit=dev` ile kurun.
-3. `deploy/production.env.example` temelinde hedef ortam değişkenlerini oluşturun. Gerçek HTTPS origin `https://bey360.com` olmalı; `www` kullanılacaksa onu da açıkça ekleyin.
+3. `deploy/production.env.example` temelinde hedef ortam değişkenlerini oluşturun. Gerçek HTTPS origin `https://isbey.com.tr` olmalı; `www` kullanılacaksa onu da açıkça ekleyin.
 4. İşletme tarafından doğrulanmış temiz production verisini ve benzersiz kullanıcı hesaplarını hazırlayın. Yerel geliştirme veritabanını kullanmayın. Mevcut şifreli kayıt taşınacaksa şifreleme anahtarını koruyun.
 5. `npm run preflight` başarılı olduktan sonra `npm start` çalıştırın ve servis yöneticisine kaydedin.
 6. HTTPS ters proxyyi Express uygulamasına yönlendirin. Statik önizlemeye ait `.htaccess` dosyasındaki API 503 kuralı API'ye yönlendirmeden önce kaldırılmalıdır. Node.js uygulaması bütün alan adını sunacaksa statik önizleme yönlendirmesini devreden çıkarın.

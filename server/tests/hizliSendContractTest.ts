@@ -3,6 +3,7 @@ import axios from 'axios';
 import { HizliConnectService as H } from '../services/hizliConnectService';
 import { setTenantTokenForTest, invalidateTenant } from '../services/hizliTenantCredentialRegistry';
 import { validateHizliSendResponse } from '../services/hizliSendContract';
+import { storage } from '../db/storage';
 
 const ok = { IsSucceeded: true };
 for (const data of [undefined, {}, [], [null], [{ IsSucceeded: false }], [ok, { IsSucceeded: false }], [ok, ok]]) {
@@ -43,7 +44,10 @@ try {
   assert.equal(sent[0].AppType, 1);
   assert.equal(sent[0].DestinationIdentifier, customer.taxNumber);
   assert.equal(sent[0].IsDraft, false);
+  const xslt = '<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:template match="/"><html><body>Firma Şablonu</body></html></xsl:template></xsl:stylesheet>';
+  storage.update(db => { db.documentTemplates = [{ companyId: settings.tenantId, documentType: 'EFATURA', isActive: true, isDefault: true, xsltContent: xslt }] as typeof db.documentTemplates; });
   assert.equal((await H.sendInvoice({ ...invoice, customerCode: customer.taxNumber }, undefined, company, { tenantSettings: settings })).success, true);
+  assert.equal(Buffer.from(sent[0].InvoiceModel.invoiceheader.XSLT_Doc, 'base64').toString('utf8'), xslt);
   const beforeMissingCustomer = calls;
   assert.equal((await H.sendInvoice({ ...invoice, customerId: 'missing', customerCode: customer.taxNumber }, undefined, company, { tenantSettings: settings })).success, false);
   assert.equal(calls, beforeMissingCustomer);

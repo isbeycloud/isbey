@@ -41,6 +41,8 @@ export class NotificationService {
       if (!draft.notifications) draft.notifications = [];
       draft.notifications.unshift({
         id: `notif-${Date.now()}`,
+        tenantId,
+        userId,
         type: 'SYSTEM_INFO',
         severity: eventType === 'PAYMENT_FAILED' ? 'ERROR' : 'INFO',
         title,

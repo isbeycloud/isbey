@@ -38,7 +38,7 @@ const MEMBERSHIP_MODULE_RESOURCES: Record<string, string[]> = {
  * Bu yüzden gizleme, sidebar'ın TEK çıkış noktası olan `getMembershipSidebar`
  * içinde yapılır; rol listelerine dokunulmaz (tek karar noktası, tek geri alma).
  */
-const SIDEBAR_HIDDEN_MODULES = new Set<string>(['edonusum']);
+const SIDEBAR_HIDDEN_MODULES = new Set<string>(['edonusum', 'admin', 'roles-permissions']);
 
 export function canAccessMembershipModule(roles: string[], codes: string[] | undefined, moduleId: string): boolean {
   if (moduleId === 'hizmetler') return true;
@@ -108,7 +108,7 @@ const MODULE_ACCESS_MATRIX: Record<string, 'ALL' | string[]> = {
   irsaliye: ['SUPER_ADMIN', 'ADMIN', 'COMPANY_ADMIN', 'MUHASEBE', 'SATIS', 'RAPOR'],
   teklif: ['SUPER_ADMIN', 'ADMIN', 'COMPANY_ADMIN', 'SATIS', 'RAPOR'],
   gider: ['SUPER_ADMIN', 'ADMIN', 'COMPANY_ADMIN', 'MUHASEBE', 'KASA', 'RAPOR'],
-  pos: ['SUPER_ADMIN', 'ADMIN', 'COMPANY_ADMIN', 'SATIS'],
+  pos: ['SUPER_ADMIN', 'ADMIN', 'COMPANY_ADMIN', 'SATIS', 'KASA'],
   personel: ['SUPER_ADMIN', 'ADMIN', 'COMPANY_ADMIN'],
   // ── Muhasebe Modülleri (company_admin + muhasebe + admin)
   muhasebe: ['SUPER_ADMIN', 'ADMIN', 'COMPANY_ADMIN', 'MUHASEBE'],
@@ -251,7 +251,7 @@ export function getSidebarModulesForRole(role: string): SidebarGroup[] {
   if (isCash) {
     return [
       {
-        groupLabel: 'KASA & BANKA',
+        groupLabel: 'NAKİT / POS',
         moduleIds: ['dashboard', 'kasa', 'banka', 'ceksenet', 'cari', 'raporlar'] as AppView[],
       },
     ];

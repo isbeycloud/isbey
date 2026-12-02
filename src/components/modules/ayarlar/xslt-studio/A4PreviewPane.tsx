@@ -250,7 +250,7 @@ export const A4PreviewPane: React.FC<A4PreviewPaneProps> = ({
               width: `${A4_WIDTH_PX}px`,
               height: `${pageHeight}px`,
               // 2026-09-13 notu korunuyor: '#ffffff' DOCUMENT — basılan A4 kağıdı.
-              background: '#ffffff',
+              background: 'var(--bg-surface)',
               boxShadow: '0 6px 22px rgba(0,0,0,0.14), 0 1px 3px rgba(0,0,0,0.08)',
               borderRadius: '2px',
               transform: `scale(${scale})`,
@@ -265,15 +265,7 @@ export const A4PreviewPane: React.FC<A4PreviewPaneProps> = ({
               id={frameId}
               srcDoc={html}
               onLoad={handleFrameLoad}
-              // SANDBOX NOTU: `allow-scripts` ŞART — general.xslt ~21 KB gömülü
-              // QR (JS) kütüphanesi taşır ve canvas üretimi bununla çalışır.
-              // `allow-same-origin` ŞART — iframe içi belgenin gerçek
-              // yüksekliğini ölçüp A4 sayfasını ona göre uzatıyoruz; onsuz
-              // uzun faturaların altı kırpılır.
-              // Kaynak: XSLT içeriği kimliği doğrulanmış kiracının KENDİ
-              // şablonudur; sunucuda XXE/dış varlık açısından reddedilir
-              // (bkz. EXTERNAL_ENTITY_PATTERNS) ve şablon dışı içerik geçemez.
-              sandbox="allow-same-origin allow-scripts"
+              sandbox="allow-same-origin allow-modals"
               style={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
               title="A4 Belge Önizleme"
             />
@@ -287,7 +279,7 @@ export const A4PreviewPane: React.FC<A4PreviewPaneProps> = ({
                   padding: '2px 8px',
                   borderRadius: '10px',
                   background: 'rgba(26,31,46,0.72)',
-                  color: '#fff',
+                  color: 'var(--text-on-primary)',
                   fontWeight: 700,
                   display: 'flex',
                   alignItems: 'center',

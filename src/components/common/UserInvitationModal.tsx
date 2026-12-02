@@ -123,7 +123,7 @@ export const UserInvitationModal: React.FC<UserInvitationModalProps> = ({
               borderRadius: 'var(--radius-sm, 6px)',
               border: 'none',
               background: activeTab === 'invite' ? 'var(--info)' : 'var(--bg-surface-secondary)',
-              color: activeTab === 'invite' ? '#fff' : 'var(--text-muted)',
+              color: activeTab === 'invite' ? 'var(--text-on-primary)' : 'var(--text-muted)',
               fontWeight: '700',
               fontSize: 'var(--fs-base, 13px)',
               cursor: 'pointer',
@@ -138,7 +138,7 @@ export const UserInvitationModal: React.FC<UserInvitationModalProps> = ({
               borderRadius: 'var(--radius-sm, 6px)',
               border: 'none',
               background: activeTab === 'pending' ? 'var(--info)' : 'var(--bg-surface-secondary)',
-              color: activeTab === 'pending' ? '#fff' : 'var(--text-muted)',
+              color: activeTab === 'pending' ? 'var(--text-on-primary)' : 'var(--text-muted)',
               fontWeight: '700',
               fontSize: 'var(--fs-base, 13px)',
               cursor: 'pointer',
@@ -179,7 +179,7 @@ export const UserInvitationModal: React.FC<UserInvitationModalProps> = ({
                       borderRadius: 'var(--radius-sm, 6px)',
                       border: 'none',
                       background: copied ? 'var(--success)' : 'var(--info)',
-                      color: '#fff',
+                      color: 'var(--text-on-primary)',
                       fontWeight: '700',
                       cursor: 'pointer',
                     }}
@@ -267,7 +267,7 @@ export const UserInvitationModal: React.FC<UserInvitationModalProps> = ({
                   <button
                     type="submit"
                     disabled={isLoading}
-                    style={{ padding: '10px 22px', borderRadius: 'var(--radius-sm, 6px)', border: 'none', background: 'var(--info)', color: '#fff', cursor: 'pointer', fontWeight: '700', opacity: isLoading ? 0.7 : 1 }}
+                    style={{ padding: '10px 22px', borderRadius: 'var(--radius-sm, 6px)', border: 'none', background: 'var(--info)', color: 'var(--text-on-primary)', cursor: 'pointer', fontWeight: '700', opacity: isLoading ? 0.7 : 1 }}
                   >
                     {isLoading ? 'Davet Oluşturuluyor...' : 'Davet Linki Oluştur'}
                   </button>

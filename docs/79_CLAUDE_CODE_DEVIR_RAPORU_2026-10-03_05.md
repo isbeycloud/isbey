@@ -4,7 +4,7 @@
 
 **Depo:** `D:\İŞBEY` — `https://github.com/isbeycloud/isbey`.
 
-**Canlı uygulama:** `https://bey360.com`.
+**Canlı uygulama:** `https://isbey.com.tr`.
 
 **Rapor hazırlanırken uygulama HEAD / origin/main:** `3a3175eb7e8093c707e403e7fcb7c2b1fbdb7d9e`.
 

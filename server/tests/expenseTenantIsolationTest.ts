@@ -13,6 +13,7 @@ const { storage } = await import('../db/storage');
 const { migrateMemberships } = await import('../security/memberships');
 const { generateToken } = await import('../routes/auth');
 const { default: router } = await import('../routes/expenses');
+const { costCentersRouter } = await import('../routes/cost-centers');
 storage.update(db => {
   db.tenants = ['a', 'b'].map(id => ({ ...structuredClone(db.tenants[0]), id, status: 'ACTIVE', isArchived: false }));
   db.users = ['owner', 'other', 'scoped', 'viewer'].map(id => ({ id, username: id, fullName: id, email: `${id}@example.test`, passwordHash: bcrypt.hashSync('FixturePassword-123', 4), active: true, role: id === 'viewer' ? 'RAPOR' : 'COMPANY_ADMIN', companyId: id === 'other' ? 'b' : 'a', allowedCompanyIds: [id === 'other' ? 'b' : 'a'], createdAt: new Date().toISOString() }));
@@ -20,6 +21,8 @@ storage.update(db => {
   db.cashRegisters = [{ id: 'foreign-cash', tenantId: 'b', name: 'Foreign', balance: 1000, currency: 'TRY' }, { id: 'cash', tenantId: 'a', name: 'Own', balance: 1000, currency: 'TRY' }, { id: 'hidden', tenantId: 'a', name: 'Hidden', balance: 1000, currency: 'TRY' }] as never;
   db.bankAccounts = [{ id: 'foreign-bank', tenantId: 'b', bankName: 'Foreign', accountName: 'Foreign', balance: 1000, currency: 'TRY' }, { id: 'bank', tenantId: 'a', bankName: 'Own', accountName: 'Own', balance: 1000, currency: 'TRY' }] as never;
   db.customers = [{ id: 'foreign-supplier', tenantId: 'b', title: 'Foreign' }, { id: 'supplier', tenantId: 'a', title: 'Own' }] as never;
+  db.employees = [{ id: 'staff-a', tenantId: 'a', fullName: 'Own employee', active: true }, { id: 'staff-b', tenantId: 'b', fullName: 'Foreign employee', active: true }] as never;
+  db.costCenters = [{ id: 'foreign-project', tenantId: 'b', type: 'PROJECT', name: 'Foreign project', active: true }, { id: 'project-a', tenantId: 'a', type: 'PROJECT', name: 'Own project', active: true }] as never;
   db.expenseCategories = [{ id: 'cat', name: 'Office', code: 'OFF' }, { id: 'own-category', name: 'Own custom', code: 'OWN', tenantId: 'a' }, { id: 'foreign-category', name: 'Foreign category secret', code: 'FOREIGN', tenantId: 'b' }] as never;
   const expense = (id: string, tenantId: string, cashRegisterId: string, extra = {}) => ({ id, tenantId, documentNo: 'SAME', expenseCategoryId: 'cat', expenseCategoryName: 'Office', title: id, amount: 100, vatRate: 20, vatAmount: 20, totalAmount: 120, date: '2026-10-20', paymentMethod: 'CASH', cashRegisterId, userId: 'owner', createdAt: '2026-10-20T00:00:00Z', ...extra });
   db.expenses = [expense('foreign', 'b', 'foreign-cash'), expense('own', 'a', 'cash'), expense('hidden-expense', 'a', 'hidden'), expense('unsafe', 'a', 'foreign-cash'), expense('missing', 'a', 'missing-cash'), expense('deleted', 'a', 'cash', { deletedAt: '2026-10-21' })] as never;
@@ -28,14 +31,15 @@ storage.update(db => {
   db.userScopes = [{ id: 'scope', tenantId: 'a', userId: 'scoped', menus: {}, cashRegisterIds: ['cash'], bankAccountIds: ['bank'], employeeIds: [], taxTypes: [], updatedAt: '' }];
 });
 const tokens = Object.fromEntries(storage.getState().users.map(u => [u.id, generateToken(u, u.companyId!)]));
-const app = express(); app.use(express.json()); app.use('/api/expenses', router);
+const app = express(); app.use(express.json()); app.use('/api/expenses', router); app.use('/api/cost-centers', costCentersRouter);
 const server = app.listen(0, '127.0.0.1'); await new Promise<void>(resolve => server.once('listening', resolve));
 const base = `http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}/api/expenses`;
 let checks = 0;
 const body = { expenseCategoryId: 'cat', title: 'Test expense', amount: 100, vatRate: 20, date: '2026-10-20', paymentMethod: 'CASH', cashRegisterId: 'cash' };
 async function call(method: string, url = '', payload?: unknown, status = 200, user = 'owner') {
   const before = JSON.stringify(storage.getState());
-  const response = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json', ...(tokens[user] ? { Authorization: `Bearer ${tokens[user]}` } : {}) }, ...(payload === undefined ? {} : { body: JSON.stringify(payload) }) });
+  const endpoint = url.startsWith('/cost-centers') ? base.replace(/\/expenses$/, '') + url : base + url;
+  const response = await fetch(endpoint, { method, headers: { 'Content-Type': 'application/json', ...(tokens[user] ? { Authorization: `Bearer ${tokens[user]}` } : {}) }, ...(payload === undefined ? {} : { body: JSON.stringify(payload) }) });
   const result = await response.json(); assert.equal(response.status, status, JSON.stringify(result)); checks++;
   if (status >= 400) assert.equal(JSON.stringify(storage.getState()), before, 'Rejected request mutated financial data');
   return result;
@@ -57,6 +61,15 @@ try {
   await call('POST', '', { ...body, cashRegisterId: 'foreign-cash' }, 404);
   await call('POST', '', { ...body, paymentMethod: 'BANK', bankAccountId: 'foreign-bank' }, 404);
   await call('POST', '', { ...body, supplierId: 'foreign-supplier' }, 404);
+  await call('POST', '', { ...body, employeeId: 'staff-b' }, 404);
+  await call('POST', '', { ...body, costCenterId: 'foreign-project' }, 404);
+  await call('GET', '/cost-centers/foreign-project/expenses', undefined, 404);
+  const assignments = await call('GET', '/assignments');
+  assert.deepEqual(assignments.employees.map(row => row.id), ['staff-a']);
+  assert.deepEqual(assignments.projects.map(row => row.id), ['project-a']);
+  const project = await call('POST', '/cost-centers', { name: 'Own second project', type: 'PROJECT' });
+  assert.equal(project.costCenter.tenantId, 'a');
+  assert.deepEqual((await call('GET', '/cost-centers', undefined, 200, 'other')).costCenters.map(row => row.id), ['foreign-project']);
   await call('POST', '', { ...body, cashRegisterId: 'hidden' }, 404, 'scoped');
   await call('POST', '', { ...body, paymentMethod: 'FAKE' }, 400);
   await call('POST', '', { ...body, amount: 'Infinity' }, 400);
@@ -71,7 +84,11 @@ try {
   await call('POST', '', body, 403, 'scoped');
   await call('DELETE', '/own', undefined, 403, 'scoped');
   storage.update(db => { db.userScopes[0].menus = {}; });
-  const created = await call('POST', '', { ...body, cashRegisterId: undefined, supplierId: 'supplier' });
+  const created = await call('POST', '', { ...body, cashRegisterId: undefined, supplierId: 'supplier', employeeId: 'staff-a', costCenterId: 'project-a' });
+  assert.equal(created.expense.employeeName, 'Own employee');
+  assert.equal(created.expense.costCenterName, 'Own project');
+  assert.deepEqual((await call('GET', '?assignment=employee&employeeId=staff-a')).expenses.map(row => row.id), [created.expense.id]);
+  assert.deepEqual((await call('GET', '?assignment=project&costCenterId=project-a')).expenses.map(row => row.id), [created.expense.id]);
   assert.equal(created.expense.cashRegisterId, 'cash');
   assert.equal(created.expense.tenantId, 'a'); assert.equal(created.expense.companyId, 'a'); assert.equal(created.expense.userId, 'owner');
   assert.equal(created.expense.amount, 100); assert.equal(created.expense.vatAmount, 20); assert.equal(created.expense.totalAmount, 120);
@@ -79,6 +96,13 @@ try {
   assert.equal(storage.getState().cashRegisters.find(a => a.id === 'foreign-cash')!.balance, 1000);
   const movement = storage.getState().cashTransactions.find(t => t.documentNo === created.expense.documentNo)!;
   assert.equal(movement.tenantId, 'a'); assert.equal(movement.userId, 'owner');
+  const movementSnapshot = JSON.stringify(storage.getState().cashTransactions);
+  await call('PATCH', '/' + created.expense.id + '/assignment', { costCenterId: 'foreign-project' }, 404);
+  await call('PATCH', '/' + created.expense.id + '/assignment', { costCenterId: project.costCenter.id }, 403, 'viewer');
+  const edited = await call('PATCH', '/' + created.expense.id + '/assignment', { costCenterId: project.costCenter.id });
+  assert.equal(edited.expense.costCenterName, 'Own second project');
+  assert.equal(edited.expense.employeeId, 'staff-a');
+  assert.equal(JSON.stringify(storage.getState().cashTransactions), movementSnapshot);
   await call('DELETE', '/' + created.expense.id);
   assert.equal(storage.getState().cashRegisters.find(a => a.id === 'cash')!.balance, 1000);
   storage.update(db => { db.cashTransactions.push({ ...db.cashTransactions.find(t => t.id === 'own-tx')!, id: 'duplicate' }); });

@@ -1,8 +1,10 @@
 import { Router, Request, Response } from 'express';
 import { storage } from '../db/storage';
 import { Customer, Product } from '../db/schema';
-import { requireAuth, resolveTenant } from '../middleware/authGuards';
+import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../middleware/authGuards';
 import { assertOwnedWarehouse, isOwnedBy, stockMovementOwnedFields } from '../security/tenantOwnership';
+import { MigrationError, parseMigrationInput, planMigration } from '../services/programMigration';
+import type { MigrationKind } from '../../src/types/programMigration';
 
 const router = Router();
 
@@ -14,6 +16,34 @@ const router = Router();
 // gerçekten değiştiriyordu. Artık her istek kimlik + firma ile gelir.
 router.use(requireAuth);
 router.use(resolveTenant);
+
+const migrate = (kind: MigrationKind) => async (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  if (req.params.action !== 'preview' && req.params.action !== 'apply') return res.sendStatus(404);
+  const tenantId = req.tenantId!;
+  const allowOpening = req.userRole === 'platform_admin' || req.userPermissions?.some(code =>
+    ['*', 'customers.*', PERMISSIONS.CUSTOMERS_UPDATE].includes(code)) === true;
+  try {
+    const input = parseMigrationInput(req.body, kind, tenantId);
+    if (req.params.action === 'preview') return res.json({ success: true, ...planMigration(storage.getState(), kind, input, allowOpening).result });
+    const imported = await storage.runTransaction(draft => {
+      const plan = planMigration(draft, kind, input, allowOpening);
+      if (req.body.revision !== plan.result.revision || !plan.result.ready) {
+        throw new MigrationError(409, 'Aktarım listesi değişti. Dosyayı tekrar önizleyin.');
+      }
+      plan.write(req.user.id);
+      storage.addAuditLog({ tenantId, userId: req.user.id, username: req.user.username, action: 'CREATE',
+        module: kind === 'customers' ? 'CUSTOMER' : 'STOCK', ipAddress: req.ip || '',
+        details: `${input.source === 'logo' ? 'Logo' : 'Program'} geçişi · ${plan.result.ready} kart` });
+      return plan.result.ready;
+    });
+    return res.json({ success: true, imported });
+  } catch (error: any) {
+    return res.status(error.statusCode || 503).json({ success: false, message: error.statusCode ? error.message : 'Aktarım tamamlanamadı.' });
+  }
+};
+router.post('/migration/customers/:action', requirePermission(PERMISSIONS.CUSTOMERS_VIEW), requirePermission(PERMISSIONS.CUSTOMERS_CREATE), migrate('customers'));
+router.post('/migration/products/:action', requirePermission(PERMISSIONS.PRODUCTS_VIEW), requirePermission(PERMISSIONS.PRODUCTS_CREATE), migrate('products'));
 
 // POST /api/import/customers
 router.post('/customers', async (req: Request, res: Response) => {

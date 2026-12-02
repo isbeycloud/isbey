@@ -9,6 +9,10 @@ import { PERMISSIONS, requireAuth, requireRole, requirePermission, resolveTenant
 import { isOwnedBy, assertOwnedWarehouse, stockMovementOwnedFields } from '../security/tenantOwnership';
 import { getDataDirectory } from '../config/environment';
 import { formatUnitLabelHtml } from '../../src/utils/unitDisplay';
+import { calculateHizliInvoiceTotals, calculateHizliLine, validateHizliInvoiceTaxes } from '../../src/utils/hizliBilisimCalculator';
+import { roundInvoiceMoney } from '../../src/utils/invoiceTaxes';
+import type { HizliInvoiceModel } from '../../src/types/hizliBilisim';
+import { taxTotalsXml } from '../services/ubl/invoiceTaxXml';
 
 const router = Router();
 
@@ -133,6 +137,10 @@ router.get('/:invoiceId/xml', (req: Request, res: Response) => {
     const ettn = gosterilecekEttn
       || (gercekEttn ? 'DOGRULANMAMIS-ETTN' : 'TASLAK-ETTN-YOK');
 
+    const currency = invoice.currency || 'TRY';
+    const withholding = invoice.totalWithholding ?? invoice.withholdingAmount ?? 0;
+    const totalBeforeWithholding = (invoice.grandTotal || 0) + withholding;
+    const netTotal = invoice.subTotal || 0;
     // Generate GİB Standard UBL-TR 2.1 XML
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
@@ -141,14 +149,14 @@ router.get('/:invoiceId/xml', (req: Request, res: Response) => {
          xmlns:ubltr="urn:oasis:names:specification:ubl:schema:xsd:TurkishCustomization">
   <cbc:UBLVersionID>2.1</cbc:UBLVersionID>
   <cbc:CustomizationID>TR1.2</cbc:CustomizationID>
-  <cbc:ProfileID>TEMELFATURA</cbc:ProfileID>
+  <cbc:ProfileID>${invoice.invoiceProfile || 'TEMELFATURA'}</cbc:ProfileID>
   <cbc:ID>${invoice.invoiceNo}</cbc:ID>
   <cbc:CopyIndicator>false</cbc:CopyIndicator>
   <cbc:UUID>${ettn}</cbc:UUID>
   <cbc:IssueDate>${invoice.date}</cbc:IssueDate>
-  <cbc:InvoiceTypeCode>SATIS</cbc:InvoiceTypeCode>
+  <cbc:InvoiceTypeCode>${invoice.invoiceCategory || 'SATIS'}</cbc:InvoiceTypeCode>
   <cbc:Note>${isDraft ? 'TASLAK FATURADIR - GİB RESMİ GEÇERLİLİĞİ YOKTUR' : ''}${!gercekEttn ? ' | ETTN ATANMAMIŞTIR - BELGE GİB\'E GÖNDERİLMEMİŞTİR' : ''}${gercekEttn && !isSent ? ' | GİB\'E GÖNDERİLMEMİŞTİR - KİMLİK DOĞRULANMAMIŞTIR' : ''}</cbc:Note>
-  <cbc:DocumentCurrencyCode>TRY</cbc:DocumentCurrencyCode>
+  <cbc:DocumentCurrencyCode>${currency}</cbc:DocumentCurrencyCode>
 
   <!-- SATICI (FİRMA) BİLGİLERİ -->
   <cac:AccountingSupplierParty>
@@ -209,35 +217,23 @@ router.get('/:invoiceId/xml', (req: Request, res: Response) => {
   </cac:AccountingCustomerParty>
 
   <!-- VERGİ VE TOPLAMLAR -->
-  <cac:TaxTotal>
-    <cbc:TaxAmount currencyID="TRY">${(invoice.totalVat || 0).toFixed(2)}</cbc:TaxAmount>
-    <cac:TaxSubtotal>
-      <cbc:TaxableAmount currencyID="TRY">${((invoice.subTotal || 0) - (invoice.totalDiscount || 0)).toFixed(2)}</cbc:TaxableAmount>
-      <cbc:TaxAmount currencyID="TRY">${(invoice.totalVat || 0).toFixed(2)}</cbc:TaxAmount>
-      <cac:TaxCategory>
-        <cbc:Percent>20</cbc:Percent>
-        <cac:TaxScheme>
-          <cbc:Name>KDV</cbc:Name>
-          <cbc:TaxTypeCode>0015</cbc:TaxTypeCode>
-        </cac:TaxScheme>
-      </cac:TaxCategory>
-    </cac:TaxSubtotal>
-  </cac:TaxTotal>
+  ${taxTotalsXml(invoice.items || [], currency, invoice.totalVat || 0)}
 
   <cac:LegalMonetaryTotal>
-    <cbc:LineExtensionAmount currencyID="TRY">${(invoice.subTotal || 0).toFixed(2)}</cbc:LineExtensionAmount>
-    <cbc:TaxExclusiveAmount currencyID="TRY">${((invoice.subTotal || 0) - (invoice.totalDiscount || 0)).toFixed(2)}</cbc:TaxExclusiveAmount>
-    <cbc:TaxInclusiveAmount currencyID="TRY">${(invoice.grandTotal || 0).toFixed(2)}</cbc:TaxInclusiveAmount>
-    <cbc:AllowanceTotalAmount currencyID="TRY">${(invoice.totalDiscount || 0).toFixed(2)}</cbc:AllowanceTotalAmount>
-    <cbc:PayableAmount currencyID="TRY">${(invoice.grandTotal || 0).toFixed(2)}</cbc:PayableAmount>
+    <cbc:LineExtensionAmount currencyID="${currency}">${netTotal.toFixed(2)}</cbc:LineExtensionAmount>
+    <cbc:TaxExclusiveAmount currencyID="${currency}">${netTotal.toFixed(2)}</cbc:TaxExclusiveAmount>
+    <cbc:TaxInclusiveAmount currencyID="${currency}">${totalBeforeWithholding.toFixed(2)}</cbc:TaxInclusiveAmount>
+    <cbc:AllowanceTotalAmount currencyID="${currency}">${(invoice.totalDiscount || 0).toFixed(2)}</cbc:AllowanceTotalAmount>
+    <cbc:PayableAmount currencyID="${currency}">${(invoice.grandTotal || 0).toFixed(2)}</cbc:PayableAmount>
   </cac:LegalMonetaryTotal>
 
   <!-- FATURA KALEMLERİ -->
-  ${(invoice.items || []).map((item: any, idx: number) => `
+  ${(invoice.items || []).map((item, idx) => `
   <cac:InvoiceLine>
     <cbc:ID>${idx + 1}</cbc:ID>
     <cbc:InvoicedQuantity unitCode="${item.unit === 'Adet' ? 'C62' : 'NIU'}">${item.quantity || 1}</cbc:InvoicedQuantity>
-    <cbc:LineExtensionAmount currencyID="TRY">${(item.lineTotal || (item.unitPrice * item.quantity) || 0).toFixed(2)}</cbc:LineExtensionAmount>
+    <cbc:LineExtensionAmount currencyID="${currency}">${(item.lineTotal ?? (item.unitPrice * item.quantity)).toFixed(2)}</cbc:LineExtensionAmount>
+    ${taxTotalsXml([item], currency)}
     <cac:Item>
       <cbc:Name>${item.productName || 'Mal/Hizmet'}</cbc:Name>
       <cac:SellersItemIdentification>
@@ -245,7 +241,7 @@ router.get('/:invoiceId/xml', (req: Request, res: Response) => {
       </cac:SellersItemIdentification>
     </cac:Item>
     <cac:Price>
-      <cbc:PriceAmount currencyID="TRY">${(item.unitPrice || 0).toFixed(2)}</cbc:PriceAmount>
+      <cbc:PriceAmount currencyID="${currency}">${(item.unitPrice || 0).toFixed(2)}</cbc:PriceAmount>
     </cac:Price>
   </cac:InvoiceLine>`).join('')}
 </Invoice>`;
@@ -2026,18 +2022,25 @@ router.post('/hizli/import-xslt', async (req: Request, res: Response) => {
 // `/batch-send`) kullanılmalıdır. Uydurma ETTN üretimi de kaldırıldı.
 router.post('/hizli/create-model-invoice', resolveTenant, requirePermission(PERMISSIONS.INVOICES_CREATE), async (req: Request, res: Response) => {
   try {
-    const { model, isDraft = true } = req.body;
-    if (!model || !model.invoiceheader || !model.customer) {
-      return res.status(400).json({ success: false, message: 'Fatura modeli veya başlık/müşteri bilgisi eksik.' });
+    const { model, isDraft = true } = req.body as { model?: HizliInvoiceModel; isDraft?: boolean };
+    if (!model?.invoiceheader || !model.customer || !Array.isArray(model.invoiceLines) || !model.invoiceLines.length
+        || model.invoiceLines.some(line => !line || (line.lineTaxes != null && !Array.isArray(line.lineTaxes)))) {
+      return res.status(400).json({ success: false, message: 'Fatura başlığı, müşteri ve kalem bilgilerini kontrol edin.' });
     }
 
-    const header = model.invoiceheader;
+    const taxError = validateHizliInvoiceTaxes(model.invoiceheader.InvoiceTypeCode, model.invoiceLines);
+    if (taxError) return res.status(400).json({ success: false, message: taxError });
+
+    const vatIncluded = model.invoiceheader.Kdv_Statu === true;
+    const lines = model.invoiceLines.map(line => calculateHizliLine(line, vatIncluded));
+    const { header, taxSummaries, totalTevkifat } = calculateHizliInvoiceTotals(model.invoiceheader, lines, vatIncluded);
+    model.invoiceLines = lines;
+    model.invoiceheader = header;
     const cust = model.customer;
     if (!req.tenantId) return res.status(403).json({ success: false, message: 'Firma kimliği gereklidir.' });
     const recipient = await resolveInvoiceRecipient(cust.IdentificationID, req.tenantId, header.ProfileID);
-    header.ProfileID = recipient.profile;
+    header.ProfileID = recipient.profile as HizliInvoiceModel['invoiceheader']['ProfileID'];
     header.DestinationUrn = recipient.aliasPK || null;
-    const lines = model.invoiceLines || [];
     const db = storage.getState();
 
     // Find or create customer — YALNIZ isteği yapan kiracının carileri içinde.
@@ -2080,12 +2083,12 @@ router.post('/hizli/create-model-invoice', resolveTenant, requirePermission(PERM
     const realUuid = isRealGibUuid ? hamUuid : null;
     const gibActuallySent = false; // Bu uç GERÇEK gönderim yapmaz — yalnız kayıt oluşturur.
 
-    const processedItems = lines.map((l: any, idx: number) => {
-      const kdvTax = (l.lineTaxes || []).find((t: any) => t.Tax_Code === '0015') || { Tax_Perc: 20, Tax_Amnt: 0 };
+    const processedItems = lines.map((l, idx) => {
+      const kdvTax = l.lineTaxes?.find(tax => tax.Tax_Code === '0015');
       const rawPrice = Number(l.Price_Amount) || 0;
       const qty = Number(l.Quantity_Amount) || 1;
       const disc = Number(l.Allowance_Amount) || 0;
-      const total = Number(l.Price_Total) || (qty * rawPrice - disc);
+      const total = Number(l.Price_Total);
 
       return {
         id: `item-${Date.now()}-${idx}`,
@@ -2095,14 +2098,22 @@ router.post('/hizli/create-model-invoice', resolveTenant, requirePermission(PERM
         quantity: qty,
         unit: l.Quantity_Unit_User || 'C62',
         unitPrice: rawPrice,
-        vatRate: kdvTax.Tax_Perc || 20,
-        vatAmount: kdvTax.Tax_Amnt || 0,
+        invoiceId,
+        vatRate: kdvTax?.Tax_Perc ?? 20,
+        vatAmount: kdvTax?.Tax_Amnt ?? 0,
+        vatIncluded,
+        exemptionReasonCode: kdvTax?.Tax_Exem_Code,
+        withholdingCode: kdvTax?.Tevkifat_Code,
+        withholdingRate: kdvTax?.Tevkifat_Perc ? kdvTax.Tevkifat_Perc / 100 : undefined,
+        withholdingAmount: kdvTax?.Tevkifat_Amnt,
         discountRate: Number(l.Allowance_Percent) || 0,
         discountAmount: disc,
         lineTotal: total,
+        lineGrandTotal: roundInvoiceMoney(total + (l.lineTaxes ?? []).reduce((sum, tax) => sum + tax.Tax_Amnt, 0) - (kdvTax?.Tevkifat_Amnt ?? 0)),
       };
     });
 
+    const totalVat = roundInvoiceMoney(taxSummaries.filter(tax => tax.Tax_Code === '0015').reduce((sum, tax) => sum + tax.Tax_Amnt, 0));
     const newInvoice: any = {
       id: invoiceId,
       tenantId: requestTenantId,
@@ -2112,16 +2123,22 @@ router.post('/hizli/create-model-invoice', resolveTenant, requirePermission(PERM
       customerTitle: cust.PartyName || `${cust.Person_FirstName || ''} ${cust.Person_FamilyName || ''}`.trim() || '',
       customerCode: cust.IdentificationID || '',
       invoiceProfile: recipient.profile,
+      invoiceCategory: header.InvoiceTypeCode,
+      currency: header.DocumentCurrencyCode || 'TRY',
+      exchangeRate: Number(header.CalculationRate) || 1,
       recipientTaxNumber: recipient.identifier,
       date: invoiceDate,
       maturityDate: invoiceDate,
       items: processedItems,
-      subTotal: Number(header.LineExtensionAmount) || 0,
+      subTotal: roundInvoiceMoney(processedItems.reduce((sum, item) => sum + item.lineTotal, 0)),
       totalDiscount: Number(header.AllowanceTotalAmount) || 0,
-      totalVat: ((header.TaxInclusiveAmount || 0) - (header.LineExtensionAmount || 0) + (header.AllowanceTotalAmount || 0)),
-      grandTotal: Number(header.PayableAmount) || Number(header.TaxInclusiveAmount) || 0,
+      totalVat,
+      totalWithholding: totalTevkifat || undefined,
+      withholdingAmount: totalTevkifat || undefined,
+      payableVat: roundInvoiceMoney(totalVat - totalTevkifat),
+      grandTotal: header.PayableAmount,
       paidAmount: 0,
-      remainingAmount: Number(header.PayableAmount) || Number(header.TaxInclusiveAmount) || 0,
+      remainingAmount: header.PayableAmount,
       paymentStatus: 'UNPAID',
       // Gönderim bu uçta YAPILMAZ; bu yüzden APPROVED/SENT YAZILMAZ.
       status: 'DRAFT',

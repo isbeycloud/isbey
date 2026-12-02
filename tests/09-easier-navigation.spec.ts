@@ -25,8 +25,13 @@ test('one search dialog navigates local menus offline and keeps mobile controls 
   await expect(page.getByRole('button', { name: 'Yazar Kasa / POS Bağlantıları', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Menü ve kayıt ara', exact: true }).click();
   await dialog.getByRole('button', { name: 'Menüler', exact: true }).click();
-  await input.fill('masraf'); await input.press('Enter');
+  await input.fill('masrafları'); await input.press('Enter');
   await expect(dialog).toHaveCount(0); await expect(page.locator('.workspace-header-titles').getByText('Gider Takibi', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Menü ve kayıt ara', exact: true }).click();
+  const recent = dialog.getByRole('group', { name: 'Son Açılan Menüler' });
+  await expect(recent.getByRole('option').first()).toContainText('Giderler');
+  await expect(dialog.getByRole('option', { name: /^Giderler / })).toHaveCount(1);
+  await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.locator('.top-header').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   for (const name of ['Menüyü aç/kapat', 'Menü ve kayıt ara', 'Firma seç / değiştir', 'Kullanıcı menüsü', 'Bildirimler']) {
@@ -96,4 +101,27 @@ test('read-only user sees permitted menus and no create or platform commands', a
   await expect(dialog.getByRole('option', { name: /Yeni Cari|Yeni Ürün|Tahsilat Ekle|Ödeme Ekle|Yeni Satış Faturası/ })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Menüler', exact: true }).click();
   await dialog.getByRole('combobox').fill('platform'); await expect(dialog.getByRole('option')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Hızlı İşlem', exact: true })).toHaveCount(0);
+  await page.keyboard.press('F8');
+  await page.keyboard.press('F9');
+  await expect(page.locator('.modal-overlay')).toHaveCount(0);
+});
+
+test('quick actions are keyboard accessible and open the selected creation form', async ({ page }) => {
+  await page.addInitScript(token => localStorage.setItem('isbey_token', token), session.token);
+  await page.goto('/');
+  const trigger = page.getByRole('button', { name: 'Hızlı İşlem', exact: true });
+  await trigger.click();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Tab');
+  const panel = page.getByRole('group', { name: 'Hızlı işlemler', exact: true });
+  await expect(panel.getByRole('button').first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await panel.getByRole('button', { name: /Yeni Cari/ }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.locator('.modal-overlay')).toHaveCount(1);
+  await expect(page.locator('.workspace-header-titles')).toContainText('Cari');
 });

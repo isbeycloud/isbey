@@ -44,7 +44,7 @@
  * KULLANIM (sunucuda, repo kökünden):
  *   node tools/incoming-legacy-cleanup.mjs --id=inc-XXXX
  *   node tools/incoming-legacy-cleanup.mjs --id=inc-XXXX --confirm \
- *        --restart-file=~/domains/bey360.com/hbuilds/current/nodejs/tmp/restart.txt
+ *        --restart-file=~/domains/isbey.com.tr/hbuilds/current/nodejs/tmp/restart.txt
  *   (--confirm olmadan KURU ÇALIŞMA yapar, hiçbir şey yazmaz)
  */
 
@@ -212,6 +212,6 @@ if (restartFile) {
   console.log('\n⚠️  UYGULAMA HENÜZ YENİDEN BAŞLATILMADI — SİLME ŞU AN KALICI DEĞİL.');
   console.log('   Sunucu veritabanını bellekte tutuyor; bir sonraki yazma işlemi');
   console.log('   bu satırı geri getirir. Şimdi yeniden başlatın:');
-  console.log('     touch ~/domains/bey360.com/hbuilds/current/nodejs/tmp/restart.txt');
+  console.log('     touch ~/domains/isbey.com.tr/hbuilds/current/nodejs/tmp/restart.txt');
   console.log('   (ya da betiği --restart-file=<o yol> ile tekrar çalıştırın)');
 }

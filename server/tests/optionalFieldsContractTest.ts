@@ -19,7 +19,7 @@ const { DocumentConversionService } = await import('../services/documentConversi
 const { PaymentGatewayAdapter } = await import('../services/payments/paymentGatewayAdapter');
 const tenantId = 'tnt-optional-test';
 const item: OrderItem = { productId: 'optional-product', productCode: 'OPT-1', productName: 'Kalem', unit: 'Adet', unitPrice: 10, discount1: 0, discount2: 0, vatRate: 20, vatAmount: 2, lineTotal: 10, lineGrandTotal: 12 };
-const order: Order = { id: 'optional-order', tenantId, orderNo: 'ORDER-1', type: 'SALES_ORDER', customerId: 'optional-customer', customerCode: 'OPT-C', customerTitle: 'Cari', date: '2026-10-06', deliveryDate: '2026-10-06', subTotal: 10, totalDiscount: 0, totalVat: 2, grandTotal: 12, status: 'PENDING', warehouseId: 'wh-test', items: [item], userId: 'optional-admin', createdAt: '2026-10-06', updatedAt: '2026-10-06' };
+const order: Order = { id: 'optional-order', tenantId, orderNo: 'ORDER-1', type: 'SALES_ORDER', customerId: 'optional-customer', customerCode: 'OPT-C', customerTitle: 'Cari', date: '2026-10-06', deliveryDate: '2026-10-06', subTotal: 10, totalDiscount: 0, totalVat: 2, grandTotal: 12, status: 'CONFIRMED', warehouseId: 'wh-test', items: [item], userId: 'optional-admin', createdAt: '2026-10-06', updatedAt: '2026-10-06' };
 storage.update(db => {
   db.tenants = [{ ...db.tenants[0], id: tenantId, status: 'ACTIVE', isArchived: false, eInvoiceCredits: 25 }];
   db.users = [{ ...db.users[0], id: 'optional-admin', role: 'SUPER_ADMIN', active: true }];
@@ -73,7 +73,7 @@ try {
   let before = snapshot();
   const shipment = await fetch(`${base}/quotes/orders/${order.id}/convert-to-waybill`, { method: 'POST', headers, body: '{}' });
   assert.equal(shipment.status, 400, 'Eksik sevk miktarı açıkça reddedilmeli.');
-  assert.match((await shipment.json()).message, /miktarlari tanimli degil/);
+  assert.match((await shipment.json()).message, /sevk miktarı tanımlı değil/);
   assert.equal(snapshot(), before, 'Hatalı sevkte transaction tüm değişiklikleri geri almalı.');
   await assert.rejects(DocumentConversionService.convertOrderToWaybill(order.id, tenantId, 'optional-admin'), /sevk miktarı tanımlı değil/);
   assert.equal(snapshot(), before, 'Eksik miktarda servis sıra/stock/cari kaydını değiştirmemeli.');
@@ -92,9 +92,9 @@ try {
   // Kalıcılık: servis stok'u GERÇEKTEN düşürmeli (eskiden sessizce kaybolurdu).
   assert.equal(storage.getState().products.find(p => p.id === item.productId)!.currentStock, stockBeforeShipment - 1, 'Sevk stoğu düşmeli.');
   assert.equal(storage.getState().orders[0].status, 'SHIPPED', 'Sipariş SHIPPED olmalı.');
-  const validShipment = await fetch(`${base}/quotes/orders/${order.id}/convert-to-waybill`, { method: 'POST', headers, body: '{}' });
-  assert.equal(validShipment.status, 200);
-  assert.equal((await validShipment.json()).data.waybill.items[0].quantity, 1);
+  const repeatedShipment = await fetch(`${base}/quotes/orders/${order.id}/convert-to-waybill`, { method: 'POST', headers, body: '{}' });
+  assert.equal(repeatedShipment.status, 409, 'Ortak sevk yolu tamamlanan kalemi yeniden işlememeli.');
+  assert.equal(storage.getState().products.find(p => p.id === item.productId)!.currentStock, stockBeforeShipment - 1);
   assert.equal(storage.getState().stockMovements.at(-1)?.quantity, 1);
   console.log('Optional fields contract: PASS (router, rollback, service rejection, valid credit/shipment).');
 } finally {

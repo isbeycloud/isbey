@@ -1,9 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { api } from '../../../services/api';
 import { useToast } from '../../../context/ToastContext';
 import { useApp } from '../../../context/AppContext';
 import { Modal } from '../../common/Modal';
-import { transformXmlWithXsltInBrowser } from '../../../utils/xsltTransform';
+import { renderTemplatePreview } from '../../../utils/documentVisual';
 import { XsltUploadPanel } from './XsltUploadPanel';
 import { XsltStudio } from './xslt-studio/XsltStudio';
 import type { DocumentType, DocumentTemplate, DocumentDesignConfig } from '../../../types';
@@ -36,6 +36,12 @@ interface DocumentTemplateDesignerProps {
   templateId: string | null;
   initialDocumentType?: DocumentType;
   onBack: () => void;
+}
+
+function previewErrorHtml(message: string): string {
+  const description = document.createElement('p');
+  description.textContent = message;
+  return `<div style="font:13px Arial,sans-serif;padding:24px;color:#b91c1c"><strong>Önizleme oluşturulamadı.</strong>${description.outerHTML}</div>`;
 }
 
 export const DocumentTemplateDesigner: React.FC<DocumentTemplateDesignerProps> = ({
@@ -131,6 +137,8 @@ export const DocumentTemplateDesigner: React.FC<DocumentTemplateDesignerProps> =
 
   // Right Panel: Live Preview & Zoom
   const [previewHtml, setPreviewHtml] = useState<string>('');
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const previewRequest = useRef<AbortController | undefined>(undefined);
   const [zoomLevel, setZoomLevel] = useState<number>(100);
   const [sampleXml, setSampleXml] = useState<string>('');
   const [customXmlModalOpen, setCustomXmlModalOpen] = useState(false);
@@ -163,6 +171,8 @@ export const DocumentTemplateDesigner: React.FC<DocumentTemplateDesignerProps> =
   useEffect(() => {
     loadInitialData();
   }, [templateId]);
+
+  useEffect(() => () => previewRequest.current?.abort(), [templateId, activeTenant?.id]);
 
   useEffect(() => {
     updateLivePreview();
@@ -280,89 +290,30 @@ export const DocumentTemplateDesigner: React.FC<DocumentTemplateDesignerProps> =
     footerNote,
   });
 
-  /**
-   * 2026-09-26: Önizleme artık GERÇEKTEN XSLT ile üretilir.
-   *
-   * Önceden sunucu `transformXmlWithXslt` sabit bir HTML iskeleti döndürüyordu;
-   * çağrılan XSLT hiç çalıştırılmıyordu. Artık sunucu XSLT'yi hazırlar,
-   * dönüşümü tarayıcının XSLTProcessor'ı yapar (`renderedBy === 'client'`).
-   * XSLT yoksa ya da tarayıcıda çalıştırılamıyorsa sunucunun yedek görünümü
-   * gösterilir ve neden kullanıcıya bildirilir.
-   */
-  const applyPreviewResponse = (res: any, label: 'designer' | 'custom') => {
-    if (!res?.success) return false;
-
-    if (res.renderedBy === 'fallback' || !res.xslt) {
-      setPreviewHtml(res.html || '');
-      if (res.unsupportedFeatures?.length) {
-        showToast(
-          `Yüklenen XSLT tarayıcıda çalıştırılamıyor (desteklenmeyen: ${res.unsupportedFeatures.join(', ')}); yedek görünüm gösteriliyor.`,
-          'warning'
-        );
-      }
-      return true;
-    }
-
-    const out = transformXmlWithXsltInBrowser(res.xml || sampleXml || '', res.xslt);
-    if (out.ok) {
-      setPreviewHtml(out.html);
-      if (res.adjustments?.length) {
-        showToast(`XSLT otomatik uyumlulaştırıldı: ${res.adjustments.join(' ')}`, 'info');
-      }
-      return true;
-    }
-
-    // Sessizce boş gösterme — nedeni görünür olsun.
-    setPreviewHtml(
-      `<div style="font-family:Arial,sans-serif;padding:24px;color:#b91c1c;font-size:13px;">` +
-      `<strong>Önizleme oluşturulamadı.</strong><br><br>${out.error || ''}</div>`
-    );
-    if (label === 'custom') showToast(out.error || 'XSLT dönüşümü başarısız.', 'error');
-    return false;
-  };
-
-  /**
-   * @param overrideXml Stüdyo Test XML modundan gelen XML. Verilmezse mevcut
-   *   davranış AYNEN korunur (`sampleXml`). Bu sayede stüdyo, önizleme yolunu
-   *   değiştirmeden farklı senaryoları sınayabilir.
-   */
-  const updateLivePreview = async (overrideXml?: string) => {
+  const updateLivePreview = async (overrideXml?: string, overrideXslt?: string) => {
+    previewRequest.current?.abort();
     const effectiveXml = (overrideXml ?? studioXml ?? '').trim() || sampleXml;
-    // Örnek XML yokken sunucuya gitmenin anlamı yok: dönüşüm girdisi eksikse
-    // XSLT boş belge üzerinde çalışır ve sonuç yanıltıcı olur.
     if (!effectiveXml?.trim()) {
-      setPreviewHtml(
-        `<div style="font-family:Arial,sans-serif;padding:24px;color:#b91c1c;font-size:13px;">` +
-        `<strong>Önizleme oluşturulamadı.</strong><br><br>` +
-        `Örnek fatura verisi (UBL XML) yüklenemediği için dönüşüm yapılamıyor. ` +
-        `Sayfayı yenileyin; sorun sürerse oturumunuzun süresi dolmuş olabilir.</div>`
-      );
+      setPreviewBusy(false);
+      setPreviewHtml(previewErrorHtml('Örnek fatura XML’i yüklenemedi.'));
       return;
     }
-
+    const controller = new AbortController();
+    previewRequest.current = controller;
+    const { signal } = controller;
+    setPreviewBusy(true);
     try {
-      const cfg = buildCurrentConfig();
-      if (templateId) {
-        const res = await api.previewDocumentTemplate(templateId, {
-          customXml: effectiveXml,
-          config: cfg,
-        });
-        applyPreviewResponse(res, 'designer');
-      } else {
-        const res = await api.previewCustomDocumentTemplate({
-          documentType: docType,
-          customXml: effectiveXml,
-          config: cfg,
-          customXslt: rawXsltCode || undefined,
-        });
-        applyPreviewResponse(res, 'custom');
-      }
-    } catch (err: any) {
-      setPreviewHtml(
-        `<div style="font-family:Arial,sans-serif;padding:24px;color:#b91c1c;font-size:13px;">` +
-        `<strong>Önizleme oluşturulamadı.</strong><br><br>${err?.message || err}</div>`
-      );
-      console.error('Preview error:', err);
+      const config = buildCurrentConfig();
+      const xslt = overrideXslt ?? rawXsltCode;
+      const response = templateId && xslt === savedXsltCode
+        ? await api.previewDocumentTemplate(templateId, { customXml: effectiveXml, config }, signal)
+        : await api.previewCustomDocumentTemplate({ documentType: docType, customXml: effectiveXml, config, customXslt: xslt || undefined }, signal);
+      const html = await renderTemplatePreview(response, signal);
+      if (!signal.aborted) setPreviewHtml(html);
+    } catch (error) {
+      if (!signal.aborted) setPreviewHtml(previewErrorHtml(error instanceof Error ? error.message : 'XSLT dönüşümü başarısız.'));
+    } finally {
+      if (!signal.aborted) setPreviewBusy(false);
     }
   };
 
@@ -1094,6 +1045,7 @@ export const DocumentTemplateDesigner: React.FC<DocumentTemplateDesignerProps> =
               <iframe
                 id="designer-preview-frame"
                 srcDoc={previewHtml}
+                sandbox="allow-same-origin allow-modals"
                 style={{
                   width: '100%',
                   height: '1140px',
@@ -1186,7 +1138,7 @@ export const DocumentTemplateDesigner: React.FC<DocumentTemplateDesignerProps> =
         onCodeChange={setRawXsltCode}
         previewHtml={previewHtml}
         onRefreshPreview={() => updateLivePreview()}
-        previewBusy={loading}
+        previewBusy={loading || previewBusy}
         testXml={studioXml || sampleXml}
         onTestXmlChange={setStudioXml}
         onScenarioChange={setTestScenario}
@@ -1273,7 +1225,7 @@ export const DocumentTemplateDesigner: React.FC<DocumentTemplateDesignerProps> =
                 setRawXsltCode(content);
                 setXsltEditorTab('code');
                 setIsXsltEditorOpen(false);
-                updateLivePreview();
+                updateLivePreview(undefined, content);
                 showToast('XSLT dosyası yüklendi ve önizlemeye uygulandı.', 'success');
               }}
             />

@@ -7,7 +7,6 @@ import type {
   CreditTransaction,
   DisputeRecord,
   DocumentPrefixConfig,
-  TransferDocumentRecord,
 } from '../db/schema';
 
 export const hizliBayiRouter = Router();
@@ -599,85 +598,7 @@ hizliBayiRouter.get('/disputes', (req: Request, res: Response) => {
 // ──────────────────────────────────────────────────────────────────────────
 // 7. TRANSFER BELGELERİ YÜKLEME (ZIP/XML & MÜKERRERLİK KORUMASI)
 // ──────────────────────────────────────────────────────────────────────────
-hizliBayiRouter.post('/transfer/upload-xml', async (req: Request, res: Response) => {
-  try {
-    const { documents } = req.body; // Array of { uuid, documentNo, taxNumber, partyName, amount, documentDate, docType }
-    if (!documents || !Array.isArray(documents) || documents.length === 0) {
-      return res.status(400).json({ success: false, message: 'Yüklenecek belge listesi boş.' });
-    }
-
-    // 2026-09-12: sabit 'Bayi Yöneticisi' yerine gerçek oturum sahibi.
-    const performedBy = (req.user?.username || req.user?.name || '').trim();
-
-    const db = storage.getState();
-    const existingUuids = new Set([
-      ...(db.transferDocuments || []).map(d => d.uuid),
-      ...(db.invoices || []).map(i => i.eInvoiceUUID),
-    ]);
-
-    let importedCount = 0;
-    let duplicateCount = 0;
-    const records: TransferDocumentRecord[] = [];
-
-    for (const doc of documents) {
-      const isDuplicate = existingUuids.has(doc.uuid);
-      if (isDuplicate) {
-        duplicateCount++;
-        records.push({
-          id: `trf-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          sourceIntegrator: doc.integrator || 'DİĞER ÖZEL ENTEGRATÖR',
-          documentType: doc.docType || 'EFATURA',
-          direction: doc.direction || 'OUTGOING',
-          uuid: doc.uuid,
-          documentNo: doc.documentNo || 'BELGE-NO-YOK',
-          taxNumber: doc.taxNumber || '11111111111',
-          partyName: doc.partyName || 'Cari',
-          documentDate: doc.documentDate || new Date().toISOString().split('T')[0],
-          totalAmount: Number(doc.amount) || 0,
-          xmlFileName: doc.fileName || `${doc.uuid}.xml`,
-          fileSize: doc.fileSize || 1024,
-          status: 'DUPLICATE',
-          errorMessage: 'Bu belge (UUID) sistemde daha önce kayıt altına alınmış.',
-          importedAt: new Date().toISOString(),
-          importedBy: performedBy || 'bilinmeyen-kullanici',
-        });
-      } else {
-        importedCount++;
-        existingUuids.add(doc.uuid);
-        records.push({
-          id: `trf-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          sourceIntegrator: doc.integrator || 'DİĞER ÖZEL ENTEGRATÖR',
-          documentType: doc.docType || 'EFATURA',
-          direction: doc.direction || 'OUTGOING',
-          uuid: doc.uuid,
-          documentNo: doc.documentNo || 'BELGE-NO-YOK',
-          taxNumber: doc.taxNumber || '11111111111',
-          partyName: doc.partyName || 'Cari',
-          documentDate: doc.documentDate || new Date().toISOString().split('T')[0],
-          totalAmount: Number(doc.amount) || 0,
-          xmlFileName: doc.fileName || `${doc.uuid}.xml`,
-          fileSize: doc.fileSize || 1024,
-          status: 'IMPORTED',
-          importedAt: new Date().toISOString(),
-          importedBy: performedBy || 'bilinmeyen-kullanici',
-        });
-      }
-    }
-
-    await storage.runTransaction(draft => {
-      if (!draft.transferDocuments) draft.transferDocuments = [];
-      draft.transferDocuments.unshift(...records);
-    });
-
-    res.json({
-      success: true,
-      importedCount,
-      duplicateCount,
-      totalCount: documents.length,
-      records,
-      message: `${importedCount} adet belge aktarıldı. ${duplicateCount > 0 ? `(${duplicateCount} adet mükerrer belge atlandı)` : ''}`,
-    });
-  } catch (err: any) {
-    res.status(500).json({ success: false, message: err.message });
-  }
+hizliBayiRouter.post('/transfer/upload-xml', (_req, res) => {
+  res.status(503).json({ success: false, code: 'DEALER_XML_IMPORT_UNAVAILABLE',
+    message: 'Bayi ZIP/XML yüklemesi kapalı. Hızlı Bilişim belgeleri için Toplu Fatura Aktarımı ekranını kullanın.' });
 });

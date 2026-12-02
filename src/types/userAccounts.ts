@@ -41,6 +41,7 @@ export interface UserAccountMutation {
     requestId: string;
 }
 export interface UserAccountProfileInput extends UserAccountMutation {
+    username?: string;
     fullName: string;
     email: string;
     phone: string;

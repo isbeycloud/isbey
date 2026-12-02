@@ -28,6 +28,21 @@ export function manageCompanyPackage(db: DatabaseState, id: string, input: any,
   if (input.billingMode === 'PAID' ? amount <= 0 : amount !== 0 || input.autoRenew) throw new PackageManagementError('Ücretli kullanımda pozitif bedel girin; ücretsiz ve denemede bedel sıfır, otomatik yenileme kapalı olmalıdır.');
   const plans = selectedPlans(db, input.planIds);
   if (new Set(plans.map(p => p.currency)).size !== 1) throw new PackageManagementError('Birlikte seçilen paketlerin para birimleri aynı olmalıdır.');
+  const request = input.requestId === undefined ? undefined
+    : db.servicePlanRequests?.find(r => r.id === input.requestId && r.tenantId === id);
+  if (input.requestId !== undefined && (!request || request.status !== 'REQUESTED')) {
+    throw new PackageManagementError('Bekleyen paket talebi bulunamadı.', 409);
+  }
+  if (request && (plans.length !== 1 || plans[0].id !== request.planId || plans[0].currency !== request.currency
+    || request.period.toLowerCase() !== input.billingCycle || request.amount !== amount
+    || input.billingMode !== (request.amount > 0 ? 'PAID' : 'FREE') || input.autoRenew)) {
+    throw new PackageManagementError('Paket, dönem ve bedel müşteri talebiyle eşleşmelidir.');
+  }
+  const nowIsOutsideTerm = Date.parse(input.startDate + 'T00:00:00+03:00') > Date.now()
+    || Date.parse(input.endDate + 'T23:59:59.999+03:00') < Date.now();
+  if (request && (['SUSPENDED', 'INACTIVE'].includes(tenant.status) || nowIsOutsideTerm)) {
+    throw new PackageManagementError('Talebi tamamlamak için firmanın durumu ve yeni üyelik dönemi etkin olmalıdır.', 409);
+  }
   const limits = {
     maxUsers: Math.max(...plans.map(p => p.maxUsers)),
     maxInvoicesPerMonth: Math.max(...plans.map(p => p.maxInvoicesPerMonth)),
@@ -69,11 +84,12 @@ export function manageCompanyPackage(db: DatabaseState, id: string, input: any,
     trialStart: trial ? input.startDate + 'T00:00:00+03:00' : undefined, trialEnd: trial ? tenant.expiresAt : undefined,
     cancelledAt: undefined, cancelReason: undefined, cancelNote: undefined, updatedAt: now });
   if (!subscriptions.length) db.subscriptions.push(subscription);
+  if (request) Object.assign(request, { status: 'COMPLETED', reviewedAt: now, reviewedBy: actor.id });
   db.auditLogs ||= [];
   db.auditLogs.unshift({ id: randomUUID(), tenantId: id, companyId: id, companyName: tenant.name, userId: actor.id,
     username: actor.username, ipAddress: actor.ipAddress, timestamp: now, module: 'SUBSCRIPTION', action: 'PACKAGE_CHANGED',
     documentNo: tenant.companyCode || tenant.slug,
-    details: JSON.stringify({ before, after: { planIds: tenant.selectedServicePlanIds, commercial: tenant.commercialSubscription, endDate: tenant.expiresAt }, reason: input.reason.trim(), paymentCollected: false }) });
+    details: JSON.stringify({ before, after: { planIds: tenant.selectedServicePlanIds, commercial: tenant.commercialSubscription, endDate: tenant.expiresAt }, requestId: request?.id, reason: input.reason.trim(), paymentCollected: false }) });
   return tenant;
 }
 

@@ -402,7 +402,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onComplete }) => {
             style={{
               background: currentStep === 5 ? 'var(--success)' : 'var(--primary)',
               border: 'none',
-              color: '#fff',
+              color: 'var(--text-on-primary)',
               padding: '10px 24px',
               borderRadius: 'var(--radius-md, 8px)',
               fontSize: 'var(--fs-base, 13px)',

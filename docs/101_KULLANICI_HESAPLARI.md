@@ -20,7 +20,7 @@ Web, mobil ve davet doğrulamalarında güncel kimlik sürümü kontrol edilir. 
 
 ## E-posta yapılandırması ve yedek
 
-Özel ortam dosyasında SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASS ve MAIL_FROM tanımlanır. PUBLIC_APP_URL veya APP_PUBLIC_URL yalnız HTTPS uygulama origin'i olmalıdır (ör. https://bey360.com). Eksik yapılandırmada gönderim düğmesi kapalıdır, API 503 döndürür; sahte başarılı gönderim veya bağlantı içeren bekleyen outbox kaydı üretilmez. SMTP doğrulaması teslim testini içermez; gerçek kullanıcıya gönderim ayrıca seçilmelidir.
+Özel ortam dosyasında SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASS ve MAIL_FROM tanımlanır. PUBLIC_APP_URL veya APP_PUBLIC_URL yalnız HTTPS uygulama origin'i olmalıdır (ör. https://isbey.com.tr). Eksik yapılandırmada gönderim düğmesi kapalıdır, API 503 döndürür; sahte başarılı gönderim veya bağlantı içeren bekleyen outbox kaydı üretilmez. SMTP doğrulaması teslim testini içermez; gerçek kullanıcıya gönderim ayrıca seçilmelidir.
 
 Yayın/geri dönüş yedeğine ana JSON ile birlikte varsa `.user-accounts.json`, `.company-cards.json` ve `.debt-tracking.json` eklenmelidir. Dosyalar ve yedekler özel alanda 0600 tutulur. Yeni kimlik dosyası oluştuğunda önceki sürüme kör geri dönüş eski şifreleri yeniden geçerli kılabilir; kimlik sürümü doğrulaması korunmadan eski kod açılmamalıdır.
 

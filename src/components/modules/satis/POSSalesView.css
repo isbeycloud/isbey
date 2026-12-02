@@ -1,0 +1,43 @@
+.pos-sale-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 14px;
+  height: calc(100vh - 180px);
+}
+
+.pos-basket-scroll {
+  flex: 1;
+  overflow: auto;
+}
+
+.pos-basket-table { width: 100%; }
+.pos-basket-quantity-heading { width: 132px; text-align: center; }
+.pos-basket-price-heading { width: 112px; text-align: end; }
+
+.pos-basket-quantity {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 104px;
+}
+
+.pos-basket-quantity > div { flex: 1; min-width: 0; }
+.pos-basket-quantity > button { flex: none; padding: 2px 5px; }
+.pos-basket-quantity input,
+.pos-basket-quantity select,
+.pos-basket-price input {
+  min-height: 28px;
+  height: 28px;
+  padding-block: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pos-basket-quantity input { padding-inline: 5px; text-align: center; }
+.pos-basket-price input { width: 100%; min-width: 72px; text-align: end; font-weight: 600; }
+.pos-basket-price small { display: block; margin-top: 2px; text-align: end; color: var(--text-muted); }
+.pos-basket-table input[aria-invalid="true"] { border-color: var(--danger); }
+
+@media (max-width: 900px) {
+  .pos-sale-layout { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .pos-basket-scroll { max-height: 50vh; }
+}

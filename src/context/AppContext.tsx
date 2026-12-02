@@ -1,72 +1,25 @@
 import { useAuth } from './AuthContext';
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useCallback } from 'react';
+import { hizliSectionView, type HizliBilisimSection } from '../data/hizliBilisimNavigation';
 import type { Tenant, OperationalStatus } from '../types';
+import { canCreateNavigationAction } from '../data/navigationSearch';
+import { workspaceKey, writeWorkspaceLocation } from '../utils/workspaceMemory';
 
-export type AppView = 
-  | 'hizmetler'
-  | 'dashboard'
-  | 'cari'
-  | 'kullanici-hesaplari'
-  | 'borc-takibi'
-  | 'stok'
-  | 'faturalar'
-  | 'finans'
-  | 'muhasebe'
-  | 'personel'
-  | 'vergi'
-  | 'raporlar'
-  | 'ayarlar'
-  | 'satis'
-  | 'alis'
-  | 'edonusum'
-  | 'edonusummerkezi'
-  | 'gelen-belgeler'
-  | 'irsaliye'
-  | 'teklif'
-  | 'gider'
-  | 'kasa'
-  | 'banka'
-  | 'ceksenet'
-  | 'pos'
-  | 'companies'
-  | 'tenants'
-  | 'hizlibilisim'
-  | 'admin'
-  | 'ai'
-  | 'form-designer'
-  | 'support'
-  | 'roles-permissions'
-  | 'subscription'
-  | 'dealers'
-  | 'saas-admin'
-  | 'saha-tahsilat'
-  | 'mobil-pos'
-  | 'banka-mutabakat'
-  | 'odeme-linkleri'
-  | 'gelismis-raporlar'
-  | 'rapor-tasarimci'
-  | 'rapor-detay'
-  | 'mobil-uygulama'
-  | 'ai-merkezi'
-  | 'document-ai'
-  | 'nakit-tahmin'
-  | 'muhasebe-kontrol'
-  | 'mali-musavir'
-  | 'otomasyon'
-  | 'client-portal'
-  | 'documents'
-  | 'tasks'
-  | 'approvals'
-  | 'collaboration'
-  | 'support-center'
-  | 'device-security'
-  | 'activity-logs'
-  | 'platform-admin'
-  | 'dealer-portal'
-  | 'developer-portal'
-  | 'marketplace-store'
-  | 'customer-billing'
-  | 'whitelabel-settings';
+export const APP_VIEWS = [
+  'hizmetler', 'dashboard', 'cari', 'kullanici-hesaplari', 'borc-takibi', 'stok',
+  'faturalar', 'finans', 'muhasebe', 'personel', 'vergi', 'raporlar',
+  'ayarlar', 'satis', 'alis', 'edonusum', 'edonusummerkezi', 'gelen-belgeler',
+  'irsaliye', 'teklif', 'gider', 'kasa', 'banka', 'ceksenet',
+  'pos', 'companies', 'tenants', 'hizlibilisim', 'admin', 'ai',
+  'form-designer', 'support', 'roles-permissions', 'subscription', 'dealers', 'saas-admin',
+  'saha-tahsilat', 'mobil-pos', 'banka-mutabakat', 'odeme-linkleri', 'gelismis-raporlar', 'rapor-tasarimci',
+  'rapor-detay', 'mobil-uygulama', 'ai-merkezi', 'document-ai', 'nakit-tahmin', 'muhasebe-kontrol',
+  'mali-musavir', 'otomasyon', 'client-portal', 'documents', 'tasks', 'approvals',
+  'collaboration', 'support-center', 'device-security', 'activity-logs', 'platform-admin', 'dealer-portal',
+  'developer-portal', 'marketplace-store', 'customer-billing', 'whitelabel-settings',
+] as const;
+export type AppView = typeof APP_VIEWS[number];
+export type WorkspaceForm = 'invoice' | 'quote' | 'waybill' | 'payment' | 'collection';
 
 export type RibbonTab = 
   | 'ANASAYFA' 
@@ -81,7 +34,8 @@ export type RibbonTab =
   | 'CEK_SENET' 
   | 'RAPORLAR' 
   | 'AI_ASISTAN' 
-  | 'AYARLAR';
+  | 'AYARLAR'
+  | 'HIZLI_BILISIM';
 
 interface AppContextType {
   activeView: AppView;
@@ -164,16 +118,33 @@ interface AppContextType {
    * süzgecin yeniden uygulanması gerekir (önceki süzgeci elle değiştirmiş
    * olabilir).
    */
-  incomingPreset: { tur: 'INVOICE' | 'DESPATCH'; durum: OperationalStatus | 'ALL'; nonce: number } | null;
-  openIncomingDocuments: (preset?: { tur?: 'INVOICE' | 'DESPATCH'; durum?: OperationalStatus | 'ALL' }) => void;
+  incomingPreset: { tur: 'INVOICE' | 'DESPATCH'; durum: OperationalStatus | 'ALL'; ettn?: string; nonce: number } | null;
+  openIncomingDocuments: (preset?: { tur?: 'INVOICE' | 'DESPATCH'; durum?: OperationalStatus | 'ALL'; ettn?: string }) => void;
+  hizliSection: HizliBilisimSection | null;
+  hizliNavigationKey: number;
+  openHizliSection: (section: HizliBilisimSection) => void;
 }
 
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
-export const AppProvider: React.FC<{ children: React.ReactNode; initialView?: AppView }> = ({ children, initialView }) => {
-  const [activeView, setActiveView] = useState<AppView>(initialView || 'dashboard');
-  const [activeRibbonTab, setActiveRibbonTab] = useState<RibbonTab>('ANASAYFA');
+export const AppProvider: React.FC<{
+  children: React.ReactNode;
+  initialView?: AppView;
+  initialHizliSection?: HizliBilisimSection;
+  initialForm?: WorkspaceForm;
+  rememberLocation?: boolean;
+}> = ({
+  children, initialView, initialHizliSection, initialForm, rememberLocation = false,
+}) => {
+  const [activeView, setView] = useState<AppView>(initialView || 'dashboard');
+  const [hizliSection, setHizliSection] = useState<HizliBilisimSection | null>(initialHizliSection ?? null);
+  const [hizliNavigationKey, setHizliNavigationKey] = useState(0);
+  const setActiveView = useCallback((view: AppView) => {
+    setHizliSection(null);
+    setView(view);
+  }, []);
+  const [activeRibbonTab, setActiveRibbonTab] = useState<RibbonTab>(initialHizliSection ? 'HIZLI_BILISIM' : 'ANASAYFA');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   // FAZ 25.3-F: mobil sidebar overlay
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
@@ -183,20 +154,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode; initialView?: Ap
   });
 
   // Multi-Tenant State
-  const { user, allowedTenants: tenants, activeTenant, switchCompany: switchAuthenticatedCompany, refreshProfile, canAccessModule } = useAuth();
+  const { user, allowedTenants: tenants, activeTenant, switchCompany: switchAuthenticatedCompany, refreshProfile, canAccessModule, can } = useAuth();
   const activeTenantId = activeTenant?.id || '';
   
   const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState(false);
-  const [isFastCollectionOpen, setIsFastCollectionOpen] = useState(false);
-  const [isFastPaymentOpen, setIsFastPaymentOpen] = useState(false);
+  const [isFastCollectionOpen, setIsFastCollectionOpen] = useState(initialForm === 'collection');
+  const [isFastPaymentOpen, setIsFastPaymentOpen] = useState(initialForm === 'payment');
   const [isNewCustomerModalOpen, setIsNewCustomerModalOpen] = useState(false);
   const [isNewProductModalOpen, setIsNewProductModalOpen] = useState(false);
-  const [isNewInvoiceModalOpen, setIsNewInvoiceModalOpen] = useState(false);
+  const [isNewInvoiceModalOpen, setIsNewInvoiceModalOpen] = useState(initialForm === 'invoice');
   const [newInvoiceType, setNewInvoiceType] = useState<'SALES' | 'PURCHASE'>('SALES');
 
   // Phase 2 Modals
-  const [isNewQuoteModalOpen, setIsNewQuoteModalOpen] = useState(false);
-  const [isNewWaybillModalOpen, setIsNewWaybillModalOpen] = useState(false);
+  const [isNewQuoteModalOpen, setIsNewQuoteModalOpen] = useState(initialForm === 'quote');
+  const [isNewWaybillModalOpen, setIsNewWaybillModalOpen] = useState(initialForm === 'waybill');
   const [isNewExpenseModalOpen, setIsNewExpenseModalOpen] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [importType, setImportType] = useState<'CUSTOMERS' | 'PRODUCTS'>('CUSTOMERS');
@@ -208,22 +179,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode; initialView?: Ap
   const [refreshKey, setRefreshKey] = useState(0);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [formDesignerId, setFormDesignerId] = useState<string | null>(null);
+  const locationKey = workspaceKey(user?.id, activeTenantId);
+  const openForm: WorkspaceForm | undefined =
+    isFastPaymentOpen ? 'payment' : isFastCollectionOpen ? 'collection'
+      : isNewInvoiceModalOpen && (activeView === 'satis' || activeView === 'alis') ? 'invoice'
+      : isNewQuoteModalOpen && activeView === 'teklif' ? 'quote'
+        : isNewWaybillModalOpen && activeView === 'irsaliye' ? 'waybill' : undefined;
+  useLayoutEffect(() => {
+    if (rememberLocation && locationKey && canAccessModule(activeView)) {
+      writeWorkspaceLocation(locationKey, { view: activeView, hizliSection, form: openForm });
+    }
+  }, [rememberLocation, locationKey, activeView, hizliSection, openForm, canAccessModule]);
 
   /** Gelen Belgeler'e ön süzgeçle gitme isteği (bkz. `openIncomingDocuments`). */
   const [incomingPreset, setIncomingPreset] = useState<
-    { tur: 'INVOICE' | 'DESPATCH'; durum: OperationalStatus | 'ALL'; nonce: number } | null
+    AppContextType['incomingPreset']
   >(null);
 
-  const openIncomingDocuments = (preset?: { tur?: 'INVOICE' | 'DESPATCH'; durum?: OperationalStatus | 'ALL' }) => {
+  const openIncomingDocuments: AppContextType['openIncomingDocuments'] = preset => {
     // `nonce` her çağrıda artar: aynı karta ikinci kez basıldığında da hedef
     // süzgeç yeniden uygulanır. Sabit bir değer olsaydı React state'i
     // değişmediği için ikinci tıklama hiçbir şey yapmazdı.
     setIncomingPreset(prev => ({
       tur: preset?.tur ?? prev?.tur ?? 'INVOICE',
       durum: preset?.durum ?? 'ALL',
+      ettn: preset?.ettn,
       nonce: (prev?.nonce ?? 0) + 1,
     }));
     setActiveView('gelen-belgeler');
+  };
+
+  const openHizliSection = (section: HizliBilisimSection) => {
+    setView(hizliSectionView(section));
+    setHizliSection(section);
+    setHizliNavigationKey(key => key + 1);
+    setActiveRibbonTab('HIZLI_BILISIM');
+    setIsMobileSidebarOpen(false);
   };
 
   useEffect(() => {
@@ -332,12 +323,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode; initialView?: Ap
         setActiveRibbonTab('SATIS');
       }
       // F8: Hızlı Tahsilat
-      if (e.key === 'F8' && canAccessModule('kasa')) {
+      if (e.key === 'F8' && canAccessModule('kasa') && canCreateNavigationAction('COLLECTIONS', can('add', 'COLLECTIONS'), user.permissionCodes)) {
         e.preventDefault();
         setIsFastCollectionOpen(true);
       }
       // F9: Hızlı Ödeme
-      if (e.key === 'F9' && canAccessModule('kasa')) {
+      if (e.key === 'F9' && canAccessModule('kasa') && canCreateNavigationAction('COLLECTIONS', can('add', 'COLLECTIONS'), user.permissionCodes)) {
         e.preventDefault();
         setIsFastPaymentOpen(true);
       }
@@ -360,7 +351,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; initialView?: Ap
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [canAccessModule, isGlobalSearchOpen, user?.id]);
+  }, [can, canAccessModule, isGlobalSearchOpen, user]);
 
   return (
     <AppContext.Provider
@@ -418,6 +409,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode; initialView?: Ap
         loadTenants,
         incomingPreset,
         openIncomingDocuments,
+        hizliSection,
+        hizliNavigationKey,
+        openHizliSection,
       }}
     >
       {children}

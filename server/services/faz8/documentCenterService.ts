@@ -2,6 +2,36 @@ import crypto from 'crypto';
 import { storage } from '../../db/storage';
 import { DocumentItem, DocumentVersion, PublicShareToken, DatabaseState } from '../../db/schema';
 import { ActivityAuditService } from './activityAuditService';
+import { isOwnedBy } from '../../security/tenantOwnership';
+
+function shareableFileUrl(value: string) {
+  if (typeof value !== 'string' || /[\x00-\x20\x7f\\]/.test(value)) return false;
+  if (value.startsWith('/')) return !value.startsWith('//');
+  if (!value.toLowerCase().startsWith('https://')) return false;
+  try {
+    const url = new URL(value);
+    return Boolean(url.hostname && !url.username && !url.password);
+  } catch { return false; }
+}
+
+function shareData(db: DatabaseState, tenantId: string, entityType: string, entityId: string) {
+  if (entityType === 'DOCUMENT') {
+    const document = db.documents?.find(d => d.id === entityId && !d.isArchived && isOwnedBy(d, tenantId));
+    if (document && shareableFileUrl(document.fileUrl)) {
+      return { fileUrl: document.fileUrl, fileName: document.fileName };
+    }
+  }
+  if (entityType === 'ACCOUNT_STATEMENT') {
+    const customer = db.customers.find(c => c.id === entityId && !c.deletedAt && isOwnedBy(c, tenantId));
+    if (customer) return {
+      customer: { title: customer.title, currency: customer.currency },
+      transactions: db.currentTransactions.filter(tx => tx.customerId === entityId
+        && ((!tx.tenantId && !tx.companyId) || isOwnedBy(tx, tenantId))).map(({ id, date, documentNo, debit, credit, balance }) =>
+        ({ id, date, documentNo, debit, credit, balance })),
+    };
+  }
+  throw new Error('Paylaşılabilir belge veya ekstre bulunamadı.');
+}
 
 export class DocumentCenterService {
   /**
@@ -151,14 +181,20 @@ export class DocumentCenterService {
     password?: string;
     expiresInHours?: number;
     downloadLimit?: number;
-  }): Promise<PublicShareToken> {
+  }): Promise<Omit<PublicShareToken, 'passwordHash'>> {
     const { tenantId, entityType, entityId, title, password, expiresInHours = 72, downloadLimit = 10 } = params;
+    if (typeof entityId !== 'string' || !entityId.trim() || typeof title !== 'string' || !title.trim() || title.length > 500
+      || (password !== undefined && (typeof password !== 'string' || password.length > 256))
+      || !Number.isSafeInteger(expiresInHours) || expiresInHours < 1 || expiresInHours > 8760
+      || !Number.isSafeInteger(downloadLimit) || downloadLimit < 1 || downloadLimit > 1000) {
+      throw new Error('Paylaşım bilgileri geçersiz.');
+    }
     const now = new Date();
     const expiresAt = new Date(now.getTime() + expiresInHours * 60 * 60 * 1000).toISOString();
     const token = `isb_sh_${crypto.randomBytes(16).toString('hex')}`;
 
     const newToken: PublicShareToken = {
-      id: `tok-${Date.now()}`,
+      id: crypto.randomUUID(),
       tenantId,
       entityType,
       entityId,
@@ -174,53 +210,48 @@ export class DocumentCenterService {
     };
 
     return await storage.runTransaction((draft: DatabaseState) => {
+      shareData(draft, tenantId, entityType, entityId);
       if (!draft.publicShareTokens) draft.publicShareTokens = [];
       draft.publicShareTokens.unshift(newToken);
-      return newToken;
+      const { passwordHash: _passwordHash, ...safeToken } = newToken;
+      return safeToken;
     });
   }
 
   /**
    * Paylaşım token'ını çözer ve doğrular
    */
-  public static resolveShareToken(tokenStr: string, passwordAttempt?: string) {
-    const db = storage.getState();
-    const token = (db.publicShareTokens || []).find(t => t.token === tokenStr && !t.isRevoked);
-
-    if (!token) throw new Error('Geçersiz veya iptal edilmiş paylaşım bağlantısı.');
-
-    if (new Date() > new Date(token.expiresAt)) {
-      throw new Error('Bu paylaşım bağlantısının geçerlilik süresi dolmuştur.');
-    }
-
-    if (token.downloadLimit > 0 && token.downloadCount >= token.downloadLimit) {
-      throw new Error('Bu belgenin indirme/görüntüleme limiti dolmuştur.');
-    }
-
-    if (token.hasPassword) {
-      if (!passwordAttempt) {
-        return { requiresPassword: true, title: token.title };
+  public static async resolveShareToken(tokenStr: string, passwordAttempt?: string) {
+    const findToken = (db: DatabaseState) => {
+      const token = db.publicShareTokens?.find(t => t.token === tokenStr && !t.isRevoked);
+      if (!token || !Number.isFinite(Date.parse(token.expiresAt)) || Date.parse(token.expiresAt) < Date.now()) {
+        throw new Error('Paylaşım bağlantısı geçersiz veya süresi dolmuş.');
       }
-      const attemptHash = crypto.createHash('sha256').update(passwordAttempt).digest('hex');
-      if (attemptHash !== token.passwordHash) {
-        throw new Error('Geçersiz paylaşım şifresi.');
+      if (token.downloadLimit > 0 && token.downloadCount >= token.downloadLimit) {
+        throw new Error('Bu paylaşım bağlantısının görüntüleme limiti dolmuştur.');
       }
-    }
-
-    // Belge veya Ekstre bilgisini çek
-    let documentData: any = null;
-    if (token.entityType === 'DOCUMENT') {
-      documentData = (db.documents || []).find(d => d.id === token.entityId);
-    } else if (token.entityType === 'ACCOUNT_STATEMENT') {
-      const customer = (db.customers || []).find(c => c.id === token.entityId);
-      const txs = (db.currentTransactions || []).filter(tx => tx.customerId === token.entityId);
-      documentData = { customer, transactions: txs };
-    }
-
-    return {
-      requiresPassword: false,
-      token,
-      data: documentData,
+      return token;
     };
+
+    const current = storage.getState();
+    const existing = findToken(current);
+    if (existing.hasPassword && !passwordAttempt) {
+      shareData(current, existing.tenantId, existing.entityType, existing.entityId);
+      return { requiresPassword: true };
+    }
+
+    return storage.runTransaction(db => {
+      const token = findToken(db);
+      if (token.hasPassword) {
+        const submitted = crypto.createHash('sha256').update(passwordAttempt || '').digest();
+        const expected = Buffer.from(token.passwordHash || '', 'hex');
+        if (submitted.length !== expected.length || !crypto.timingSafeEqual(submitted, expected)) {
+          throw new Error('Geçersiz paylaşım şifresi.');
+        }
+      }
+      const data = shareData(db, token.tenantId, token.entityType, token.entityId);
+      token.downloadCount = (token.downloadCount || 0) + 1;
+      return { requiresPassword: false, token: { title: token.title, expiresAt: token.expiresAt }, data };
+    });
   }
 }

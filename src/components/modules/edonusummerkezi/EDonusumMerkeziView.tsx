@@ -14,7 +14,6 @@ import {
   DollarSign,
   Gem,
   AlertOctagon,
-  UploadCloud,
   BarChart3,
   Search,
   Sliders,
@@ -42,7 +41,6 @@ import { useApp } from '../../../context/AppContext';
 import type { DealerCustomer } from '../../../types/hizliBilisim';
 import { DealerNewCompanyModal } from './DealerNewCompanyModal';
 import { DealerCreditModal } from './DealerCreditModal';
-import { DealerTransferModal } from './DealerTransferModal';
 import { HizliInvoiceCreateModal } from '../edonusum/HizliInvoiceCreateModal';
 
 export type BayiTabKey =
@@ -56,7 +54,6 @@ export type BayiTabKey =
   | 'EMUSTAHSIL'
   | 'EDEFTER'
   | 'IPTAL_ITIRAZ'
-  | 'TRANSFER'
   | 'HAKEDIS'
   | 'MUKELLEF'
   | 'ONEK_AYARLAR';
@@ -85,7 +82,6 @@ export const EDonusumMerkeziView: React.FC = () => {
   const [isNewCompanyOpen, setIsNewCompanyOpen] = useState(false);
   const [isCreditModalOpen, setIsCreditModalOpen] = useState(false);
   const [selectedCreditCustomer, setSelectedCreditCustomer] = useState<DealerCustomer | null>(null);
-  const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
   const [isInvoiceCreateOpen, setIsInvoiceCreateOpen] = useState(false);
   const [createInvoiceType, setCreateInvoiceType] = useState<any>({ profile: 'TICARIFATURA', type: 'SATIS' });
 
@@ -247,7 +243,6 @@ export const EDonusumMerkeziView: React.FC = () => {
           { id: 'EMUSTAHSIL' as BayiTabKey, label: 'e-Müstahsil', icon: <FileText size={14} />, badge: null },
           { id: 'EDEFTER' as BayiTabKey, label: 'e-Defter', icon: <BookOpen size={14} />, badge: 'Berat' },
           { id: 'IPTAL_ITIRAZ' as BayiTabKey, label: 'İptal / İtiraz', icon: <AlertOctagon size={14} />, badge: disputes.length || null },
-          { id: 'TRANSFER' as BayiTabKey, label: 'Transfer Yükle', icon: <UploadCloud size={14} />, badge: null },
           { id: 'HAKEDIS' as BayiTabKey, label: 'Bayi Hakedişi', icon: <DollarSign size={14} />, badge: '%20' },
           { id: 'MUKELLEF' as BayiTabKey, label: 'GİB Mükellef', icon: <Search size={14} />, badge: null },
           { id: 'ONEK_AYARLAR' as BayiTabKey, label: 'Belge Ön Ekleri', icon: <Sliders size={14} />, badge: null },
@@ -415,13 +410,6 @@ export const EDonusumMerkeziView: React.FC = () => {
                   className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 shadow-md"
                 >
                   <Plus size={14} /> Yeni Müşteri & Firma Başvurusu
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsTransferModalOpen(true)}
-                  className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 border border-slate-700"
-                >
-                  <UploadCloud size={14} /> Transfer Belgesi İçe Aktar
                 </button>
               </div>
             </div>
@@ -788,8 +776,7 @@ export const EDonusumMerkeziView: React.FC = () => {
         </div>
       )}
 
-      {/* DİĞER SEKMELER (EFATURA, EARSIV, EIRSALIYE, ESMM, EMUSTAHSIL, EDEFTER, IPTAL_ITIRAZ, TRANSFER, ONEK_AYARLAR) */}
-      {['EFATURA', 'EARSIV', 'EIRSALIYE', 'ESMM', 'EMUSTAHSIL', 'EDEFTER', 'IPTAL_ITIRAZ', 'TRANSFER', 'ONEK_AYARLAR'].includes(activeTab) && (
+      {['EFATURA', 'EARSIV', 'EIRSALIYE', 'ESMM', 'EMUSTAHSIL', 'EDEFTER', 'IPTAL_ITIRAZ', 'ONEK_AYARLAR'].includes(activeTab) && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 text-center space-y-4 animate-in fade-in-50 duration-150">
           <div className="w-12 h-12 bg-indigo-50 text-indigo-600 rounded-2xl flex items-center justify-center mx-auto">
             <FileText size={24} />
@@ -803,7 +790,6 @@ export const EDonusumMerkeziView: React.FC = () => {
               {activeTab === 'EMUSTAHSIL' && 'e-Müstahsil Makbuzu'}
               {activeTab === 'EDEFTER' && 'e-Defter & Berat Dosyaları'}
               {activeTab === 'IPTAL_ITIRAZ' && 'GİB İptal / İtiraz Portalı'}
-              {activeTab === 'TRANSFER' && 'Transfer Belgeleri Yükleme'}
               {activeTab === 'ONEK_AYARLAR' && 'Belge Ön Ekleri & Sayaçlar'}
             </h3>
             <p className="text-xs text-slate-500 max-w-md mx-auto mt-1">
@@ -825,13 +811,6 @@ export const EDonusumMerkeziView: React.FC = () => {
             >
               <Plus size={14} /> Yeni Belge Oluştur
             </button>
-            <button
-              type="button"
-              onClick={() => setIsTransferModalOpen(true)}
-              className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5"
-            >
-              <UploadCloud size={14} /> Toplu Transfer Yükle
-            </button>
           </div>
         </div>
       )}
@@ -848,12 +827,6 @@ export const EDonusumMerkeziView: React.FC = () => {
         onClose={() => setIsCreditModalOpen(false)}
         customers={customers}
         selectedCustomer={selectedCreditCustomer}
-        onSuccess={loadAllData}
-      />
-
-      <DealerTransferModal
-        isOpen={isTransferModalOpen}
-        onClose={() => setIsTransferModalOpen(false)}
         onSuccess={loadAllData}
       />
 

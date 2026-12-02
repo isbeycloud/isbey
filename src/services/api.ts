@@ -437,8 +437,8 @@ export const api = {
   getCustomerCommunicationStatus: (id: string, signal?: AbortSignal) => request<import('../types/customerCommunication').CommunicationStatus>(`/customers/${encodeURIComponent(id)}/communication/status`, { signal }),
   createCustomerCommunicationDraft: (id: string, input: import('../types/customerCommunication').CommunicationDraftInput, signal?: AbortSignal) => request<import('../types/customerCommunication').CommunicationDraft>(`/customers/${encodeURIComponent(id)}/communication/draft`, { method: 'POST', body: JSON.stringify(input), signal }),
   getUserAccounts: () => request<UserAccountsResponse>('/user-accounts'),
-  getMyUserAccount: () => request<UserAccountMeResponse>('/user-accounts/me'),
   getUserAccount: (id: string, companyId?: string) => request<UserAccountMeResponse>(`/user-accounts/${encodeURIComponent(id)}${buildQuery({ companyId })}`),
+  getMyUserAccount: () => request<UserAccountMeResponse>('/user-accounts/me'),
   updateUserAccountProfile: (id: string, input: UserAccountProfileInput, companyId?: string) => request<{ success: boolean; user: UserAccountProfile; requiresLogin?: boolean }>(`/user-accounts/${encodeURIComponent(id)}/profile${buildQuery({ companyId })}`, { method: 'PUT', body: JSON.stringify(input) }),
   setUserAccountPassword: (id: string, input: UserAccountPasswordInput, companyId?: string) => request<{ success: boolean; user: UserAccountProfile; requiresLogin: boolean }>(`/user-accounts/${encodeURIComponent(id)}/password${buildQuery({ companyId })}`, { method: 'POST', body: JSON.stringify(input) }),
   sendUserAccountPasswordEmail: (id: string, input: UserAccountPasswordEmailInput, companyId?: string) => request<{ success: boolean; user: UserAccountProfile; mail?: UserAccountMail }>(`/user-accounts/${encodeURIComponent(id)}/password-email${buildQuery({ companyId })}`, { method: 'POST', body: JSON.stringify(input) }),
@@ -1965,6 +1965,29 @@ export const api = {
     }),
   getDealerDisputes: () =>
     request<{ success: boolean; disputes: any[] }>('/hizli-bayi/disputes'),
+  uploadDealerTransferXml: (documents: any[]) =>
+    request<{
+      success: boolean;
+      importedCount: number;
+      duplicateCount: number;
+      totalCount: number;
+      records: any[];
+      message: string;
+    }>('/hizli-bayi/transfer/upload-xml', {
+      method: 'POST',
+      body: JSON.stringify({ documents }),
+    }),
+  // 2026-09-25: Burada `checkHizliGibUser` adında TAMAMEN UYDURMA bir sorgu vardı:
+  // sunucuya hiç gitmiyor, VKN uzunluğuna bakıp "mükellef" kararı veriyor ve
+  // posta kutusu etiketlerini `urn:mail:defaultpk@<vkn>.com.tr` diye üretiyordu.
+  // E-Dönüşüm Merkezi bunu kullanıp kullanıcıya "✓ e-Fatura mükellefidir!"
+  // gösteriyordu — yanlış belge tipi seçimine yol açan bir yalandı
+  // (CLAUDE.md md.1: "API response'u uydurmak yasak").
+  // Yerine gerçek uç kullanılır: `checkTaxpayer` → /efatura/taxpayer-check/:vkn
+  // (yerel cari kaydı VEYA canlı GİB sorgusu; doğrulanamazsa açıkça bildirir).
+  // ── Yeni: Token & Mod Yönetimi ──────────────────────────────────────────────
+
+  // Token durumunu kontrol et (sunucu-taraflı e-Connect token'ı)
   // 2026-09-25: Burada `checkHizliGibUser` adında TAMAMEN UYDURMA bir sorgu vardı:
   // sunucuya hiç gitmiyor, VKN uzunluğuna bakıp "mükellef" kararı veriyor ve
   // posta kutusu etiketlerini `urn:mail:defaultpk@<vkn>.com.tr` diye üretiyordu.

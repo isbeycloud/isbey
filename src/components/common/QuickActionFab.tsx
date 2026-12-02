@@ -78,7 +78,7 @@ export const QuickActionFab: React.FC = () => {
         title="Hızlı İşlem (Yeni Kayıt)"
         style={{
           width: '52px', height: '52px', borderRadius: '50%', border: 'none', cursor: 'pointer',
-          background: 'var(--primary)', color: '#fff',
+          background: 'var(--primary)', color: 'var(--text-on-primary)',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
           transition: 'transform 0.15s ease',
           transform: open ? 'rotate(45deg)' : 'none',

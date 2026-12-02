@@ -64,6 +64,9 @@ test('company administrator only sees their company and cannot enter platform or
   await expect(page.getByRole('button', { name: 'Paket / Ücret', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Gerekçeli destek erişimi' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Yeni Firma Kaydı/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Firma Detayı', exact: true }).click();
+  await page.getByRole('button', { name: 'E-Belge', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Kontrol ve Güncelle', exact: true })).toHaveCount(0);
   for (const route of ['/api/v1/platform-admin/metrics', '/api/v1/platform-admin/tenants', '/api/companies/' + session.activeTenant.id + '/package']) {
     expect((await request.get(route, { headers: { Authorization: `Bearer ${token}` } })).status()).toBe(403);
   }
@@ -107,4 +110,173 @@ test('support access switches the real company context, records the reason and c
   const original = await (await request.get('/api/auth/me', { headers: { Authorization: `Bearer ${restored}` } })).json();
   expect(original.activeTenant.id).toBe(adminSession.activeTenant.id);
   expect(await (await request.get('/api/invoices', { headers })).json()).toEqual(invoicesBefore);
+});
+
+test('platform yöneticisi firma değiştirmeden müşteri yetkilisine şifre bağlantısını yeniden gönderir', async ({ page, request }) => {
+  const headers = { Authorization: `Bearer ${adminSession.token}` };
+  const { companies } = await (await request.get('/api/companies', { headers })).json();
+  const company = companies.find((item: { id: string; status: string }) => item.id !== adminSession.activeTenant.id && item.status === 'ACTIVE');
+  expect(company).toBeTruthy();
+  const email = 'password-resend@example.test';
+  const created = await request.post('/api/users', { headers, data: {
+    companyId: company.id, username: 'password-resend', fullName: 'Test Firma Yetkilisi', email,
+    role: 'COMPANY_ADMIN', password: 'FixtureCustomer-Password123',
+  } });
+  expect(created.ok()).toBe(true);
+  const { user } = await created.json();
+  const customer = { id: 'resend-hb', externalId: 'RESEND-1', companyName: company.name, status: 'USER_CREATED',
+    taxNumber: company.taxNumber, contactName: user.fullName, isbeyCompanyId: company.id, isbeyUserId: user.id };
+  await page.route(/\/api\/admin\/hizli-bilisim\/customers(?:\?.*)?$/, route => route.fulfill({ json: { success: true, customers: [customer] } }));
+  await page.route('**/api/admin/hizli-bilisim/customers/resend-hb', route => route.fulfill({ json: { success: true, customer, linkedUser: user, linkedCompany: company } }));
+  const query = `?companyId=${encodeURIComponent(company.id)}`;
+  let account: Record<string, unknown>;
+  await page.route(`**/api/user-accounts/${user.id}${query}`, async route => {
+    const response = await route.fetch();
+    expect(response.ok()).toBe(true);
+    const result = await response.json();
+    account = result.user;
+    return route.fulfill({ response, json: { ...result, mailReadiness: { ready: true, message: 'E-posta gönderimi kullanılabilir.' } } });
+  });
+  const requestIds: string[] = [];
+  await page.route(`**/api/user-accounts/${user.id}/password-email${query}`, route => {
+    const input = route.request().postDataJSON();
+    expect(input).toMatchObject({ actingPassword: 'admin123', expectedRevision: account.revision });
+    expect(input.to).toBeUndefined();
+    requestIds.push(input.requestId);
+    if (requestIds.length === 1) return route.fulfill({ status: 503, json: { success: false, code: 'PASSWORD_EMAIL_REJECTED', message: 'E-posta kabul edilmedi. Yeniden gönderebilirsiniz.' } });
+    return route.fulfill({ json: { success: true, user: account, mail: { status: 'SENT' } } });
+  });
+
+  await page.addInitScript(token => localStorage.setItem('isbey_token', token), adminSession.token);
+  await page.goto('/');
+  await page.locator('aside').getByRole('button', { name: 'Müşteri & Firmalar', exact: true }).click();
+  await page.getByRole('row').filter({ hasText: company.name }).getByRole('button', { name: 'Firma Detayı', exact: true }).click();
+  await page.getByRole('button', { name: /Kullanıcılar/ }).click();
+  await page.getByRole('row').filter({ hasText: user.fullName }).getByRole('button', { name: 'Şifre Bağlantısı Gönder' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Şifre Bağlantısı Gönder', exact: true });
+  await expect(dialog.getByText(`Alıcı ${email}`)).toBeVisible();
+  await expect(dialog.getByText(/30 dakika/)).toBeVisible();
+  await dialog.getByLabel('İşlem için kendi mevcut şifreniz').fill('admin123');
+  const send = dialog.getByRole('button', { name: 'Şifre Bağlantısını E-postala' });
+  await send.click();
+  await expect(dialog.getByRole('alert')).toContainText('Yeniden gönderebilirsiniz.');
+  await send.click();
+  await expect(dialog.getByText(/gönderim sunucusu kabul etti/)).toBeVisible();
+  expect(requestIds).toHaveLength(2);
+  expect(requestIds[0]).not.toBe(requestIds[1]);
+  await dialog.getByRole('button', { name: 'Geri', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Kapat', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Müşteri yönetimi bölümleri' }).getByRole('button', { name: /Müşteri Havuzu/ }).click();
+  await page.getByRole('row').filter({ hasText: company.name }).getByRole('button', { name: 'Yönet', exact: true }).click();
+  await page.getByRole('button', { name: 'Şifre Bağlantısı Gönder', exact: true }).click();
+  await expect(dialog.getByText(`Alıcı ${email}`)).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('isbey_token'))).toBe(adminSession.token);
+});
+
+test('müşteri havuzunda eşleşen firmanın Hızlı Bilişim ayarları eşitlenir', async ({ page }) => {
+  const company = { id: 'sync-company', name: 'Eşitleme Test Firması', companyCode: 'SYNC1', status: 'ACTIVE' };
+  const linked = { id: 'sync-customer', externalId: 'HB-1', companyName: company.name, taxNumber: '1234567890',
+    status: 'MATCHED', isbeyCompanyId: company.id };
+  const unlinked = { id: 'sync-unlinked', externalId: 'HB-2', companyName: 'Eşleşmemiş Test Firması', taxNumber: '1234567891', status: 'NEW' };
+  await page.addInitScript(token => localStorage.setItem('isbey_token', token), adminSession.token);
+  await page.route(/\/api\/admin\/hizli-bilisim\/customers(?:\?.*)?$/, route =>
+    route.fulfill({ json: { success: true, customers: [linked, unlinked] } }));
+  await page.route('**/api/admin/hizli-bilisim/customers/sync-unlinked', route =>
+    route.fulfill({ json: { success: true, customer: unlinked } }));
+  await page.route('**/api/admin/hizli-bilisim/customers/sync-customer', route =>
+    route.fulfill({ json: { success: true, customer: linked, linkedCompany: company } }));
+  await page.route('**/api/admin/hizli-bilisim/customers/sync-customer/portfolio-sync', route => {
+    expect(route.request().method()).toBe('POST');
+    return route.fulfill({ json: { success: true, changed: true, message: 'Sağlayıcıdan doğrulanan etiketler kaydedildi.' } });
+  });
+
+  await page.goto('/');
+  await page.locator('aside').getByRole('button', { name: 'Müşteri & Firmalar', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Müşteri yönetimi bölümleri' }).getByRole('button', { name: /Müşteri Havuzu/ }).click();
+  await page.getByRole('row').filter({ hasText: unlinked.companyName }).getByRole('button', { name: 'Detay', exact: true }).click();
+  const detail = page.getByRole('dialog', { name: /Hızlı Bilişim Müşteri Detayı/ });
+  const sync = detail.getByRole('button', { name: 'Hızlı Bilişim Bilgilerini Eşitle' });
+  await expect(detail).toBeVisible();
+  await expect(sync).toHaveCount(0);
+  await detail.getByRole('button', { name: 'Kapat', exact: true }).first().click();
+  await page.getByRole('row').filter({ hasText: linked.companyName }).getByRole('button', { name: 'Yönet', exact: true }).click();
+  await sync.click();
+  await expect(detail.getByRole('status')).toHaveText('Sağlayıcıdan doğrulanan etiketler kaydedildi.');
+});
+
+test('firma detayında yönetici seçili firmayı otomatik eşleştirir ve ayarlarını günceller', async ({ page, request }) => {
+  const headers = { Authorization: `Bearer ${adminSession.token}` };
+  const { companies } = await (await request.get('/api/companies', { headers })).json();
+  const company = companies.find((item: { id: string; status: string }) => item.id !== adminSession.activeTenant.id && item.status === 'ACTIVE');
+  expect(company).toBeTruthy();
+
+  const integration = { companyId: company.id, poolMatched: true, webServiceConfigured: true, apiKeySource: 'company', environment: 'TEST' };
+  await page.route(`**/api/admin/companies/${company.id}`, async route => {
+    const response = await route.fetch();
+    const result = await response.json();
+    return route.fulfill({ response, json: { ...result, details: { ...result.details, hizliIntegration: { companyId: company.id, poolMatched: false } } } });
+  });
+  await page.route(`**/api/admin/companies/${company.id}/hizli-portfolio-sync`, route => {
+    expect(route.request().method()).toBe('POST');
+    return route.fulfill({ json: { success: true, changed: true, message: 'Firma Hızlı Bilişim kaydıyla eşleştirildi. Sağlayıcıdan doğrulanan etiketler kaydedildi.',
+      hizliIntegration: { ...integration, externalCustomerId: 'HB-TEST', senderAliasGB: 'urn:mail:gb@example.test', senderAliasPK: 'urn:mail:pk@example.test' } } });
+  });
+  await page.addInitScript(token => localStorage.setItem('isbey_token', token), adminSession.token);
+  await page.goto('/');
+  await page.locator('aside').getByRole('button', { name: 'Müşteri & Firmalar', exact: true }).click();
+  await page.getByRole('row').filter({ hasText: company.name }).getByRole('button', { name: 'Firma Detayı', exact: true }).click();
+  await page.getByRole('button', { name: 'E-Belge', exact: true }).click();
+  const details = page.getByRole('dialog', { name: /Firma/ });
+  await expect(details.getByText('Havuz eşleşmesi yok')).toBeVisible();
+  const checkAndUpdate = details.getByRole('button', { name: 'Kontrol ve Güncelle', exact: true });
+  await expect(checkAndUpdate).toHaveCSS('background-color', 'rgb(209, 33, 49)');
+  await checkAndUpdate.click();
+  await expect(details.getByRole('status')).toContainText('Sağlayıcıdan doğrulanan etiketler kaydedildi.');
+  await expect(details.getByText('urn:mail:gb@example.test')).toBeVisible();
+  await expect(details.getByText('urn:mail:pk@example.test')).toBeVisible();
+  await expect(details.getByText('HB-TEST')).toBeVisible();
+  await expect(checkAndUpdate).toBeEnabled();
+  await page.route(`**/api/admin/companies/${company.id}/hizli-ws-connection`, route => {
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().postDataJSON()).toEqual({
+      username: 'portal-test-user', password: 'PendingPortalTestPassword', environment: 'TEST',
+    });
+    return route.fulfill({ json: { success: true, message: 'Portal hesabı doğrulandı.',
+      hizliIntegration: { ...integration, webServiceUsername: 'portal-test-user' } } });
+  });
+  await details.getByText('Hızlı Bilişim portal hesabını tanımla', { exact: true }).click();
+  const connection = details.getByRole('form', { name: 'Hızlı Bilişim Portal Bağlantısı' });
+  await connection.getByLabel('Hızlı Bilişim portal kullanıcı adı', { exact: true }).fill('portal-test-user');
+  const password = connection.getByLabel('Hızlı Bilişim portal şifresi', { exact: true });
+  await expect(password).toHaveAttribute('type', 'password');
+  await password.fill('PendingPortalTestPassword');
+  await connection.getByRole('button', { name: 'Bağlantıyı Doğrula ve Kaydet' }).click();
+  await expect(connection.getByRole('status')).toHaveText('Portal hesabı doğrulandı.');
+  await expect(password).toHaveValue('');
+  expect(await page.evaluate(() => localStorage.getItem('isbey_token'))).toBe(adminSession.token);
+});
+
+test('müşteri havuzu ayraçlı VKN ile doğru firmayı otomatik seçer', async ({ page }) => {
+  const customer = { id: 'formatted-vkn', externalId: 'HB-TEST', companyName: 'Havuz Test Müşterisi', taxNumber: '123 456 7890', status: 'NEW' };
+  const company = { id: 'match-company', name: 'Eşleşen İŞBEY Firması', companyCode: 'MATCH', taxNumber: '123.456.7890' };
+  await page.addInitScript(token => localStorage.setItem('isbey_token', token), adminSession.token);
+  await page.route(/\/api\/admin\/hizli-bilisim\/customers(?:\?.*)?$/, route => route.fulfill({ json: { success: true, customers: [customer] } }));
+  await page.route('**/api/admin/hizli-bilisim/customers/formatted-vkn', route => route.fulfill({ json: { success: true, customer } }));
+  await page.route('**/api/admin/companies', route => route.fulfill({ json: { success: true, companies: [
+    { ...company, id: 'other', name: 'Başka Test Firması', taxNumber: '1234567891' }, company,
+  ] } }));
+  await page.route('**/api/admin/hizli-bilisim/match-company', route => {
+    expect(route.request().postDataJSON()).toEqual({ customerId: customer.id, companyId: company.id });
+    return route.fulfill({ json: { success: true, message: 'Firma Hızlı Bilişim kaydıyla eşleştirildi.' } });
+  });
+  await page.goto('/');
+  await page.locator('aside').getByRole('button', { name: 'Müşteri & Firmalar', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Müşteri yönetimi bölümleri' }).getByRole('button', { name: /Müşteri Havuzu/ }).click();
+  await page.getByRole('row').filter({ hasText: customer.companyName }).getByRole('button', { name: 'Eşleştir', exact: true }).click();
+  const match = page.getByRole('dialog', { name: 'Hızlı Bilişim Müşterisini İŞBEY Firmasıyla Eşleştir' });
+  await expect(match.getByText(company.name)).toBeVisible();
+  await expect(match.getByText('Başka Test Firması')).toHaveCount(0);
+  await match.getByRole('button', { name: 'Mevcut Firmayla Eşleştir' }).click();
+  await expect(page.getByText('Firma Hızlı Bilişim kaydıyla eşleştirildi.', { exact: true })).toBeVisible();
+  await expect(match).toHaveCount(0);
 });

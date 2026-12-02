@@ -9,9 +9,9 @@ import {
   Plus,
   Network,
   Building,
-  X,
 } from 'lucide-react';
 import { api } from '../../../services/api';
+import { PlatformNoticeComposer } from './PlatformNoticeComposer';
 import { GarantiPosPreparation } from './GarantiPosPreparation';
 import { useToast } from '../../../context/ToastContext';
 import type { SubscriptionPlan, CreditPackage, Dealer, DealerCommission, Payment } from '../../../types';
@@ -31,12 +31,6 @@ export const PlatformAdminView: React.FC<{ embedded?: boolean; onOpenCompanies?:
 
   // Announcement Modal
   const [isAnnounceModalOpen, setIsAnnounceModalOpen] = useState(false);
-  const [announcementForm, setAnnouncementForm] = useState({
-    title: '',
-    content: '',
-    targetAudience: 'ALL',
-    priority: 'NORMAL',
-  });
 
   // Edit Plan Modal
   const [editingPlan, setEditingPlan] = useState<SubscriptionPlan | null>(null);
@@ -76,20 +70,6 @@ export const PlatformAdminView: React.FC<{ embedded?: boolean; onOpenCompanies?:
       showToast(err.message || 'Platform verileri yüklenemedi.', 'error');
     } finally {
       setIsLoading(false);
-    }
-  };
-
-  const handleCreateAnnouncement = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      const res = await api.createPlatformAnnouncement(announcementForm);
-      if (res.success) {
-        showToast('Duyuru tüm hedef kullanıcılara iletildi.', 'success');
-        setIsAnnounceModalOpen(false);
-        setAnnouncementForm({ title: '', content: '', targetAudience: 'ALL', priority: 'NORMAL' });
-      }
-    } catch (err: any) {
-      showToast(err.message || 'Duyuru oluşturulamadı.', 'error');
     }
   };
 
@@ -183,14 +163,14 @@ export const PlatformAdminView: React.FC<{ embedded?: boolean; onOpenCompanies?:
         <div style={{ display: 'flex', gap: '8px', paddingBottom: '12px' }}>
           <button
             onClick={() => setIsAnnounceModalOpen(true)}
-            style={{ padding: '8px 14px', background: 'var(--info)', color: '#ffffff', border: 'none', borderRadius: 'var(--radius-sm, 6px)', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+            style={{ padding: '8px 14px', background: 'var(--info)', color: 'var(--text-on-primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
           >
             <Megaphone size={16} />
-            <span>Sistem Duyurusu Yayınla</span>
+            <span>Müşterilere bildirim gönder</span>
           </button>
           <button
             onClick={() => setIsCreditPkgModalOpen(true)}
-            style={{ padding: '8px 14px', background: 'var(--success)', color: '#ffffff', border: 'none', borderRadius: 'var(--radius-sm, 6px)', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+            style={{ padding: '8px 14px', background: 'var(--success)', color: 'var(--text-on-primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
           >
             <Plus size={16} />
             <span>Yeni Kontör Paketi</span>
@@ -288,22 +268,10 @@ export const PlatformAdminView: React.FC<{ embedded?: boolean; onOpenCompanies?:
         )}
       </div>
 
-      {/* Duyuru Modalı */}
-      {isAnnounceModalOpen && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-          <div style={{ background: 'var(--bg-surface)', width: '480px', borderRadius: 'var(--radius-lg, 10px)', padding: '24px', border: '1px solid var(--border-color)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-              <h3 style={{ margin: 0, fontSize: 'var(--fs-lg, 16px)', fontWeight: 700 }}>Platform Duyurusu Yayınla</h3>
-              <button onClick={() => setIsAnnounceModalOpen(false)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}><X size={20} /></button>
-            </div>
-            <form onSubmit={handleCreateAnnouncement} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <input type="text" placeholder="Duyuru Başlığı" value={announcementForm.title} onChange={e => setAnnouncementForm({ ...announcementForm, title: e.target.value })} required style={{ padding: '10px', background: 'var(--bg-surface-secondary)', border: '1px solid var(--border-color)', color: 'var(--text-main)', borderRadius: 'var(--radius-sm, 6px)', fontSize: 'var(--fs-base, 13px)' }} />
-              <textarea placeholder="Duyuru İçeriği..." value={announcementForm.content} onChange={e => setAnnouncementForm({ ...announcementForm, content: e.target.value })} required rows={4} style={{ padding: '10px', background: 'var(--bg-surface-secondary)', border: '1px solid var(--border-color)', color: 'var(--text-main)', borderRadius: 'var(--radius-sm, 6px)', fontSize: 'var(--fs-base, 13px)' }} />
-              <button type="submit" style={{ padding: '10px', background: 'var(--info)', color: '#ffffff', border: 'none', borderRadius: 'var(--radius-sm, 6px)', fontWeight: 700, cursor: 'pointer', fontSize: 'var(--fs-sm, 12px)' }}>Duyuruyu Yayınla</button>
-            </form>
-          </div>
-        </div>
-      )}
+      {isAnnounceModalOpen && <PlatformNoticeComposer
+        close={() => setIsAnnounceModalOpen(false)}
+        published={count => { setIsAnnounceModalOpen(false); showToast(`${count} firmaya bildirim gönderildi.`, 'success'); }}
+      />}
     </div>
   );
 };

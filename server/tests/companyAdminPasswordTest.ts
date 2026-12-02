@@ -32,11 +32,16 @@ async function create(body: unknown, status = 200) {
 }
 try {
   const external = { id:'external-fixture',companyName:'Activation Fixture',taxNumber:'1000000000',contactName:'Fixture Person',email:'activation@example.test',phone:'' } as never;
-  const mapped = HizliBilisimMapper.mapToCompanyAdmin(external,'pending-activation','ISB-TEST');
+  const mapped = HizliBilisimMapper.mapToCompanyAdmin(external, 'pending-activation');
   assert.match(mapped.user.passwordHash,/^\$2[aby]\$10\$[./A-Za-z0-9]{53}$/,'Pending activation account must have a valid bcrypt placeholder');
   for(const candidate of ['', '123', 'password', mapped.token])assert.equal(bcrypt.compareSync(candidate,mapped.user.passwordHash),false,'An activation account accepted a known/default credential');
-  const mappedAgain = HizliBilisimMapper.mapToCompanyAdmin(external,'pending-activation','ISB-TEST');assert.notEqual(mappedAgain.user.passwordHash,mapped.user.passwordHash);
-  assert(mapped.token.startsWith('act_'));assert(Date.parse(mapped.expiresAt)>Date.now());assert.equal(mapped.user.active,true,'Activation workflow changed');
+  const mappedAgain = HizliBilisimMapper.mapToCompanyAdmin(external, 'pending-activation', new Set(['fixture.person']));
+  assert.notEqual(mappedAgain.user.passwordHash, mapped.user.passwordHash);
+  assert.equal(mapped.user.username, 'fixture.person');
+  assert.equal(mappedAgain.user.username, 'fixture.person.2');
+  assert.match(mapped.token, /^[A-Za-z0-9_-]{43}$/);
+  assert(Date.parse(mapped.expiresAt) > Date.now());
+  assert.equal(mapped.user.active, true, 'Activation workflow changed');
   storage.update(db => { db.users.push(mapped.user); });
   assert(!productionReadinessErrors().some(error=>error.includes('plaintext or demo passwords')),'Valid activation placeholder must pass the real preflight password check');
   const payload = {name:'Hash Regression Company',taxNumber:'1000000001',createAdminUser:true,adminUsername:'hash-company-admin',email:'company-admin@example.test'};

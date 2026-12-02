@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  worker: { format: 'es' },
   build: {
     // 2026-09-27: Monaco Editor uygulamanın ilk açılışını yavaşlatmasın.
     // Editör `import('monaco-editor')` ile TEMBEL yüklenir; yine de Vite'ın

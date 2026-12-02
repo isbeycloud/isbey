@@ -113,7 +113,7 @@ export const CustomerVisitsView: React.FC = () => {
           <div style={{ display: 'flex', gap: '10px' }}>
             <button
               onClick={() => setIsModalOpen(true)}
-              style={{ padding: '10px 20px', borderRadius: 'var(--radius-sm, 6px)', border: 'none', background: 'var(--primary)', color: '#fff', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}
+              style={{ padding: '10px 20px', borderRadius: 'var(--radius-sm, 6px)', border: 'none', background: 'var(--primary)', color: 'var(--text-on-primary)', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}
             >
               <Plus size={18} />
               <span>Yeni Ziyaret Planla / Ekle</span>
@@ -292,7 +292,7 @@ export const CustomerVisitsView: React.FC = () => {
                         setNewVisit({ ...newVisit, customerId: pin.customerId });
                         setIsModalOpen(true);
                       }}
-                      style={{ padding: '6px 12px', borderRadius: 'var(--radius-sm, 6px)', background: 'var(--primary)', border: 'none', color: '#fff', fontSize: 'var(--fs-xs, 11px)', fontWeight: 700, cursor: 'pointer' }}
+                      style={{ padding: '6px 12px', borderRadius: 'var(--radius-sm, 6px)', background: 'var(--primary)', border: 'none', color: 'var(--text-on-primary)', fontSize: 'var(--fs-xs, 11px)', fontWeight: 700, cursor: 'pointer' }}
                     >
                       Ziyaret Başlat
                     </button>
@@ -389,7 +389,7 @@ export const CustomerVisitsView: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, cursor: 'pointer' }}
+                  style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, cursor: 'pointer' }}
                 >
                   Ziyareti Kaydet
                 </button>

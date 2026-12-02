@@ -16,6 +16,14 @@ test('new member chooses once, failures remain visible, reload opens the selecte
     await route.fulfill({ json: { success: true, message: 'Paket kaydedildi.' } });
   });
   await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Genel Bakış', exact: true })).toBeVisible();
+  const sidebar = page.locator('aside');
+  await expect(sidebar.getByRole('button', { name: 'Yönetim Paneli', exact: true })).toHaveCount(0);
+  await expect(sidebar.getByRole('button', { name: /Roller.*Yetkiler/ })).toHaveCount(0);
+  await sidebar.getByRole('button', { name: 'Kullanıcı Hesapları', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Roller ve Yetkiler', exact: true })).toBeVisible();
+  await sidebar.getByRole('button', { name: 'Ana Sayfa', exact: true }).click();
+  await page.getByRole('button', { name: 'Deneme Paketini Seç' }).click();
   await expect(page.getByRole('heading', { name: 'Paketinizi seçin', exact: true })).toBeVisible();
   await page.screenshot({ path: '.verify-tmp/member-package-opening-desktop.png', fullPage: true });
   const save = page.getByRole('button', { name: 'Seçtiğim paketleri etkinleştir', exact: true });
@@ -30,10 +38,10 @@ test('new member chooses once, failures remain visible, reload opens the selecte
   fail = false;
   await save.click();
   await expect(page.getByRole('heading', { name: 'Paketinizi seçin', exact: true })).toHaveCount(0);
-  await expect(page.getByPlaceholder('Cari ünvan, kod, vergi no veya telefon ile ara...')).toBeVisible();
+  await expect(sidebar.getByText('Cari', { exact: true })).toBeVisible();
   await expect(page.getByText('Erişim Yetkiniz Yok', { exact: false })).toHaveCount(0);
   await page.reload();
-  await expect(page.getByPlaceholder('Cari ünvan, kod, vergi no veya telefon ile ara...')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Genel Bakış', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Paketinizi seçin', exact: true })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Deneme ve e-Dönüşüm kararı' })).toHaveCount(0);
   expect(saves).toBe(2);
@@ -48,6 +56,7 @@ for (const expired of [false, true]) test(`trial decision panel is ${expired ? '
   await page.route('**/api/v1/e-donusum/choice', route => route.fulfill({ json: { success: true, choice: null, choiceAt: null, trial } }));
   await page.route('**/api/v1/e-donusum/applications', route => route.fulfill({ json: { success: true, applications: [] } }));
   await page.goto('/');
+  if (!expired) await page.locator('aside').getByRole('button', { name: 'Hizmetler ve Paketler', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Hizmetler ve Paketler', exact: true })).toBeVisible();
   const panel = page.getByRole('region', { name: 'Deneme ve e-Dönüşüm kararı' });
   if (expired) {

@@ -45,6 +45,9 @@ process.env.DATABASE_PATH = path.join(
 const { storage } = await import('../db/storage');
 const { generateToken } = await import('../routes/auth');
 const { productsRouter } = await import('../routes/products');
+const { v1ProductsRouter } = await import('../routes/v1/products');
+const { membershipsRouter } = await import('../routes/memberships');
+const { migrateMemberships } = await import('../security/memberships');
 // `waybills.ts` default export kullanır (bu router ön yüzün canlı yazma yoludur).
 const waybillsRouter = (await import('../routes/waybills')).default;
 const {
@@ -155,6 +158,8 @@ const tokenB = generateToken(user, B);
 const app = express();
 app.use(express.json());
 app.use('/api/products', productsRouter);
+app.use('/api/v1/products', v1ProductsRouter);
+app.use('/api/users', membershipsRouter);
 app.use('/api/waybills', waybillsRouter);
 const server = app.listen(0, '127.0.0.1');
 await new Promise<void>(r => server.once('listening', r));
@@ -313,6 +318,57 @@ try {
   assert.equal(mvB.length, 1, 'B irsaliyesi 1 YENI hareket yazdi');
   assert.equal((mvB[0] as any).tenantId, B, 'N6: B hareketi ACIK tenantId tasir');
   assert.equal((mvB[0] as any).warehouseId, 'w-b', 'B hareketi KENDI deposunu tasir');
+
+  const create = await call('/api/v1/products/warehouses', 'POST', tokenA, { name: 'Şube Deposu', code: 'sube', tenantId: B });
+  assert.equal(create.status, 201);
+  const branch = create.body.warehouse.id;
+  assert.equal(create.body.warehouse.tenantId, A);
+  assert.equal((await call('/api/v1/products/warehouses', 'POST', tokenA, { name: 'Çakışma', code: 'sube' })).status, 409);
+  storage.update(db => {
+    db.users.push({ ...db.users[0], id: 'warehouse-user', role: 'DEPO', username: 'warehouse-user', email: 'warehouse@example.test',
+      companyId: A, allowedCompanyIds: [A] });
+    migrateMemberships(db);
+  });
+  const staffToken = generateToken(storage.getState().users.find(u => u.id === 'warehouse-user')!, A);
+  const membershipPath = `/api/users/warehouse-user/memberships/${A}`;
+  const membership = { status: 'active', roleIds: ['role-warehouse-operator'] };
+  assert.equal((await call(membershipPath, 'PUT', tokenA, { ...membership, allowedWarehouseIds: ['w-b'] })).status, 400);
+  assert.equal((await call(membershipPath, 'PUT', tokenA, { ...membership, allowedWarehouseIds: ['w-a'] })).status, 200);
+  const meta = await call('/api/products/meta/groups-warehouses', 'GET', staffToken);
+  assert.deepEqual(meta.body.warehouses.map((w: any) => w.id), ['w-a']);
+  const denied = await call('/api/products/adjust', 'POST', staffToken, { productId: 'p-a', warehouseId: branch, type: 'IN', quantity: 1 });
+  assert.equal(denied.status, 403);
+  assert.equal(denied.body.code, 'WAREHOUSE_ACCESS_DENIED');
+  const newCard = { code: 'YENI-KART', name: 'Yetkili depo ürünü', unit: 'Adet', initialStock: 3, salePrice: 10 };
+  assert.equal((await call('/api/products', 'POST', staffToken, { ...newCard, warehouseId: branch })).status, 403);
+  const card = await call('/api/products', 'POST', staffToken, { ...newCard, warehouseId: 'w-a' });
+  assert.equal(card.status, 200);
+  assert.equal(card.body.product.warehouseId, 'w-a');
+  const transfer = { productId: 'p-a', fromWarehouseId: 'w-a', toWarehouseId: branch, quantity: 2 };
+  const beforeRestrictedTransfer = movementsOf('p-a').length;
+  assert.equal((await call('/api/products/transfer', 'POST', staffToken, transfer)).status, 403);
+  assert.equal(movementsOf('p-a').length, beforeRestrictedTransfer);
+  assert.equal((await call('/api/v1/products/warehouses', 'POST', staffToken, { name: 'Yetkisiz', code: 'D-3' })).status, 403);
+  assert.equal((await call('/api/products/adjust', 'POST', staffToken, { productId: 'p-a', warehouseId: 'w-a', type: 'IN', quantity: 1 })).status, 200);
+  assert.equal((await call('/api/products/transfer', 'POST', tokenA, transfer)).status, 200);
+  const staffStock = (await call('/api/products', 'GET', staffToken)).body.products;
+  assert.equal(staffStock.find((p: any) => p.id === 'p-a').currentStock, stockOf('p-a') - 2);
+  assert.equal((await call(`/api/products?warehouseId=${branch}`, 'GET', staffToken)).body.products.length, 0);
+  assert.equal((await call('/api/v1/products/warehouses/transfer', 'POST', tokenA, { ...transfer, fromWarehouseId: branch, toWarehouseId: 'w-a', quantity: 3 })).status, 400);
+  assert.equal((await call(membershipPath, 'PUT', tokenA, { ...membership, allowedWarehouseIds: [] })).status, 200);
+  assert.equal((await call('/api/products', 'GET', staffToken)).body.products.length, 0);
+  assert.equal((await call('/api/v1/products/adjust', 'POST', staffToken, { productId: 'p-a', warehouseId: 'w-a', quantity: 1 })).status, 403);
+
+  storage.update(db => {
+    db.products.push({ ...db.products.find(p => p.id === 'p-a')!, id: 'legacy-variant', code: 'VAR-A', warehouseId: 'w-a',
+      currentStock: 5, variants: [{ id: 'var-a', optionValueIds: [], name: 'Mavi', barcode: 'VAR-A-M', currentStock: 5, active: true }] } as any);
+  });
+  const variantTransfer = { productId: 'legacy-variant', fromWarehouseId: 'w-a', toWarehouseId: branch, quantity: 2 };
+  assert.equal((await call('/api/products/transfer', 'POST', tokenA, variantTransfer)).status, 400);
+  assert.equal((await call('/api/products/transfer', 'POST', tokenA, { ...variantTransfer, variantId: 'var-a' })).status, 200);
+  const branchStock = (await call(`/api/products?warehouseId=${branch}`, 'GET', tokenA)).body.products;
+  assert.equal(branchStock.find((p: any) => p.id === 'legacy-variant').variants[0].currentStock, 2);
+  assert.equal(stockOf('legacy-variant'), 5);
 
   console.log(
     `warehouse-tenant-isolation: PASS (${checks} HTTP cagrisi; ` +

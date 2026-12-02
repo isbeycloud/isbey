@@ -1,10 +1,11 @@
 import { storage } from '../../db/storage';
 import { HizliBilisimClient, RemoteHizliCustomer } from './hizliBilisimClient';
 import { ExternalCustomer } from '../../db/schema';
+import { normalizeTaxIdentifier } from '../../../src/utils/taxIdentifiers';
 import { validateTaxId, normalizeTaxId } from './taxIdValidation';
 
 /** Uzak mükellef kaydını havuz kaydına çevirir (id deterministik: VKN). */
-function uzaktanHavuza(remote: RemoteHizliCustomer, mevcut?: ExternalCustomer): ExternalCustomer {
+export function uzaktanHavuza(remote: RemoteHizliCustomer, mevcut?: ExternalCustomer): ExternalCustomer {
   return {
     ...(mevcut || {}),
     id: mevcut?.id || `hbc-${remote.taxNumber}`,
@@ -291,11 +292,11 @@ export class HizliBilisimSyncService {
     message?: string;
   } {
     const db = storage.getState();
-    const cleanTax = data.taxNumber?.trim();
+    const cleanTax = normalizeTaxIdentifier(data.taxNumber);
 
     // 1. Vergi No kontrolü
     if (cleanTax) {
-      const matchVkn = (db.tenants || []).find(t => t.taxNumber === cleanTax);
+      const matchVkn = (db.tenants || []).find(t => !t.isArchived && normalizeTaxIdentifier(t.taxNumber) === cleanTax);
       if (matchVkn) {
         return {
           hasDuplicate: true,

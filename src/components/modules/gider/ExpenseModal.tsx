@@ -1,17 +1,23 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Modal } from '../../common/Modal';
 import type { ExpenseCategory, CashRegister, BankAccount } from '../../../types';
 import { api } from '../../../services/api';
 import { useToast } from '../../../context/ToastContext';
 import { useApp } from '../../../context/AppContext';
+import { normalizeCurrency } from '../../../utils/financeCurrency';
+import { ExpenseAssignmentFields, type ExpenseAssignmentChoices } from './ExpenseAssignmentFields';
 import { DollarSign, Plus } from 'lucide-react';
 
 interface ExpenseModalProps {
   isOpen: boolean;
   onClose: () => void;
+  choices: ExpenseAssignmentChoices;
+  requiredAssignment?: 'employee' | 'project';
+  initialEmployeeId?: string;
+  initialProjectId?: string;
 }
 
-export const ExpenseModal: React.FC<ExpenseModalProps> = ({ isOpen, onClose }) => {
+export const ExpenseModal: React.FC<ExpenseModalProps> = ({ isOpen, onClose, choices, requiredAssignment, initialEmployeeId = '', initialProjectId = '' }) => {
   const { showToast } = useToast();
   const { triggerRefresh } = useApp();
 
@@ -29,6 +35,10 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({ isOpen, onClose }) =
   const [bankAccountId, setBankAccountId] = useState('');
   const [receiptNo, setReceiptNo] = useState('');
   const [notes, setNotes] = useState('');
+  const [employeeId, setEmployeeId] = useState(initialEmployeeId);
+  const [projectId, setProjectId] = useState(initialProjectId);
+  const pending = useRef(false);
+  const [saving, setSaving] = useState(false);
 
   // New Category inline
   const [isNewCatOpen, setIsNewCatOpen] = useState(false);
@@ -42,21 +52,20 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({ isOpen, onClose }) =
     try {
       const [catRes, cRes, bRes] = await Promise.all([
         api.getExpenseCategories(),
-        api.getCashRegisters(),
-        api.getBankAccounts(),
+        api.getCashRegisters().catch(() => undefined),
+        api.getBankAccounts().catch(() => undefined),
       ]);
       if (catRes.success && catRes.categories.length > 0) {
         setCategories(catRes.categories);
         setExpenseCategoryId(catRes.categories[0].id);
       }
-      if (cRes.success && cRes.cashRegisters.length > 0) {
-        setCashRegisters(cRes.cashRegisters);
-        setCashRegisterId(cRes.cashRegisters[0].id);
-      }
-      if (bRes.success && bRes.bankAccounts.length > 0) {
-        setBankAccounts(bRes.bankAccounts);
-        setBankAccountId(bRes.bankAccounts[0].id);
-      }
+      const cash = cRes?.cashRegisters.filter(row => row.active !== false && normalizeCurrency(row.currency) === 'TRY') || [];
+      const banks = bRes?.bankAccounts.filter(row => row.active !== false && normalizeCurrency(row.currency) === 'TRY') || [];
+      setCashRegisters(cash);
+      setCashRegisterId(cash[0]?.id || '');
+      setBankAccounts(banks);
+      setBankAccountId(banks[0]?.id || '');
+      if (!cash.length && banks.length) setPaymentMethod('BANK');
     } catch (err) {
       console.error(err);
     }
@@ -84,11 +93,22 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({ isOpen, onClose }) =
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (pending.current) return;
     if (!expenseCategoryId || !title.trim() || numAmt <= 0) {
       showToast('Lütfen Kategori, Masraf Açıklaması ve Tutar giriniz.', 'warning');
       return;
     }
+    if ((requiredAssignment === 'employee' && !employeeId) || (requiredAssignment === 'project' && !projectId)) {
+      showToast(requiredAssignment === 'employee' ? 'Çalışan seçin.' : 'Proje seçin.', 'warning');
+      return;
+    }
+    if (!(paymentMethod === 'CASH' ? cashRegisterId : bankAccountId)) {
+      showToast('Bir TL ödeme hesabı seçin.', 'warning');
+      return;
+    }
 
+    pending.current = true;
+    setSaving(true);
     try {
       const res = await api.createExpense({
         expenseCategoryId,
@@ -101,6 +121,8 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({ isOpen, onClose }) =
         bankAccountId: paymentMethod === 'BANK' ? bankAccountId : undefined,
         receiptNo,
         notes,
+        employeeId: employeeId || undefined,
+        costCenterId: projectId || undefined,
       });
 
       if (res.success) {
@@ -110,23 +132,26 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({ isOpen, onClose }) =
       }
     } catch (err: any) {
       showToast(err.message || 'Masraf kaydı oluşturulamadı.', 'error');
+    } finally {
+      pending.current = false;
+      setSaving(false);
     }
   };
 
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={saving ? () => {} : onClose}
       title="Yeni Masraf & Gider Fişi Kaydet"
       size="medium"
       footer={
         <>
-          <button type="button" className="btn btn-secondary" onClick={onClose}>
+          <button type="button" className="btn btn-secondary" disabled={saving} onClick={onClose}>
             İptal
           </button>
-          <button type="button" className="btn btn-primary" onClick={handleSubmit}>
+          <button type="button" className="btn btn-primary" disabled={saving} onClick={handleSubmit}>
             <DollarSign size={14} />
-            <span>Gideri Kaydet & Kasadan/Bankadan Düş</span>
+            <span>{saving ? 'Kaydediliyor…' : 'Gideri Kaydet & Kasadan/Bankadan Düş'}</span>
           </button>
         </>
       }
@@ -144,7 +169,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({ isOpen, onClose }) =
               <Plus size={11} /> Yeni Kategori
             </button>
           </div>
-          <select
+          <select aria-label="Masraf Kategorisi"
             className="form-select"
             value={expenseCategoryId}
             onChange={e => setExpenseCategoryId(e.target.value)}
@@ -174,7 +199,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({ isOpen, onClose }) =
 
         <div className="form-group">
           <label className="form-label required">Gider / Masraf Başlığı</label>
-          <input
+          <input aria-label="Gider / Masraf Başlığı"
             type="text"
             className="form-input"
             required
@@ -184,10 +209,13 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({ isOpen, onClose }) =
           />
         </div>
 
+        <ExpenseAssignmentFields choices={choices} employeeId={employeeId} projectId={projectId} onEmployee={setEmployeeId}
+          onProject={setProjectId} required={requiredAssignment} />
+
         <div className="form-grid-3">
           <div className="form-group">
             <label className="form-label required">Tutar (KDV Hariç)</label>
-            <input
+            <input aria-label="Tutar (KDV Hariç)"
               type="number"
               step="0.01"
               className="form-input"
@@ -251,6 +279,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({ isOpen, onClose }) =
               value={cashRegisterId}
               onChange={e => setCashRegisterId(e.target.value)}
             >
+              {!cashRegisters.length && <option value="">Aktif TL kasası bulunamadı</option>}
               {cashRegisters.map(c => (
                 <option key={c.id} value={c.id}>
                   {c.name} (Bakiye: {c.balance.toLocaleString('tr-TR')} ₺)
@@ -263,6 +292,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({ isOpen, onClose }) =
               value={bankAccountId}
               onChange={e => setBankAccountId(e.target.value)}
             >
+              {!bankAccounts.length && <option value="">Aktif TL banka hesabı bulunamadı</option>}
               {bankAccounts.map(b => (
                 <option key={b.id} value={b.id}>
                   {b.bankName} - {b.accountName} (Bakiye: {b.balance.toLocaleString('tr-TR')} ₺)
@@ -285,7 +315,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({ isOpen, onClose }) =
 
         <div style={{ background: 'var(--bg-surface-secondary)', padding: '10px 14px', borderRadius: '6px', fontSize: '13px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '12px' }}>
           <span>Ödenecek Toplam Tutar (KDV Dahil):</span>
-          <strong style={{ fontSize: '16px', color: '#ef4444' }}>
+          <strong style={{ fontSize: '16px', color: 'var(--danger-text)' }}>
             {totalAmount.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
           </strong>
         </div>

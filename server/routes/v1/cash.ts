@@ -3,6 +3,7 @@ import { storage } from '../../db/storage';
 import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../../middleware/authGuards';
 import { CashRegister } from '../../db/schema';
 import { FinancialTransactionService } from '../../services/financialTransactionService';
+import { randomUUID } from 'node:crypto';
 
 export const v1CashRouter = Router();
 
@@ -32,8 +33,12 @@ v1CashRouter.post('/', requirePermission(PERMISSIONS.CASH_CREATE), (req: Request
   const tenantId = req.tenantId!;
   const user = req.user!;
 
-  const { name, code, currency = 'TRY', openingBalance = 0, description } = req.body;
-  if (!name) return res.status(400).json({ success: false, message: 'Kasa adı zorunludur.' });
+  const { code, currency = 'TRY', openingBalance = 0, description } = req.body || {};
+  const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+  if (!name || name.length > 80 || !['TRY', 'USD', 'EUR', 'GBP'].includes(currency) ||
+      typeof openingBalance !== 'number' || !Number.isFinite(openingBalance) || Math.abs(openingBalance) > 1e12) {
+    return res.status(400).json({ success: false, message: 'Geçerli bir kasa adı, para birimi ve açılış bakiyesi girin.' });
+  }
 
   const now = new Date().toISOString();
 
@@ -46,7 +51,7 @@ v1CashRouter.post('/', requirePermission(PERMISSIONS.CASH_CREATE), (req: Request
     if (!draft.cashRegisters) draft.cashRegisters = [];
     const finalCode = code || `KASA-${String(draft.cashRegisters.length + 1).padStart(3, '0')}`;
     newCash = {
-      id: `cash-${Date.now()}`,
+      id: `cash-${randomUUID()}`,
       tenantId,
       name,
       code: finalCode,

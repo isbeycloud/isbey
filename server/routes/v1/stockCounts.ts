@@ -12,6 +12,7 @@ import { Router, Request, Response } from 'express';
 import { storage } from '../../db/storage';
 import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../../middleware/authGuards';
 import { renderStockCountHtml } from '../../services/stockCountReportService';
+import { inWarehouseScope } from '../../security/warehouseAccess';
 
 export const v1StockCountsRouter = Router();
 
@@ -21,7 +22,7 @@ v1StockCountsRouter.get('/', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req:
   const tenantId = req.tenantId!;
   const db = storage.getState();
   const list = (db.stockCounts || [])
-    .filter(s => s.tenantId === tenantId)
+    .filter(s => s.tenantId === tenantId && inWarehouseScope(tenantId, s.warehouseId))
     .map(s => ({
       ...s,
       plusCount: s.items.filter(i => i.variance > 0).length,
@@ -35,6 +36,10 @@ v1StockCountsRouter.get('/', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req:
 v1StockCountsRouter.get('/:id/html', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req: Request, res: Response) => {
   const tenantId = req.tenantId!;
   const id = Array.isArray(req.params.id) ? req.params.id[0] : String(req.params.id || '');
+  const count = storage.getState().stockCounts?.find(s => s.id === id && s.tenantId === tenantId);
+  if (count && !inWarehouseScope(tenantId, count.warehouseId)) {
+    return res.status(404).json({ success: false, message: 'Sayım fişi bulunamadı.' });
+  }
   try {
     const { html, documentNo } = renderStockCountHtml(id, tenantId);
     if (req.query.download === '1') {

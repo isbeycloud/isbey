@@ -1,7 +1,9 @@
+import { runFinancialWrite } from '../services/financialWrite';
 import { Router } from 'express';
 import { storage } from '../db/storage';
 import { BankTransaction, CurrentTransaction } from '../db/schema';
 import { requireAuth, resolveTenant } from '../middleware/authGuards';
+import { respondWithLedger } from './financialLedgerPage';
 // 2026-10-17: Sahiplik kararı TEK KAYNAKTAN (kimlik dizesi kanıt değildir).
 import {
   bankAccountIdOf,
@@ -35,22 +37,31 @@ banksRouter.get('/', (req, res) => {
 
 // List bank transactions (Tenant Isolated)
 banksRouter.get('/transactions', (req, res) => {
-  const { bankAccountId, startDate, endDate, type } = req.query;
+  const { bankAccountId, posAccountId, startDate, endDate, type, movement } = req.query;
   const db = storage.getState();
   const tenantId = req.tenantId || 'tnt-isbey';
 
   // Sahiplik: açık alan, yoksa bağlı olduğu HESAP üzerinden (geçiş kayıtları).
+  const scope = db.userScopes?.find(row => row.userId === req.user.id && row.tenantId === tenantId)?.bankAccountIds;
+  const allowed = scope?.length ? new Set(scope) : undefined;
   let list = (db.bankTransactions || []).filter(t =>
-    isOwnedByParent(t, tenantId, db.bankAccounts, bankAccountIdOf)
+    (!allowed || allowed.has(t.bankAccountId)) && isOwnedByParent(t, tenantId, db.bankAccounts, bankAccountIdOf)
   );
 
   if (bankAccountId && bankAccountId !== 'ALL') {
     list = list.filter(t => t.bankAccountId === bankAccountId);
   }
 
+  if (posAccountId && posAccountId !== 'ALL') {
+    const pos = db.posPaymentAccounts?.find(account => account.id === posAccountId && account.tenantId === tenantId);
+    list = pos ? list.filter(transaction => transaction.posAccountId === pos.id) : [];
+  }
+
   if (type && type !== 'ALL') {
     list = list.filter(t => t.type === type);
   }
+  if (movement === 'COLLECTION') list = list.filter(t => !t.isCancelled && ['HAVALE_EFT_IN', 'POS_COLLECTION', 'CHECK_COLLECTION'].includes(t.type));
+  if (movement === 'PAYMENT') list = list.filter(t => !t.isCancelled && ['HAVALE_EFT_OUT', 'CHECK_PAYMENT'].includes(t.type));
 
   if (startDate) {
     list = list.filter(t => t.date >= String(startDate));
@@ -60,8 +71,7 @@ banksRouter.get('/transactions', (req, res) => {
     list = list.filter(t => t.date <= String(endDate));
   }
 
-  list.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  res.json({ success: true, transactions: list });
+  return respondWithLedger(req, res, list);
 });
 
 // Create Bank Transaction (Havale / EFT / POS)
@@ -69,19 +79,19 @@ banksRouter.post('/transaction', async (req, res) => {
   const { bankAccountId, type, amount, date, customerId, description } = req.body;
   const amt = Number(amount);
 
-  if (!bankAccountId || amt <= 0) {
+  if (!bankAccountId || !Number.isFinite(amt) || amt <= 0) {
     return res.status(400).json({ success: false, message: 'Banka hesabı ve geçerli bir tutar zorunludur.' });
   }
 
   try {
     const tenantId = req.tenantId || 'tnt-isbey';
-    const result = await storage.runTransaction(draft => {
+    const result = await runFinancialWrite(req, 'bank', draft => {
       const bank = draft.bankAccounts.find(b => b.id === bankAccountId);
       // IDOR: yalnız KENDİ firmasının hesabı hedeflenebilir.
       if (!bank || !isOwnedBy(bank, tenantId)) throw new Error('Banka hesabı bulunamadı.');
 
       const isOut = type === 'HAVALE_EFT_OUT' || type === 'EXPENSE' || type === 'TRANSFER_TO_CASH';
-      if (isOut && bank.balance < amt) {
+      if (isOut && draft.settings.allowNegativeBankBalance !== true && bank.balance < amt) {
         throw new Error(`Bankada yetersiz bakiye! Mevcut bakiye: ${bank.balance.toLocaleString('tr-TR')} ₺`);
       }
 
@@ -136,22 +146,21 @@ banksRouter.post('/transaction', async (req, res) => {
       draft.bankTransactions.push(tx);
       bank.balance += isOut ? -amt : amt;
 
-      return { tx, docNo, bankName: bank.bankName };
+      storage.addAuditLog({
+        userId: req.user?.id || 'system',
+        username: req.user?.username || 'system',
+        action: 'CREATE',
+        module: 'BANK',
+        documentNo: docNo,
+        ipAddress: req.ip || '127.0.0.1',
+        details: `${bank.bankName} hesabından ${tx.direction === 'IN' ? 'Giriş' : 'Çıkış'}: ${amt.toLocaleString('tr-TR')} ₺ (${tx.description})`,
+      });
+      return tx;
     });
 
-    storage.addAuditLog({
-      userId: 'admin',
-      username: 'admin',
-      action: 'CREATE',
-      module: 'BANK',
-      documentNo: result.docNo,
-      ipAddress: req.ip || '127.0.0.1',
-      details: `${result.bankName} hesabından ${result.tx.direction === 'IN' ? 'Giriş' : 'Çıkış'}: ${amt.toLocaleString('tr-TR')} ₺ (${result.tx.description})`,
-    });
-
-    res.json({ success: true, transaction: result.tx, message: 'Banka işlemi başarıyla kaydedildi.' });
+    res.json({ success: true, transaction: result, message: 'Banka işlemi başarıyla kaydedildi.' });
   } catch (err: any) {
-    res.status(400).json({ success: false, message: err.message });
+    res.status(err?.statusCode || 400).json({ success: false, code: err?.code, message: err.message });
   }
 });
 
@@ -160,7 +169,7 @@ banksRouter.post('/transfer-to-cash', async (req, res) => {
   const { bankAccountId, cashRegisterId, amount, date, description } = req.body;
   const amt = Number(amount);
 
-  if (!bankAccountId || !cashRegisterId || amt <= 0) {
+  if (!bankAccountId || !cashRegisterId || !Number.isFinite(amt) || amt <= 0) {
     return res.status(400).json({ success: false, message: 'Banka hesabı, Kasa ve geçerli tutar zorunludur.' });
   }
 
@@ -174,7 +183,7 @@ banksRouter.post('/transfer-to-cash', async (req, res) => {
         throw new Error('Banka veya Kasa bulunamadı.');
       }
 
-      if (bank.balance < amt) {
+      if (draft.settings.allowNegativeBankBalance !== true && bank.balance < amt) {
         throw new Error(`Bankada yetersiz bakiye! Mevcut: ${bank.balance.toLocaleString('tr-TR')} ₺`);
       }
 
@@ -224,8 +233,8 @@ banksRouter.post('/transfer-to-cash', async (req, res) => {
     });
 
     storage.addAuditLog({
-      userId: 'admin',
-      username: 'admin',
+      userId: req.user?.id || 'system',
+      username: req.user?.username || 'system',
       action: 'CREATE',
       module: 'BANK',
       documentNo: result.docNo,

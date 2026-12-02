@@ -25,6 +25,7 @@ export const ROLE_SLUGS = {
   COMPANY_ADMIN: 'company_admin',
   ACCOUNTANT: 'accountant',
   EMPLOYEE: 'employee',
+  WAREHOUSE_OPERATOR: 'warehouse_operator',
   VIEWER: 'viewer',
 } as const;
 
@@ -54,6 +55,7 @@ export const PLATFORM_ROLE_TO_SLUG: Record<string, RoleSlug> = {
   ADMIN: ROLE_SLUGS.PLATFORM_ADMIN,
   COMPANY_ADMIN: ROLE_SLUGS.COMPANY_ADMIN,
   MUHASEBE: ROLE_SLUGS.ACCOUNTANT,
+  DEPO: ROLE_SLUGS.WAREHOUSE_OPERATOR,
   RAPOR: ROLE_SLUGS.VIEWER,
 };
 
@@ -64,6 +66,7 @@ export const SLUG_TO_PLATFORM_ROLE: Record<RoleSlug, PlatformRole | null> = {
   [ROLE_SLUGS.COMPANY_ADMIN]: 'COMPANY_ADMIN',
   [ROLE_SLUGS.ACCOUNTANT]: 'MUHASEBE',
   [ROLE_SLUGS.EMPLOYEE]: 'PERSONEL',
+  [ROLE_SLUGS.WAREHOUSE_OPERATOR]: 'DEPO',
   [ROLE_SLUGS.VIEWER]: 'RAPOR',
 };
 
@@ -146,6 +149,8 @@ export const ROLE_PERMISSIONS: Record<RoleSlug, readonly PermissionCode[]> = {
   [ROLE_SLUGS.COMPANY_ADMIN]: COMPANY_ADMIN_PERMISSIONS,
   [ROLE_SLUGS.ACCOUNTANT]: ACCOUNTANT_PERMISSIONS,
   [ROLE_SLUGS.EMPLOYEE]: EMPLOYEE_PERMISSIONS,
+  [ROLE_SLUGS.WAREHOUSE_OPERATOR]: [PERMISSIONS.PRODUCTS_VIEW, PERMISSIONS.PRODUCTS_CREATE,
+    PERMISSIONS.PRODUCTS_UPDATE, PERMISSIONS.WAREHOUSES_VIEW, PERMISSIONS.WAREHOUSES_UPDATE],
   [ROLE_SLUGS.VIEWER]: VIEWER_PERMISSIONS,
 };
 
@@ -176,6 +181,11 @@ export const ROLE_DEFINITIONS: Record<
     id: 'role-employee',
     name: 'Personel / Satış Temsilcisi',
     description: 'Satış, POS, müşteri ekleme ve günlük operasyonları yürütebilir',
+  },
+  [ROLE_SLUGS.WAREHOUSE_OPERATOR]: {
+    id: 'role-warehouse-operator',
+    name: 'Depo Sorumlusu',
+    description: 'Yetkili olduğu depolarda ürün kartı, stok hareketi ve transfer işlemleri yapar.',
   },
   [ROLE_SLUGS.VIEWER]: {
     id: 'role-viewer',

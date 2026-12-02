@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { packageSidebar, invoiceWorkspaceTabs, packageAllowsSetting } from '../../src/utils/packageNavigation';
+import { orderSidebarGroups, packageSidebar, invoiceWorkspaceTabs, packageAllowsSetting } from '../../src/utils/packageNavigation';
 import { getMembershipSidebar, canAccessMembershipModule } from '../../src/utils/modulePermissions';
-import { menusForModules, serviceAllowsView } from '../../src/data/serviceAccess';
-import { menuAllowsView } from '../../src/data/erpMenus';
+import { menusForModules, serviceAllowsPath, serviceAllowsView } from '../../src/data/serviceAccess';
+import { menuAllowsPath, menuAllowsView } from '../../src/data/erpMenus';
+import { getHizliBilisimLinks } from '../../src/components/layout/hizliBilisimLinks';
 
 function navigation(modules: string[], roles = ['COMPANY_ADMIN'], allowed?: string[]) {
   const menus = menusForModules(modules);
@@ -12,29 +13,50 @@ function navigation(modules: string[], roles = ['COMPANY_ADMIN'], allowed?: stri
   assert.equal(ids.length, new Set(ids).size);
   assert.ok(groups.every(group => group.moduleIds.length));
   assert.ok(ids.every(can));
-  return { ids, can };
+  return { ids, can, hizli: getHizliBilisimLinks(can, modules).map(link => link.id) };
 }
-const expected: Record<string, string> = { CARI: 'cari', STOK: 'stok', FATURA: 'faturalar', KASA: 'kasa', BANKA: 'banka', POS: 'pos', PERSONEL: 'personel', GIDER: 'gider', TEKLIF_SIPARIS: 'teklif', IRSALIYE: 'irsaliye', EFATURA: 'edonusum' };
+const expected: Record<string, string> = { CARI: 'cari', STOK: 'stok', FATURA: 'faturalar', KASA: 'kasa', BANKA: 'banka', POS: 'pos', PERSONEL: 'personel', GIDER: 'gider', TEKLIF_SIPARIS: 'teklif', IRSALIYE: 'irsaliye' };
 for (const [module, view] of Object.entries(expected)) {
-  const { ids, can } = navigation([module]);
+  const { ids, can, hizli } = navigation([module]);
   assert.ok(ids.includes(view as typeof ids[number]), `${module} must have an accessible menu`);
   if (module !== 'FATURA') assert.equal(ids.includes('faturalar'), false);
-  if (module !== 'EFATURA') assert.equal(ids.includes('edonusum'), false);
-  assert.equal(packageAllowsSetting('HIZLI_CONNECT', can), module === 'EFATURA');
+  assert.equal(ids.includes('edonusum'), false);
+  assert.equal(packageAllowsSetting('HIZLI_CONNECT', can), false);
+  assert.deepEqual(hizli, []);
 }
+const electronic = navigation(['EFATURA']);
+assert.ok(packageAllowsSetting('HIZLI_CONNECT', electronic.can));
+assert.deepEqual(electronic.hizli, ['outgoing-invoice', 'incoming-invoice', 'portal', 'settings', 'xslt']);
+assert.deepEqual(navigation(['EARSIV']).hizli, ['outgoing-archive', 'incoming-archive', 'portal', 'settings']);
+assert.deepEqual(navigation(['EIRSALIYE']).hizli, ['outgoing-despatch', 'incoming-despatch', 'portal', 'settings']);
 const invoice = navigation(['FATURA']);
 assert.deepEqual(invoiceWorkspaceTabs.filter(tab => invoice.can(tab.module)).map(tab => tab.id), ['satis', 'alis', 'sorgulama']);
-assert.equal(invoice.ids.includes('alis'), false);
-assert.equal(invoice.ids.includes('satis'), false);
+assert.deepEqual(invoice.ids.filter(id => ['alis', 'satis'].includes(id)), ['alis', 'satis']);
 const combined = navigation(['FATURA', 'EFATURA', 'IRSALIYE', 'KASA', 'BANKA']);
-assert.equal(combined.ids.filter(id => ['faturalar', 'satis', 'alis', 'edonusum', 'irsaliye'].includes(id)).length, 1);
+assert.deepEqual(combined.ids.filter(id => ['faturalar', 'satis', 'alis', 'edonusum', 'irsaliye'].includes(id)), ['alis', 'satis', 'faturalar']);
 assert.equal(combined.ids.includes('finans'), false);
 assert.equal(invoiceWorkspaceTabs.filter(tab => combined.can(tab.module)).length, 5);
-assert.equal(navigation(['FATURA', 'EFATURA'], ['COMPANY_ADMIN'], ['edonusum']).ids.includes('edonusum'), true);
+assert.ok(navigation(['FATURA', 'EFATURA'], ['COMPANY_ADMIN'], ['edonusum']).hizli.includes('outgoing-invoice'));
+assert.deepEqual(navigation(['FATURA', 'EFATURA'], ['COMPANY_ADMIN'], ['faturalar']).hizli, []);
 assert.equal(navigation(['POS', 'PERSONEL'], ['RAPOR']).ids.some(id => ['pos', 'personel'].includes(id)), false);
 const empty = navigation([]);
 assert.equal(empty.ids.some(id => ['cari', 'stok', 'pos', 'faturalar', 'edonusum'].includes(id)), false);
 assert.equal(packageAllowsSetting('TEMPLATES', empty.can), false);
 assert.equal(packageAllowsSetting('PRICE_LISTS', empty.can), false);
 assert.equal(packageAllowsSetting('COMPANY', empty.can), true);
+const roleGroups = getMembershipSidebar(['COMPANY_ADMIN', 'MUHASEBE']);
+const menu = orderSidebarGroups(packageSidebar(roleGroups, () => true), true);
+const reversed = roleGroups.slice().reverse().map(group => ({ ...group, moduleIds: group.moduleIds.slice().reverse() }));
+assert.deepEqual(orderSidebarGroups(packageSidebar(reversed, () => true), true), menu);
+assert.deepEqual(menu.map(group => group.groupLabel), ['ERP', 'E-Belge', 'Ayarlar']);
+assert.deepEqual(menu[0].moduleIds.slice(0, 5), ['dashboard', 'cari', 'alis', 'satis', 'faturalar']);
+assert.equal(menu[1].moduleIds[0], 'hizlibilisim');
+assert.equal(menu[2].moduleIds[0], 'ayarlar');
+for (const allowsPath of [menuAllowsPath, serviceAllowsPath]) {
+  assert.equal(allowsPath(['cari'], '/api/import/migration/customers/apply'), true);
+  assert.equal(allowsPath(['cari'], '/api/import/migration/products/preview'), false);
+  assert.equal(allowsPath(['stok'], '/api/import/migration/products/apply'), true);
+  assert.equal(allowsPath(['stok'], '/api/import/migration/customers/preview'), false);
+  assert.equal(allowsPath(['cari'], '/api/import/customers'), false);
+}
 console.info('Package navigation: exact scope, roles, invoice tabs, electronic-only access and deduplication PASS.');

@@ -1,0 +1,41 @@
+# WhatsApp Cloud API bağlantısı
+
+## Kullanıcının mevcut durumu
+
+30 Ekim 2026: Kullanıcının onayıyla Meta geliştirici kaydı tamamlandı ve Beyoğlu Teknoloji portföyünde `İŞBEY Müşteri İletişim` uygulaması oluşturuldu (App ID `1778620426780169`, Business ID `2405400476372478`). Kullanıcının belirlediği `+90 850 840 9584` numarası mesajlaşma hesabına eklendi (WABA `955868667485979`, Phone Number ID `1430076693521288`). Meta numarayı **Doğrulanmamış** gösteriyor. Bu kayıt, Cloud API aktivasyonu veya Business App birlikte kullanım uygunluğunun doğrulandığı anlamına gelmez. Erişim anahtarı üretilmedi, uygulama gizli anahtarı alınmadı, webhook kurulmadı ve gerçek mesaj gönderilmedi. Uygulama henüz yayımlanmadı. OpenAI bağlantısının sonraya bırakılması kararı korunur; WhatsApp metinleri elle hazırlanabilir.
+
+Mevcut numaranın uygulamadan silinmesi veya taşınması otomatik yapılmaz. Aynı numarayla uygulama/API birlikte kullanımı için Meta'nın Business App onboarding/Coexistence akışında hesap ve numara uygunluğu kontrol edilmelidir. Uygunluk ve kayıt yolunun bu hesap için açık olduğu doğrulanmadan mevcut uygulamayı devreden çıkaran bir işlem yapılmamalıdır. Bu çalışma Embedded Signup veya Meta çözüm ortağı kaydı sağlamaz; tamamlanmış Cloud API kaydının erişim bilgileriyle çalışan sunucu bağlantısıdır.
+
+### Numara doğrulama sonucu
+
+Kullanıcının hazır olduğunu belirtmesi üzerine telefon araması isteği gönderildi. Meta isteği `2655122` hatasıyla reddetti: **Telefon Numarası Kullanılıyor**; numara mevcut bir WhatsApp hesabına kayıtlı. Doğrulama araması başarıyla başlatılmadı. Aynı isteği tekrarlamak yerine mevcut Business App hesabını koruyan birlikte kullanım/Embedded Signup yolu değerlendirilmeli. Hesap silme, bağlantı kesme veya taşıma yapılmadı; numara hâlâ doğrulanmamış durumda.
+
+### Bağımsız Teknoloji Sağlayıcısı başvurusu
+
+Kullanıcı Meta Teknoloji Sağlayıcısı Koşullarını kabul etmemizi onayladı; İŞBEY uygulamasında bağımsız sağlayıcı başvurusu başlatıldı. Panel iki adım gösteriyor: işletme doğrulaması ve uygulama incelemesi. Türkiye seçildi; işletmenin resmî türü henüz seçilmedi. Doğrulama başvurusu tamamlanmadı, belge gönderilmedi. Panel, uygulama incelemesi için mesaj gönderme ve şablon yönetimini gösteren video istiyor. Bu aşamalar numaranın birlikte kullanıma uygunluğunu veya canlı API bağlantısını henüz doğrulamaz.
+
+İşletme doğrulamasında Türkiye ve **Özel Şirket** seçildi. Meta kayıtlarında adres tam eşleşmediğinden, kullanıcının açık onayıyla vergi levhası yüklendi ve belgenin işletme adresini içerdiği işaretlendi. Şirket e-postasına doğrulama kodu istendi. Son kontrolde Meta paneli **İşletme Doğrulaması: In review** gösterdi. İşletme onayı henüz verilmedi; uygulama incelemesine hazırlık seçenekleri kapalı ve WhatsApp bağlantısı etkin değil.
+
+## Etkinleştirme adımları
+
+1. [Meta Business](https://business.facebook.com/) hesabını işletmenin yetkili hesabıyla açın. [Meta Developers](https://developers.facebook.com/apps/) içinde uygun işletme uygulamasına WhatsApp ürününü ekleyin. Meta'nın güncel kayıt ekranlarında işletme portföyü, WhatsApp Business Account ve API numarasını hazırlayın. Mevcut numara için birlikte kullanımın uygunluğu ayrıca kontrol edilir. İşletme onayı, numara doğrulaması, iki adımlı doğrulama ve gerekiyorsa faturalandırma Meta tarafında kullanıcı tarafından tamamlanır.
+2. Sunucunun gizli ortamına `WHATSAPP_TENANT_ID` (İŞBEY içindeki ilgili firma), `WHATSAPP_API_VERSION` (Meta uygulamasında desteklenen sürüm, ör. biçim `vNN.0`), `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_APP_SECRET` ve `WHATSAPP_VERIFY_TOKEN` tanımlayın. Verify token rastgele uzun bir sır olmalı; App Secret'tan ayrı tutulmalıdır. Token numara okumaya ve `whatsapp_business_messaging` kapsamında mesaj göndermeye yetkili olmalıdır. Kimlik bilgileri sohbete, istemciye veya Git'e yazılmaz.
+3. Kaynakları mevcut dağıtım süreciyle yayınlayın; sunucuyu bu ortamla başlatın. Meta WhatsApp yapılandırmasında callback adresi `https://isbey.com.tr/api/webhooks/whatsapp`, verify token ise sunucuda tanımlanan değer olur. İlgili WABA için uygulama aboneliği ve `messages` bildirimleri etkin olmalıdır. Bu ayarlar kod tarafından otomatik yapılmaz.
+4. Cari listesinde bir müşteri için iletişim asistanını açın. **WhatsApp Business bağlantısı → Bağlantıyı kontrol et** seçeneği numarayı Meta'dan salt okunur sorguyla doğrular; mesaj göndermez. Müşteriden API numarasına bir mesaj geldikten sonra pencere açılır. Test alıcısı ve test mesajı kullanıcı tarafından ayrıca belirlenmeden gerçek müşteriye mesaj gönderilmez.
+
+## Kapsam ve sınırlar
+
+- Tek kurulumda **tek firma ve tek WhatsApp Phone Number ID** bağı vardır. Diğer firmalara aynı token/numara kullandırılmaz. Çok firmalı self-servis WhatsApp hesabı kurulumu ve Embedded Signup bu kapsamda değildir.
+- İletişim asistanındaki panel, AI olmadan elle metin yazmaya, gelen metni yanıta taşımaya ve AI taslağını kopyalamaya uygundur. **WhatsApp üzerinden gönder** gerçek gönderim düğmesidir. Okuma `customers.view`, gönderme `customers.update`, bağlantı kontrolü firma/platform yöneticisi yetkisi gerektirir. Alıcı, gövdeden değil doğrulanmış firmanın müşteri kartından belirlenir.
+- Serbest metin yalnız müşterinin son doğrulanmış mesajından sonraki 24 saat içinde gönderilir. Yeni görüşme başlatma için onaylı şablon gerekir; bu sürüm şablon oluşturma/gönderme arayüzü içermez. Medya içeriği indirilmez; metin dışı mesajlar yalnız tür bildirimiyle gösterilir. Gelen son 5 mesaj panelde, son 20 kayıt API'de görünür.
+- Meta'nın mesaj ID'si dönmesi **kabul edildi** olarak kaydedilir; teslim/okunma doğrulaması değildir. Sonraki imzalı bildirimler gönderildi/teslim/okundu/başarısız durumlarını günceller. Geç gelen eski durum okundu bilgisini geriye düşürmez. HTTP yanıtından önce ulaşan durumlar 24 saatlik, en fazla 5000 bildirimlik tamponda tutulur ve sağlayıcı ID'si kaydedilince eşleştirilir. Sağlayıcı ID'sinin hiç alınamadığı belirsiz sonuçlar için Meta panelinden manuel kontrol gerekir.
+- Gönderim isteği dış çağrıdan **önce** kalıcı olarak ayrılır. Aynı request ID farklı mesajda kullanılamaz. Aynı kullanıcı/müşteri/metnin 5 dakika içinde tekrar gönderilmesi, önceki sonuç belirsiz veya kabul edilmişse engellenir. Zaman aşımı, kopan bağlantı, bozuk başarılı yanıt veya sunucu hatasında otomatik tekrar yoktur. Sonuç belirsizse Meta'dan manuel kontrol gerekir; teslim edildi denmez. Kesin 4xx reddi yeniden denemeye açılır. Bu yapı tüm üçüncü taraf sistemlerde tam bir exactly-once garantisi değildir.
+- Kayıtlar ana ERP veritabanına yazılmaz; aynı özel dizinde `<DATABASE_PATH>.whatsapp.json` sidecar dosyasındadır. Atomik dosya değiştirme ve süreçler arası kilit dizini kullanılır. Bozuk dosya sessizce sıfırlanmaz. Kalıntı `.lock` dizini, ilgili işlem gerçekten sonlandıktan sonra yönetici tarafından incelenmelidir. 30 gün kayıt saklama ve 20.000 kayıt kapasite sınırı vardır; yüksek hacimde ortak veritabanı/kuyruk kullanılmalıdır. Sidecar yedeklemeye dahil edilmelidir. Dosyada erişim tokenı/App Secret saklanmaz.
+- Gelen POST bildirimlerinde ham gövde üzerinde HMAC-SHA256 imzası doğrulanır. Verify token/App Secret farklı görevlerdedir. GET/POST dışındaki yollar public değildir. Token içeren webhook query string log ve metriklerden çıkarılır. Genel JWT, firma, paket ve menü kontrolleri diğer müşteri uçlarında korunur.
+- Kod testleri yalnız yerel sahte Meta yanıtları kullanır. Gerçek hesap, numara, onaylı şablon, opt-in/opt-out, ücretlendirme ve teslim davranışı gerçek bağlantı hazır olduğunda ayrıca doğrulanmalıdır. Bu belge bir canlı bağlantı veya yayın yapıldığını ifade etmez.
+
+## Kaynaklar
+
+- [Meta'nın resmî WhatsApp Cloud API koleksiyonu](https://www.postman.com/meta/whatsapp-business-platform/documentation/wlk6lh4/whatsapp-cloud-api)
+- [WhatsApp Business mesajlaşma kuralları](https://business.whatsapp.com/policy): 24 saatlik pencere, onaylı şablonlar ve alıcı tercihleri.
+- [Meta Business App onboarding](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-business-app-users): birlikte kullanım için resmî başvuru sayfası. Otomatik doğrulamada Meta 429 döndürdü; bu hesabın uygunluğu doğrulanmış sayılmaz.

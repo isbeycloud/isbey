@@ -130,7 +130,7 @@ export const HizliMukellefEkleModal: React.FC<{
           {sonuc && !bulundu && (
             <div style={{
               display: 'flex', gap: '8px', alignItems: 'flex-start', padding: '11px 14px',
-              background: 'rgba(239,83,80,0.08)', border: '1px solid var(--danger)',
+              background: 'var(--danger-bg)', border: '1px solid var(--danger)',
               borderRadius: '8px', fontSize: '12.5px',
             }}>
               <AlertCircle size={15} color="var(--danger)" style={{ marginTop: '1px', flexShrink: 0 }} />
@@ -142,7 +142,7 @@ export const HizliMukellefEkleModal: React.FC<{
           {bulundu && sonuc?.musteri && (
             <div style={{ border: '1px solid var(--border-color)', borderRadius: '10px', overflow: 'hidden' }}>
               <div style={{
-                padding: '10px 14px', background: 'rgba(16,185,129,0.08)',
+                padding: '10px 14px', background: 'var(--success-bg)',
                 borderBottom: '1px solid var(--border-color)',
                 display: 'flex', alignItems: 'center', gap: '7px', fontSize: '12.5px', fontWeight: 700,
               }}>

@@ -15,8 +15,8 @@ Bu oturumda canlı veritabanına erişilmedi; migration sonucu yeniden ölçülm
 
 - [CI Pipeline](https://github.com/isbeycloud/isbey/actions/runs/39488336933): success.
 - [Playwright Tests](https://github.com/isbeycloud/isbey/actions/runs/39488337028): success.
-- `https://bey360.com/`: HTTP 200.
-- `https://bey360.com/api/health`: HTTP 200, healthy, version 2.0.0.
+- `https://isbey.com.tr/`: HTTP 200.
+- `https://isbey.com.tr/api/health`: HTTP 200, healthy, version 2.0.0.
 - Canlı ana bundle: `assets/index-BE3Qsb1K.js`.
 - Yerelde mevcut bağımlılıklarla üretilen aynı bundle ile canlı dosya SHA256'sı
   birebir eşleşti: `2c4c5b25edb6a3d91fe78e410abadf6d6a2e099f376e4a9e5cd4ef7ebfed291b`.

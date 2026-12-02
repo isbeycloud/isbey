@@ -41,7 +41,8 @@ export function companyIdentity(db: DatabaseState, user: User, tenantId: string)
     companyId: tenantId, companyName: db.tenants.find(t => t.id === tenantId)?.name, tenantId, allowedCompanyIds: [tenantId],
     roleSlugs, effectiveRoles, permissionCodes, serviceMenuIds: platform ? null : serviceMenus(db, db.tenants.find(t => t.id === tenantId)),
     serviceModuleIds: platform ? null : serviceModules(db, db.tenants.find(t => t.id === tenantId)),
-    allowedMenuIds: platform ? null : membership?.allowedMenuIds ?? null };
+    allowedMenuIds: platform ? null : membership?.allowedMenuIds ?? null,
+    allowedWarehouseIds: platform ? null : membership?.allowedWarehouseIds ?? null };
 }
 
 // Idempotent upgrade: never reactivate a revoked membership or overwrite its roles.
@@ -54,6 +55,11 @@ export function migrateMemberships(db: DatabaseState) {
       const existing = membershipFor(db, user.id, tenantId);
       if (existing) {
         if (existing.roleIds === undefined && !existing.legacyRole && existing.roleSlug === 'employee' && ['SATIS', 'KASA', 'DEPO', 'PERSONEL', 'SAHA'].includes(user.role)) existing.legacyRole = user.role;
+        if (existing.roleIds === undefined && existing.legacyRole === 'DEPO' && existing.roleSlug === 'employee'
+          && (!existing.roleId || existing.roleId === 'role-employee')) {
+          existing.roleSlug = 'warehouse_operator';
+          delete existing.roleId;
+        }
         continue;
       }
       if (!db.tenants.some(t => t.id === tenantId)) continue;

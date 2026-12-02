@@ -1,19 +1,12 @@
-import crypto from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { storage } from '../db/storage';
-import {
-  FieldCollection,
-  FieldCollectionReceipt,
-  FieldPaymentMethod,
-  FieldCollectionStatus,
-  CurrentTransaction,
-  CashTransaction,
-  BankTransaction,
-  DatabaseState,
-} from '../db/schema';
+import type { BankTransaction, CashTransaction, CurrentTransaction, Customer, DatabaseState, FieldCollection, FieldCollectionReceipt, FieldPaymentMethod } from '../db/schema';
+import { bankAccountIdOf, cashRegisterIdOf, isOwnedBy, isOwnedByParent, ownedFields } from '../security/tenantOwnership';
+import { normalizeCurrency } from './currencyCashRegister';
+import { retailPaymentAccounts } from './retailPaymentAccounts';
 
 export interface CreateFieldCollectionParams {
   tenantId: string;
-  companyId?: string;
   customerId: string;
   userId: string;
   userName: string;
@@ -32,336 +25,195 @@ export interface CreateFieldCollectionParams {
   targetBankAccountId?: string;
 }
 
-export class FieldCollectionService {
-  /**
-   * Yeni saha tahsilatı oluşturur, cari hareketi düşer ve kasa/banka girişini atomik olarak yansıtır.
-   */
-  public static async createCollection(params: CreateFieldCollectionParams): Promise<{
-    collection: FieldCollection;
-    receipt: FieldCollectionReceipt;
-  }> {
-    const {
-      tenantId,
-      customerId,
-      userId,
-      userName,
-      amount,
-      currency = 'TRY',
-      paymentMethod,
-      description = 'Saha Tahsilatı',
-      latitude,
-      longitude,
-      locationAccuracy,
-      signatureFileUrl,
-      photoFileUrl,
-      clientTransactionId = crypto.randomUUID(),
-      targetCashRegisterId,
-      targetBankAccountId,
-    } = params;
+const methods: FieldPaymentMethod[] = ['CASH', 'CREDIT_CARD', 'BANK_TRANSFER', 'CHECK', 'PROMISSORY_NOTE'];
 
-    if (!customerId || !amount || amount <= 0) {
-      throw new Error('Geçersiz müşteri veya tahsilat tutarı.');
+function getCustomer(db: DatabaseState, collection: Pick<FieldCollection, 'tenantId' | 'customerId' | 'currency'>) {
+  const customer = db.customers.find(row => row.id === collection.customerId && isOwnedBy(row, collection.tenantId) && !row.deletedAt);
+  if (!customer) throw new Error('Tahsilat yapılacak müşteri bulunamadı.');
+  if (normalizeCurrency(customer.currency) !== collection.currency) throw new Error('Tahsilatın para birimi cari kartla aynı olmalıdır.');
+  return customer;
+}
+
+function resolveAccount(db: DatabaseState, collection: FieldCollection, actorId: string) {
+  const { tenantId, currency, paymentMethod } = collection;
+  const accounts = retailPaymentAccounts(db, tenantId, collection.userId, currency);
+  const approver = actorId === collection.userId ? accounts : retailPaymentAccounts(db, tenantId, actorId, currency);
+  if (paymentMethod === 'CASH') {
+    const owned = accounts.cashRegisters.filter(row => approver.cashRegisters.some(account => account.id === row.id));
+    const account = collection.targetCashRegisterId ? owned.find(row => row.id === collection.targetCashRegisterId) : owned.find(row => row.isDefault) ?? owned[0];
+    if (!account) throw new Error('Bu firma ve para birimi için kullanılabilir bir kasa seçin.');
+    collection.targetCashRegisterId = account.id;
+    return { cash: account };
+  }
+  if (paymentMethod === 'BANK_TRANSFER' || paymentMethod === 'CREDIT_CARD') {
+    const owned = accounts.bankAccounts.filter(row => approver.bankAccounts.some(account => account.id === row.id));
+    const account = collection.targetBankAccountId ? owned.find(row => row.id === collection.targetBankAccountId) : owned.find(row => row.isDefault) ?? owned[0];
+    if (!account) throw new Error('Bu firma ve para birimi için kullanılabilir bir banka hesabı seçin.');
+    collection.targetBankAccountId = account.id;
+    return { bank: account };
+  }
+  return {};
+}
+
+function postCollection(db: DatabaseState, collection: FieldCollection, customer: Customer, actorId: string, now: string, account: ReturnType<typeof resolveAccount>) {
+  const { tenantId, id, collectionNumber, collectionDate, amount, currency, paymentMethod, userName } = collection;
+  const description = `Saha tahsilatı (${paymentMethod}) · ${userName} · ${collection.description || ''}`;
+  const entry = {
+    ...ownedFields(tenantId), documentNo: collectionNumber, date: collectionDate, customerId: customer.id,
+    customerTitle: customer.title, description, userId: actorId, createdAt: now,
+  };
+  const current: CurrentTransaction = {
+    ...entry, id: randomUUID(), customerCode: customer.code, documentType: 'COLLECTION', transactionType: 'TAHSILAT',
+    debit: 0, credit: amount, balance: 0, paymentMethod, maturityDate: collectionDate, dueDate: collectionDate,
+  };
+  db.currentTransactions.push(current);
+  collection.currentTransactionId = current.id;
+  const financial = {
+    ...entry, id: randomUUID(), relatedDocumentId: id, relatedAccountTxId: current.id, direction: 'IN' as const,
+    category: 'SAHA_TAHSILAT', amount, currency,
+  };
+  if (account.cash) {
+    db.cashTransactions.push({ ...financial, cashRegisterId: account.cash.id, cashRegisterName: account.cash.name, type: 'COLLECTION' });
+    collection.cashTransactionId = financial.id;
+  }
+  if (account.bank) {
+    db.bankTransactions.push({ ...financial, bankAccountId: account.bank.id, bankAccountName: account.bank.accountName,
+      type: paymentMethod === 'CREDIT_CARD' ? 'POS_COLLECTION' : 'HAVALE_EFT_IN' });
+    collection.bankTransactionId = financial.id;
+  }
+}
+function reverseCollection(db: DatabaseState, collection: FieldCollection, actorId: string, now: string, reason: string) {
+  const { tenantId, id, collectionNumber, customerId } = collection;
+  const current = db.currentTransactions.find(row => row.id === collection.currentTransactionId &&
+    row.customerId === customerId && isOwnedByParent(row, tenantId, db.customers, () => row.customerId));
+  const date = now.slice(0, 10);
+  const reversal = {
+    ...ownedFields(tenantId), documentNo: collectionNumber, date, userId: actorId,
+    description: `Saha tahsilatı iptali · ${reason}`, createdAt: now,
+  };
+  const reverseCurrent = current && { ...current, ...reversal, id: randomUUID(), documentType: 'PAYMENT' as const,
+    transactionType: 'IPTAL', debit: current.credit, debt: undefined, credit: 0, balance: 0, maturityDate: date, dueDate: date };
+  if (reverseCurrent) db.currentTransactions.push(reverseCurrent);
+
+  // Eski kayıtlar belge bağlantısı taşımayabilir. Yalnız ilgili yöntem, cari,
+  // firma ve tahsilat numarasıyla doğrulanabilen eski hareket geri alınır.
+  const matches = (row: CashTransaction | BankTransaction, originalId?: string) =>
+    !row.isCancelled && row.customerId === customerId && row.direction !== 'OUT' &&
+    (row.relatedDocumentId ? row.relatedDocumentId === id : originalId ? row.id === originalId :
+      row.documentNo === collectionNumber && row.type === 'INCOME' &&
+      ['SAHA_TAHSILAT', 'HAVALE_EFT', 'POS_TAHSILAT'].includes(row.category || ''));
+  const financial = { ...reversal, id: randomUUID(), relatedDocumentId: id, relatedAccountTxId: reverseCurrent?.id,
+    direction: 'OUT' as const, category: 'SAHA_TAHSILAT_IPTAL' };
+  if (collection.paymentMethod === 'CASH') {
+    const original = db.cashTransactions.find(row => matches(row, collection.cashTransactionId) &&
+      isOwnedByParent(row, tenantId, db.cashRegisters, cashRegisterIdOf) &&
+      db.cashRegisters.some(account => account.id === row.cashRegisterId && isOwnedBy(account, tenantId)));
+    if (original) {
+      original.direction = 'IN';
+      db.cashTransactions.push({ ...original, ...financial, type: 'PAYMENT' });
     }
+  }
+  if (collection.paymentMethod === 'BANK_TRANSFER' || collection.paymentMethod === 'CREDIT_CARD') {
+    const original = db.bankTransactions.find(row => matches(row, collection.bankTransactionId) &&
+      isOwnedByParent(row, tenantId, db.bankAccounts, bankAccountIdOf) &&
+      db.bankAccounts.some(account => account.id === row.bankAccountId && isOwnedBy(account, tenantId)));
+    if (original) {
+      original.direction = 'IN';
+      db.bankTransactions.push({ ...original, ...financial, type: 'HAVALE_EFT_OUT' });
+    }
+  }
+}
 
-    return await storage.runTransactionForTenant(tenantId, (draft: DatabaseState) => {
-      if (!draft.fieldCollections) draft.fieldCollections = [];
-      if (!draft.fieldCollectionReceipts) draft.fieldCollectionReceipts = [];
-      if (!draft.currentTransactions) draft.currentTransactions = [];
-      if (!draft.cashTransactions) draft.cashTransactions = [];
-      if (!draft.bankTransactions) draft.bankTransactions = [];
+function audit(collection: FieldCollection, userId: string, username: string, action: string, details: string) {
+  storage.addAuditLog({ ...ownedFields(collection.tenantId), userId, username, action, module: 'SAHA_TAHSILAT',
+    documentNo: collection.collectionNumber, ipAddress: '', details });
+}
 
-      // 1. Idempotency Check: Aynı client_transaction_id ile daha önce kayıt var mı?
-      const existing = draft.fieldCollections.find(
-        fc => fc.tenantId === tenantId && fc.clientTransactionId === clientTransactionId
-      );
+export class FieldCollectionService {
+  static async createCollection(params: CreateFieldCollectionParams): Promise<{ collection: FieldCollection; receipt: FieldCollectionReceipt }> {
+    const { tenantId, customerId, userId, userName, paymentMethod, currency = 'TRY', clientTransactionId = randomUUID() } = params;
+    const minor = Math.round(params.amount * 100);
+    if (!customerId || !Number.isFinite(params.amount) || !Number.isSafeInteger(minor) || minor <= 0 ||
+      Math.abs(params.amount - minor / 100) > 1e-8 || !methods.includes(paymentMethod) || !['TRY', 'USD', 'EUR'].includes(currency)) {
+      throw new Error('Geçerli bir cari, tutar, para birimi ve ödeme yöntemi girin.');
+    }
+    if (typeof clientTransactionId !== 'string' || !clientTransactionId.trim() || clientTransactionId.length > 128) {
+      throw new Error('Geçersiz tahsilat işlem kimliği.');
+    }
+    return storage.runTransactionForTenant(tenantId, db => {
+      db.fieldCollections ??= [];
+      db.fieldCollectionReceipts ??= [];
+      const existing = db.fieldCollections.find(row => row.tenantId === tenantId && row.clientTransactionId === clientTransactionId);
       if (existing) {
-        const existingReceipt = draft.fieldCollectionReceipts.find(
-          r => r.collectionId === existing.id
-        );
-        return { collection: existing, receipt: existingReceipt! };
+        if (existing.userId !== userId || existing.customerId !== customerId || existing.amount !== minor / 100 ||
+          existing.currency !== currency || existing.paymentMethod !== paymentMethod) throw new Error('Tahsilat işlem kimliği başka bir kayıt için kullanılmış.');
+        const receipt = db.fieldCollectionReceipts.find(row => row.collectionId === existing.id && row.tenantId === tenantId);
+        if (!receipt) throw new Error('Tahsilat makbuzu bulunamadı.');
+        return { collection: existing, receipt };
       }
-
-      // 2. Müşteri Bilgilerini Doğrula
-      const customer = (draft.customers || []).find(
-        c => c.id === customerId && (c.tenantId === tenantId || (!c.tenantId && tenantId === 'tnt-isbey'))
-      );
-      if (!customer) throw new Error('Tahsilat yapılacak müşteri bulunamadı.');
-
-      const companyId = params.companyId || customer.companyId || draft.company?.id || 'cmp-default';
+      const customer = getCustomer(db, { tenantId, customerId, currency });
       const now = new Date().toISOString();
-      const collectionDate = params.collectionDate || now.split('T')[0];
-
-      // 3. Sıralı Tahsilat No Üret (THS-2026-000001)
-      const seq = draft.sequences['FIELD_COLLECTION'] || { prefix: 'THS', year: 2026, lastNumber: 0, length: 6 };
-      seq.lastNumber += 1;
-      draft.sequences['FIELD_COLLECTION'] = seq;
-      const collectionNumber = `${seq.prefix}-${seq.year}-${String(seq.lastNumber).padStart(seq.length, '0')}`;
-
-      // 4. Onay Eşiği Kontrolü (100.000 TL ve üzeri ise onay bekliyor)
-      const isHighAmount = amount >= 100000;
-      const status: FieldCollectionStatus = isHighAmount ? 'PENDING_APPROVAL' : 'CONFIRMED';
-      const isApproved = !isHighAmount;
-
-      const collectionId = `fcol-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
-      const receiptNumber = `MAK-${seq.year}-${String(seq.lastNumber).padStart(seq.length, '0')}`;
-
-      // 5. Cari Hareketini Oluştur (Alacak Kaydı -> Müşteri borcunu azaltır)
-      let currentTransactionId: string | undefined;
-      let cashTransactionId: string | undefined;
-
-      if (isApproved) {
-        const curTxId = `ctx-fcol-${Date.now()}`;
-        const newBalance = (customer.balance || 0) - amount; // Borç alacak bakiyesi azalır
-
-        const currentTx: CurrentTransaction = {
-          id: curTxId,
-          tenantId,
-          companyId,
-          customerId: customer.id,
-          customerCode: customer.code,
-          customerTitle: customer.title,
-          date: collectionDate,
-          documentNo: collectionNumber,
-          transactionType: 'TAHSILAT',
-          description: `Saha Tahsilatı (${paymentMethod}) - ${description} (Personel: ${userName})`,
-          debt: 0,
-          credit: amount,
-          balance: newBalance,
-          dueDate: collectionDate,
-          userId,
-          createdAt: now,
-        };
-        draft.currentTransactions.push(currentTx);
-        customer.balance = newBalance;
-        customer.updatedAt = now;
-        currentTransactionId = curTxId;
-
-        // 6. Finansal Yansıma (Kasa / Banka)
-        if (paymentMethod === 'CASH') {
-          // Nakit Kasa Girişi
-          const cashRegister = (draft.cashRegisters || []).find(
-            cr => cr.id === targetCashRegisterId || cr.tenantId === tenantId || cr.isDefault
-          ) || draft.cashRegisters[0];
-
-          if (cashRegister) {
-            const cashTxId = `cstx-fcol-${Date.now()}`;
-            const cashTx: CashTransaction = {
-              id: cashTxId,
-              tenantId,
-              companyId,
-              cashRegisterId: cashRegister.id,
-              cashRegisterName: cashRegister.name,
-              date: collectionDate,
-              documentNo: collectionNumber,
-              type: 'INCOME',
-              category: 'SAHA_TAHSILAT',
-              amount,
-              description: `${customer.title} - Saha Tahsilatı (Personel: ${userName})`,
-              customerId: customer.id,
-              customerTitle: customer.title,
-              userId,
-              createdAt: now,
-            };
-            draft.cashTransactions.push(cashTx);
-            cashRegister.balance = (cashRegister.balance || 0) + amount;
-            cashTransactionId = cashTxId;
-          }
-        } else if (paymentMethod === 'BANK_TRANSFER' || paymentMethod === 'CREDIT_CARD') {
-          // Banka Hesabı Girişi
-          const bankAccount = (draft.bankAccounts || []).find(
-            ba => ba.id === targetBankAccountId || ba.tenantId === tenantId || ba.isDefault
-          ) || draft.bankAccounts[0];
-
-          if (bankAccount) {
-            const bankTx: BankTransaction = {
-              id: `btx-fcol-${Date.now()}`,
-              tenantId,
-              companyId,
-              bankAccountId: bankAccount.id,
-              bankAccountName: bankAccount.accountName,
-              date: collectionDate,
-              documentNo: collectionNumber,
-              type: 'INCOME',
-              category: paymentMethod === 'CREDIT_CARD' ? 'POS_TAHSILAT' : 'HAVALE_EFT',
-              amount,
-              description: `${customer.title} - Saha Tahsilatı (Personel: ${userName})`,
-              customerId: customer.id,
-              customerTitle: customer.title,
-              userId,
-              createdAt: now,
-            };
-            draft.bankTransactions.push(bankTx);
-            bankAccount.balance = (bankAccount.balance || 0) + amount;
-          }
-        }
-      }
-
-      // 7. FieldCollection Kaydını Oluştur
-      const newCollection: FieldCollection = {
-        id: collectionId,
-        tenantId,
-        companyId,
-        collectionNumber,
-        customerId: customer.id,
-        customerTitle: customer.title,
-        userId,
-        userName,
-        amount,
-        currency,
-        paymentMethod,
-        collectionDate,
-        description,
-        latitude,
-        longitude,
-        locationAccuracy,
-        signatureFileUrl,
-        photoFileUrl,
-        receiptNumber,
-        status,
-        isApproved,
-        approvedBy: isApproved ? 'SYSTEM' : undefined,
-        approvedAt: isApproved ? now : undefined,
-        clientTransactionId,
-        syncStatus: 'SYNCED',
-        currentTransactionId,
-        cashTransactionId,
-        createdAt: now,
-        updatedAt: now,
+      const collectionDate = params.collectionDate || now.slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(collectionDate) || !Number.isFinite(Date.parse(collectionDate)) ||
+        new Date(collectionDate).toISOString().slice(0, 10) !== collectionDate) throw new Error('Geçerli bir tahsilat tarihi girin.');
+      db.sequences.FIELD_COLLECTION ??= { prefix: 'THS', year: new Date().getFullYear(), lastNumber: 0, length: 6 };
+      const collectionNumber = storage.nextSequenceInTransaction(db, 'FIELD_COLLECTION');
+      const receiptNumber = collectionNumber.replace(/^[^-]+/, 'MAK');
+      const amount = minor / 100;
+      const isApproved = amount < 100000;
+      const hasLocation = typeof params.latitude === 'number' && Number.isFinite(params.latitude) && Math.abs(params.latitude) <= 90 &&
+        typeof params.longitude === 'number' && Number.isFinite(params.longitude) && Math.abs(params.longitude) <= 180;
+      const collection: FieldCollection = {
+        ...ownedFields(tenantId), id: randomUUID(), collectionNumber, receiptNumber, customerId, customerTitle: customer.title,
+        userId, userName, amount, currency, paymentMethod, collectionDate, description: params.description || 'Saha Tahsilatı',
+        latitude: hasLocation ? params.latitude : undefined, longitude: hasLocation ? params.longitude : undefined,
+        locationAccuracy: hasLocation && typeof params.locationAccuracy === 'number' && Number.isFinite(params.locationAccuracy) &&
+          params.locationAccuracy >= 0 ? params.locationAccuracy : undefined,
+        signatureFileUrl: params.signatureFileUrl, photoFileUrl: params.photoFileUrl,
+        targetCashRegisterId: params.targetCashRegisterId, targetBankAccountId: params.targetBankAccountId,
+        status: isApproved ? 'CONFIRMED' : 'PENDING_APPROVAL', isApproved,
+        approvedBy: isApproved ? 'SYSTEM' : undefined, approvedAt: isApproved ? now : undefined,
+        clientTransactionId, syncStatus: 'SYNCED', createdAt: now, updatedAt: now,
       };
-      draft.fieldCollections.push(newCollection);
-
-      // 8. Resmi Tahsilat Makbuzu Oluştur
+      const account = resolveAccount(db, collection, userId);
+      if (isApproved) postCollection(db, collection, customer, userId, now, account);
       const receipt: FieldCollectionReceipt = {
-        id: `rcpt-${Date.now()}`,
-        collectionId,
-        collectionNumber,
-        receiptNumber,
-        tenantId,
-        companyTitle: draft.company?.name || 'İŞBEY Teknoloji A.Ş.',
-        customerTitle: customer.title,
-        amount,
-        currency,
-        paymentMethod,
-        collectedBy: userName,
-        signedAt: now,
-        notes: description,
-        createdAt: now,
+        id: randomUUID(), collectionId: collection.id, collectionNumber, receiptNumber, tenantId,
+        companyTitle: db.tenants.find(row => row.id === tenantId)!.name, customerTitle: customer.title,
+        amount, currency, paymentMethod, collectedBy: userName, signedAt: now, notes: collection.description, createdAt: now,
       };
-      draft.fieldCollectionReceipts.push(receipt);
-
-      // 9. Sistem Bildirimi ve Denetim Kaydı
-      if (!draft.auditLogs) draft.auditLogs = [];
-      draft.auditLogs.push({
-        id: `log-fcol-${Date.now()}`,
-        tenantId,
-        userId,
-        userName,
-        userRole: 'SAHA',
-        action: 'FIELD_COLLECTION_CREATED',
-        module: 'SAHA_TAHSILAT',
-        documentNo: collectionNumber,
-        ipAddress: '127.0.0.1',
-        details: `${customer.title} firmasından ${amount} ${currency} tutarında saha tahsilatı yapıldı (${paymentMethod}).`,
-        timestamp: now,
-      });
-
-      return { collection: newCollection, receipt };
+      db.fieldCollections.push(collection);
+      db.fieldCollectionReceipts.push(receipt);
+      audit(collection, userId, userName, 'FIELD_COLLECTION_CREATED', `${customer.title} · ${amount} ${currency} · ${paymentMethod}`);
+      return { collection, receipt };
     });
   }
 
-  /**
-   * Onay bekleyen yüksek tutarlı tahsilatı onaylar
-   */
-  public static async approveCollection(id: string, tenantId: string, approvedBy: string): Promise<FieldCollection> {
-    return await storage.runTransactionForTenant(tenantId, (draft: DatabaseState) => {
-      const col = (draft.fieldCollections || []).find(c => c.id === id && c.tenantId === tenantId);
-      if (!col) throw new Error('Tahsilat kaydı bulunamadı.');
-      if (col.status !== 'PENDING_APPROVAL') throw new Error('Bu tahsilat onay bekleyen durumda değil.');
-
+  static async approveCollection(id: string, tenantId: string, actorId: string, username = actorId): Promise<FieldCollection> {
+    return storage.runTransactionForTenant(tenantId, db => {
+      const collection = db.fieldCollections?.find(row => row.id === id && row.tenantId === tenantId);
+      if (!collection) throw new Error('Tahsilat kaydı bulunamadı.');
+      if (collection.status !== 'PENDING_APPROVAL') throw new Error('Bu tahsilat onay bekleyen durumda değil.');
+      const customer = getCustomer(db, collection);
+      const account = resolveAccount(db, collection, actorId);
       const now = new Date().toISOString();
-      col.status = 'CONFIRMED';
-      col.isApproved = true;
-      col.approvedBy = approvedBy;
-      col.approvedAt = now;
-      col.updatedAt = now;
-
-      // Cari bakiyesini güncelle
-      const customer = (draft.customers || []).find(c => c.id === col.customerId);
-      if (customer) {
-        customer.balance = (customer.balance || 0) - col.amount;
-        customer.updatedAt = now;
-
-        const currentTx: CurrentTransaction = {
-          id: `ctx-fcol-${Date.now()}`,
-          tenantId,
-          companyId: col.companyId,
-          customerId: customer.id,
-          customerCode: customer.code,
-          customerTitle: customer.title,
-          date: col.collectionDate,
-          documentNo: col.collectionNumber,
-          transactionType: 'TAHSILAT',
-          description: `Saha Tahsilat Onayı - ${col.collectionNumber} (Onaylayan: ${approvedBy})`,
-          debt: 0,
-          credit: col.amount,
-          balance: customer.balance,
-          dueDate: col.collectionDate,
-          userId: approvedBy,
-          createdAt: now,
-        };
-        draft.currentTransactions.push(currentTx);
-        col.currentTransactionId = currentTx.id;
-      }
-
-      return col;
+      postCollection(db, collection, customer, actorId, now, account);
+      Object.assign(collection, { status: 'CONFIRMED', isApproved: true, approvedBy: username, approvedAt: now, updatedAt: now });
+      audit(collection, actorId, username, 'FIELD_COLLECTION_APPROVED', 'Saha tahsilatı onaylandı.');
+      return collection;
     });
   }
 
-  /**
-   * Saha tahsilatını iptal eder ve varsa cari/kasa hareketlerini geri alır (ters kayıt)
-   */
-  public static async cancelCollection(id: string, tenantId: string, reason: string, cancelledBy: string): Promise<FieldCollection> {
-    return await storage.runTransactionForTenant(tenantId, (draft: DatabaseState) => {
-      const col = (draft.fieldCollections || []).find(c => c.id === id && c.tenantId === tenantId);
-      if (!col) throw new Error('Tahsilat kaydı bulunamadı.');
-      if (col.status === 'CANCELLED') throw new Error('Bu tahsilat zaten iptal edilmiş.');
-
+  static async cancelCollection(id: string, tenantId: string, reason: string, actorId: string, username = actorId): Promise<FieldCollection> {
+    return storage.runTransactionForTenant(tenantId, db => {
+      const collection = db.fieldCollections?.find(row => row.id === id && row.tenantId === tenantId);
+      if (!collection) throw new Error('Tahsilat kaydı bulunamadı.');
+      if (collection.status === 'CANCELLED') throw new Error('Bu tahsilat zaten iptal edilmiş.');
       const now = new Date().toISOString();
-      const previousStatus = col.status;
-      col.status = 'CANCELLED';
-      col.description = `[İPTAL: ${reason}] ${col.description || ''}`;
-      col.updatedAt = now;
-
-      // Eğer daha önce onaylanmışsa cari bakiyesini eski haline getir (Ters kayıt)
-      if (previousStatus === 'CONFIRMED') {
-        const customer = (draft.customers || []).find(c => c.id === col.customerId);
-        if (customer) {
-          customer.balance = (customer.balance || 0) + col.amount;
-          customer.updatedAt = now;
-
-          const reverseTx: CurrentTransaction = {
-            id: `ctx-fcol-rev-${Date.now()}`,
-            tenantId,
-            companyId: col.companyId,
-            customerId: customer.id,
-            customerCode: customer.code,
-            customerTitle: customer.title,
-            date: now.split('T')[0],
-            documentNo: col.collectionNumber,
-            transactionType: 'IPTAL',
-            description: `Saha Tahsilat İptali: ${col.collectionNumber} - Sebep: ${reason}`,
-            debt: col.amount,
-            credit: 0,
-            balance: customer.balance,
-            dueDate: now.split('T')[0],
-            userId: cancelledBy,
-            createdAt: now,
-          };
-          draft.currentTransactions.push(reverseTx);
-        }
-      }
-
-      return col;
+      if (collection.status === 'CONFIRMED') reverseCollection(db, collection, actorId, now, reason);
+      Object.assign(collection, { status: 'CANCELLED', description: `[İPTAL: ${reason}] ${collection.description || ''}`, updatedAt: now });
+      audit(collection, actorId, username, 'FIELD_COLLECTION_CANCELLED', reason);
+      return collection;
     });
   }
 }

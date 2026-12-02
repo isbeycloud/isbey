@@ -18,8 +18,8 @@ export const GarantiPosPreparation: React.FC = () => {
       <h2 style={{ margin: 0 }}>Garanti BBVA Sanal POS</h2>
       <button className="btn btn-secondary" disabled={loading} onClick={load}>{loading ? 'Kontrol ediliyor…' : 'Durumu Yenile'}</button>
     </div>
-    <p style={{ margin: 0 }}>Başvuru yapıldı; banka test bilgileri bekleniyor. Paket satın alma için 3D Secure ortak ödeme sayfası hazırlanıyor.</p>
-    <div className="alert alert-warning" role="status">Online tahsilat kapalı. Paket atama işlemi ödeme alındığı anlamına gelmez.</div>
+    <p style={{ margin: 0 }}>Paket ödemesi Garanti BBVA’nın 3D Secure Ortak Ödeme ekranını kullanır.</p>
+    <div className="alert alert-warning" role="status">Online tahsilat kapalı. {state?.checkoutAvailable ? 'Banka test ödemesi kullanılabilir.' : 'Banka test ödemesi yapılandırma bekliyor.'}</div>
     {error && <p role="alert">{error}</p>}
     {state && <>
       <div style={{ padding: 16, background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 8 }}>
@@ -32,11 +32,11 @@ export const GarantiPosPreparation: React.FC = () => {
         <p style={{ marginBottom: 0 }}>Bilgilerin tanımlanması banka bağlantısının doğrulandığı anlamına gelmez. Parolalar bu ekranda gösterilmez.</p>
       </div>
       <div style={{ padding: 16, background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 8 }}>
-        <strong>Açılış öncesi kalan işler</strong>
+        <strong>Canlı tahsilat hazırlığı</strong>
         <ol style={{ paddingLeft: 20, lineHeight: 1.9 }}>
           <li>Bankanın terminal için 3D Secure ortak ödeme modelini açması ve test bilgilerinin güvenli şekilde tanımlanması.</li>
           <li>Paket fiyatlarının, vergilerin ve yıllık toplamların kesinleştirilmesi.</li>
-          <li>Banka dönüşünün imza ve işlem sorgusuyla doğrulanması; tekrar bildirimde tek paket aktivasyonu.</li>
+          <li>Doğrulanmış canlı ödemenin faturalama ve paket aktivasyonuna bağlanması.</li>
           <li>Başarılı, reddedilen, yarım kalan ve zaman aşımına uğrayan ödemelerin banka testleri.</li>
         </ol>
       </div>

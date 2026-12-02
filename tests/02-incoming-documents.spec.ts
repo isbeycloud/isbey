@@ -1,5 +1,46 @@
 import { test, expect } from '@playwright/test';
 
+test('dövizli gelen faturayı iki kasaya bölerek içe alır', async ({ page, request }) => {
+  const login = await request.post('/api/auth/login', { data: { username: 'admin', password: 'admin123' } });
+  expect(login.ok()).toBeTruthy();
+  await page.addInitScript(token => localStorage.setItem('isbey_token', token), (await login.json()).token);
+  const root = '**/api/v1/e-documents/incoming';
+  const supplier = { title: 'Test Tedarikçi', taxNumber: '1234567890' };
+  const record = { id: 'split-incoming', uuid: 'test-ettn', invoiceNo: 'TEST20260000001', issueDate: '2026-11-10', supplierTitle: supplier.title, supplierTaxNumber: supplier.taxNumber, currency: 'USD', payableAmount: 120, status: 'RECEIVED', items: [] };
+  await page.route(`${root}/list?*`, route => route.fulfill({ json: { success: true, data: [record] } }));
+  await page.route(`${root}/${record.id}/plan`, route => route.fulfill({ json: { success: true, plan: {
+    document: { documentNo: record.invoiceNo, uuid: record.uuid, issueDate: record.issueDate, supplier, currency: 'USD', warnings: [] },
+    party: { exact: true, customer: { id: 'test-supplier', title: supplier.title } }, lines: [], totals: { computedGrandTotal: 120, computedPayableTotal: 120 },
+    currencyConversion: { isForeign: true, documentCurrency: 'USD', documentPayable: 120 },
+  } } }));
+  await page.route(`${root}/${record.id}/exchange-rate?*`, route => route.fulfill({ json: { success: true, rate: 40, currency: 'USD', payableInTry: 4800, source: 'TCMB' } }));
+  await page.route(`${root}/${record.id}/reviewed`, route => route.fulfill({ json: { success: true, invoice: record } }));
+  await page.route('**/api/cash', route => route.fulfill({ json: { success: true, cashRegisters: [
+    { id: 'test-usd', name: 'Dolar kasası', currency: 'USD', active: true }, { id: 'test-try', name: 'TL kasası', currency: 'TRY', active: true },
+    { id: 'test-eur', name: 'Euro kasası', currency: 'EUR', active: true },
+  ] } }));
+  let submitted: unknown;
+  await page.route(`${root}/${record.id}/convert`, route => {
+    submitted = route.request().postDataJSON().splitCashPayments;
+    return route.fulfill({ json: { success: true, invoice: { invoiceNo: 'ALS-TEST' } } });
+  });
+  await page.goto('/');
+  await page.getByText('Gelen e-Belgeler', { exact: true }).click();
+  await page.getByRole('button', { name: 'İçeri Al', exact: true }).click();
+  await page.getByLabel('İki kasadan ödeme kaydet').check();
+  await expect(page.getByRole('option', { name: /Euro kasası/ })).toHaveCount(0);
+  await page.getByRole('combobox', { name: '1. kasa', exact: true }).selectOption('test-usd');
+  await page.getByLabel('1. ödeme tutarı').fill('50');
+  await page.getByRole('combobox', { name: '2. kasa', exact: true }).selectOption('test-try');
+  await page.getByLabel('2. ödeme tutarı').fill('3000');
+  const confirm = page.getByRole('button', { name: 'ALIŞ FATURASI OLARAK İÇERİ AL' });
+  await expect(confirm).toBeDisabled();
+  await page.getByLabel('2. ödeme tutarı').fill('1800');
+  await confirm.click();
+  await expect(page.getByText(/iki kasa ödemesi işlendi/)).toBeVisible();
+  expect(submitted).toEqual([{ cashRegisterId: 'test-usd', amount: 50 }, { cashRegisterId: 'test-try', amount: 1800 }]);
+});
+
 /**
  * GELEN e-BELGELER EKRANI — E2E
  * ═══════════════════════════════════════════════════════════════════════════
@@ -50,9 +91,6 @@ test('gelen e-belgeler ekranı: sekmeler, dürüst hata ve stok uyarısı', asyn
   await expect(page.getByText('CARİ BORÇ DOĞURMAZ', { exact: false })).toBeVisible();
 
   // ── İDİA 3: TARİH ARALIĞI seçilebilir ve sınırı kullanıcıya yazılıdır ────
-  // (2026-09-29) Kullanıcı isteği: Bugün / Son 7 Gün / Son 30 Gün / Özel Tarih.
-  // Ölçülen şey "düğme var mı" değil: seçim GERÇEKTEN istemcide tutuluyor mu ve
-  // 90 gün sınırı kullanıcıya söyleniyor mu.
   await expect(page.getByText('Çekilecek dönem:', { exact: false })).toBeVisible();
   const son30 = page.getByRole('button', { name: 'Son 30 Gün', exact: true });
   const bugun = page.getByRole('button', { name: 'Bugün', exact: true });
@@ -60,7 +98,7 @@ test('gelen e-belgeler ekranı: sekmeler, dürüst hata ve stok uyarısı', asyn
   await expect(page.getByRole('button', { name: 'Son 7 Gün', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Özel Tarih', exact: true })).toBeVisible();
   await expect(
-    page.getByText('En fazla 90 gün; daha geniş aralık sunucuda kısaltılır ve size bildirilir.')
+    page.getByText('En fazla 366 gün. Uzun dönemler 90 günlük dilimlerle sorgulanır.')
   ).toBeVisible();
 
   // Varsayılan "Son 30 Gün" seçilidir (entegratörün gelen kutusu ucu geniş
@@ -73,7 +111,24 @@ test('gelen e-belgeler ekranı: sekmeler, dürüst hata ve stok uyarısı', asyn
   await expect(son30).not.toHaveClass(/btn-primary/);
 
   await page.getByRole('button', { name: 'Özel Tarih', exact: true }).click();
-  await expect(page.locator('input[type="date"]')).toHaveCount(2);
+  await expect(page.getByLabel('Çekilecek dönem başlangıcı')).toBeVisible();
+  await expect(page.getByLabel('Çekilecek dönem bitişi')).toBeVisible();
+
+  const requests: { startDate: string; endDate: string }[] = [];
+  await page.route('**/api/v1/e-documents/incoming/sync', route => {
+    const { startDate, endDate } = route.request().postDataJSON();
+    requests.push({ startDate, endDate });
+    return route.fulfill({ json: { success: true, message: 'Dönem çekildi.', result: {
+      dateRange: { startDate, endDate }, foundCount: 1, newCount: 1, updatedCount: 0, duplicateCount: 0,
+      errorCount: 0, skippedCount: 0, syncedCount: 1, unreadableCount: 0, truncated: false, documents: [],
+    } } });
+  });
+  await page.getByRole('button', { name: /^Gelen e-Faturalar/ }).click();
+  await page.getByRole('button', { name: 'Son 180 Gün', exact: true }).click();
+  await page.getByRole('button', { name: 'Entegratörden Çek', exact: true }).click();
+  await expect(page.getByText('2 bulundu', { exact: true })).toBeVisible();
+  expect(requests).toHaveLength(2);
+  expect(Date.parse(requests[1].startDate) - Date.parse(requests[0].endDate)).toBe(86_400_000);
 
   expect(errors).toEqual([]);
   await page.screenshot({ path: '.verify-tmp/incoming-documents.png', fullPage: true });

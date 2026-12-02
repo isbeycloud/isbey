@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React from 'react';
+import { useWorkspacePreference } from '../../../hooks/useWorkspacePreference';
 import {
   FileText,
   ShoppingBag,
@@ -25,7 +26,7 @@ import { invoiceWorkspaceTabs } from '../../../utils/packageNavigation';
  */
 export const FaturalarHubView: React.FC = () => {
   const { canAccessModule } = useAuth();
-  const [activeTab, setActiveTab] = useState<'satis' | 'alis' | 'efatura' | 'irsaliye' | 'sorgulama'>('satis');
+  const [activeTab, setActiveTab] = useWorkspacePreference('invoices', invoiceWorkspaceTabs.map(tab => tab.id), 'satis');
 
   const icons = { satis: FileText, alis: ShoppingBag, efatura: Zap, irsaliye: Truck, sorgulama: Search };
   const tabs = invoiceWorkspaceTabs.filter(tab => canAccessModule(tab.module)).map(tab => ({ ...tab, icon: icons[tab.id] }));

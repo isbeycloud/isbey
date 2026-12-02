@@ -5,11 +5,19 @@ import { useAuth } from '../../context/AuthContext';
 import type { AppView, RibbonTab } from '../../context/AppContext';
 import { api } from '../../services/api';
 import { findNavigationCommands } from '../../data/navigationSearch';
+import { useNavigationCommands } from '../../hooks/useNavigationCommands';
 import type { NavigationCommand } from '../../data/navigationSearch';
 import type { SearchResultItem, GlobalSearchCategory } from '../../types';
 import './GlobalSearch.css';
 
 type SearchChoice = { id: string; title: string; subtitle: string; command?: NavigationCommand; record?: SearchResultItem };
+const RECENT_LIMIT = 4;
+function readRecent(key: string): string[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(key) || '[]');
+    return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string').slice(0, RECENT_LIMIT) : [];
+  } catch { return []; }
+}
 function recordDestination(item: SearchResultItem): { view: AppView; tab: RibbonTab } | null {
   switch (item.type) {
     case 'CUSTOMER': return { view: 'cari', tab: 'CARI' };
@@ -20,16 +28,15 @@ function recordDestination(item: SearchResultItem): { view: AppView; tab: Ribbon
     case 'EXPENSE': return { view: 'gider', tab: 'GIDER' };
     case 'COMPANY': case 'SERVICE': return { view: 'companies', tab: 'AYARLAR' };
     case 'HIZLI_CUSTOMER': return { view: 'hizlibilisim', tab: 'AYARLAR' };
-    case 'USER': return { view: 'admin', tab: 'AYARLAR' };
+    case 'USER': return { view: 'kullanici-hesaplari', tab: 'AYARLAR' };
     default: return null;
   }
 }
 
 export function GlobalSearch() {
-  const { isGlobalSearchOpen: open, setIsGlobalSearchOpen, setActiveView, setActiveRibbonTab,
-    setIsFastCollectionOpen, setIsFastPaymentOpen, setIsNewCustomerModalOpen, setIsNewProductModalOpen,
-    setIsNewInvoiceModalOpen, setNewInvoiceType, setIsMobileSidebarOpen } = useApp();
-  const { canAccessModule, can, activeTenant, user } = useAuth();
+  const { isGlobalSearchOpen: open, setIsGlobalSearchOpen, setActiveView, setActiveRibbonTab, setIsMobileSidebarOpen } = useApp();
+  const { canAccessModule, activeTenant, user } = useAuth();
+  const { canCreate, openCommand } = useNavigationCommands();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const [categories, setCategories] = useState<GlobalSearchCategory[]>([]);
@@ -43,12 +50,7 @@ export function GlobalSearch() {
   const id = useId();
   const close = () => setIsGlobalSearchOpen(false);
   const queryKey = JSON.stringify([activeTenant?.id, user?.id, query.trim(), filter]);
-  const canCreate = (module: string) => {
-    if (!can('add', module)) return false;
-    const code = ({ CUSTOMERS: 'customers.create', STOCK: 'products.create', SALES: 'invoices.create', PURCHASES: 'invoices.create', COLLECTIONS: 'collections.create' } as Record<string, string>)[module];
-    const codes = user?.permissionCodes;
-    return !codes || !!code && codes.some(value => value === '*' || value === code || value === code.split('.')[0] + '.*');
-  };
+  const recentKey = user?.id && activeTenant?.id ? `isbey:recent-menus:${JSON.stringify([user.id, activeTenant.id])}` : '';
 
   useEffect(() => {
     if (!open) { setQuery(''); setCategories([]); setError(''); setSelected(0); setFilter('all'); return; }
@@ -73,9 +75,15 @@ export function GlobalSearch() {
   }, [open, query, filter, retry, activeTenant?.id, user?.id]);
 
   const commands = findNavigationCommands(query, canAccessModule, canCreate);
+  const recent = open && recentKey && !query.trim() ? [...new Set(readRecent(recentKey))].flatMap(id => {
+    const command = commands.find(item => item.id === id && !item.action);
+    return command ? [command] : [];
+  }) : [];
+  const commandChoice = (command: NavigationCommand) => ({ id: command.id, title: command.title, subtitle: command.description, command });
   const commandGroups = filter === 'all' || filter === 'menus' ? [
-    { key: 'actions', title: 'Hızlı İşlemler', items: commands.filter(c => c.action).map(c => ({ id: c.id, title: c.title, subtitle: c.description, command: c })) },
-    { key: 'menus', title: query.trim() ? 'Menüler' : 'Nereye gitmek istersiniz?', items: commands.filter(c => !c.action).slice(0, query.trim() ? 25 : 8).map(c => ({ id: c.id, title: c.title, subtitle: c.description, command: c })) },
+    { key: 'recent', title: 'Son Açılan Menüler', items: recent.map(commandChoice) },
+    { key: 'actions', title: 'Hızlı İşlemler', items: commands.filter(c => c.action).map(commandChoice) },
+    { key: 'menus', title: query.trim() ? 'Menüler' : 'Nereye gitmek istersiniz?', items: commands.filter(c => !c.action && !recent.includes(c)).slice(0, query.trim() ? 25 : 8).map(commandChoice) },
   ] : [];
   const recordGroups = (responseKey === queryKey ? categories : []).filter(c => c.key !== 'MODULE').map(c => ({ key: c.key, title: c.title,
     items: c.items.filter(item => { const dest = recordDestination(item); return !!dest && canAccessModule(dest.view); })
@@ -89,15 +97,15 @@ export function GlobalSearch() {
     const command = choice.command;
     const dest = command || (choice.record && recordDestination(choice.record));
     if (!dest || !canAccessModule(dest.view) || (command?.action && !canCreate(command.permissionModule!))) return;
-    close(); setIsMobileSidebarOpen(false); setActiveView(dest.view); setActiveRibbonTab(dest.tab);
-    switch (command?.action) {
-      case 'customer': setIsNewCustomerModalOpen(true); break;
-      case 'product': setIsNewProductModalOpen(true); break;
-      case 'salesInvoice': setNewInvoiceType('SALES'); setIsNewInvoiceModalOpen(true); break;
-      case 'purchaseInvoice': setNewInvoiceType('PURCHASE'); setIsNewInvoiceModalOpen(true); break;
-      case 'collection': setIsFastCollectionOpen(true); break;
-      case 'payment': setIsFastPaymentOpen(true); break;
+    if (command) {
+      if (!command.action && recentKey) {
+        try { localStorage.setItem(recentKey, JSON.stringify([command.id, ...readRecent(recentKey).filter(id => id !== command.id)].slice(0, RECENT_LIMIT))); }
+        catch { /* Navigation remains available when storage is disabled. */ }
+      }
+      openCommand(command);
+      return;
     }
+    close(); setIsMobileSidebarOpen(false); setActiveView(dest.view); setActiveRibbonTab(dest.tab);
   };
   const keyDown = (event: React.KeyboardEvent) => {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
@@ -125,7 +133,7 @@ export function GlobalSearch() {
     <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} className="global-search-dialog" onClick={e => e.stopPropagation()} onKeyDown={keyDown}>
       <header className="global-search-header"><div><h2 id={`${id}-title`}>Menü ve Kayıt Ara</h2><p>Bir işlem, menü, müşteri veya belge adı yazın.</p></div><button type="button" className="global-search-close" aria-label="Aramayı kapat" onClick={close}><X size={20} /></button></header>
       <div className="global-search-input"><Search size={20} aria-hidden="true" /><input ref={input} role="combobox" aria-label="Menü veya kayıt ara" aria-controls={`${id}-list`} aria-expanded="true" aria-autocomplete="list" aria-activedescendant={choices[selected] ? `${id}-choice-${selected}` : undefined} placeholder="Örn. fatura, tahsilat, yazar kasa, müşteri…" value={query} onChange={e => setQuery(e.target.value)} />{query && <button type="button" aria-label="Aramayı temizle" onClick={() => { setQuery(''); input.current?.focus(); }}><X size={16} /></button>}</div>
-      <nav className="global-search-filters" aria-label="Arama türü">{filters.map(f => <button type="button" key={f.id} aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>{f.label}</button>)}</nav>
+      <nav className="global-search-filters" aria-label="Arama türü">{filters.map(f => <button type="button" key={f.id} aria-pressed={filter === f.id} onClick={() => { setFilter(f.id); input.current?.focus(); }}>{f.label}</button>)}</nav>
       {error && <div className="global-search-error" role="alert">{error}<button type="button" onClick={() => setRetry(i => i + 1)}>Tekrar Dene</button></div>}
       {loading && <p className="global-search-status" role="status">Kayıtlar aranıyor… Menüleri beklemeden açabilirsiniz.</p>}
       <div id={`${id}-list`} role="listbox" aria-label="Arama sonuçları" className="global-search-results">

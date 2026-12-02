@@ -8,10 +8,10 @@ for (const type of ['Satış', 'Alış']) test(`${type} invoice product window a
   await page.addInitScript(token => localStorage.setItem('isbey_token', token), adminSession.token);
   await page.goto('/');
   await page.locator('aside').getByText('Faturalar', { exact: true }).click();
-  await page.getByRole('button', { name: `${type} Faturaları`, exact: true }).click();
+  await page.locator('main').getByRole('button', { name: `${type} Faturaları`, exact: true }).click();
   await page.getByRole('button', { name: type === 'Alış' ? 'Yeni Alış Faturası Girişi' : 'Yeni Satış Faturası', exact: true }).click();
   await page.getByRole('button', { name: /Ürünler Penceresi/ }).click();
-  const selector = page.locator('.modal-dialog').filter({ has: page.getByRole('heading', { name: '📦 Ürün & Stok Kartı Seçimi', exact: true }) });
+  const selector = page.locator('.modal-dialog').filter({ has: page.getByRole('heading', { name: 'Ürün & Stok Kartı Seçimi', exact: true }) });
   await expect(selector).toBeVisible();
   const row = selector.getByRole('row').filter({ hasText: product.code }).first();
   await row.getByRole('button', { name: 'Seç', exact: true }).click();
@@ -28,7 +28,7 @@ test('product selection remains usable when product groups fail to load', async 
   await page.locator('aside').getByText('Faturalar', { exact: true }).click();
   await page.getByRole('button', { name: 'Yeni Satış Faturası', exact: true }).click();
   await page.getByRole('button', { name: /Ürünler Penceresi/ }).click();
-  const selector = page.locator('.modal-dialog').filter({ has: page.getByRole('heading', { name: '📦 Ürün & Stok Kartı Seçimi', exact: true }) });
+  const selector = page.locator('.modal-dialog').filter({ has: page.getByRole('heading', { name: 'Ürün & Stok Kartı Seçimi', exact: true }) });
   await selector.getByRole('row').filter({ hasText: product.code }).first().getByRole('button', { name: 'Seç', exact: true }).click();
   await expect(selector).toHaveCount(0);
   await expect(page.locator('.modal-dialog').getByText(product.name, { exact: true })).toBeVisible();
@@ -42,7 +42,7 @@ test('product list load failure is visible and can be retried without losing the
   await page.locator('aside').getByText('Faturalar', { exact: true }).click();
   await page.getByRole('button', { name: 'Yeni Satış Faturası', exact: true }).click();
   await page.getByRole('button', { name: /Ürünler Penceresi/ }).click();
-  const selector = page.locator('.modal-dialog').filter({ has: page.getByRole('heading', { name: '📦 Ürün & Stok Kartı Seçimi', exact: true }) });
+  const selector = page.locator('.modal-dialog').filter({ has: page.getByRole('heading', { name: 'Ürün & Stok Kartı Seçimi', exact: true }) });
   await expect(selector.getByRole('alert')).toContainText('Ürünler alınamadı');
   await expect(selector.getByText('Aradığınız kriterlere uygun ürün bulunamadı.', { exact: true })).toHaveCount(0);
   fail = false;
@@ -62,7 +62,7 @@ for (const doubleClick of [false, true]) test(`variant ${doubleClick ? 'double-c
   await page.locator('aside').getByText('Faturalar', { exact: true }).click();
   await page.getByRole('button', { name: 'Yeni Satış Faturası', exact: true }).click();
   await page.getByRole('button', { name: /Ürünler Penceresi/ }).click();
-  const selector = page.locator('.modal-dialog').filter({ has: page.getByRole('heading', { name: '📦 Ürün & Stok Kartı Seçimi', exact: true }) });
+  const selector = page.locator('.modal-dialog').filter({ has: page.getByRole('heading', { name: 'Ürün & Stok Kartı Seçimi', exact: true }) });
   await selector.getByRole('button', { name: 'Seç', exact: true }).click();
   const variant = page.locator('.modal-dialog').filter({ has: page.getByRole('heading', { name: 'Varyant Seçin: Seçim Test Ürünü', exact: true }) });
   if (doubleClick) await variant.getByText('Mavi', { exact: true }).dblclick();

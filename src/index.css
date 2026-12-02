@@ -109,6 +109,12 @@
   --primary-light:  rgba(209, 33, 49, 0.08);
   --primary-glow:   rgba(209, 33, 49, 0.22);
   --primary-dark:   #9e101d;
+  --primary-text:   #b81423;
+  --text-on-primary: #ffffff;
+  --info-solid:     #235ec4;
+  --success-solid:  #147a58;
+  --warning-solid:  #925312;
+  --danger-solid:   #bd3030;
 
   /* ─── Semantic Colors ─── */
   --success:        #1ea97c;
@@ -137,6 +143,8 @@
   --bg-surface-secondary: #f5f7fa;
   --bg-surface-hover:     #f0f4f9;
   --bg-surface-active:    rgba(209, 33, 49, 0.08);
+  --bg-emphasis:          #1a1f2e;
+  --bg-muted-solid:       #5f6779;
 
   /* ─── Sidebar (M3: AÇIK yüzey — koyu temadan vazgeçildi) ─── */
   --bg-sidebar:       #fbfcfe;
@@ -246,6 +254,8 @@
   --bg-surface-secondary: #131820;
   --bg-surface-hover:     #1e2632;
   --bg-surface-active:    rgba(209, 33, 49, 0.18);
+  --bg-emphasis:          #253041;
+  --bg-muted-solid:       #475569;
 
   --bg-sidebar:       #131820;
   --bg-sidebar-hover: #1c2430;
@@ -266,10 +276,15 @@
   --border-strong: #334155;
 
   --primary-light: rgba(209, 33, 49, 0.16);
+  --primary-text: #ff8290;
   --success-bg:    rgba(30, 169, 124, 0.12);
+  --success-text:  #67d8b5;
   --warning-bg:    rgba(232, 162, 61, 0.12);
+  --warning-text:  #f8c47a;
   --danger-bg:     rgba(239, 83, 80, 0.12);
+  --danger-text:   #ff9593;
   --info-bg:       rgba(59, 130, 246, 0.12);
+  --info-text:     #a4c8ff;
 
   --shadow-sm: 0 1px 3px rgba(0,0,0,0.4);
   --shadow-md: 0 4px 8px rgba(0,0,0,0.5);
@@ -843,6 +858,7 @@ html, body, #root {
   border-bottom: 1px solid var(--border-color);
   height: var(--ribbon-tab-height);
   flex-shrink: 0;
+  overflow-x: auto;
 }
 
 .ribbon-tab {
@@ -853,11 +869,58 @@ html, body, #root {
   color: var(--text-muted);
   cursor: pointer;
   transition: color 0.12s ease, background-color 0.12s ease;
+  border: 0;
   border-bottom: 2px solid transparent;
   display: flex;
   align-items: center;
+  flex-shrink: 0;
+  gap: 6px;
+  background: transparent;
   white-space: nowrap;
   user-select: none;
+}
+
+.hizli-ribbon-links {
+  height: calc(var(--ribbon-tab-height) + 4px);
+}
+
+.hizli-sidebar-link[aria-current="page"] {
+  background: var(--primary-light);
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.hizli-sidebar-menu > button > span {
+  flex: 1;
+  text-align: left;
+}
+
+.hizli-sidebar-menu > button[aria-expanded="true"] > svg:last-child {
+  transform: rotate(90deg);
+}
+
+.hizli-sidebar-menu nav {
+  display: grid;
+  gap: 2px;
+  margin: 3px 0 2px 18px;
+  border-left: 1px solid var(--border-color);
+  padding-left: 6px;
+}
+
+.hizli-sidebar-link {
+  text-align: left;
+  background: transparent;
+  color: var(--text-main);
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 7px 8px;
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+
+.hizli-sidebar-link:hover {
+  background: var(--bg-surface-hover);
 }
 
 .ribbon-tab:hover {
@@ -1640,6 +1703,9 @@ html, body, #root {
 }
 
 .fd-toolbox-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   padding: 8px 12px;
   font-size: 11px;
   font-weight: 700;
@@ -1821,6 +1887,9 @@ html, body, #root {
 }
 
 .fd-properties-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   padding: 8px 12px;
   font-size: 11px;
   font-weight: 700;
@@ -2040,9 +2109,9 @@ html, body, #root {
   gap: 10px;
   padding: 10px 14px;
   border-radius: 7px;
-  background: #f0fdf4;
-  border: 1px solid #86efac;
-  color: #065f46;
+  background: var(--success-bg);
+  border: 1px solid var(--success-border);
+  color: var(--success-text);
   margin-bottom: 14px;
   font-size: 12px;
 }
@@ -2081,6 +2150,12 @@ html, body, #root {
   .header-search-bar {
     width: 200px;
   }
+  .sidebar-hamburger {
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+  }
+
 }
 
 @media (max-width: 768px) {
@@ -2091,11 +2166,6 @@ html, body, #root {
   /* ── FAZ 25.3-F: MOBİL UYUM ─────────────────────────────── */
 
   /* Hamburger butonu yalnızca mobilde görünür (masaüstünde display:none) */
-  .sidebar-hamburger {
-    display: flex !important;
-    align-items: center;
-    justify-content: center;
-  }
 
   /* Özet/kart gridleri tek kolona iner (auto-fit olanlar zaten iner) */
   .dashboard-summary-grid,
@@ -2215,17 +2285,41 @@ html, body, #root {
 .overflow-hidden { overflow: hidden; }
 
 /* Banknote Buttons */
-.banknote-btn {
-  transform: translateY(0);
+.cash-denominations {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(86px, 100%), 1fr));
+  gap: 6px;
 }
-.banknote-btn:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.25) !important;
-  filter: brightness(1.08);
+.banknote-btn {
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+  min-width: 0;
+  padding: 5px;
+  color: var(--text-main);
+  background: var(--bg-surface-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm, 6px);
+  box-shadow: var(--shadow-sm);
+  font: 700 var(--fs-sm, 12px) var(--font-mono);
+  cursor: pointer;
+}
+.banknote-btn img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 52px;
+  aspect-ratio: 2.2;
+  object-fit: contain;
+  border-radius: 2px;
+}
+.banknote-btn:hover,
+.banknote-btn:focus-visible {
+  border-color: var(--primary);
+  box-shadow: var(--shadow-md);
 }
 .banknote-btn:active {
-  transform: translateY(1px) scale(0.97);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2) !important;
+  transform: translateY(1px);
 }
 
 /* ================================================================
@@ -2335,28 +2429,28 @@ html, body, #root {
 }
 
 .m3-pill-success {
-  background: #e6f7ef;
-  color: #059669;
+  background: var(--success-bg);
+  color: var(--success-text);
 }
 
 .m3-pill-info {
-  background: #e8f2ff;
-  color: #2563eb;
+  background: var(--info-bg);
+  color: var(--info-text);
 }
 
 .m3-pill-purple {
-  background: #f3e8ff;
-  color: #7c3aed;
+  background: var(--primary-light);
+  color: var(--primary-text);
 }
 
 .m3-pill-warning {
-  background: #fef3c7;
-  color: #d97706;
+  background: var(--warning-bg);
+  color: var(--warning-text);
 }
 
 .m3-pill-danger {
-  background: #fee2e2;
-  color: #dc2626;
+  background: var(--danger-bg);
+  color: var(--danger-text);
 }
 
 /* Custom Sleek Scrollbar */
@@ -2368,11 +2462,26 @@ html, body, #root {
   background: transparent;
 }
 .m3-dashboard-canvas::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: var(--border-strong);
   border-radius: 4px;
 }
 .m3-dashboard-canvas::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: var(--text-muted);
 }
 
 
+.financial-navigation-notice {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border-color);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+.financial-navigation-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.financial-navigation-row p { margin: 0; }

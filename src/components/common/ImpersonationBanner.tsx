@@ -26,7 +26,7 @@ export const ImpersonationBanner: React.FC = () => {
         // 2026-09-13 (tasarım sadeleştirmesi): dekoratif gradyan yerine düz tehlike
         // token'ı (--danger); beyaz metin okunurluğu korunur.
         background: 'var(--danger)',
-        color: '#fff',
+        color: 'var(--text-on-primary)',
         padding: '8px 16px',
         display: 'flex',
         alignItems: 'center',
@@ -42,7 +42,7 @@ export const ImpersonationBanner: React.FC = () => {
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
         <ShieldAlert size={18} />
         <span>
-          ⚠️ GÜVENLİK MODU: Platform Süper Yöneticisi olarak <u>{targetTenant}</u> firması hesabındasınız.
+          GÜVENLİK MODU: Platform Süper Yöneticisi olarak <u>{targetTenant}</u> firması hesabındasınız.
         </span>
       </div>
 
@@ -53,7 +53,7 @@ export const ImpersonationBanner: React.FC = () => {
           background: 'rgba(255, 255, 255, 0.2)',
           border: '1px solid rgba(255, 255, 255, 0.4)',
           borderRadius: '6px',
-          color: '#fff',
+          color: 'var(--text-on-primary)',
           fontWeight: 800,
           fontSize: '0.75rem',
           cursor: 'pointer',

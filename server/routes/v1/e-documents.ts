@@ -1,3 +1,4 @@
+import { transferIncomingItem } from '../../services/invoiceTransferOperations';
 import { Router, Request, Response } from 'express';
 import { storage } from '../../db/storage';
 import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../../middleware/authGuards';
@@ -20,10 +21,188 @@ import { DocumentVisualError, resolveErpDocumentVisual, prepareDocumentVisual, a
 import { formatXmlForDisplay } from '../../services/ubl/xmlPrettyPrint';
 import { WarehouseGateError } from '../../security/tenantOwnership';
 import type { SyncSummary } from '../../services/incomingSyncContract';
+import { inspectIncomingTransfer, TRANSFER_BATCH_SIZE } from '../../services/incomingBulkTransfer';
+import { menuAllowsPath } from '../../../src/data/erpMenus';
+import { allowsElectronicService, serviceAllowsPath } from '../../../src/data/serviceAccess';
+import { electronicDocumentSections, type ElectronicDocumentSection, type ElectronicRegistryRow } from '../../../src/data/hizliBilisimNavigation';
+import { getHizliProviderDocumentVisual, HizliDirectoryConfigurationError, listHizliProviderDocuments } from '../../services/hizliDocumentDirectory';
+import { historyDates } from '../../services/outgoingTransferOperations';
+import { canQueueTransfer } from '../../services/transferQueueWorker';
 
 export const v1EDocumentsRouter = Router();
 
 v1EDocumentsRouter.use(requireAuth, resolveTenant);
+
+v1EDocumentsRouter.get('/provider-list/:section/:uuid/visual', requirePermission(PERMISSIONS.EINVOICE_VIEW), async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const section = String(req.params.section) as ElectronicDocumentSection;
+  const uuid = String(req.params.uuid);
+  if (!Object.hasOwn(electronicDocumentSections, section) || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(uuid)) {
+    return res.status(400).json({ success: false, message: 'Geçerli bir belge ve ETTN seçin.' });
+  }
+  if (!allowsElectronicService(req.user.serviceModuleIds, electronicDocumentSections[section].service)) {
+    return res.status(403).json({ success: false, message: 'Bu e-hizmet seçili paketlerinizde bulunmuyor.' });
+  }
+  try {
+    res.json(await getHizliProviderDocumentVisual(req.tenantId!, section, uuid));
+  } catch (error) {
+    if (error instanceof DocumentVisualError || error instanceof HizliDirectoryConfigurationError) {
+      return res.status(error instanceof DocumentVisualError ? error.status : 409).json({ success: false, message: error.message });
+    }
+    return res.status(502).json({ success: false, message: 'Belge görüntülenemedi. Hızlı Bilişim bağlantısını kontrol edin.' });
+  }
+});
+
+v1EDocumentsRouter.get('/provider-list/:section', requirePermission(PERMISSIONS.EINVOICE_VIEW), async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const key = String(req.params.section);
+  if (!Object.hasOwn(electronicDocumentSections, key)) {
+    return res.status(400).json({ success: false, message: 'Geçersiz e-belge listesi.' });
+  }
+  const section = key as ElectronicDocumentSection;
+  if (!allowsElectronicService(req.user!.serviceModuleIds, electronicDocumentSections[section].service)) {
+    return res.status(403).json({ success: false, message: 'Bu e-hizmet seçili paketlerinizde bulunmuyor.' });
+  }
+  const { startDate, endDate } = req.query;
+  if (typeof endDate !== 'string' || !historyDates(startDate, endDate)) {
+    return res.status(400).json({ success: false, message: 'En fazla 93 günlük geçerli bir tarih aralığı seçin.' });
+  }
+  try {
+    const direction = section === 'incoming-despatch' || section === 'outgoing-despatch' ? section
+      : electronicDocumentSections[section].direction === 'INCOMING' ? 'incoming' : 'outgoing';
+    return res.json({ success: true, ...await listHizliProviderDocuments(req.tenantId!, section, startDate, endDate, canQueueTransfer(req.user, direction)) });
+  } catch (error) {
+    if (error instanceof HizliDirectoryConfigurationError) {
+      return res.status(409).json({ success: false, message: error.message });
+    }
+    return res.status(502).json({ success: false, message: 'Hızlı Bilişim belge listesi alınamadı. Firma bağlantısını kontrol edip tekrar deneyin.' });
+  }
+});
+
+v1EDocumentsRouter.get('/registry/:section', requirePermission(PERMISSIONS.EINVOICE_VIEW), (req, res) => {
+  const key = String(req.params.section);
+  if (!Object.hasOwn(electronicDocumentSections, key)) {
+    return res.status(400).json({ success: false, message: 'Geçersiz e-belge listesi.' });
+  }
+  const section = electronicDocumentSections[key as ElectronicDocumentSection];
+  if (!allowsElectronicService(req.user!.serviceModuleIds, section.service)) {
+    return res.status(403).json({ success: false, message: 'Bu e-hizmet seçili paketlerinizde bulunmuyor.' });
+  }
+
+  const tenantId = req.tenantId!;
+  const db = storage.getState();
+  const outgoing = section.direction === 'OUTGOING';
+  const matchesProfile = (profile?: string) => section.type === 'DESPATCH' ||
+    (section.service === 'EARSIV' ? profile === 'EARSIVFATURA' : !!profile && profile !== 'EARSIVFATURA');
+  const own = (owner?: string) => owner === tenantId || (!owner && tenantId === 'tnt-isbey');
+  const rows: ElectronicRegistryRow[] = [];
+  const queuedInvoiceIds = new Set<string>();
+  const documentUuids = new Set<string>();
+  for (const document of db.electronicDocuments || []) {
+    if (!own(document.tenantId) || document.documentType !== section.type ||
+        document.documentDirection !== section.direction || !matchesProfile(document.profile)) continue;
+    if (document.internalDocumentId) queuedInvoiceIds.add(document.internalDocumentId);
+    if (document.uuid) documentUuids.add(document.uuid.toLowerCase());
+    rows.push({
+      id: document.id, number: document.documentNumber, uuid: document.uuid,
+      date: document.sentAt || document.receivedAt || document.createdAt,
+      counterparty: outgoing ? document.receiverTitle : document.senderTitle, status: document.status,
+    });
+  }
+  if (section.type === 'INVOICE') {
+    for (const invoice of db.invoices || []) {
+      const uuid = invoice.eInvoiceUUID || '';
+      const matchesDirection = outgoing ? invoice.type === 'SALES' || invoice.type === 'RETAIL_POS' : invoice.type === 'PURCHASE';
+      if (invoice.isDeleted || !own(invoice.tenantId || invoice.companyId) ||
+          !matchesDirection || !matchesProfile(invoice.invoiceProfile) ||
+          (section.service !== 'EARSIV' && !uuid) || queuedInvoiceIds.has(invoice.id) ||
+          (uuid && documentUuids.has(uuid.toLowerCase()))) continue;
+      rows.push({
+        id: invoice.id, number: invoice.invoiceNo, uuid, date: invoice.date,
+        counterparty: invoice.customerTitle, status: uuid ? invoice.eInvoiceStatus || 'REGISTERED' : 'REGISTERED',
+      });
+    }
+  }
+  const search = typeof req.query.search === 'string' ? req.query.search.trim().toLocaleLowerCase('tr-TR') : '';
+  const filtered = search ? rows.filter(row =>
+    [row.number, row.uuid, row.counterparty].some(value => value?.toLocaleLowerCase('tr-TR').includes(search))
+  ) : rows;
+  filtered.sort((a, b) => (b.date || '').localeCompare(a.date || '') || a.id.localeCompare(b.id));
+  const pageSize = 25;
+  const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const page = Math.min(pages, Math.max(1, Number.parseInt(String(req.query.page), 10) || 1));
+  res.json({ success: true, data: filtered.slice((page - 1) * pageSize, page * pageSize), page, pages, total: filtered.length });
+});
+
+function incomingCardAccess(req: Request) {
+  const matches = (permission: string, path: string) => {
+    const user = req.user!;
+    return menuAllowsPath(user.allowedMenuIds, path) && serviceAllowsPath(user.serviceMenuIds, path) &&
+      (user.role === 'SUPER_ADMIN' || req.userRole === 'platform_admin' ||
+        (req.userPermissions || []).some(code => ['*', permission, permission.split('.')[0] + '.*'].includes(code)));
+  };
+  return { supplier: matches(PERMISSIONS.CUSTOMERS_CREATE, '/api/v1/customers'),
+    product: matches(PERMISSIONS.PRODUCTS_CREATE, '/api/v1/products') };
+}
+
+v1EDocumentsRouter.get('/incoming/bulk-preview', requirePermission(PERMISSIONS.EINVOICE_VIEW), (req, res) => {
+  const { startDate, endDate, supplier, documentNo, page = '1', ids } = req.query;
+  const selection = typeof ids === 'string' ? ids.split(',') : [];
+  const date = (value: unknown): value is string => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+    && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
+  if ((ids === undefined && (!date(startDate) || !date(endDate) || startDate > endDate || Date.parse(endDate) - Date.parse(startDate) > 366 * 86400000)) ||
+      (ids !== undefined && (selection.length < 1 || selection.length > TRANSFER_BATCH_SIZE || new Set(selection).size !== selection.length || selection.some(id => !/^[\w-]{1,100}$/.test(id)))) ||
+      (supplier !== undefined && (typeof supplier !== 'string' || supplier.length > 120)) ||
+      (documentNo !== undefined && (typeof documentNo !== 'string' || documentNo.length > 80)) ||
+      typeof page !== 'string' || !/^[1-9]\d{0,6}$/.test(page)) {
+    res.status(400).json({ success: false, message: 'Geçerli filtreler ve en fazla bir yıllık tarih aralığı girin.' });
+    return;
+  }
+  if (selection.length && !canQueueTransfer(req.user, 'incoming')) {
+    res.status(403).json({ success: false, message: 'Toplu aktarım yetkiniz yok.' });
+    return;
+  }
+  const tenantId = req.tenantId!;
+  const search = typeof supplier === 'string' ? supplier.trim().toLocaleLowerCase('tr-TR') : '';
+  const number = typeof documentNo === 'string' ? documentNo.trim().toUpperCase() : '';
+  const list = (storage.getState().incomingInvoices || []).filter(row =>
+    row.tenantId === tenantId && row.documentKind !== 'DESPATCH' && typeof row.issueDate === 'string' &&
+    (selection.length ? selection.includes(row.id) : row.issueDate >= String(startDate) && row.issueDate.slice(0, 10) <= String(endDate)) &&
+    (!number || row.invoiceNo?.toUpperCase().includes(number)) &&
+    (!search || row.supplierTitle?.toLocaleLowerCase('tr-TR').includes(search) || row.supplierTaxNumber?.includes(search))
+  ).sort((a, b) => b.issueDate.localeCompare(a.issueDate) || a.id.localeCompare(b.id));
+  const offset = (Number(page) - 1) * TRANSFER_BATCH_SIZE;
+  const cardAccess = incomingCardAccess(req);
+  const rows = list.slice(offset, offset + TRANSFER_BATCH_SIZE).map(record => {
+    const { transfer, ...preview } = inspectIncomingTransfer(tenantId, record, cardAccess);
+    return preview;
+  });
+  res.json({ success: true, data: rows, total: list.length, page: Number(page), pageSize: TRANSFER_BATCH_SIZE });
+});
+
+v1EDocumentsRouter.post('/incoming/bulk-transfer', requirePermission(PERMISSIONS.EINVOICE_VIEW),
+  requirePermission(PERMISSIONS.INVOICES_CREATE), async (req, res) => {
+    const selections: unknown = req.body?.documents;
+    const valid = (value: unknown): value is { id: string; revision: string } => {
+      if (!value || typeof value !== 'object') return false;
+      const { id, revision } = value as Record<string, unknown>;
+      return typeof id === 'string' && id.length > 0 && id.length <= 100 &&
+        typeof revision === 'string' && /^[a-f0-9]{64}$/.test(revision);
+    };
+    if (!Array.isArray(selections) || !selections.length || selections.length > TRANSFER_BATCH_SIZE ||
+        !selections.every(valid) || new Set(selections.map(row => row.id)).size !== selections.length) {
+      res.status(400).json({ success: false, message: 'Önizlemeden en fazla 20 farklı belge seçin.' });
+      return;
+    }
+    const tenantId = req.tenantId!;
+    const results = [];
+    const actor = { id: req.user.id, name: req.user.fullName || req.user.username };
+    for (const item of selections) {
+      try { results.push(await transferIncomingItem(tenantId, actor, item, incomingCardAccess(req))); }
+      catch { results.push({ id: item.id, outcome: 'review', message: 'Aktarım tamamlanamadı. Belge durumunu yeniden sorgulayın.' }); }
+    }
+    res.json({ success: true, results });
+  });
 
 // ERP listelerindeki faturalar/irsaliyeler: aynı oturum ve tenant sınırıyla XSLT önizleme.
 function erpVisual(kind: 'INVOICE' | 'DESPATCH') {
@@ -519,7 +698,7 @@ v1EDocumentsRouter.get(
     const tenantId = req.tenantId!;
     try {
       const { xml } = IncomingInvoiceService.getDocumentXml(String(req.params.id), tenantId);
-      res.json(prepareDocumentVisual(xml, 'EFATURA', tenantId, true));
+      res.json(prepareDocumentVisual(xml, 'EFATURA', tenantId, true, true));
     } catch (err: any) {
       return belgeHatasi(res, err);
     }
@@ -674,7 +853,16 @@ v1EDocumentsRouter.post('/incoming/:id/convert', requirePermission(PERMISSIONS.I
   const user = req.user!;
   // 2026-10-17 GÜVENLİK: `warehouseId` artık kabul edilir ve servis içinde
   // SAHİPLİK kapısından geçer (gövdeden gelen sahiplik alanı yazılmaz).
-  const { supplierId, createSupplier, lines, currencyConversion, warehouseId } = req.body || {};
+  const { supplierId, createSupplier, lines, currencyConversion, warehouseId, splitCashPayments } = req.body || {};
+  if (splitCashPayments !== undefined) {
+    const { serviceMenuIds, allowedMenuIds } = user;
+    if ((serviceMenuIds && !serviceMenuIds.includes('kasa')) || (allowedMenuIds && !allowedMenuIds.includes('kasa'))) {
+      return res.status(403).json({ success: false, message: 'İki kasadan ödeme için Kasa menüsüne erişim gerekir.' });
+    }
+    if (user.role !== 'SUPER_ADMIN' && req.userRole !== 'platform_admin' && !req.userPermissions?.some(code => ['*', 'cash.*', PERMISSIONS.CASH_CREATE].includes(code))) {
+      return res.status(403).json({ success: false, message: 'Kasa ödeme kaydı oluşturma yetkiniz yok.' });
+    }
+  }
 
   try {
     const invoice = await IncomingInvoiceService.approveAndConvert(
@@ -684,11 +872,11 @@ v1EDocumentsRouter.post('/incoming/:id/convert', requirePermission(PERMISSIONS.I
       user.fullName || user.username,
       // 2026-10-03: Dövizli belgede kur ZORUNLU. Gönderilmezse servis işlemi
       // durdurur — burada varsayılan kur ATANMAZ (uydurma kur yasağı, md.1).
-      { supplierId, createSupplier, lines, currencyConversion, warehouseId }
+      { supplierId, createSupplier, lines, currencyConversion, warehouseId, splitCashPayments }
     );
     res.status(201).json({
       success: true,
-      message: 'Gelen fatura onaylandı; alış faturası, stok girişi ve tedarikçi borcu oluşturuldu.',
+      message: splitCashPayments === undefined ? 'Gelen fatura onaylandı; alış faturası, stok girişi ve tedarikçi borcu oluşturuldu.' : 'Alış faturası, stok girişi ve iki kasa ödemesi kaydedildi.',
       invoice,
     });
   } catch (err: any) {
@@ -880,7 +1068,7 @@ v1EDocumentsRouter.get(
     const tenantId = req.tenantId!;
     try {
       const { xml } = IncomingDespatchService.getDocumentXml(String(req.params.id), tenantId);
-      res.json(prepareDocumentVisual(xml, 'EIRSALIYE', tenantId, true));
+      res.json(prepareDocumentVisual(xml, 'EIRSALIYE', tenantId, true, true));
     } catch (err: any) {
       return belgeHatasi(res, err);
     }

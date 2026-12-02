@@ -1,16 +1,17 @@
-﻿import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import { Modal } from './Modal';
+import { CustomerTaxIdField } from './CustomerTaxIdField';
 import type { Customer, CustomerType, PriceList } from '../../types';
 import { api } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
-import { UserPlus, Save, Building, Phone, Mail, MapPin, Hash, ShieldAlert } from 'lucide-react';
+import { DEFAULT_CUSTOMER_CITY, DEFAULT_CUSTOMER_TYPE, validateCustomerTaxId } from '../../utils/customerRegistration';
+import { UserPlus, Save, Phone, Mail, Hash } from 'lucide-react';
 
 interface QuickCustomerCreateModalProps {
   isOpen: boolean;
   onClose: () => void;
   onCustomerCreated: (customer: Customer) => void;
   initialTitle?: string;
-  defaultType?: CustomerType;
 }
 
 export const QuickCustomerCreateModal: React.FC<QuickCustomerCreateModalProps> = ({
@@ -18,19 +19,21 @@ export const QuickCustomerCreateModal: React.FC<QuickCustomerCreateModalProps> =
   onClose,
   onCustomerCreated,
   initialTitle = '',
-  defaultType = 'CUSTOMER',
 }) => {
   const { showToast } = useToast();
+  const formId = useId();
 
   const [title, setTitle] = useState('');
   const [code, setCode] = useState('');
-  const [type, setType] = useState<CustomerType>(defaultType);
+  const [type, setType] = useState<CustomerType>(DEFAULT_CUSTOMER_TYPE);
   const [taxNumber, setTaxNumber] = useState('');
+  const [taxIdError, setTaxIdError] = useState('');
   const [taxOffice, setTaxOffice] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [address, setAddress] = useState('');
-  const [city, setCity] = useState('İstanbul');
+  const [city, setCity] = useState(DEFAULT_CUSTOMER_CITY);
+  const [district, setDistrict] = useState('');
   const [maturityDays, setMaturityDays] = useState<number>(30);
   const [riskLimit, setRiskLimit] = useState<number>(50000);
   // 2026-10-12: Hızlı cari de fiyat listesine bağlanabilir; aksi hâlde buradan
@@ -42,14 +45,16 @@ export const QuickCustomerCreateModal: React.FC<QuickCustomerCreateModalProps> =
   useEffect(() => {
     if (isOpen) {
       setTitle(initialTitle);
-      setType(defaultType);
+      setType(DEFAULT_CUSTOMER_TYPE);
       setCode('CAR-' + Date.now().toString().slice(-4));
       setTaxNumber('');
+      setTaxIdError('');
       setTaxOffice('');
       setPhone('');
       setEmail('');
       setAddress('');
-      setCity('İstanbul');
+      setCity(DEFAULT_CUSTOMER_CITY);
+      setDistrict('');
       setMaturityDays(30);
       setRiskLimit(50000);
       setPriceListId('');
@@ -58,12 +63,19 @@ export const QuickCustomerCreateModal: React.FC<QuickCustomerCreateModalProps> =
         .then(res => { if (res.success) setPriceLists(res.priceLists); })
         .catch(err => console.error(err));
     }
-  }, [isOpen, initialTitle, defaultType]);
+  }, [isOpen, initialTitle]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     if (!title.trim()) {
       showToast('Lütfen cari ünvanını veya adını giriniz.', 'warning');
+      return;
+    }
+
+    const validation = validateCustomerTaxId(taxNumber);
+    if (validation.error) {
+      setTaxIdError(validation.error);
       return;
     }
 
@@ -73,12 +85,13 @@ export const QuickCustomerCreateModal: React.FC<QuickCustomerCreateModalProps> =
         title: title.trim(),
         code: code.trim() || 'CAR-' + Date.now().toString().slice(-4),
         type,
-        taxNumber: taxNumber.trim(),
+        taxNumber: validation.value,
         taxOffice: taxOffice.trim(),
         phone: phone.trim(),
         email: email.trim(),
         address: address.trim(),
         city: city.trim(),
+        district: district.trim(),
         priceListId: priceListId || undefined,
         maturityDays: Number(maturityDays) || 30,
         riskLimit: Number(riskLimit) || 50000,
@@ -105,7 +118,7 @@ export const QuickCustomerCreateModal: React.FC<QuickCustomerCreateModalProps> =
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="⚡ Hızlı Yeni Cari Kart Ekle"
+      title="Hızlı Yeni Cari Kart Ekle"
       size="medium"
     >
       <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
@@ -119,15 +132,16 @@ export const QuickCustomerCreateModal: React.FC<QuickCustomerCreateModalProps> =
         {/* Cari Tipi & Cari Kodu */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
           <div className="form-group">
-            <label className="form-label" style={{ fontWeight: 600 }}>Cari Türü</label>
+            <label className="form-label" htmlFor={`${formId}-type`} style={{ fontWeight: 600 }}>Cari Türü</label>
             <select
+              id={`${formId}-type`}
               className="form-select"
               value={type}
               onChange={e => setType(e.target.value as CustomerType)}
             >
               <option value="CUSTOMER">Müşteri (Alıcı)</option>
               <option value="SUPPLIER">Tedarikçi (Satıcı)</option>
-              <option value="BOTH">Hem Müşteri Hem Tedarikçi</option>
+              <option value="BOTH">Hem Alıcı Hem Satıcı</option>
             </select>
           </div>
 
@@ -165,10 +179,11 @@ export const QuickCustomerCreateModal: React.FC<QuickCustomerCreateModalProps> =
 
         {/* Ünvan */}
         <div className="form-group">
-          <label className="form-label" style={{ fontWeight: 700 }}>
-            Firma Ünvanı / Ad Soyad <span style={{ color: '#ef4444' }}>*</span>
+          <label className="form-label" htmlFor={`${formId}-title`} style={{ fontWeight: 700 }}>
+            Firma Ünvanı / Ad Soyad <span style={{ color: 'var(--danger-text)' }}>*</span>
           </label>
           <input
+            id={`${formId}-title`}
             type="text"
             className="form-input"
             placeholder="Örn: ABC Dayanıklı Tüketim Malları Ltd. Şti."
@@ -181,17 +196,16 @@ export const QuickCustomerCreateModal: React.FC<QuickCustomerCreateModalProps> =
 
         {/* Vergi No & Vergi Dairesi */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-          <div className="form-group">
-            <label className="form-label">VKN / TCKN</label>
-            <input
-              type="text"
-              className="form-input"
-              value={taxNumber}
-              onChange={e => setTaxNumber(e.target.value)}
-              placeholder="10 veya 11 haneli"
-              maxLength={11}
-            />
-          </div>
+          <CustomerTaxIdField
+            value={taxNumber}
+            error={taxIdError}
+            disabled={submitting}
+            onMatch={setTitle}
+            onChange={value => {
+              setTaxNumber(value);
+              setTaxIdError('');
+            }}
+          />
 
           <div className="form-group">
             <label className="form-label">Vergi Dairesi</label>
@@ -208,10 +222,11 @@ export const QuickCustomerCreateModal: React.FC<QuickCustomerCreateModalProps> =
         {/* Telefon & E-posta */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
           <div className="form-group">
-            <label className="form-label">Telefon</label>
+            <label className="form-label" htmlFor={`${formId}-phone`}>Telefon</label>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
               <Phone size={15} color="var(--text-muted)" />
               <input
+                id={`${formId}-phone`}
                 type="tel"
                 className="form-input"
                 value={phone}
@@ -236,29 +251,42 @@ export const QuickCustomerCreateModal: React.FC<QuickCustomerCreateModalProps> =
           </div>
         </div>
 
-        {/* Şehir & Adres */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '12px' }}>
+        <div className="form-grid-2">
           <div className="form-group">
-            <label className="form-label">Şehir</label>
+            <label className="form-label" htmlFor={`${formId}-city`}>İl</label>
             <input
+              id={`${formId}-city`}
               type="text"
               className="form-input"
               value={city}
               onChange={e => setCity(e.target.value)}
-              placeholder="İstanbul"
+              placeholder="Örn: Adana"
             />
           </div>
 
           <div className="form-group">
-            <label className="form-label">Açık Adres</label>
+            <label className="form-label" htmlFor={`${formId}-district`}>İlçe</label>
             <input
+              id={`${formId}-district`}
               type="text"
               className="form-input"
-              value={address}
-              onChange={e => setAddress(e.target.value)}
-              placeholder="Mahalle, Cadde, No..."
+              value={district}
+              onChange={e => setDistrict(e.target.value)}
+              placeholder="Örn: Seyhan"
             />
           </div>
+        </div>
+
+        <div className="form-group">
+          <label className="form-label" htmlFor={`${formId}-address`}>Açık Adres</label>
+          <input
+            id={`${formId}-address`}
+            type="text"
+            className="form-input"
+            value={address}
+            onChange={e => setAddress(e.target.value)}
+            placeholder="Mahalle, Cadde, No..."
+          />
         </div>
 
         {/* Vade & Risk Limiti */}

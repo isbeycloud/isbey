@@ -13,22 +13,34 @@ import { UserManagementTab } from './UserManagementTab';
 import { PriceListManagementTab } from './PriceListManagementTab';
 import { UserScopeTab } from './UserScopeTab';
 import { HizliConnectSettingsTab } from './HizliConnectSettingsTab';
+import { HizliCompanySettings } from './HizliCompanySettings';
 import { HizliBilisimIntegrationTab } from './HizliBilisimIntegrationTab';
 import { DocumentTemplateEngine } from '../../templates/DocumentTemplateEngine';
 import { DocumentTemplateListView } from './DocumentTemplateListView';
 import { DocumentTemplateDesigner } from './DocumentTemplateDesigner';
 import { InvoiceDesignTab } from './InvoiceDesignTab';
+import { InvoiceSeriesSettings } from './InvoiceSeriesSettings';
+import { ProgramMigrationPanel, useMigrationKinds } from './ProgramMigrationPanel';
+import { useWorkspacePreference } from '../../../hooks/useWorkspacePreference';
 import type { DocumentType } from '../../../types';
 import { CompanyLogoModal } from '../../common/CompanyLogoModal';
-import { Building, Sliders, Database, ShieldCheck, Printer, Save, Download, RefreshCw, Users, LayoutTemplate, Palette, CheckCircle2, PlusCircle, Edit, Trash2, Copy, Star, FileText, Camera, Zap } from 'lucide-react';
+import { Building, Sliders, Database, ShieldCheck, Printer, Save, Download, RefreshCw, Users, LayoutTemplate, Palette, CheckCircle2, PlusCircle, Edit, Trash2, Copy, Star, FileText, Camera, Zap, FileInput, ClipboardList, ShoppingCart, Package, Truck, Receipt, Wallet, CreditCard, Banknote, Landmark } from 'lucide-react';
 
-export const SettingsView: React.FC = () => {
+const settingTabs = ['COMPANY', 'USERS', 'SCOPES', 'HIZLI_CONNECT', 'HIZLI_BILISIM', 'TEMPLATES',
+  'INVOICE_DESIGN', 'SEQUENCES', 'PRICE_LISTS', 'MIGRATION', 'BACKUP', 'AUDIT_LOGS', 'SYSTEM'] as const;
+type SettingTab = typeof settingTabs[number];
+
+export const SettingsView: React.FC<{ initialTab?: 'HIZLI_CONNECT' | 'TEMPLATES' }> = ({ initialTab }) => {
   const { showToast } = useToast();
-  const { canAccessModule } = useAuth();
-  const visibleSetting = (tab: string) => packageAllowsSetting(tab, canAccessModule);
+  const { canAccessModule, activeTenant } = useAuth();
+  const migrationKinds = useMigrationKinds();
+  const visibleSetting = (tab: string) => tab === 'MIGRATION' ? migrationKinds.length > 0 : packageAllowsSetting(tab, canAccessModule);
   const { triggerRefresh, openFormDesigner } = useApp();
 
-  const [activeTab, setActiveTab] = useState<'COMPANY' | 'USERS' | 'SCOPES' | 'HIZLI_CONNECT' | 'HIZLI_BILISIM' | 'TEMPLATES' | 'INVOICE_DESIGN' | 'SEQUENCES' | 'PRICE_LISTS' | 'BACKUP' | 'AUDIT_LOGS' | 'SYSTEM'>('COMPANY');
+  const [savedTab, saveTab] = useWorkspacePreference('settings', settingTabs.filter(visibleSetting), 'COMPANY');
+  const [shortcutTab, setShortcutTab] = useState<SettingTab | undefined>(initialTab && visibleSetting(initialTab) ? initialTab : undefined);
+  const activeTab = shortcutTab && visibleSetting(shortcutTab) ? shortcutTab : savedTab;
+  const setActiveTab = (tab: SettingTab) => { setShortcutTab(undefined); saveTab(tab); };
 
   // XSLT Document Designer states
   const [selectedXsltTemplateId, setSelectedXsltTemplateId] = useState<string | null>(null);
@@ -54,6 +66,7 @@ export const SettingsView: React.FC = () => {
   });
 
   useEffect(() => {
+    if (activeTab === 'MIGRATION') return;
     loadSettings();
   }, [activeTab]);
 
@@ -250,7 +263,7 @@ export const SettingsView: React.FC = () => {
   return (
     <div className="view-content-container">
       {/* Ayarlar Alt Menüsü */}
-      <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid var(--border-color)', paddingBottom: '10px' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', borderBottom: '1px solid var(--border-color)', paddingBottom: '10px' }}>
         <button
           className={`btn ${activeTab === 'COMPANY' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
           onClick={() => setActiveTab('COMPANY')}
@@ -258,6 +271,11 @@ export const SettingsView: React.FC = () => {
           <Building size={14} />
           <span>Firma Bilgileri</span>
         </button>
+        {visibleSetting('MIGRATION') && <button type="button"
+          className={`btn ${activeTab === 'MIGRATION' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
+          onClick={() => setActiveTab('MIGRATION')}>
+          <FileInput size={14} /> Programdan Geçiş
+        </button>}
         <button
           className={`btn ${activeTab === 'USERS' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
           onClick={() => setActiveTab('USERS')}
@@ -278,15 +296,15 @@ export const SettingsView: React.FC = () => {
           onClick={() => setActiveTab('HIZLI_CONNECT')}
           style={{ fontWeight: activeTab === 'HIZLI_CONNECT' ? 700 : 500 }}
         >
-          <Zap size={14} color="#38bdf8" />
+          <Zap size={14} color="var(--info-text)" />
           <span>e-Dönüşüm (GİB)</span>
         </button>)}
-        {visibleSetting('HIZLI_BILISIM') && (<button
+        {visibleSetting('HIZLI_BILISIM') && canAccessModule('hizlibilisim') && (<button
           className={`btn ${activeTab === 'HIZLI_BILISIM' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
           onClick={() => setActiveTab('HIZLI_BILISIM')}
           style={{ fontWeight: activeTab === 'HIZLI_BILISIM' ? 700 : 500 }}
         >
-          <Zap size={14} color="#a855f7" />
+          <Zap size={14} color="var(--info-text)" />
           <span>Hızlı Bilişim Entegrasyonu</span>
         </button>)}
         {visibleSetting('TEMPLATES') && (<button
@@ -342,6 +360,9 @@ export const SettingsView: React.FC = () => {
         </button>
       </div>
 
+      {visibleSetting('MIGRATION') && activeTab === 'MIGRATION' &&
+        <ProgramMigrationPanel key={`${activeTenant?.id}:${migrationKinds.join(',')}`} kinds={migrationKinds} />}
+
       {/* 0. KULLANICI YÖNETİMİ */}
 {activeTab === 'USERS' && <UserManagementTab />}
 
@@ -349,10 +370,15 @@ export const SettingsView: React.FC = () => {
       {activeTab === 'SCOPES' && <UserScopeTab />}
 
       {/* 0.1 HIZLI TEKNOLOJİ e-CONNECT ENTEGRASYONU */}
-      {visibleSetting('HIZLI_CONNECT') && activeTab === 'HIZLI_CONNECT' && <HizliConnectSettingsTab />}
+      {visibleSetting('HIZLI_CONNECT') && activeTab === 'HIZLI_CONNECT' && (
+        <>
+          <HizliCompanySettings key={activeTenant?.id} />
+          {initialTab !== 'HIZLI_CONNECT' && canAccessModule('hizlibilisim') && <HizliConnectSettingsTab />}
+        </>
+      )}
 
       {/* 0.2 HIZLI BİLİŞİM MÜŞTERİ ENTEGRASYON AYARLARI */}
-      {visibleSetting('HIZLI_BILISIM') && activeTab === 'HIZLI_BILISIM' && <HizliBilisimIntegrationTab />}
+      {visibleSetting('HIZLI_BILISIM') && canAccessModule('hizlibilisim') && activeTab === 'HIZLI_BILISIM' && <HizliBilisimIntegrationTab />}
 
       {/* 0.3 FATURA TASARIM MODÜLÜ (FAZ 25.3-A) */}
       {visibleSetting('INVOICE_DESIGN') && activeTab === 'INVOICE_DESIGN' && <InvoiceDesignTab />}
@@ -415,7 +441,7 @@ export const SettingsView: React.FC = () => {
               width: '64px',
               height: '64px',
               borderRadius: '8px',
-              background: '#ffffff',
+              background: 'var(--bg-surface)',
               border: '1px solid var(--border-color)',
               display: 'flex',
               alignItems: 'center',
@@ -437,7 +463,7 @@ export const SettingsView: React.FC = () => {
 
             <div style={{ flex: 1 }}>
               <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-main)' }}>
-                {company.logoUrl ? '✓ Firma Amblemi Tanımlı' : '⚠️ Henüz Firma Amblemi / Logosu Eklenmemiş'}
+                {company.logoUrl ? 'Firma Amblemi Tanımlı' : 'Henüz Firma Amblemi / Logosu Eklenmemiş'}
               </div>
               <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>
                 Yüklediğiniz amblem üst menü başlığında (Header), satış faturalarında ve e-belgelerde otomatik görünür.
@@ -582,21 +608,21 @@ export const SettingsView: React.FC = () => {
           </div>
 
           {(() => {
-            const sequenceMeta: Record<string, { label: string; icon: string; desc: string }> = {
-              SALES_INVOICE: { label: 'Satış Faturası', icon: '📄', desc: 'Müşterilere kesilen satış faturaları' },
-              PURCHASE_INVOICE: { label: 'Alış Faturası', icon: '📥', desc: 'Tedarikçilerden alınan faturalar' },
-              SALES_QUOTE: { label: 'Satış Teklifi', icon: '📝', desc: 'Müşterilere verilen fiyat teklifleri' },
-              PURCHASE_QUOTE: { label: 'Alış Teklifi', icon: '📑', desc: 'Tedarikçilerden alınan teklifler' },
-              SALES_ORDER: { label: 'Satış Siparişi', icon: '🛒', desc: 'Alınan müşteri siparişleri' },
-              PURCHASE_ORDER: { label: 'Alış / Tedarik Siparişi', icon: '📦', desc: 'Tedarikçilere iletilen siparişler' },
-              WAYBILL: { label: 'Sevk İrsaliyesi', icon: '🚚', desc: 'Mal sevkiyat ve kabul irsaliyeleri' },
-              EXPENSE: { label: 'Masraf & Gider Fişi', icon: '🧾', desc: 'Genel işletme ve harcama fişleri' },
-              COLLECTION: { label: 'Tahsilat Makbuzu', icon: '💰', desc: 'Nakit ve banka tahsilat belgeleri' },
-              PAYMENT: { label: 'Tediye / Ödeme Makbuzu', icon: '💳', desc: 'Cari ve tedarikçi ödeme makbuzları' },
-              CASH_TX: { label: 'Kasa Hareket Fişi', icon: '💵', desc: 'Kasa içi giriş, çıkış ve virmanlar' },
-              BANK_TX: { label: 'Banka Dekont / Transfer', icon: '🏦', desc: 'Banka hesap transfer hareketleri' },
-              CHECK: { label: 'Çek / Senet Bordrosu', icon: '📜', desc: 'Portföy çek ve senet kayıtları' },
-              COST_CENTER: { label: 'Masraf Merkezi Kodu', icon: '🏢', desc: 'Departman ve proje kodlamaları' },
+            const sequenceMeta: Record<string, { label: string; icon: typeof FileText; desc: string }> = {
+              SALES_INVOICE: { label: 'Satış Faturası', icon: FileText, desc: 'Müşterilere kesilen satış faturaları' },
+              PURCHASE_INVOICE: { label: 'Alış Faturası', icon: FileInput, desc: 'Tedarikçilerden alınan faturalar' },
+              SALES_QUOTE: { label: 'Satış Teklifi', icon: ClipboardList, desc: 'Müşterilere verilen fiyat teklifleri' },
+              PURCHASE_QUOTE: { label: 'Alış Teklifi', icon: ClipboardList, desc: 'Tedarikçilerden alınan teklifler' },
+              SALES_ORDER: { label: 'Satış Siparişi', icon: ShoppingCart, desc: 'Alınan müşteri siparişleri' },
+              PURCHASE_ORDER: { label: 'Alış / Tedarik Siparişi', icon: Package, desc: 'Tedarikçilere iletilen siparişler' },
+              WAYBILL: { label: 'Sevk İrsaliyesi', icon: Truck, desc: 'Mal sevkiyat ve kabul irsaliyeleri' },
+              EXPENSE: { label: 'Masraf & Gider Fişi', icon: Receipt, desc: 'Genel işletme ve harcama fişleri' },
+              COLLECTION: { label: 'Tahsilat Makbuzu', icon: Wallet, desc: 'Nakit ve banka tahsilat belgeleri' },
+              PAYMENT: { label: 'Tediye / Ödeme Makbuzu', icon: CreditCard, desc: 'Cari ve tedarikçi ödeme makbuzları' },
+              CASH_TX: { label: 'Kasa Hareket Fişi', icon: Banknote, desc: 'Kasa içi giriş, çıkış ve virmanlar' },
+              BANK_TX: { label: 'Banka Dekont / Transfer', icon: Landmark, desc: 'Banka hesap transfer hareketleri' },
+              CHECK: { label: 'Çek / Senet Bordrosu', icon: FileText, desc: 'Portföy çek ve senet kayıtları' },
+              COST_CENTER: { label: 'Masraf Merkezi Kodu', icon: Building, desc: 'Departman ve proje kodlamaları' },
             };
 
             const currentYear = new Date().getFullYear();
@@ -604,7 +630,8 @@ export const SettingsView: React.FC = () => {
             return (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '14px' }}>
                 {Object.keys(sequences).map(key => {
-                  const meta = sequenceMeta[key] || { label: key, icon: '📋', desc: 'Otomatik numara serisi' };
+                  const meta = sequenceMeta[key] || { label: key, icon: ClipboardList, desc: 'Otomatik numara serisi' };
+                  const Icon = meta.icon;
                   const seq = sequences[key];
                   const prefix = seq?.prefix || '';
                   const lastNum = Number(seq?.lastNumber || 0);
@@ -628,7 +655,7 @@ export const SettingsView: React.FC = () => {
                       <div>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
                           <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <span style={{ fontSize: '16px' }}>{meta.icon}</span>
+                            <Icon size={16} color="var(--primary-text)" aria-hidden="true" />
                             <span>{meta.label}</span>
                           </div>
                           <span style={{ fontSize: '10px', color: 'var(--text-light)', fontFamily: 'var(--font-mono)' }}>{key}</span>
@@ -702,6 +729,7 @@ export const SettingsView: React.FC = () => {
         </form>
       )}
 
+      {visibleSetting('SEQUENCES') && activeTab === 'SEQUENCES' && canAccessModule('faturalar') && <InvoiceSeriesSettings />}
       {/* 3. YEDEKLEME */}
       {activeTab === 'BACKUP' && (
         <div className="card-panel" style={{ padding: '20px' }}>
@@ -732,7 +760,27 @@ export const SettingsView: React.FC = () => {
       {activeTab === 'SYSTEM' && systemSettings && (
         <form onSubmit={handleSaveSystemSettings} className="card-panel" style={{ padding: '20px' }}>
           <h3 style={{ fontSize: '15px', fontWeight: 700, marginBottom: '16px' }}>Yazıcı ve Sistem Tercihleri</h3>
-          
+
+          <fieldset className="form-group" style={{ border: 0, padding: 0, marginBottom: '16px' }}>
+            <legend className="form-label">Kasa ve Banka</legend>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '6px' }}>
+              <input
+                type="checkbox"
+                checked={systemSettings.allowNegativeCashBalance === true}
+                onChange={e => setSystemSettings({ ...systemSettings, allowNegativeCashBalance: e.target.checked })}
+              />
+              Kasa çıkışlarında eksi bakiyeye izin ver
+            </label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '6px' }}>
+              <input
+                type="checkbox"
+                checked={systemSettings.allowNegativeBankBalance === true}
+                onChange={e => setSystemSettings({ ...systemSettings, allowNegativeBankBalance: e.target.checked })}
+              />
+              Banka çıkışlarında eksi bakiyeye izin ver
+            </label>
+          </fieldset>
+
           <div className="form-group">
             <label className="form-label">Varsayılan Satış Yazıcısı</label>
             <select
@@ -875,7 +923,7 @@ const FormDesignsListTable: React.FC<FormDesignsListTableProps> = ({ onEdit }) =
             <span style={{ fontWeight: 600 }}>{d.name}</span>
             {d.isDefault && (
               <span className="badge badge-success" style={{ marginLeft: '8px', fontSize: '9.5px' }}>
-                ⭐ Varsayılan
+                Varsayılan
               </span>
             )}
             {d.isBuiltIn && (

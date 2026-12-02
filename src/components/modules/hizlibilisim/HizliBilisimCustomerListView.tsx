@@ -272,12 +272,17 @@ export const HizliBilisimCustomerListView: React.FC = () => {
             else showToast('Firmaya geçiş yapılamadı. Firma durumu ve üyelikleri kontrol edin.', 'error');
           }}><option value="">İşlem seçin</option><option value="company">Firmaya geç</option><option value="invoices">Geçmiş e-Faturalar / Başvuru</option></select>}
           {!c.isbeyCompanyId ? (
-            <button type="button" className="btn btn-primary btn-xs"
-              onClick={() => setConvertCustomer(c)}
-              style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11.5px' }}
-            >
-              <Plus size={12} /><span>Firma Oluştur</span>
-            </button>
+            <>
+              <button type="button" className="btn btn-primary btn-xs"
+                onClick={() => setConvertCustomer(c)}
+                style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11.5px' }}
+              >
+                <Plus size={12} /><span>Firma Oluştur</span>
+              </button>
+              <button type="button" className="btn btn-secondary btn-xs" onClick={() => setMatchCustomer(c)}>
+                <Link2 size={12} /> Eşleştir
+              </button>
+            </>
           ) : (
             <button type="button" className="btn btn-secondary btn-xs"
               onClick={() => setDetailCustomerId(c.id)}

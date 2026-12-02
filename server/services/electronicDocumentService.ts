@@ -182,6 +182,7 @@ export class ElectronicDocumentService {
       w => w.id === waybillId && (w.tenantId === tenantId || (tenantId === 'tnt-isbey' && !w.tenantId))
     );
     if (!waybill) throw new Error('İrsaliye bulunamadı.');
+    if (waybill.providerDespatch) throw new Error('Bu e-İrsaliye entegratörde kayıtlı. Yeniden gönderilmez.');
 
     // Idempotency (FAZ 25.3 #5): fatura ile AYNI engel listesi — ACCEPTED/DELIVERED
     // eksikliği kabul almış irsaliyenin çift gönderimine izin veriyordu (kapatıldı).

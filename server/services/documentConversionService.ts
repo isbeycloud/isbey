@@ -1,4 +1,5 @@
 import { storage } from '../db/storage';
+import { hasIncomingSplitCashPayment } from './incomingSplitCashPayment';
 import {
   Invoice,
   InvoiceItem,
@@ -12,6 +13,9 @@ import { FinancialTransactionService } from './financialTransactionService';
 import { ProviderFactory } from './providers/providerFactory';
 import { isOwnedBy, assertOwnedWarehouse, stockMovementOwnedFields } from '../security/tenantOwnership';
 import { assertZeroTotalAllowed, type ZeroPriceLineInput } from './zeroPriceGate';
+import { allocateInvoiceNumber, resolveInvoiceChoices } from './invoicePreferences';
+import { fulfillOrder, isWaybillInvoiced } from './orderFulfillmentService';
+import { randomUUID } from 'node:crypto';
 
 export interface CreateInvoiceParams {
   tenantId: string;
@@ -21,6 +25,10 @@ export interface CreateInvoiceParams {
   maturityDate?: string;
   items: Array<{
     productId: string;
+    variantId?: string;
+    variantName?: string;
+    sourceOrderLine?: number;
+    priceListId?: string;
     quantity: number;
     unitPrice: number;
     vatRate?: number;
@@ -43,6 +51,9 @@ export interface CreateInvoiceParams {
   invoiceProfile?: Invoice['invoiceProfile'];
   recipientTaxNumber?: string;
   recipientAliasGB?: string;
+  invoiceSeriesId?: string | null;
+  invoiceDesignId?: string | null;
+  applyUserInvoicePreferences?: boolean;
   /**
    * 2026-10-20: Sıfır tutarlı SATIŞ faturasının GEREKÇESİ. Toplam > 0 ise
    * yok sayılır. Boşsa/yetersizse `zeroPriceGate` faturasız 400 döndürür.
@@ -125,7 +136,10 @@ export class DocumentConversionService {
     const now = new Date().toISOString();
     const invoiceDate = date || now.slice(0, 10);
     const invoiceId = `inv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const invoiceNo = storage.getNextSequence(type === 'PURCHASE' ? 'PURCHASE_INVOICE' : 'SALES_INVOICE');
+    const usePreferences = params.applyUserInvoicePreferences && (type === 'SALES' || type === 'PURCHASE');
+    const { series, design } = resolveInvoiceChoices(db, tenantId, type === 'PURCHASE' ? 'PURCHASE' : 'SALES', params, usePreferences ? userId : undefined);
+    const invoiceNo = allocateInvoiceNumber(db, tenantId, series, () =>
+      storage.nextSequenceInTransaction(db, type === 'PURCHASE' ? 'PURCHASE_INVOICE' : 'SALES_INVOICE'));
 
     let subTotal = 0;
     let totalDiscount = 0;
@@ -174,6 +188,10 @@ export class DocumentConversionService {
         id: `item-${Date.now()}-${i}`,
         invoiceId,
         productId: product.id,
+        variantId: sourceWaybillId ? it.variantId : undefined,
+        variantName: sourceWaybillId ? it.variantName : undefined,
+        sourceOrderLine: sourceWaybillId ? it.sourceOrderLine : undefined,
+        priceListId: sourceWaybillId ? it.priceListId : undefined,
         productCode: product.code,
         productName: product.name,
         barcode: product.barcode,
@@ -264,6 +282,8 @@ export class DocumentConversionService {
       id: invoiceId,
       tenantId,
       invoiceNo,
+      invoiceSeriesId: series?.id,
+      invoiceDesignId: design?.id,
       type,
       status: 'ACTIVE',
       customerId: customer.id,
@@ -407,13 +427,11 @@ export class DocumentConversionService {
   static async cancelInvoice(invoiceId: string, tenantId: string, reason: string, userId: string, username: string = 'Sistem'): Promise<Invoice> {
     const db = storage.getState();
     const invoice = (db.invoices || []).find(
-      inv => inv.id === invoiceId && (!inv.tenantId || inv.tenantId === tenantId)
+      inv => inv.id === invoiceId && isOwnedBy(inv, tenantId)
     );
     if (!invoice) throw new Error('Fatura bulunamadı.');
     if (invoice.status === 'CANCELLED') throw new Error('Bu fatura zaten iptal edilmiş.');
-
-    const now = new Date().toISOString();
-    const isSales = invoice.type === 'SALES' || invoice.type === 'RETAIL_POS';
+    if (hasIncomingSplitCashPayment(db, invoice.id, tenantId)) throw new Error('İki kasa ödemesi olan fatura doğrudan iptal edilemez. Ödeme kayıtlarıyla birlikte muhasebede düzeltme yapılmalıdır.');
 
     // 0. INTEGRATION GAP ÇÖZÜMÜ: Giden Belge Entegratör İptali (CancelDocument)
     // Fatura daha önce entegratöre iletilmişse (eInvoiceUUID mevcut ve geçerli giden durumu var),
@@ -425,7 +443,7 @@ export class DocumentConversionService {
     );
 
     const linkedElectronicDocument = (db.electronicDocuments || []).find(
-      d => d.internalDocumentId === invoice.id && (!d.tenantId || d.tenantId === tenantId)
+      d => d.internalDocumentId === invoice.id && isOwnedBy(d, tenantId)
     );
 
     if (hasOutgoingEDoc) {
@@ -450,14 +468,26 @@ export class DocumentConversionService {
       }
     }
 
+    return storage.runTransaction(draft => {
+      const current = draft.invoices.find(row => row.id === invoiceId && isOwnedBy(row, tenantId));
+      if (!current) throw new Error('Fatura bulunamadı.');
+      if (current.status === 'CANCELLED' || current.isDeleted) throw new Error('Bu fatura zaten iptal edilmiş.');
+      DocumentConversionService.applyInvoiceCancellation(draft, current, tenantId, reason, userId, username);
+      return current;
+    });
+  }
+
+  private static applyInvoiceCancellation(db: import('../db/schema').DatabaseState, invoice: Invoice, tenantId: string, reason: string, userId: string, username: string) {
+    const now = new Date().toISOString();
+    const isSales = invoice.type === 'SALES' || invoice.type === 'RETAIL_POS';
     // 1. Stokları Geri Al (Ters Hareket)
     // FAZ 25.2-D runtime bulgusu (2026-09-11): Gelen e-Fatura aktarımından doğan bazı
     // kayıtlarda satırlar `lines` altında tutuluyor; `invoice.items` undefined kalıyor.
     // Çıplak iterasyon `TypeError: invoice.items is not iterable` ile ucu düşürüyordu.
     // Satır listesi savunmacı okunur (raporlardaki invoiceLines() ile aynı desen).
-    const cancelLines: any[] = Array.isArray(invoice.items)
-      ? invoice.items
-      : Array.isArray((invoice as any).lines) ? (invoice as any).lines : [];
+    const linkedWaybill = db.waybills.some(waybill => waybill.invoiceId === invoice.id && isOwnedBy(waybill, tenantId));
+    const cancelLines: any[] = linkedWaybill ? [] : Array.isArray(invoice.items)
+      ? invoice.items : Array.isArray((invoice as any).lines) ? (invoice as any).lines : [];
     for (const item of cancelLines) {
       // 2026-10-17 GÜVENLİK: Ürün sahiplikle aranır (eskiden filtresizdi).
       const product = (db.products || []).find(p => p.id === item.productId && isOwnedBy(p, tenantId));
@@ -489,6 +519,8 @@ export class DocumentConversionService {
           // 2026-10-17: tenantId + doğrulanmış depo alanları tek kaynaktan.
           ...stockMovementOwnedFields(tenantId, revWh),
           productId: product.id,
+          variantId: item.variantId,
+          variantName: item.variantName,
           productCode: product.code,
           productName: product.name,
           documentNo: `IPT-${invoice.invoiceNo}`,
@@ -514,7 +546,7 @@ export class DocumentConversionService {
     }
 
     // 2. Cari Hareketi İptal Et / Ters Kayıt
-    const customer = (db.customers || []).find(c => c.id === invoice.customerId);
+    const customer = (db.customers || []).find(c => c.id === invoice.customerId && isOwnedBy(c, tenantId));
     if (customer) {
       if (isSales) {
         customer.totalDebit = Math.max(0, (customer.totalDebit || 0) - invoice.grandTotal);
@@ -530,6 +562,10 @@ export class DocumentConversionService {
         actx.isCancelled = true;
         actx.cancelReason = reason;
       }
+      if (invoice.sourceOrderId || linkedWaybill) {
+        db.currentTransactions = db.currentTransactions.filter(row =>
+          row.relatedInvoiceId !== invoice.id || row.customerId !== invoice.customerId || !isOwnedBy(row, tenantId));
+      }
     }
 
     // 3. Durumları Kesinleştir
@@ -539,7 +575,7 @@ export class DocumentConversionService {
       invoice.eInvoiceStatus = 'CANCELLED';
     }
 
-    const edoc = linkedElectronicDocument;
+    const edoc = db.electronicDocuments?.find(row => row.internalDocumentId === invoice.id && isOwnedBy(row, tenantId));
     if (edoc) {
       edoc.status = 'CANCELLED';
       edoc.updatedAt = now;
@@ -562,8 +598,6 @@ export class DocumentConversionService {
       details: `${invoice.invoiceNo} nolu fatura iptal edildi. Sebep: ${reason}`,
     });
 
-    storage.save();
-    return invoice;
   }
 
   /**
@@ -574,22 +608,27 @@ export class DocumentConversionService {
     tenantId: string,
     userId: string,
     username: string = 'Sistem',
-    warehouseId?: string
+    warehouseId?: string,
+    deliveryDate?: string,
   ): Promise<Order> {
     // 2026-10-06 — KALICILIK: `getNextSequence` bayatlatmasına karşı transaction.
     return storage.runTransaction(() =>
-      DocumentConversionService.convertQuoteToOrderCore(quoteId, tenantId, userId, username, warehouseId)
+      DocumentConversionService.convertQuoteToOrderCore(quoteId, tenantId, userId, username, warehouseId, deliveryDate)
     );
   }
 
-  private static async convertQuoteToOrderCore(quoteId: string, tenantId: string, userId: string, username: string, warehouseId?: string): Promise<Order> {
+  private static async convertQuoteToOrderCore(quoteId: string, tenantId: string, userId: string, username: string, warehouseId?: string, deliveryDate?: string): Promise<Order> {
     const db = storage.getState();
-    const quote = (db.quotes || []).find(q => q.id === quoteId && (!q.tenantId || q.tenantId === tenantId));
+    const quote = (db.quotes || []).find(q => q.id === quoteId && isOwnedBy(q, tenantId));
     if (!quote) throw new Error('Teklif bulunamadı.');
+    if (['CONVERTED', 'CANCELLED', 'REJECTED', 'EXPIRED'].includes(quote.status)) throw new Error('Bu teklif siparişe dönüştürülemez.');
+    if (!db.customers.some(c => c.id === quote.customerId && !c.deletedAt && isOwnedBy(c, tenantId))) throw new Error('Cari kart bulunamadı.');
+    if (!quote.items.length) throw new Error('Teklifte en az bir ürün bulunmalıdır.');
 
     const now = new Date().toISOString();
-    const orderNo = storage.getNextSequence('ORDER');
-    const orderId = `ord-${Date.now()}`;
+    const type = quote.type === 'PURCHASE_QUOTE' ? 'PURCHASE_ORDER' : 'SALES_ORDER';
+    const orderNo = storage.nextSequenceInTransaction(db, type);
+    const orderId = 'ord-' + randomUUID();
 
     // 2026-10-17 GÜVENLİK: Eski hâl koşulsuz `warehouseId: 'wh-default'` yazıyordu
     // (canlıda VAR OLMAYAN kimlik). Sipariş stok hareketi doğurmaz ama bu kimlik
@@ -607,26 +646,29 @@ export class DocumentConversionService {
       id: orderId,
       tenantId,
       orderNo,
-      type: 'SALES_ORDER',
+      type,
       customerId: quote.customerId,
       customerCode: quote.customerCode,
       customerTitle: quote.customerTitle,
       date: now.slice(0, 10),
-      deliveryDate: now.slice(0, 10),
+      deliveryDate: deliveryDate || new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
       subTotal: quote.subTotal,
       totalDiscount: quote.totalDiscount,
       totalVat: quote.totalVat,
       grandTotal: quote.grandTotal,
-      status: 'CONFIRMED',
+      status: 'PENDING',
       warehouseId: orderWh.id,
       sourceQuoteId: quote.id,
       sourceQuoteNo: quote.quoteNo,
       notes: `Tekliften dönüştürüldü: ${quote.quoteNo}`,
       items: quote.items.map(it => ({
-        id: `oi-${Date.now()}-${it.productId}`,
+        id: 'oi-' + randomUUID(),
         productId: it.productId,
         productCode: it.productCode,
         productName: it.productName,
+        variantId: it.variantId,
+        variantName: it.variantName,
+        priceListId: it.priceListId,
         orderedQuantity: it.quantity,
         shippedQuantity: 0,
         remainingQuantity: it.quantity,
@@ -650,6 +692,7 @@ export class DocumentConversionService {
     quote.status = 'CONVERTED';
     quote.convertedOrderId = orderId;
     quote.convertedOrderNo = orderNo;
+    quote.updatedAt = now;
 
     storage.addAuditLog({
       userId,
@@ -675,127 +718,9 @@ export class DocumentConversionService {
     username: string = 'Sistem',
     warehouseId?: string
   ): Promise<Waybill> {
-    // 2026-10-06 — KALICILIK (KANITLANMIŞ CANLI HATA): `getNextSequence` bayatlatması.
-    return storage.runTransaction(() =>
-      DocumentConversionService.convertOrderToWaybillCore(orderId, tenantId, userId, username, warehouseId)
+    return storage.runTransaction(db =>
+      fulfillOrder(db, tenantId, orderId, { id: userId, username }, 'SHIP', { warehouseId }).waybill!
     );
-  }
-
-  private static async convertOrderToWaybillCore(orderId: string, tenantId: string, userId: string, username: string, warehouseId?: string): Promise<Waybill> {
-    const db = storage.getState();
-    const order = (db.orders || []).find(o => o.id === orderId && (!o.tenantId || o.tenantId === tenantId));
-    if (!order) throw new Error('Sipariş bulunamadı.');
-
-    const shipmentItems = order.items.map(it => {
-      const quantity = it.remainingQuantity || it.orderedQuantity;
-      if (quantity === undefined) throw new Error('Sipariş sevk miktarı tanımlı değil: ' + it.productName);
-      return { item: it, quantity };
-    });
-    const now = new Date().toISOString();
-    const waybillNo = storage.getNextSequence('WAYBILL');
-    const waybillId = `wb-${Date.now()}`;
-
-    // 2026-10-17 GÜVENLİK: Eski hâl `order.warehouseId || 'wh-default'` idi;
-    // `'wh-default'` canlıda VAR OLMAYAN bir kimliktir ve siparişin taşıdığı
-    // kimlik de doğrulanmıyordu. Sipariş DB'de olmayan bir depo taşıyorsa
-    // sessizce başka depoya DÜŞÜLMEZ → açık hata. Stok bu irsaliyeyle
-    // düşüleceği için hedef depo ZORUNLUDUR. İstekte açıkça depo verildiyse
-    // (kullanıcı seçimi) o tercih edilir.
-    const requestedWaybillWhId =
-      (typeof warehouseId === 'string' && warehouseId.trim() !== '' ? warehouseId.trim() : undefined) ??
-      (typeof order.warehouseId === 'string' && order.warehouseId.trim() !== '' ? order.warehouseId.trim() : undefined);
-    const ownedWaybillWhs = (db.warehouses || []).filter(w => isOwnedBy(w, tenantId));
-    const waybillWh = assertOwnedWarehouse(
-      db.warehouses,
-      requestedWaybillWhId ?? (ownedWaybillWhs.length === 1 ? ownedWaybillWhs[0].id : undefined),
-      tenantId
-    );
-
-    const newWaybill: Waybill = {
-      id: waybillId,
-      tenantId,
-      waybillNo,
-      type: 'SALES_DESPATCH',
-      customerId: order.customerId,
-      customerCode: order.customerCode,
-      customerTitle: order.customerTitle,
-      date: now.slice(0, 10),
-      shipmentDate: now.slice(0, 10),
-      warehouseId: waybillWh.id,
-      status: 'PENDING',
-      sourceOrderId: order.id,
-      sourceOrderNo: order.orderNo,
-      notes: `Siparişten sevk irsaliyesi oluşturuldu: ${order.orderNo}`,
-      items: shipmentItems.map(({ item: it, quantity }) => ({
-        id: `wbi-${Date.now()}-${it.productId}`,
-        productId: it.productId,
-        productCode: it.productCode,
-        productName: it.productName,
-        quantity,
-        unit: it.unit,
-        unitPrice: it.unitPrice,
-        discount1: it.discount1,
-        discount2: it.discount2,
-        vatRate: it.vatRate,
-        lineTotal: it.lineTotal,
-        lineGrandTotal: it.lineGrandTotal,
-      })),
-      userId,
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    if (!db.waybills) db.waybills = [];
-    db.waybills.push(newWaybill);
-
-    // Fiili stok düşümü
-    for (const item of newWaybill.items) {
-      // 2026-10-17 GÜVENLİK: Ürün sahiplikle aranır (eskiden filtresizdi).
-      const prod = (db.products || []).find(p => p.id === item.productId && isOwnedBy(p, tenantId));
-      if (prod) {
-        prod.currentStock = (prod.currentStock || 0) - item.quantity;
-        prod.updatedAt = now;
-
-        const sm: StockMovement = {
-          id: `sm-wb-${Date.now()}-${item.productId}`,
-          // 2026-10-17: tenantId + doğrulanmış depo kimliği/adı tek kaynaktan.
-          ...stockMovementOwnedFields(tenantId, waybillWh),
-          productId: prod.id,
-          productCode: prod.code,
-          productName: prod.name,
-          documentNo: waybillNo,
-          documentType: 'WAYBILL',
-          documentId: waybillId,
-          movementType: 'WAYBILL_OUT',
-          quantity: item.quantity,
-          direction: 'OUT',
-          unitPrice: item.unitPrice,
-          totalAmount: item.lineTotal,
-          currency: 'TRY',
-          date: now.slice(0, 10),
-          userId,
-          createdBy: username,
-          createdAt: now,
-        };
-        if (!db.stockMovements) db.stockMovements = [];
-        db.stockMovements.push(sm);
-      }
-    }
-
-    order.status = 'SHIPPED';
-
-    storage.addAuditLog({
-      userId,
-      username,
-      companyId: tenantId,
-      action: 'ORDER_CONVERTED_TO_WAYBILL',
-      module: 'ORDERS',
-      documentNo: order.orderNo,
-      ipAddress: '127.0.0.1',
-      details: `${order.orderNo} nolu sipariş ${waybillNo} nolu irsaliyeye sevk edildi.`,
-    });
-
-    return newWaybill;
   }
 
   /**
@@ -811,12 +736,14 @@ export class DocumentConversionService {
 
   private static async convertWaybillToInvoiceCore(waybillId: string, tenantId: string, userId: string, username: string): Promise<Invoice> {
     const db = storage.getState();
-    const waybill = (db.waybills || []).find(w => w.id === waybillId && (!w.tenantId || w.tenantId === tenantId));
+    const waybill = (db.waybills || []).find(w => w.id === waybillId && isOwnedBy(w, tenantId));
     if (!waybill) throw new Error('İrsaliye bulunamadı.');
+    if (waybill.providerDespatch?.archiveOnly) throw new Error('Entegratör arşiv kaydı doğrudan faturalanamaz.');
+    if (waybill.status === 'CANCELLED' || isWaybillInvoiced(db, tenantId, waybill)) throw new Error('Bu irsaliye faturalanamaz.');
 
     const invoice = await DocumentConversionService.createInvoice({
       tenantId,
-      type: 'SALES',
+      type: waybill.type === 'PURCHASE_DESPATCH' ? 'PURCHASE' : 'SALES',
       customerId: waybill.customerId,
       // 2026-10-17 GÜVENLİK: Fatura, irsaliyenin deposunu DEVRALIR. Eski hâlde
       // depo hiç verilmiyordu ve `createInvoice` içindeki eski varsayılan
@@ -830,6 +757,10 @@ export class DocumentConversionService {
         : undefined,
       items: waybill.items.map(it => ({
         productId: it.productId,
+        variantId: it.variantId,
+        variantName: it.variantName,
+        sourceOrderLine: it.sourceOrderLine,
+        priceListId: it.priceListId,
         quantity: it.quantity,
         unitPrice: it.unitPrice,
         vatRate: it.vatRate,
@@ -837,6 +768,8 @@ export class DocumentConversionService {
         discount2: it.discount2,
       })),
       sourceWaybillId: waybill.id,
+      sourceOrderId: waybill.sourceOrderId,
+      sourceQuoteId: waybill.sourceQuoteId,
       notes: `İrsaliyeden faturalandırıldı: ${waybill.waybillNo}`,
       userId,
       username,

@@ -7,6 +7,7 @@ import { requireAuth, requireRole } from '../middleware/authGuards';
 import { membershipsRouter } from './memberships';
 import { membershipFor, isPlatformUser, companyIdentity, migrateMemberships } from '../security/memberships';
 import { userAccounts } from '../services/userAccounts';
+import { currentWarehouseIds } from '../security/warehouseAccess';
 
 const router = Router();
 router.use(requireAuth, requireRole('SUPER_ADMIN', 'ADMIN', 'COMPANY_ADMIN'));
@@ -45,6 +46,9 @@ router.post('/', async (req, res) => {
         role, passwordHash: bcrypt.hashSync(password, 10), active: true, companyId: tenantId, allowedCompanyIds: [tenantId], createdAt: new Date().toISOString() };
       draft.users.push(account);
       migrateMemberships(draft);
+      if (!isPlatformUser(req.user)) {
+        membershipFor(draft, account.id, tenantId)!.allowedWarehouseIds = currentWarehouseIds(membershipFor(draft, req.user.id, tenantId));
+      }
       return companyIdentity(draft, account, tenantId);
     });
     res.json({ success: true, user, message: 'Kullanıcı ve firma üyeliği oluşturuldu.' });

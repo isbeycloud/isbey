@@ -12,7 +12,7 @@ kanıtlanacağını** tanımlar. "İptal ettim" bir inanç değil, ölçüm olma
 
 | Kimlik | Nerede açığa çıktı | Git geçmişinde? | Bugün geçerli mi? |
 |---|---|---|---|
-| SSH parolası (bey360.com, Hostinger) | Sohbet çıktısı (2026-10-19, iki kez) + `hostinger.txt` + `host.txt` | **HAYIR** | Sınanmadı (aşağıya bakın) |
+| SSH parolası (isbey.com.tr, Hostinger) | Sohbet çıktısı (2026-10-19, iki kez) + `hostinger.txt` + `host.txt` | **HAYIR** | Sınanmadı (aşağıya bakın) |
 | GitHub token `ghp_…` (40 kr) | Aynı | **HAYIR** | **EVET — HÂLÂ GEÇERLİ** |
 | GitHub token `github_pat_…` (93 kr) | Aynı | **HAYIR** | **EVET — HÂLÂ GEÇERLİ** |
 
@@ -91,7 +91,7 @@ geriye dönük uyum bozulmaz.
 
 ### 3.2 SSH parolası
 
-1. Hostinger paneli → bey360.com → SSH parolasını değiştir.
+1. Hostinger paneli → isbey.com.tr → SSH parolasını değiştir.
 2. Yeni parolayı `node tools/deploy-credentials.mjs set` ile gir.
 3. **Eski parolayla bağlanmayı DENE** — reddedilmelidir. Bu adım atlanırsa
    "değiştirdim" kanıtlanmamış kalır.

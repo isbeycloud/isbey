@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Modal } from '../../common/Modal';
-import type { Customer } from '../../../types';
+import type { CurrentTransaction, Customer } from '../../../types';
+import { customerVoucherLabels, isCustomerVoucherType } from '../../../types/customerVoucher';
+import { financeCurrencyLabel, formatFinanceAmount } from '../../../utils/financeCurrency';
 import { api } from '../../../services/api';
 
 import { useApp } from '../../../context/AppContext';
@@ -14,7 +16,7 @@ interface CustomerStatementModalProps {
 
 export const CustomerStatementModal: React.FC<CustomerStatementModalProps> = ({ isOpen, onClose, customer }) => {
   const { openPrintModal } = useApp();
-  const [statement, setStatement] = useState<any[]>([]);
+  const [statement, setStatement] = useState<CurrentTransaction[]>([]);
   const [summary, setSummary] = useState<any>(null);
   const [loading, setLoading] = useState(false);
 
@@ -40,6 +42,8 @@ export const CustomerStatementModal: React.FC<CustomerStatementModalProps> = ({ 
   };
 
   if (!customer) return null;
+  const currency = financeCurrencyLabel(customer.currency);
+  const balance = summary?.currentBalance ?? customer.balance;
 
   const handlePrint = () => {
     openPrintModal('STATEMENT', `${customer.title} - Cari Ekstre`, {
@@ -77,20 +81,20 @@ export const CustomerStatementModal: React.FC<CustomerStatementModalProps> = ({ 
           </div>
           <div>
             <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Toplam Borç (Bizim Alacağımız):</div>
-            <div style={{ fontSize: '15px', fontWeight: 700, color: '#0284c7' }}>
-              {(customer.totalDebit || 0).toLocaleString('tr-TR')} ₺
+            <div style={{ fontSize: '15px', fontWeight: 700, color: 'var(--info-text)' }}>
+              {formatFinanceAmount(summary?.totalDebit ?? customer.totalDebit ?? 0, customer.currency)}
             </div>
           </div>
           <div>
             <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Toplam Alacak (Ödemeler/Alış):</div>
-            <div style={{ fontSize: '15px', fontWeight: 700, color: '#10b981' }}>
-              {(customer.totalCredit || 0).toLocaleString('tr-TR')} ₺
+            <div style={{ fontSize: '15px', fontWeight: 700, color: 'var(--success-text)' }}>
+              {formatFinanceAmount(summary?.totalCredit ?? customer.totalCredit ?? 0, customer.currency)}
             </div>
           </div>
           <div>
             <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Net Güncel Bakiye:</div>
-            <div style={{ fontSize: '16px', fontWeight: 800, color: customer.balance > 0 ? '#ef4444' : '#10b981' }}>
-              {customer.balance.toLocaleString('tr-TR')} ₺ {customer.balance > 0 ? '(Müşteri Borçlu)' : '(Borcumuz Var)'}
+            <div style={{ fontSize: '16px', fontWeight: 800, color: balance > 0 ? 'var(--danger-text)' : 'var(--success-text)' }}>
+              {formatFinanceAmount(balance, customer.currency)} {balance > 0 ? '(Müşteri Borçlu)' : balance < 0 ? '(Borcumuz Var)' : ''}
             </div>
           </div>
         </div>
@@ -104,9 +108,9 @@ export const CustomerStatementModal: React.FC<CustomerStatementModalProps> = ({ 
                 <th>Belge No</th>
                 <th>İşlem Türü</th>
                 <th>Açıklama</th>
-                <th style={{ textAlign: 'right' }}>Borç (₺)</th>
-                <th style={{ textAlign: 'right' }}>Alacak (₺)</th>
-                <th style={{ textAlign: 'right' }}>Kümülatif Bakiye (₺)</th>
+                <th style={{ textAlign: 'right' }}>Borç ({currency})</th>
+                <th style={{ textAlign: 'right' }}>Alacak ({currency})</th>
+                <th style={{ textAlign: 'right' }}>Kümülatif Bakiye ({currency})</th>
               </tr>
             </thead>
             <tbody>
@@ -123,20 +127,20 @@ export const CustomerStatementModal: React.FC<CustomerStatementModalProps> = ({ 
                   </td>
                 </tr>
               ) : (
-                statement.map((row, idx) => (
-                  <tr key={idx}>
+                statement.map(row => (
+                  <tr key={row.id}>
                     <td>{row.date}</td>
                     <td style={{ fontWeight: 600, color: 'var(--primary)' }}>{row.documentNo}</td>
-                    <td>{row.documentType}</td>
+                    <td>{isCustomerVoucherType(row.documentType) ? customerVoucherLabels[row.documentType] : row.documentType}</td>
                     <td>{row.description}</td>
-                    <td style={{ textAlign: 'right', fontWeight: 600, color: row.debit > 0 ? '#0284c7' : 'inherit' }}>
+                    <td style={{ textAlign: 'right', fontWeight: 600, color: row.debit > 0 ? 'var(--info-text)' : 'inherit' }}>
                       {row.debit > 0 ? row.debit.toLocaleString('tr-TR', { minimumFractionDigits: 2 }) : '-'}
                     </td>
-                    <td style={{ textAlign: 'right', fontWeight: 600, color: row.credit > 0 ? '#10b981' : 'inherit' }}>
+                    <td style={{ textAlign: 'right', fontWeight: 600, color: row.credit > 0 ? 'var(--success-text)' : 'inherit' }}>
                       {row.credit > 0 ? row.credit.toLocaleString('tr-TR', { minimumFractionDigits: 2 }) : '-'}
                     </td>
                     <td style={{ textAlign: 'right', fontWeight: 700 }}>
-                      {row.runningBalance.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
+                      {formatFinanceAmount(row.runningBalance ?? row.balance, customer.currency)}
                     </td>
                   </tr>
                 ))

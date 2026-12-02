@@ -4,6 +4,22 @@ import type {
   HizliLineTax,
   HizliTaxSummary,
 } from '../types/hizliBilisim';
+import { calculateInvoiceLineTax, findExemption, findWithholding, roundInvoiceMoney, validateInvoiceTaxes } from './invoiceTaxes';
+
+export function validateHizliInvoiceTaxes(category: string, lines: HizliInvoiceLine[]) {
+  const selections = [];
+  for (const [index, line] of lines.entries()) {
+    const taxes = line?.lineTaxes ?? [];
+    if (!Array.isArray(taxes) || taxes.some(tax => !tax || typeof tax.Tax_Code !== 'string')) {
+      return `${index + 1}. satır için vergi bilgileri geçersiz.`;
+    }
+    const vatTaxes = taxes.filter(tax => tax.Tax_Code === '0015');
+    if (vatTaxes.length > 1) return `${index + 1}. satırda yalnızca bir KDV oranı kullanılabilir.`;
+    const [vat] = vatTaxes;
+    selections.push({ vatRate: Number(vat?.Tax_Perc ?? 20), exemptionReasonCode: vat?.Tax_Exem_Code, withholdingCode: vat?.Tevkifat_Code });
+  }
+  return validateInvoiceTaxes(category, selections);
+}
 
 /**
  * UUID v4 / ETTN Üretici
@@ -53,32 +69,26 @@ export function calculateHizliLine(
   const baseAfterDiscount = Math.max(0, rawTotal - discAmount);
 
   // KDV ve Vergi Hesaplama
-  const updatedTaxes: HizliLineTax[] = (line.lineTaxes || []).map((t) => {
+  const taxes = line.lineTaxes?.some(tax => tax.Tax_Code === '0015') ? line.lineTaxes : [
+    ...(line.lineTaxes ?? []),
+    { Tax_Code: '0015', Tax_Name: 'KDV', Tax_Perc: 20, Tax_Base: 0, Tax_Amnt: 0 },
+  ];
+  const updatedTaxes: HizliLineTax[] = taxes.map((t) => {
     const perc = Number(t.Tax_Perc) || 0;
     let taxBase = baseAfterDiscount;
     let taxAmount = 0;
 
     if (t.Tax_Code === '0015') {
-      // KDV
-      if (isKdvDahil && perc > 0) {
-        // Matrah = Tutar / (1 + KDV/100)
-        taxBase = baseAfterDiscount / (1 + perc / 100);
-        taxAmount = baseAfterDiscount - taxBase;
-      } else {
-        taxAmount = (taxBase * perc) / 100;
-      }
-
-      // Tevkifat Hesaplama
-      let tevkAmnt = 0;
-      if (t.Tevkifat_Perc && t.Tevkifat_Perc > 0) {
-        tevkAmnt = (taxAmount * t.Tevkifat_Perc) / 100;
-      }
-
+      const withholdingPercent = findWithholding(t.Tevkifat_Code)?.Orani;
+      const amounts = calculateInvoiceLineTax(baseAfterDiscount, perc, isKdvDahil, (withholdingPercent ?? 0) / 100);
       return {
         ...t,
-        Tax_Base: Number(taxBase.toFixed(2)),
-        Tax_Amnt: Number(taxAmount.toFixed(2)),
-        Tevkifat_Amnt: Number(tevkAmnt.toFixed(2)),
+        Tax_Perc: perc,
+        Tax_Base: amounts.lineTotal,
+        Tax_Amnt: amounts.vatAmount,
+        Tax_Exem_Reason: findExemption(t.Tax_Exem_Code)?.Adi ?? t.Tax_Exem_Reason,
+        Tevkifat_Perc: withholdingPercent,
+        Tevkifat_Amnt: withholdingPercent ? amounts.withholdingAmount : undefined,
       };
     } else {
       // Ek vergiler (Stopaj vb.)
@@ -91,26 +101,12 @@ export function calculateHizliLine(
     }
   });
 
-  // Eğer satırda hiç KDV tanımlı değilse varsayılan %20 KDV ekle
-  if (updatedTaxes.length === 0) {
-    const kdvPerc = 20;
-    const taxAmount = (baseAfterDiscount * kdvPerc) / 100;
-    updatedTaxes.push({
-      Tax_Code: '0015',
-      Tax_Name: 'KDV',
-      Tax_Perc: kdvPerc,
-      Tax_Base: Number(baseAfterDiscount.toFixed(2)),
-      Tax_Amnt: Number(taxAmount.toFixed(2)),
-    });
-  }
-
+  const vat = updatedTaxes.find(tax => tax.Tax_Code === '0015')!;
   return {
     ...line,
     Allowance_Percent: Number(discPercent.toFixed(2)),
-    Allowance_Amount: Number(discAmount.toFixed(2)),
-    Price_Total: Number(
-      (isKdvDahil ? updatedTaxes[0]?.Tax_Base || baseAfterDiscount : baseAfterDiscount).toFixed(2)
-    ),
+    Allowance_Amount: roundInvoiceMoney(discAmount),
+    Price_Total: vat.Tax_Base,
     lineTaxes: updatedTaxes,
   };
 }
@@ -120,13 +116,14 @@ export function calculateHizliLine(
  */
 export function calculateHizliInvoiceTotals(
   header: HizliInvoiceHeader,
-  lines: HizliInvoiceLine[]
+  lines: HizliInvoiceLine[],
+  vatIncluded = false,
 ): {
   header: HizliInvoiceHeader;
   taxSummaries: HizliTaxSummary[];
   totalTevkifat: number;
 } {
-  let lineExtensionAmount = 0; // Mal/Hizmet Toplamı (İskonto öncesi matrah)
+  let netBase = 0;
   let allowanceTotalAmount = 0; // Toplam İskonto
   let totalKdv = 0;
   let totalTevkifat = 0;
@@ -135,19 +132,21 @@ export function calculateHizliInvoiceTotals(
   const taxMap = new Map<string, HizliTaxSummary>();
 
   for (const line of lines) {
-    const rawSum = (line.Quantity_Amount || 0) * (line.Price_Amount || 0);
     const discSum = line.Allowance_Amount || 0;
-    lineExtensionAmount += rawSum;
-    allowanceTotalAmount += discSum;
+    const vatRate = Number(line.lineTaxes?.find(tax => tax.Tax_Code === '0015')?.Tax_Perc ?? 0);
+    netBase += Number(line.Price_Total) || 0;
+    allowanceTotalAmount += roundInvoiceMoney(vatIncluded ? discSum / (1 + vatRate / 100) : discSum);
 
     for (const tax of line.lineTaxes || []) {
-      const key = `${tax.Tax_Code}_${tax.Tax_Perc}`;
+      const key = `${tax.Tax_Code}_${tax.Tax_Perc}_${tax.Tax_Exem_Code ?? ''}`;
       const existing = taxMap.get(key) || {
         Tax_Code: tax.Tax_Code,
         Tax_Name: tax.Tax_Name || (tax.Tax_Code === '0015' ? 'KDV' : 'Vergi'),
         Tax_Perc: tax.Tax_Perc,
         Tax_Base: 0,
         Tax_Amnt: 0,
+        Tax_Exem_Code: tax.Tax_Exem_Code,
+        Tax_Exem_Reason: tax.Tax_Exem_Reason,
       };
 
       existing.Tax_Base += tax.Tax_Base || 0;
@@ -165,7 +164,6 @@ export function calculateHizliInvoiceTotals(
     }
   }
 
-  const netBase = Math.max(0, lineExtensionAmount - allowanceTotalAmount);
   // Vergiler Dahil Toplam = Net Matrah + KDV + Diğer Vergiler
   const taxInclusiveAmount = netBase + totalKdv + totalOtherTaxes;
   // Ödenecek Tutar = Vergiler Dahil Toplam - Alıcı Tarafından Tevkif Edilen KDV
@@ -179,7 +177,7 @@ export function calculateHizliInvoiceTotals(
 
   const updatedHeader: HizliInvoiceHeader = {
     ...header,
-    LineExtensionAmount: Number(lineExtensionAmount.toFixed(2)),
+    LineExtensionAmount: roundInvoiceMoney(netBase + allowanceTotalAmount),
     AllowanceTotalAmount: Number(allowanceTotalAmount.toFixed(2)),
     TaxInclusiveAmount: Number(taxInclusiveAmount.toFixed(2)),
     PayableAmount: Number(payableAmount.toFixed(2)),

@@ -1,0 +1,30 @@
+.pc-page { min-height: 100vh; background: var(--bg-surface-secondary, #f5f7fa); color: var(--text-main, #182330); padding: 0 20px 32px; }
+.pc-page-header, .pc-footer { max-width: 900px; margin: auto; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.pc-page-header { justify-content: space-between; min-height: 76px; }
+.pc-home-link, .pc-footer a { color: var(--text-muted, #46566c); text-decoration: none; }
+.pc-home-link { display: inline-flex; align-items: center; gap: 6px; }
+.pc-home-link:hover, .pc-footer a:hover { text-decoration: underline; }
+.pc-footer { justify-content: center; padding-top: 20px; font-size: .9rem; }
+.pc-card { max-width: 760px; margin: 12px auto 0; border: 1px solid var(--border-color, #d9e0e8); border-radius: 14px; background: var(--bg-surface, #fff); padding: clamp(20px, 5vw, 40px); }
+.pc-card h1 { font-size: clamp(1.5rem, 3vw, 2rem); margin: 0 0 20px; }
+.pc-card p, .pc-checkout p { line-height: 1.55; }
+.pc-total { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding: 16px; background: var(--bg-surface-secondary, #f5f7fa); border-radius: 8px; margin-bottom: 12px; }
+.pc-total h3 { margin: 0; font-size: 1.12rem; }
+.pc-total span { display: block; margin-top: 4px; color: var(--text-muted, #46566c); }
+.pc-total strong { display: block; font-size: 1.25rem; white-space: nowrap; }
+.pc-document-list { display: grid; gap: 8px; margin: 16px 0; }
+.pc-document-list details { border: 1px solid var(--border-color, #d9e0e8); border-radius: 8px; padding: 11px 14px; }
+.pc-document-list summary { cursor: pointer; font-weight: 600; }
+.pc-document-list summary svg { vertical-align: -3px; margin-right: 3px; }
+.pc-document { display: grid; gap: 16px; margin: 16px 0; overflow-wrap: anywhere; }
+.pc-document h3 { font-size: 1rem; margin: 0 0 5px; }
+.pc-document p { margin: 0; }
+.pc-document p + p { margin-top: 5px; }
+.pc-acceptance { display: grid; gap: 10px; margin: 16px 0; border: 1px solid var(--border-color, #d9e0e8); border-radius: 8px; padding: 12px; }
+.pc-acceptance label { display: flex; gap: 8px; align-items: flex-start; }
+.pc-acceptance input { margin-top: 3px; }
+.pc-bank-note { display: flex; align-items: center; gap: 8px; margin: 16px 0; color: var(--text-muted, #46566c); }
+.pc-bank-note svg { flex-shrink: 0; }
+.pc-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.pc-error { color: var(--danger, #a52d2d); }
+.pc-order-id { overflow-wrap: anywhere; color: var(--text-muted, #46566c); }

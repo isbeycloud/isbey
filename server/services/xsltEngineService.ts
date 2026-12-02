@@ -1,6 +1,18 @@
 import type { DocumentType, DocumentDesignConfig } from '../db/schema';
 import { normalizeXsltForBrowser, parseXmlish, findUnsupportedFeatureLocation } from './xsltCompatibility';
 import { unitDisplayXslt } from './ubl/unitDisplayXslt';
+import { decodeXmlText, parseUblTree, type XmlNode } from './ubl/ublTree';
+
+export class XsltPreviewError extends Error {}
+
+const unsupportedPreviewInstructions = new Set(['include', 'import', 'import-schema', 'use-package', 'source-document', 'result-document', 'evaluate']);
+const resourceFunction = /\b(?:document|doc|doc-available|json-doc|unparsed-text(?:-available|-lines)?|collection|uri-collection|transform|evaluate|function-lookup|load-xquery-module)\s*\(/;
+
+function usesExternalXsltResources(node: XmlNode): boolean {
+  return unsupportedPreviewInstructions.has(node.name) ||
+    Object.values(node.attrs).some(value => resourceFunction.test(decodeXmlText(value))) ||
+    node.children.some(usesExternalXsltResources);
+}
 
 /**
  * Metindeki bir ofseti 1 tabanlı satır/kolon konumuna çevirir.
@@ -554,7 +566,7 @@ export class XsltEngineService {
    * Not: Bu doğrulama XSLT DERLEMEZ (sunucuda derleyici yok). XML geçerliliği
    * ile kök/şablon yapısı kontrol edilir; kesin sonuç önizlemede alınır.
    */
-  public static validateXslt(xsltContent: string): {
+  public static validateXslt(xsltContent: string, { requireNativeCompatibility = true } = {}): {
     valid: boolean;
     error?: string;
     warning?: string;
@@ -630,9 +642,15 @@ export class XsltEngineService {
       };
     }
 
+    const tree = parseUblTree(xsltContent);
+    if (!tree.ok || !tree.root) return { valid: false, error: 'XSLT içeriği ayrıştırılamadı.' };
+    if (usesExternalXsltResources(tree.root)) {
+      return { valid: false, error: 'XSLT dış kaynak çağrısı içeriyor ve bu şablon görüntülenemiyor.' };
+    }
+
     // ── Tarayıcı motorunun çalıştıramayacağı yapılar ───────────────────────
     const normalized = security;
-    if (normalized.unsupported) {
+    if (normalized.unsupported && requireNativeCompatibility) {
       return {
         valid: false,
         error:
@@ -652,21 +670,7 @@ export class XsltEngineService {
     return { valid: true, warning, unsupportedFeatures: [] };
   }
 
-  /**
-   * Yüklenen XSLT'yi önizleme için hazırlar.
-   *
-   * 2026-09-26: Önceden bu sınıf `transformXmlWithXslt` adıyla çağrılan XSLT'yi
-   * HİÇ çalıştırmıyor, sabit bir HTML iskeleti döndürüyordu (`xsltContent`
-   * parametresi fonksiyon gövdesinde kullanılmıyordu). Yani kullanıcının
-   * yüklediği tasarım önizlemede hiç görünmüyordu.
-   *
-   * Sunucuda XSLT 1.0 işleyicisi yoktur (libxslt bağımlılığı yok, host'ta
-   * native modül derlenemez). Bu yüzden dönüşüm İSTEMCİDE, tarayıcının
-   * `XSLTProcessor`'ı ile yapılır — Hızlı Bilişim portalının da kullandığı yol.
-   *
-   * Bu metot artık HTML ÜRETMEZ; istemcinin çalıştıracağı XSLT'yi hazırlar ve
-   * yalnızca XSLT yoksa/boşsa devreye girecek yedek HTML'i döner.
-   */
+  /** İstemcide çalıştırılacak XSLT'yi hazırlar. Yeni tasarımlara örnek belge sağlar. */
   public static async transformXmlWithXslt(
     xmlContent: string,
     xsltContent: string,
@@ -680,8 +684,7 @@ export class XsltEngineService {
   }> {
     const normalized = normalizeXsltForBrowser(xsltContent || '');
 
-    // XSLT yoksa ya da tarayıcıda çalıştırılamıyorsa yedek görünümü üret.
-    if (!normalized.content?.trim() || normalized.unsupported) {
+    if (!normalized.content?.trim()) {
       return {
         html: await this.renderFallbackHtml(xmlContent, config),
         xslt: '',
@@ -691,7 +694,9 @@ export class XsltEngineService {
       };
     }
 
-    // Gerçek dönüşümü istemci yapacak; sunucu XSLT'yi olduğu gibi iletir.
+    const validation = this.validateXslt(xsltContent, { requireNativeCompatibility: false });
+    if (!validation.valid) throw new XsltPreviewError(validation.error);
+
     return {
       html: '',
       xslt: normalized.content,

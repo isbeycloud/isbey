@@ -1,8 +1,9 @@
 import { validateProviderMatch } from '../security/providerMatching';
-import { migrateMemberships } from '../security/memberships';
+import { normalizeTaxIdentifier } from '../../src/utils/taxIdentifiers';
 import { Router, Request, Response } from 'express';
 import { storage } from '../db/storage';
 import { requireAuth, requireRole } from '../middleware/authGuards';
+import { userAccounts } from '../services/userAccounts';
 import { resolveRequestTenantId } from '../security/policies';
 import { HizliBilisimClient } from '../services/hizliBilisim/hizliBilisimClient';
 import { HizliConnectService, tokenStore } from '../services/hizliConnectService';
@@ -10,6 +11,8 @@ import { HizliBilisimSyncService } from '../services/hizliBilisim/hizliBilisimSy
 import { HizliBilisimMapper } from '../services/hizliBilisim/hizliBilisimMapper';
 import { selectedPlans, applyServicePlans } from '../services/serviceEntitlements';
 import { HizliDealerPortal } from '../services/hizliBilisim/hizliDealerPortal';
+import { applyHizliPortfolioSettings, getCompanyHizliIntegration, HizliCompanyMatchError, linkHizliPortfolioCustomer, matchAndSyncCompanyHizliPortfolio, readNewHizliPortfolioSettings } from '../services/hizliBilisim/hizliPortfolioSettings';
+import { createHizliCompanyAdmin, deliverHizliSetupMail, hizliSetupMailMessage, HizliOnboardingError } from '../services/hizliBilisim/hizliCompanyOnboarding';
 import { rateLimit } from '../middleware/productionSecurity';
 import type { ExternalCustomer, TenantPlan } from '../db/schema';
 import { encryptSecret, decryptSecret } from '../security/credentialVault';
@@ -161,8 +164,12 @@ hizliBilisimRouter.get('/customers/:id', requireAuth, requireRole('SUPER_ADMIN',
     if (customer.isbeyCompanyId) {
       linkedCompany = (db.tenants || []).find(t => t.id === customer.isbeyCompanyId);
     }
-    if (customer.isbeyUserId) {
-      linkedUser = (db.users || []).find(u => u.id === customer.isbeyUserId);
+    if (linkedCompany && customer.isbeyUserId) {
+      const account = db.users.find(u => u.id === customer.isbeyUserId && u.companyId === linkedCompany?.id);
+      if (account) {
+        const { id, username, fullName, role, active } = userAccounts.effectiveProfile(account);
+        linkedUser = { id, username, fullName, role, active };
+      }
     }
 
     const duplicateCheck = HizliBilisimSyncService.checkDuplicate({
@@ -180,6 +187,21 @@ hizliBilisimRouter.get('/customers/:id', requireAuth, requireRole('SUPER_ADMIN',
     });
   } catch (err: any) {
     res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+hizliBilisimRouter.post('/customers/:id/portfolio-sync', requireAuth, requireRole('SUPER_ADMIN', 'ADMIN'), async (req, res) => {
+  const customer = storage.getState().externalCustomers?.find(row => row.id === req.params.id);
+  const notLinked = () => res.status(404).json({ success: false, message: 'Bu müşterinin İŞBEY firma eşleşmesi bulunamadı.' });
+  if (!customer?.isbeyCompanyId) return notLinked();
+
+  try {
+    const result = await matchAndSyncCompanyHizliPortfolio(customer.isbeyCompanyId,
+      { userId: req.user.id, username: req.user.username, ipAddress: req.ip || '' }, customer.id);
+    return res.json({ success: true, ...result });
+  } catch (error) {
+    return res.status(error instanceof HizliCompanyMatchError ? error.status : 409)
+      .json({ success: false, message: error instanceof Error ? error.message : 'Hızlı Bilişim bilgileri eşitlenemedi.' });
   }
 });
 
@@ -250,12 +272,14 @@ hizliBilisimRouter.post('/create-company', requireAuth, requireRole('SUPER_ADMIN
       isTrial = false,
       trialDays = 14,
       createAdminUser = true,
-      customAdminUsername,
       customAdminFullName,
       customAdminEmail,
       customAdminPhone,
     } = req.body;
 
+    if (typeof createAdminUser !== 'boolean' || [customAdminFullName, customAdminEmail, customAdminPhone].some(value => value !== undefined && typeof value !== 'string')) {
+      return res.status(400).json({ success: false, message: 'Yetkili bilgilerini ve yönetici hesabı seçimini kontrol edin.' });
+    }
     const db = storage.getState();
     try { selectedPlans(db, planIds); }
     catch (e) { return res.status(400).json({ success: false, message: (e as Error).message }); }
@@ -302,6 +326,8 @@ hizliBilisimRouter.post('/create-company', requireAuth, requireRole('SUPER_ADMIN
       });
     }
 
+    const integrationSource = await readNewHizliPortfolioSettings(ext.taxNumber);
+
     // Execute in Atomic Transaction
     const result = await storage.runTransaction(async draft => {
       if (draft.externalCustomers?.find(c => c.id === ext.id)?.isbeyCompanyId || draft.tenants.some(t => t.taxNumber === ext.taxNumber)) throw new Error('Müşteri zaten bir firmaya bağlı.');
@@ -317,49 +343,14 @@ hizliBilisimRouter.post('/create-company', requireAuth, requireRole('SUPER_ADMIN
 
       // Push to collections
       draft.tenants.push(tenant);
-      validateProviderMatch(draft, ext.id, tenant.id);
+      applyHizliPortfolioSettings(draft, ext.id, tenant.id, integrationSource);
       draft.warehouses.push(defaultWarehouse);
       draft.cashRegisters.push(defaultCashRegister);
       draft.bankAccounts.push(defaultBankAccount);
 
-      let createdUser = null;
-      let activationLink = '';
-      let activationToken = '';
-      let activationExpiresAt = '';
-
-      if (createAdminUser) {
-        const adminSource = {
-          ...ext,
-          contactName: adminFullName,
-          email: adminEmail,
-          phone: adminPhone,
-        };
-        const adminMap = HizliBilisimMapper.mapToCompanyAdmin(adminSource, tenant.id, tenant.companyCode || 'ISB-000000');
-        createdUser = adminMap.user;
-        if (customAdminUsername?.trim()) {
-          createdUser.username = customAdminUsername.trim();
-        }
-
-        if (draft.users.some(u => u.email?.toLowerCase() === adminEmail || u.username.toLowerCase() === createdUser!.username.toLowerCase())) throw new Error('E-posta veya kullanıcı adı zaten kayıtlı. Başka bir yetkili seçin.');
-
-        draft.users.push(createdUser);
-        migrateMemberships(draft);
-
-        // Create 24h single-use password reset / activation token
-        if (!draft.passwordResetTokens) draft.passwordResetTokens = [];
-        draft.passwordResetTokens.push({
-          token: adminMap.token,
-          userId: createdUser.id,
-          userEmail: adminEmail,
-          expiresAt: adminMap.expiresAt,
-          used: false,
-          createdAt: new Date().toISOString(),
-        });
-
-        activationLink = `/activate?token=${adminMap.token}&email=${encodeURIComponent(adminEmail)}`;
-        activationToken = adminMap.token;
-        activationExpiresAt = adminMap.expiresAt;
-      }
+      const admin = createAdminUser ? createHizliCompanyAdmin(draft, {
+        ...ext, contactName: adminFullName, email: adminEmail, phone: adminPhone,
+      }, tenant) : undefined;
 
       // Update external customer record
       const targetExt = draft.externalCustomers?.find(c => c.id === ext.id);
@@ -367,22 +358,21 @@ hizliBilisimRouter.post('/create-company', requireAuth, requireRole('SUPER_ADMIN
         targetExt.status = createAdminUser ? 'USER_CREATED' : 'IMPORTED';
         targetExt.isbeyCompanyId = tenant.id;
         targetExt.isbeyCompanyCode = tenant.companyCode;
-        if (createdUser) {
-          targetExt.isbeyUserId = createdUser.id;
-          targetExt.isbeyUsername = createdUser.username;
-          targetExt.activationToken = activationToken;
-          targetExt.activationExpiresAt = activationExpiresAt;
+        if (admin) {
+          targetExt.isbeyUserId = admin.user.id;
+          targetExt.isbeyUsername = admin.user.username;
         }
         targetExt.syncedAt = new Date().toISOString();
       }
 
       return {
         company: tenant,
-        user: createdUser,
-        activationLink,
+        user: admin?.user,
+        mail: admin?.mail,
       };
     });
 
+    const mailStatus = result.mail ? await deliverHizliSetupMail(result.mail) : undefined;
     storage.addSyncLog({
       provider: 'HIZLI_BILISIM',
       action: 'COMPANY_CREATED',
@@ -390,26 +380,27 @@ hizliBilisimRouter.post('/create-company', requireAuth, requireRole('SUPER_ADMIN
       companyId: result.company.id,
       externalCustomerId: ext.externalId,
       customerName: ext.companyName,
-      details: `Hızlı Bilişim müşterisi İŞBEY Firmasına (${result.company.companyCode} - ${result.company.name}) dönüştürüldü.${result.user ? ` Company Admin (${result.user.username}) ve aktivasyon linki oluşturuldu.` : ''}`,
+      details: `Hızlı Bilişim müşterisi İŞBEY Firmasına (${result.company.companyCode} - ${result.company.name}) dönüştürüldü.${mailStatus ? ` ${hizliSetupMailMessage(mailStatus)}` : ''}`,
       status: 'SUCCESS',
     });
 
     res.json({
       success: true,
       company: result.company,
+      hizliIntegration: getCompanyHizliIntegration(storage.getState(), result.company.id),
       user: result.user ? (({ passwordHash: _hash, ...safe }) => safe)(result.user) : undefined,
-      activationLink: result.activationLink,
-      message: `"${result.company.name}" firması ve çalışma ortamı başarıyla oluşturuldu.${result.user ? ' Yönetici hesabı ve aktivasyon bağlantısı hazırlandı.' : ''}`,
+      mailStatus,
+      message: `"${result.company.name}" firması ve çalışma ortamı oluşturuldu.${mailStatus ? ` ${hizliSetupMailMessage(mailStatus)}` : ''}`,
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(err instanceof HizliOnboardingError ? err.statusCode : 500).json({ success: false, message: err.message });
   }
 });
 
 // POST /api/admin/hizli-bilisim/create-user - Create Company Admin for an already created company
 hizliBilisimRouter.post('/create-user', requireAuth, requireRole('SUPER_ADMIN', 'ADMIN'), async (req: Request, res: Response) => {
   try {
-    const { customerId, username: customUsername } = req.body;
+    const { customerId } = req.body;
     const db = storage.getState();
     const ext = (db.externalCustomers || []).find(c => c.id === customerId);
 
@@ -426,44 +417,20 @@ hizliBilisimRouter.post('/create-user', requireAuth, requireRole('SUPER_ADMIN', 
       return res.status(404).json({ success: false, message: 'İlişkili İŞBEY firması bulunamadı.' });
     }
 
-    const result = await storage.runTransaction(async draft => {
-      const adminMap = HizliBilisimMapper.mapToCompanyAdmin(ext, company.id, company.companyCode || 'ISB-000000');
-      const newUser = adminMap.user;
-      if (customUsername?.trim()) {
-        newUser.username = customUsername.trim();
+    const result = await storage.runTransaction(draft => {
+      const { external, tenant } = validateProviderMatch(draft, ext.id, company.id);
+      if (external.isbeyCompanyId !== tenant.id || external.isbeyUserId) {
+        throw new HizliOnboardingError('Bu eşleştirme için yönetici hesabı zaten oluşturulmuş veya firma bağlantısı değişmiş.', 409);
       }
-
-      draft.users.push(newUser);
-
-      if (!draft.passwordResetTokens) draft.passwordResetTokens = [];
-      draft.passwordResetTokens.push({
-        token: adminMap.token,
-        userId: newUser.id,
-        userEmail: ext.email,
-        expiresAt: adminMap.expiresAt,
-        used: false,
-        createdAt: new Date().toISOString(),
-      });
-
-      const targetExt = draft.externalCustomers?.find(c => c.id === ext.id);
-      if (targetExt) {
-        targetExt.status = 'USER_CREATED';
-        targetExt.isbeyUserId = newUser.id;
-        targetExt.isbeyUsername = newUser.username;
-      }
-
-      // Update tenant currentUsers count
-      const t = draft.tenants.find(ten => ten.id === company.id);
-      if (t) {
-        t.currentUsers = (t.currentUsers || 0) + 1;
-      }
-
-      return {
-        user: newUser,
-        activationLink: `/activate?token=${adminMap.token}&email=${encodeURIComponent(ext.email)}`,
-      };
+      const admin = createHizliCompanyAdmin(draft, external, tenant);
+      external.status = 'USER_CREATED';
+      external.isbeyUserId = admin.user.id;
+      external.isbeyUsername = admin.user.username;
+      tenant.currentUsers = (tenant.currentUsers || 0) + 1;
+      return admin;
     });
 
+    const mailStatus = await deliverHizliSetupMail(result.mail);
     storage.addSyncLog({
       provider: 'HIZLI_BILISIM',
       action: 'USER_CREATED',
@@ -478,11 +445,11 @@ hizliBilisimRouter.post('/create-user', requireAuth, requireRole('SUPER_ADMIN', 
     res.json({
       success: true,
       user: (({ passwordHash: _hash, ...safe }) => safe)(result.user),
-      activationLink: result.activationLink,
-      message: `"${result.user.fullName}" kullanıcısı oluşturuldu ve aktivasyon bağlantısı hazırlandı.`,
+      mailStatus,
+      message: `"${result.user.fullName}" kullanıcısı oluşturuldu. ${hizliSetupMailMessage(mailStatus)}`,
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(err instanceof HizliOnboardingError ? err.statusCode : 500).json({ success: false, message: err.message });
   }
 });
 
@@ -498,23 +465,8 @@ hizliBilisimRouter.post('/match-company', requireAuth, requireRole('SUPER_ADMIN'
       return res.status(404).json({ success: false, message: 'Müşteri veya Firma kaydı bulunamadı.' });
     }
 
-    await storage.runTransaction(draft => {
-      validateProviderMatch(draft, customerId, companyId);
-      const targetExt = draft.externalCustomers?.find(c => c.id === customerId);
-      if (targetExt) {
-        targetExt.isbeyCompanyId = company.id;
-        targetExt.isbeyCompanyCode = company.companyCode;
-        targetExt.status = 'MATCHED';
-        targetExt.syncedAt = new Date().toISOString();
-      }
-
-      const targetTenant = draft.tenants.find(t => t.id === companyId);
-      if (targetTenant) {
-        targetTenant.externalProvider = 'HIZLI_BILISIM';
-        targetTenant.externalCustomerId = ext.externalId;
-        targetTenant.syncedAt = new Date().toISOString();
-      }
-    });
+    const result = await matchAndSyncCompanyHizliPortfolio(company.id,
+      { userId: req.user.id, username: req.user.username, ipAddress: req.ip || '' }, ext.id);
 
     storage.addSyncLog({
       provider: 'HIZLI_BILISIM',
@@ -529,10 +481,10 @@ hizliBilisimRouter.post('/match-company', requireAuth, requireRole('SUPER_ADMIN'
 
     res.json({
       success: true,
-      message: `"${ext.companyName}" müşterisi "${company.name}" firması ile başarıyla eşleştirildi.`,
+      ...result,
     });
   } catch (err: any) {
-    res.status(409).json({ success: false, message: err.message });
+    res.status(err instanceof HizliCompanyMatchError ? err.status : 409).json({ success: false, message: err.message });
   }
 });
 
@@ -543,11 +495,13 @@ hizliBilisimRouter.post('/bulk-convert', requireAuth, requireRole('SUPER_ADMIN',
     try { selectedPlans(storage.getState(), planIds); }
     catch (e) { return res.status(400).json({ success: false, message: (e as Error).message }); }
 
-    if (!customerIds || !Array.isArray(customerIds) || customerIds.length === 0) {
+    if (!Array.isArray(customerIds) || customerIds.length === 0 || customerIds.some(id => typeof id !== 'string') || typeof createAdminUser !== 'boolean') {
       return res.status(400).json({ success: false, message: 'Dönüştürülecek müşteriler seçilmelidir.' });
     }
 
     let successCount = 0;
+    let mailQueuedCount = 0;
+    let mailFailedCount = 0;
     const errors: string[] = [];
 
     for (const id of customerIds) {
@@ -560,49 +514,36 @@ hizliBilisimRouter.post('/bulk-convert', requireAuth, requireRole('SUPER_ADMIN',
       }
 
       try {
-        await storage.runTransaction(async draft => {
+        const integrationSource = await readNewHizliPortfolioSettings(ext.taxNumber);
+        const mailStatus = await storage.runTransaction(draft => {
           if (draft.externalCustomers?.find(c => c.id === ext.id)?.isbeyCompanyId || draft.tenants.some(t => t.taxNumber === ext.taxNumber)) throw new Error('Müşteri zaten bir firmaya bağlı.');
           const mapped = HizliBilisimMapper.mapToTenant(ext, { plan });
           applyServicePlans(mapped.tenant, selectedPlans(draft, planIds));
           draft.tenants.push(mapped.tenant);
-          validateProviderMatch(draft, ext.id, mapped.tenant.id);
+          applyHizliPortfolioSettings(draft, ext.id, mapped.tenant.id, integrationSource);
           draft.warehouses.push(mapped.defaultWarehouse);
           draft.cashRegisters.push(mapped.defaultCashRegister);
           draft.bankAccounts.push(mapped.defaultBankAccount);
 
-          let createdUser = null;
-          if (createAdminUser) {
-            const adminMap = HizliBilisimMapper.mapToCompanyAdmin(ext, mapped.tenant.id, mapped.tenant.companyCode || 'ISB-000000');
-            createdUser = adminMap.user;
-            if (!ext.contactName?.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ext.email || '') || draft.users.some(u => u.email?.toLowerCase() === ext.email.toLowerCase() || u.username === createdUser!.username)) throw new Error('Geçerli ve benzersiz yetkili e-postası gerekli. Tekil üyelik oluşturma ekranını kullanın.');
-            draft.users.push(createdUser);
-        migrateMemberships(draft);
-
-            if (!draft.passwordResetTokens) draft.passwordResetTokens = [];
-            draft.passwordResetTokens.push({
-              token: adminMap.token,
-              userId: createdUser.id,
-              userEmail: ext.email,
-              expiresAt: adminMap.expiresAt,
-              used: false,
-              createdAt: new Date().toISOString(),
-            });
-          }
+          const admin = createAdminUser ? createHizliCompanyAdmin(draft, ext, mapped.tenant) : undefined;
 
           const targetExt = draft.externalCustomers?.find(c => c.id === ext.id);
           if (targetExt) {
             targetExt.status = createAdminUser ? 'USER_CREATED' : 'IMPORTED';
             targetExt.isbeyCompanyId = mapped.tenant.id;
             targetExt.isbeyCompanyCode = mapped.tenant.companyCode;
-            if (createdUser) {
-              targetExt.isbeyUserId = createdUser.id;
-              targetExt.isbeyUsername = createdUser.username;
+            if (admin) {
+              targetExt.isbeyUserId = admin.user.id;
+              targetExt.isbeyUsername = admin.user.username;
             }
             targetExt.syncedAt = new Date().toISOString();
           }
+          return admin?.mail.status;
         });
 
         successCount++;
+        if (mailStatus === 'QUEUED') mailQueuedCount++;
+        if (mailStatus === 'FAILED') mailFailedCount++;
       } catch (err: any) {
         errors.push(`${ext.companyName}: ${err.message}`);
       }
@@ -612,8 +553,10 @@ hizliBilisimRouter.post('/bulk-convert', requireAuth, requireRole('SUPER_ADMIN',
       success: true,
       processed: customerIds.length,
       successCount,
+      mailQueuedCount,
+      mailFailedCount,
       errors,
-      message: `${successCount} adet müşteri başarıyla İŞBEY firmasına dönüştürüldü.`,
+      message: `${successCount} müşteri İŞBEY firmasına dönüştürüldü.${mailQueuedCount ? ` ${mailQueuedCount} şifre e-postası gönderim kuyruğunda.` : ''}${mailFailedCount ? ` ${mailFailedCount} şifre e-postası hazırlanamadı.` : ''}`,
     });
   } catch (err: any) {
     res.status(500).json({ success: false, message: err.message });
@@ -983,50 +926,24 @@ hizliBilisimRouter.post('/map-company-portal', requireAuth, requireRole('SUPER_A
 hizliBilisimRouter.post('/auto-match-matrix', requireAuth, requireRole('SUPER_ADMIN', 'ADMIN'), async (req: Request, res: Response) => {
   try {
     let matchedCount = 0;
+    let unchangedCount = 0;
+    const skipped: Array<{ companyName: string; message: string }> = [];
     const matchResults: Array<{ companyName: string; externalName: string; taxNumber: string }> = [];
 
     await storage.runTransaction(draft => {
       for (const tenant of draft.tenants) {
-        if (tenant.isArchived) continue;
-
-        // Check if matching customer exists by taxNumber
-        const ext = draft.externalCustomers?.find(
-          c => c.taxNumber && tenant.taxNumber && c.taxNumber.trim() === tenant.taxNumber.trim()
-        );
-
-        if (ext) {
-          validateProviderMatch(draft, ext.id, tenant.id);
-          ext.isbeyCompanyId = tenant.id;
-          ext.isbeyCompanyCode = tenant.companyCode;
-          ext.status = ext.isbeyUserId ? 'USER_CREATED' : 'MATCHED';
-          ext.syncedAt = new Date().toISOString();
-
-          tenant.externalProvider = 'HIZLI_BILISIM';
-          tenant.externalCustomerId = ext.externalId;
-          tenant.syncedAt = new Date().toISOString();
-
-          if (!tenant.edonusumConfig) {
-            tenant.edonusumConfig = {
-              apiKey: process.env.HIZLI_BILISIM_API_KEY || '', // FAZ 10
-              // 2026-09-12 (uydurma temizliği): Sabit GİB/PK posta kutusu URN'leri
-              // yazılıyordu — eşleştirme yapılır yapılmaz firma "posta kutusu
-              // atanmış" gibi görünüyordu, oysa URN hiçbir API'den alınmamıştı.
-              // Gerçek atama yapılana kadar boş bırakılır.
-              gbUrn: '',
-              pkUrn: '',
-              isTestMode: draft.hizliBilisimSettings?.isTestMode ?? true,
-              autoCheckGibUser: true,
-              defaultProfile: 'TEMELFATURA',
-              updatedAt: new Date().toISOString(),
-            };
-          }
-
-          matchedCount++;
-          matchResults.push({
-            companyName: tenant.name,
-            externalName: ext.companyName,
-            taxNumber: tenant.taxNumber,
-          });
+        const identifier = normalizeTaxIdentifier(tenant.taxNumber);
+        if (tenant.isArchived || !identifier) continue;
+        const ext = draft.externalCustomers?.find(c => normalizeTaxIdentifier(c.taxNumber) === identifier);
+        if (!ext) continue;
+        try {
+          const { external } = validateProviderMatch(draft, ext.id, tenant.id);
+          if (linkHizliPortfolioCustomer(external, tenant)) {
+            matchedCount++;
+            matchResults.push({ companyName: tenant.name, externalName: ext.companyName, taxNumber: identifier });
+          } else unchangedCount++;
+        } catch (error) {
+          skipped.push({ companyName: tenant.name, message: error instanceof Error ? error.message : 'Eşleştirme yapılamadı.' });
         }
       }
     });
@@ -1035,15 +952,16 @@ hizliBilisimRouter.post('/auto-match-matrix', requireAuth, requireRole('SUPER_AD
       provider: 'HIZLI_BILISIM',
       action: 'AUTO_MATCH_COMPLETED',
       username: req.user?.username || 'bilinmeyen-kullanici',
-      details: `${matchedCount} adet İŞBEY firması Hızlı Bilişim Portal mükellefleriyle VKN üzerinden otomatik eşleştirildi.`,
-      status: 'SUCCESS',
+      details: `${matchedCount} yeni eşleşme, ${unchangedCount} mevcut eşleşme, ${skipped.length} çakışma.`,
+      status: skipped.length && !matchedCount ? 'ERROR' : 'SUCCESS',
     });
 
     res.json({
       success: true,
       matchedCount,
       matches: matchResults,
-      message: `${matchedCount} adet firma Hızlı Bilişim e-Fatura portal kayıtlarıyla başarıyla eşleştirildi.`,
+      skipped,
+      message: `${matchedCount} firma eşleştirildi. ${unchangedCount} firmanın eşleşmesi zaten mevcut.${skipped.length ? ` ${skipped.length} firma atlandı. ${skipped[0].companyName} · ${skipped[0].message}` : ''}`,
     });
   } catch (err: any) {
     res.status(500).json({ success: false, message: err.message });

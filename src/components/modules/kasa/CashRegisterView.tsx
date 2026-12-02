@@ -4,40 +4,35 @@ import type { Column } from '../../common/DataGrid';
 
 import type { CashRegister, CashTransaction } from '../../../types';
 import { api } from '../../../services/api';
+import { financePageSize, useFinancialLedger, type LedgerMovement } from '../../../hooks/useFinancialLedger';
+import { financeCurrencyLabel, formatFinanceAmount, normalizeCurrency } from '../../../utils/financeCurrency';
 
 import { useApp } from '../../../context/AppContext';
+import { useAuth } from '../../../context/AuthContext';
 import { CashTransferModal } from './CashTransferModal';
 import { CollectionPaymentModal } from '../cari/CollectionPaymentModal';
-import { Wallet, Plus, ArrowUpRight, ArrowDownRight, Landmark, DollarSign, CreditCard } from 'lucide-react';
+import { Plus, ArrowUpRight, ArrowDownRight, Landmark } from 'lucide-react';
+export function CashRegisterView({ accountId = 'ALL', filter }: { accountId?: string; filter?: LedgerMovement }) {
+  const { activeTenantId } = useApp();
+  return <CashRegisterLedger key={`${activeTenantId}:${accountId}:${filter || ''}`} accountId={accountId} filter={filter} />;
+}
 
-export const CashRegisterView: React.FC = () => {
-  const { refreshKey, setIsFastCollectionOpen, setIsFastPaymentOpen } = useApp();
+const CashRegisterLedger: React.FC<{ accountId: string; filter?: LedgerMovement }> = ({ accountId, filter }) => {
+  const { refreshKey } = useApp();
+  const { canAccessModule, user } = useAuth();
+  const canWrite = user?.role === 'SUPER_ADMIN' || !!user?.permissionCodes?.some(code => ['*', 'cash.*', 'cash.create'].includes(code));
 
   const [cashRegisters, setCashRegisters] = useState<CashRegister[]>([]);
-  const [transactions, setTransactions] = useState<CashTransaction[]>([]);
-  const [selectedCashId, setSelectedCashId] = useState<string>('ALL');
+  const [selectedCashId, setSelectedCashId] = useState(accountId);
   const [isTransferOpen, setIsTransferOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
-
+  const [movement, setMovement] = useState<'COLLECTION' | 'PAYMENT'>();
+  const ledger = useFinancialLedger(api.getCashTransactions, 'cashRegisterId', selectedCashId, refreshKey, filter);
+  const loading = ledger.loading;
   useEffect(() => {
-    loadData();
-  }, [selectedCashId, refreshKey]);
-
-  const loadData = async () => {
-    setLoading(true);
-    try {
-      const [cRes, tRes] = await Promise.all([
-        api.getCashRegisters(),
-        api.getCashTransactions({ cashRegisterId: selectedCashId }),
-      ]);
-      if (cRes.success) setCashRegisters(cRes.cashRegisters);
-      if (tRes.success) setTransactions(tRes.transactions);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  };
+    let active = true;
+    api.getCashRegisters().then(response => { if (active) setCashRegisters(response.cashRegisters); }).catch(() => {});
+    return () => { active = false; };
+  }, [refreshKey]);
 
   const columns: Column<CashTransaction>[] = [
     {
@@ -66,7 +61,7 @@ export const CashRegisterView: React.FC = () => {
         return (
           <span className={`badge ${isIn ? 'badge-success' : 'badge-danger'}`}>
             {isIn ? <ArrowDownRight size={12} /> : <ArrowUpRight size={12} />}
-            {t.category || (isIn ? 'Kasa Girişi' : 'Kasa Çıkışı')}
+            {t.category || (t.type === 'CHECK_COLLECTION' ? 'Çek / senet tahsilatı' : t.type === 'CHECK_PAYMENT' ? 'Çek / senet ödemesi' : isIn ? 'Kasa Girişi' : 'Kasa Çıkışı')}
           </span>
         );
       },
@@ -83,129 +78,79 @@ export const CashRegisterView: React.FC = () => {
     },
     {
       key: 'amount',
-      title: 'Tutar (TL)',
+      title: 'Tutar',
       numeric: true,
       width: '140px',
       render: t => {
         const isIn = t.direction === 'IN';
         return (
           <span style={{ fontWeight: 700, color: isIn ? 'var(--success)' : 'var(--danger)' }}>
-            {isIn ? '+' : '-'}{t.amount.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
+            {isIn ? '+' : '-'}{t.amount.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} {financeCurrencyLabel(t.currency || cashRegisters.find(account => account.id === t.cashRegisterId)?.currency)}
           </span>
         );
       },
     },
   ];
 
-  const totalCashBalance = cashRegisters.reduce((sum, c) => sum + c.balance, 0);
+  const currencies = new Set(cashRegisters.filter(row => selectedCashId === 'ALL' || row.id === selectedCashId).map(row => normalizeCurrency(row.currency)));
+  const showTotals = currencies.size <= 1;
+  const selectedAccount = cashRegisters.find(row => row.id === selectedCashId);
+  const selectedForeignAccount = normalizeCurrency(selectedAccount?.currency) !== 'TRY';
 
   return (
     <div className="view-content-container">
-      {/* Kasa Kartları */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
-        {cashRegisters.length === 0 && !loading && (
-          <div
-            style={{
-              gridColumn: '1 / -1',
-              padding: '28px 16px',
-              textAlign: 'center',
-              border: '1px dashed var(--border-color)',
-              borderRadius: 'var(--radius-md, 8px)',
-              color: 'var(--text-muted)',
-              background: 'var(--bg-surface)',
-            }}
-          >
-            <Wallet size={26} style={{ margin: '0 auto 8px', display: 'block', opacity: 0.5 }} />
-            <div style={{ fontWeight: 700, fontSize: 'var(--fs-base, 13px)', color: 'var(--text-main)' }}>Henüz kasa tanımlı değil</div>
-            <div style={{ fontSize: 'var(--fs-sm, 12px)', marginTop: '4px' }}>
-              "Kasa Girişi / Tahsilat" işlemiyle ilk kasa hareketini oluşturabilirsiniz.
-            </div>
-          </div>
-        )}
-        {cashRegisters.map(c => (
-          <div
-            key={c.id}
-            className="kpi-card"
-            style={{
-              borderLeft: '4px solid var(--primary)',
-              cursor: 'pointer',
-              background: selectedCashId === c.id ? 'var(--primary-light)' : 'var(--bg-surface)',
-            }}
-            onClick={() => setSelectedCashId(c.id === selectedCashId ? 'ALL' : c.id)}
-          >
-            <div className="kpi-card-header">
-              <span className="kpi-title">{c.name} ({c.code})</span>
-              <div className="kpi-icon-wrapper" style={{ background: 'var(--primary-light)', color: 'var(--primary)' }}>
-                <Wallet size={16} />
-              </div>
-            </div>
-            <div className="kpi-value" style={{ color: 'var(--primary)' }}>
-              {c.balance.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
-            </div>
-            <div className="kpi-subtext">
-              <span>{c.description || 'Aktif Kasa'}</span>
-            </div>
-          </div>
-        ))}
-
-        {/* Toplam Kasa Özeti */}
-        <div className="kpi-card" style={{ borderLeft: '4px solid var(--primary)', background: 'var(--bg-surface-secondary)' }}>
-          <div className="kpi-card-header">
-            <span className="kpi-title">Tüm Kasalar Toplamı</span>
-            <div className="kpi-icon-wrapper" style={{ background: 'var(--primary-light)', color: 'var(--primary)' }}>
-              <DollarSign size={16} />
-            </div>
-          </div>
-          <div className="kpi-value" style={{ color: 'var(--primary)' }}>
-            {totalCashBalance.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
-          </div>
-          <div className="kpi-subtext">
-            <span>{cashRegisters.length} Kasa Aktif</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Araç Çubuğu */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div style={{ display: 'flex', gap: '8px' }}>
-          <button
-            className={`btn ${selectedCashId === 'ALL' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
-            onClick={() => setSelectedCashId('ALL')}
-          >
-            Tüm Kasa Hareketleri
-          </button>
-        </div>
-
-        <div style={{ display: 'flex', gap: '8px' }}>
-          <button className="btn btn-secondary" onClick={() => setIsTransferOpen(true)}>
+      <div className="cash-management-controls">
+        <label>Hesap
+          <select className="form-select" aria-label="Hesap" value={selectedCashId} onChange={event => { setSelectedCashId(event.target.value); ledger.firstPage(); }}>
+            <option value="ALL">Tüm kasa hareketleri</option>
+            {cashRegisters.map(cash => <option key={cash.id} value={cash.id}>{cash.name}</option>)}
+          </select>
+          {selectedAccount && <small>Bakiye {formatFinanceAmount(selectedAccount.balance, selectedAccount.currency)}</small>}
+        </label>
+        {canWrite && selectedForeignAccount && <span>Hızlı tahsilat, ödeme ve virman TL hesaplarıyla yapılır.</span>}
+        {canWrite && !selectedForeignAccount && <div className="cash-management-actions">
+          {!filter && canAccessModule('banka') && <button className="btn btn-secondary" onClick={() => setIsTransferOpen(true)}>
             <Landmark size={15} />
             <span>Kasadan Bankaya Virman</span>
-          </button>
-          <button className="btn btn-success" onClick={() => setIsFastCollectionOpen(true)}>
+          </button>}
+          {filter !== 'PAYMENT' && <button className="btn btn-success" onClick={() => setMovement('COLLECTION')}>
             <Plus size={15} />
-            <span>Kasa Girişi / Tahsilat</span>
-          </button>
-          <button className="btn btn-danger" onClick={() => setIsFastPaymentOpen(true)}>
+            <span>{filter ? 'Yeni Tahsilat' : 'Kasa Girişi / Tahsilat'}</span>
+          </button>}
+          {filter !== 'COLLECTION' && <button className="btn btn-danger" onClick={() => setMovement('PAYMENT')}>
             <Plus size={15} />
-            <span>Kasa Çıkışı / Ödeme</span>
-          </button>
-        </div>
+            <span>{filter ? 'Yeni Ödeme' : 'Kasa Çıkışı / Ödeme'}</span>
+          </button>}
+        </div>}
       </div>
 
       {/* Kasa Hareketleri Tablosu */}
+      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+        <label>Başlangıç tarihi <input className="form-input" type="date" value={ledger.dates.startDate}
+          onChange={event => ledger.setDate('startDate', event.target.value)} /></label>
+        <label>Bitiş tarihi <input className="form-input" type="date" value={ledger.dates.endDate}
+          onChange={event => ledger.setDate('endDate', event.target.value)} /></label>
+      </div>
+      {ledger.error && <p role="alert">{ledger.error} <button type="button" className="btn btn-secondary btn-sm" onClick={ledger.retry}>Yenile</button></p>}
       <DataGrid
         columns={columns}
-        data={transactions}
+        data={ledger.rows}
+        remote={ledger.remote}
+        pageSize={financePageSize}
         loading={loading}
         searchPlaceholder="Belge no, açıklama veya cari adı ile filtrele..."
-        showTotals={true}
+        showTotals={showTotals}
+        totalCurrencyLabel={financeCurrencyLabel(currencies.values().next().value)}
         totalColumns={['amount']}
       />
 
       <CashTransferModal
         isOpen={isTransferOpen}
         onClose={() => setIsTransferOpen(false)}
+        sourceId={selectedCashId}
       />
+      {movement && <CollectionPaymentModal isOpen mode={movement} onClose={() => setMovement(undefined)} lockAccountType={Boolean(filter)}
+        defaultAccount={{ type: 'CASH', id: selectedCashId }} />}
     </div>
   );
 };

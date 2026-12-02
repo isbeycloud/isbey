@@ -5,6 +5,10 @@ import { api } from '../../../services/api';
 
 import { useToast } from '../../../context/ToastContext';
 import { useApp } from '../../../context/AppContext';
+import { StockVariantSelect } from './StockVariantSelect';
+import { QuantityInput } from '../../common/QuantityInput';
+import { validQuantity } from '../../../utils/quantityUnits';
+import { formatUnitLabel } from '../../../utils/unitDisplay';
 
 interface StockMovementModalProps {
   isOpen: boolean;
@@ -20,6 +24,7 @@ export const StockMovementModal: React.FC<StockMovementModalProps> = ({ isOpen, 
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
 
   const [productId, setProductId] = useState(product?.id || '');
+  const [variantId, setVariantId] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
   const [direction, setDirection] = useState<'IN' | 'OUT'>('IN');
   const [quantity, setQuantity] = useState<number | string>('');
@@ -29,6 +34,7 @@ export const StockMovementModal: React.FC<StockMovementModalProps> = ({ isOpen, 
   useEffect(() => {
     if (isOpen) {
       loadMeta();
+      setVariantId('');
       if (product) {
         setProductId(product.id);
         setUnitPrice(product.purchasePrice);
@@ -42,7 +48,8 @@ export const StockMovementModal: React.FC<StockMovementModalProps> = ({ isOpen, 
       if (pRes.success) setProducts(pRes.products);
       if (mRes.success) {
         setWarehouses(mRes.warehouses);
-        if (mRes.warehouses.length > 0) setWarehouseId(mRes.warehouses[0].id);
+        setWarehouseId(mRes.warehouses.find(w => w.id === product?.warehouseId)?.id
+          || (mRes.warehouses.length === 1 ? mRes.warehouses[0].id : ''));
       }
     } catch (err) {
       console.error(err);
@@ -54,8 +61,12 @@ export const StockMovementModal: React.FC<StockMovementModalProps> = ({ isOpen, 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const qty = Number(quantity);
-    if (!productId || qty <= 0) {
+    if (!productId || !validQuantity(quantity, selectedProduct?.unit)) {
       showToast('Lütfen geçerli bir ürün ve miktar giriniz.', 'warning');
+      return;
+    }
+    if (selectedProduct?.variants?.length && !variantId) {
+      showToast('İşlem yapılacak varyantı seçin.', 'warning');
       return;
     }
     // 2026-10-17: Depo ZORUNLU. Eski hâlde `<select>` boşken gövdede
@@ -70,6 +81,7 @@ export const StockMovementModal: React.FC<StockMovementModalProps> = ({ isOpen, 
     try {
       const res = await api.adjustStock({
         productId,
+        variantId: variantId || undefined,
         warehouseId,
         type: direction,
         quantity: qty,
@@ -139,6 +151,7 @@ export const StockMovementModal: React.FC<StockMovementModalProps> = ({ isOpen, 
             value={productId}
             onChange={e => {
               setProductId(e.target.value);
+              setVariantId('');
               const p = products.find(x => x.id === e.target.value);
               if (p) setUnitPrice(p.purchasePrice);
             }}
@@ -151,6 +164,7 @@ export const StockMovementModal: React.FC<StockMovementModalProps> = ({ isOpen, 
             ))}
           </select>
         </div>
+        <StockVariantSelect product={selectedProduct} value={variantId} onChange={setVariantId} />
 
         {selectedProduct && (
           <div style={{ background: 'var(--bg-surface-secondary)', padding: '8px 12px', borderRadius: '6px', marginBottom: '12px', fontSize: '12px', display: 'flex', justifyContent: 'space-between' }}>
@@ -162,20 +176,11 @@ export const StockMovementModal: React.FC<StockMovementModalProps> = ({ isOpen, 
         <div className="form-grid-2">
           <div className="form-group">
             <label className="form-label required">Miktar</label>
-            <input
-              type="number"
-              min="1"
-              className="form-input"
-              required
-              placeholder="1"
-              value={quantity}
-              onChange={e => setQuantity(e.target.value)}
-              style={{ fontSize: '16px', fontWeight: 'bold' }}
-            />
+            <QuantityInput key={productId} unit={selectedProduct?.unit} label="Miktar" value={quantity} onChange={setQuantity} />
           </div>
 
           <div className="form-group">
-            <label className="form-label">Birim Maliyet (TL)</label>
+            <label className="form-label">Birim Maliyet (TL / {formatUnitLabel(selectedProduct?.unit)})</label>
             <input
               type="number"
               step="0.01"
@@ -197,20 +202,12 @@ export const StockMovementModal: React.FC<StockMovementModalProps> = ({ isOpen, 
             onChange={e => setWarehouseId(e.target.value)}
             disabled={warehouses.length === 0}
           >
-            {warehouses.length === 0 ? (
-              <option value="">Depo tanımlı değil — önce depo tanımlayın</option>
-            ) : (
-              warehouses.map(w => (
-                <option key={w.id} value={w.id}>
-                  {w.name}
-                </option>
-              ))
-            )}
+            <option value="">{warehouses.length ? 'Depo seçin' : 'Erişilebilir depo yok'}</option>
+            {warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
           </select>
           {warehouses.length === 0 && (
             <div style={{ fontSize: '11px', color: 'var(--danger, #ef4444)', marginTop: '4px' }}>
-              Bu firma için tanımlı depo yok. Stok hareketi kaydedilemez; lütfen Depolar
-              ekranından bir depo tanımlayın.
+              Stok hareketi için erişilebilir bir depo gerekli.
             </div>
           )}
         </div>

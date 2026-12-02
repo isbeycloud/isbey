@@ -84,10 +84,10 @@ tar czf "backups/xslt-uploads.$TS.tar.gz" -C .  uploads/ 2>/dev/null || true
 tar czf "backups/xslt-files.$TS.tar.gz"   -C .  data/xslt data/storage 2>/dev/null || true
 
 # 4. Çalışan kod sürümü (geri dönüş noktası)
-git -C /home/<SUNUCU>/domains/bey360.com/hbuilds/last-source rev-parse HEAD > "backups/code-commit.$TS"
+git -C /home/<SUNUCU>/domains/isbey.com.tr/hbuilds/last-source rev-parse HEAD > "backups/code-commit.$TS"
 
 # 5. Mevcut dağıtım sürümünün kimliği (Hostinger sürümlü dağıtım)
-readlink /home/<SUNUCU>/domains/bey360.com/hbuilds/current >> "backups/code-commit.$TS"
+readlink /home/<SUNUCU>/domains/isbey.com.tr/hbuilds/current >> "backups/code-commit.$TS"
 ```
 
 Yedek dizini veri dizininin **dışında** olmalıdır (bu runbook'ta `~/isbey-backups`) — dağıtım yalnız uygulama dizinini değiştirir, yedeği silmez.
@@ -98,12 +98,12 @@ Yedek dizini veri dizininin **dışında** olmalıdır (bu runbook'ta `~/isbey-b
 
 | Bileşen | Konum |
 |---|---|
-| Uygulama kökü (etkin) | `~/domains/bey360.com/hbuilds/current/nodejs` → `versions/01a0d93d-…` |
-| Sunucudaki git klonu | `~/domains/bey360.com/hbuilds/last-source` (detached HEAD `34b9077`) |
+| Uygulama kökü (etkin) | `~/domains/isbey.com.tr/hbuilds/current/nodejs` → `versions/01a0d93d-…` |
+| Sunucudaki git klonu | `~/domains/isbey.com.tr/hbuilds/last-source` (detached HEAD `34b9077`) |
 | Veri dizini | `~/isbey-private` (`.env` → `ISBEY_DATA_DIR`) |
 | Veritabanı | `~/isbey-private/database.prod.json` |
 | XSLT şablon dosyaları | `~/isbey-private/storage/xslt/<tür>/<tür>_default.xslt` |
-| Çalışma zamanı env | `~/domains/bey360.com/hbuilds/config/.env` (yalnız `ISBEY_DATA_DIR`) |
+| Çalışma zamanı env | `~/domains/isbey.com.tr/hbuilds/config/.env` (yalnız `ISBEY_DATA_DIR`) |
 | Yedekler | `~/isbey-backups/` (veri dizini dışında) |
 
 **XSLT dosyaları yerinde kalır:** şablon dosyaları veri dizininde tutulur (`DATA_DIR/storage/xslt`), uygulama dizininde değil. Dağıtım `versions/` altına yeni bir sürüm açar ve `current` bağlantısını çevirir; `~/isbey-private` dokunulmaz. Bu yüzden yüklenmiş şablonlar ve veritabanı dağıtımdan etkilenmez.
@@ -126,13 +126,13 @@ Push sonrası Hostinger ~1 dakikada yeni sürümü kurar; gerekirse `hPanel → 
 
 ```sh
 # 1. Yeni bundle hash'i (34b9077'ninkinden FARKLI olmalı)
-curl -s https://bey360.com/ | grep -o 'index-[A-Za-z0-9_-]*\.js'
+curl -s https://isbey.com.tr/ | grep -o 'index-[A-Za-z0-9_-]*\.js'
 
 # 2. Arayüz değişikliği kanıtı: yeni bileşenin metni bundle'da bulunmalı
-curl -s https://bey360.com/assets/index-<yeni-hash>.js | grep -c "XSLT"
+curl -s https://isbey.com.tr/assets/index-<yeni-hash>.js | grep -c "XSLT"
 
 # 3. Sunucu tarafı
-curl -s https://bey360.com/api/health
+curl -s https://isbey.com.tr/api/health
 ```
 
 > Uyarı: "Yetkisiz istek 401 dönerse uç var" çıkarımı **geçersizdir** — global auth ara katmanı olmayan uçlar için de 401 döner. Dağıtımı bundle içeriğinden doğrulayın.

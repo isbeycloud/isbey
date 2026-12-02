@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { storage } from '../../db/storage';
+import { balanceGroups } from '../../db/affectedBalances';
 import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../../middleware/authGuards';
 
 export const v1ReportsRouter = Router();
@@ -18,11 +19,12 @@ v1ReportsRouter.get('/customer-aging', requirePermission(PERMISSIONS.REPORTS_VIE
   const customers = (db.customers || []).filter(
     c => (!c.tenantId || c.tenantId === tenantId) && !c.deletedAt && (c.balance || 0) > 0
   );
+  const byCustomer = balanceGroups((db.accountTransactions || []).filter(
+    row => row.tenantId === tenantId && row.debit > 0 && !row.isCancelled,
+  ), row => row.customerId);
 
   const report = customers.map(c => {
-    const txs = (db.accountTransactions || []).filter(
-      t => t.customerId === c.id && t.tenantId === tenantId && t.debit > 0 && !t.isCancelled
-    );
+    const txs = byCustomer.get(c.id) || [];
 
     let b0_30 = 0;
     let b31_60 = 0;

@@ -177,21 +177,25 @@ export const IncomingDocumentDetail: React.FC<Props> = ({ isOpen, onClose, tur, 
   // Görsel sekmesi — yalnız istendiğinde.
   useEffect(() => {
     if (!isOpen || !kayit || sekme !== 'GORSEL' || gorsel) return;
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     setGorselYukleniyor(true);
     (async () => {
       try {
         const res = irsaliyeMi
-          ? await api.getIncomingDespatchVisual(kayit.id)
-          : await api.getIncomingDocumentVisual(kayit.id);
-        if (!cancelled && res.success) setGorsel(renderDocumentVisual(res));
+          ? await api.getIncomingDespatchVisual(kayit.id, signal)
+          : await api.getIncomingDocumentVisual(kayit.id, signal);
+        if (!signal.aborted && res.success) {
+          const rendered = await renderDocumentVisual(res, { signal });
+          if (!signal.aborted) setGorsel(rendered.html);
+        }
       } catch (err: any) {
-        if (!cancelled) setHata(err.message || 'Belge görseli oluşturulamadı.');
+        if (!signal.aborted) setHata(err.message || 'Belge görseli oluşturulamadı.');
       } finally {
-        if (!cancelled) setGorselYukleniyor(false);
+        if (!signal.aborted) setGorselYukleniyor(false);
       }
     })();
-    return () => { cancelled = true; };
+    return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, kayit?.id, sekme, tur]);
 
@@ -329,7 +333,7 @@ export const IncomingDocumentDetail: React.FC<Props> = ({ isOpen, onClose, tur, 
                 )}
                 {doc.warnings.length > 0 && (
                   <div style={{
-                    padding: '10px 12px', background: 'rgba(217,119,6,0.08)',
+                    padding: '10px 12px', background: 'var(--warning-bg)',
                     border: '1px solid var(--warning)', borderRadius: 'var(--radius-md, 8px)', fontSize: '12px',
                   }}>
                     <b style={{ color: 'var(--warning)' }}>Belge uyarıları</b>
@@ -376,7 +380,7 @@ export const IncomingDocumentDetail: React.FC<Props> = ({ isOpen, onClose, tur, 
                             color: s.uyari ? 'var(--warning)' : undefined,
                           }}
                         >
-                          <span>{s.etiket}{s.uyari ? ' ⚠' : ''}</span>
+                          <span>{s.uyari && <AlertTriangle size={13} aria-hidden="true" />} {s.etiket}</span>
                           <span>{para(s.deger, currency)}</span>
                         </div>
                       ))
@@ -494,7 +498,7 @@ export const IncomingDocumentDetail: React.FC<Props> = ({ isOpen, onClose, tur, 
                     sandbox=""
                     style={{
                       width: '100%', maxWidth: '840px', height: '720px',
-                      border: '1px solid var(--border-color)', borderRadius: '4px', background: '#fff',
+                      border: '1px solid var(--border-color)', borderRadius: '4px', background: 'var(--bg-surface)',
                     }}
                   />
                 ) : (
@@ -517,7 +521,7 @@ export const IncomingDocumentDetail: React.FC<Props> = ({ isOpen, onClose, tur, 
                 {xmlNotu && (
                   <div style={{
                     display: 'flex', gap: '6px', alignItems: 'flex-start', padding: '8px 10px',
-                    background: 'rgba(217,119,6,0.08)', border: '1px solid var(--warning)',
+                    background: 'var(--warning-bg)', border: '1px solid var(--warning)',
                     borderRadius: 'var(--radius-md, 8px)', fontSize: '12px',
                   }}>
                     <AlertTriangle size={14} color="var(--warning)" style={{ marginTop: '2px', flexShrink: 0 }} />
@@ -550,7 +554,7 @@ export const IncomingDocumentDetail: React.FC<Props> = ({ isOpen, onClose, tur, 
         {kayit && (kayit as IncomingInvoice).status === 'CONVERTED_TO_PURCHASE' && (
           <div style={{
             display: 'flex', gap: '8px', alignItems: 'center', padding: '10px 12px',
-            background: 'rgba(16,185,129,0.08)', border: '1px solid var(--success)',
+            background: 'var(--success-bg)', border: '1px solid var(--success)',
             borderRadius: 'var(--radius-md, 8px)', fontSize: '12px',
           }}>
             <CheckCircle2 size={15} color="var(--success)" />

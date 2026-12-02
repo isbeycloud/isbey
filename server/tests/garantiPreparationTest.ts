@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import express from 'express';
 
 process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET = randomBytes(48).toString('hex');
 process.env.DATABASE_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'isbey-garanti-')), 'database.json');
+process.env.ISBEY_DATA_DIR = path.dirname(process.env.DATABASE_PATH);
 const { storage } = await import('../db/storage');
 const { generateToken } = await import('../routes/auth');
 const { migrateMemberships } = await import('../security/memberships');
@@ -33,7 +34,7 @@ storage.update(db => {
 });
 await storage.runTransaction(() => {});
 const tokens = Object.fromEntries(storage.getState().users.map(user => [user.id, generateToken(user, 'a')]));
-const app = express(); app.use(express.json({ strict: false }));
+const app = express(); app.use(express.json({ strict: false })); app.use(express.urlencoded({ extended: false }));
 app.use('/package-checkout', packageCheckoutRouter); app.use('/checkout', v1CheckoutRouter);
 app.use('/subscriptions', subscriptionsRouter); app.use('/billing', billingRouter); app.use('/credits', creditsRouter); app.use('/payments', paymentsRouter);
 const server = app.listen(0, '127.0.0.1'); await new Promise<void>(r => server.once('listening', r));
@@ -100,6 +101,95 @@ try {
     await assert.rejects(mock.refundPayment({} as never), /henüz açık değil/);
   }
   assert.equal(fs.readFileSync(process.env.DATABASE_PATH, 'utf8'), before, 'Hazırlık veya kapalı ödeme akışı diskte veri değiştirdi');
+  process.env.NODE_ENV = 'test';
+  Object.assign(process.env, env, {
+    GARANTI_CHECKOUT_TEST_ENABLED: 'true', PACKAGE_CATALOG_TAX_INCLUDED: 'true',
+    PACKAGE_SELLER_TITLE: 'Test Hizmetleri A.Ş.', PACKAGE_SELLER_REGISTRATION: 'Test kayıt numarası',
+    PACKAGE_SELLER_ADDRESS: 'Test adresi', PACKAGE_SELLER_EMAIL: 'seller@example.test', PACKAGE_SELLER_PHONE: '+90 555 555 55 55',
+  });
+  delete process.env.PUBLIC_APP_URL;
+  assert.equal((await call('GET', '/package-checkout/status')).checkoutAvailable, true);
+  const { documents } = await call('GET', '/package-checkout/documents', '');
+  assert.equal(documents.length, 4);
+  assert.match(JSON.stringify(documents), /Test Hizmetleri/);
+  assert.doesNotMatch(JSON.stringify(documents), /fixture-key|fixture-password|owner@example.test/);
+  const offer = (await call('POST', '/package-checkout/preview', 'owner', previewBody)).preview;
+  assert.equal(offer.priceFinalized, true);
+  const startBody = { ...previewBody, quoteId: offer.quote.id, expiresAt: offer.quote.expiresAt, signature: offer.quote.signature,
+    preInfoConfirmed: true, agreementAccepted: true };
+  await call('POST', '/package-checkout/start', 'owner', { ...startBody, agreementAccepted: false }, 400);
+  await call('POST', '/package-checkout/start', 'owner', { ...startBody, amount: 0.01 }, 400);
+  await call('POST', '/package-checkout/start', 'owner', { ...startBody, billingCycle: 'yearly' }, 400);
+  await call('POST', '/package-checkout/start', 'admin', startBody, 400);
+  assert.equal(storage.getState().garantiPackageOrders?.length || 0, 0);
+
+  const handoff = await call('POST', '/package-checkout/start', 'owner', startBody);
+  assert.equal(handoff.fields.orderid, offer.quote.id);
+  assert.equal(handoff.fields.secure3dsecuritylevel, '3D_OOS_PAY');
+  assert.equal(handoff.fields.txnamount, '12345');
+  assert.equal(handoff.fields.txncurrencycode, '949');
+  assert.equal(handoff.fields.customeremailaddress, 'owner@example.test');
+  assert.equal(handoff.url, 'https://sanalposprovtest.garantibbva.com.tr/servlet/gt3dengine');
+  assert.doesNotMatch(JSON.stringify(handoff), /fixture-key|fixture-password|cardnumber/i);
+  assert.deepEqual(await call('POST', '/package-checkout/start', 'owner', startBody), handoff);
+  assert.equal(storage.getState().garantiPackageOrders?.length, 1);
+  const orderPath = '/package-checkout/orders/' + offer.quote.id;
+  await call('GET', orderPath, 'admin', undefined, 404);
+  await call('GET', orderPath, '', undefined, 401);
+  assert.equal((await call('GET', orderPath)).order.status, 'PENDING');
+
+  const approval = {
+    clientid: env.GARANTI_TERMINAL_ID, oid: offer.quote.id, authcode: '123456', procreturncode: '00', response: 'Approved',
+    mdstatus: '1', cavv: 'cavv', eci: '05', md: 'md', rnd: 'abc', mode: 'TEST', terminalmerchantid: env.GARANTI_MERCHANT_ID,
+    txntype: 'sales', txncurrencycode: '949', txnamount: '12345',
+    hashparams: 'clientid:oid:authcode:procreturncode:response:mdstatus:cavv:eci:md:rnd:',
+    hashparamsval: 'ignored',
+  } as Record<string, string>;
+  approval.hash = createHash('sha512').update(approval.hashparams.slice(0, -1).split(':').map(name => approval[name]).join('') + env.GARANTI_STORE_KEY).digest('hex').toUpperCase();
+  const originalFetch = globalThis.fetch;
+  let inquiries = 0;
+  let bankAmount = '1';
+  globalThis.fetch = (async (input, init) => {
+    if (input !== 'https://sanalposprovtest.garantibbva.com.tr/VPServlet') return originalFetch(input, init);
+    inquiries++;
+    const xml = Buffer.from(init?.body as Uint8Array).toString('ascii');
+    assert.match(xml, /<Type>orderinq<\/Type>/);
+    assert.match(xml, /<Amount>12345<\/Amount><CurrencyCode>949<\/CurrencyCode>/);
+    assert.ok(xml.includes(`<OrderID>${offer.quote.id}</OrderID>`));
+    assert.doesNotMatch(xml, /fixture-password|fixture-key/i);
+    return new Response(`<?xml version="1.0"?><GVPSResponse><Mode>TEST</Mode><Terminal><ID>${env.GARANTI_TERMINAL_ID}</ID><MerchantID>${env.GARANTI_MERCHANT_ID}</MerchantID></Terminal>
+      <Order><OrderID>${offer.quote.id}</OrderID><OrderInqResult><AuthCode>123456</AuthCode><AuthAmount>${bankAmount}</AuthAmount></OrderInqResult></Order>
+      <Transaction><Response><Code>00</Code><Message>Approved</Message></Response></Transaction></GVPSResponse>`);
+  }) as typeof fetch;
+  const callback = async (changes: Record<string, string>) => {
+    const response = await originalFetch(base + '/package-checkout/garanti/callback', {
+      method: 'POST', redirect: 'manual', body: new URLSearchParams({ ...approval, ...changes }),
+    });
+    assert.equal(response.status, 303);
+    assert.equal(response.headers.get('Location'), '/odeme-sonucu?siparis=' + offer.quote.id);
+  };
+  try {
+    await callback({ hash: '0'.repeat(128) });
+    await callback({ txnamount: '1' });
+    await callback({ mdstatus: '0' });
+    assert.equal(inquiries, 0);
+    assert.equal((await call('GET', orderPath)).order.status, 'PENDING');
+    await callback({});
+    assert.equal((await call('GET', orderPath)).order.status, 'VERIFYING');
+    assert.equal(inquiries, 1);
+    bankAmount = '12345';
+    const verified = (await call('POST', orderPath + '/reconcile')).order;
+    assert.equal(verified.status, 'TEST_VERIFIED');
+    assert.deepEqual(verified.documents, offer.documents);
+    assert.equal(inquiries, 2);
+    await callback({});
+    assert.equal(inquiries, 2);
+    await call('POST', '/package-checkout/start', 'owner', startBody, 400);
+  } finally { globalThis.fetch = originalFetch; }
+  assert.equal(storage.getState().tenants.find(t => t.id === 'a')?.selectedServicePlanIds, undefined);
+  assert.equal(storage.getState().paymentOrders?.length || 0, 0);
+  process.env.GARANTI_MODE = 'PROD';
+  assert.equal((await call('GET', '/package-checkout/status')).checkoutAvailable, false);
   console.info(`Garanti hazırlığı: ${checks} HTTP kontrolü; hash/yapılandırma/simülasyon kapıları ve veri değişmezliği PASS.`);
 } finally {
   process.env.NODE_ENV = 'test';

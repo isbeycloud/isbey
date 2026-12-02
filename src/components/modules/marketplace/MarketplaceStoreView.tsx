@@ -153,7 +153,7 @@ export const MarketplaceStoreView: React.FC = () => {
                 borderRadius: 'var(--radius-sm, 6px)',
                 border: 'none',
                 background: selectedCategory === c.id ? 'var(--primary)' : 'var(--bg-surface-secondary)',
-                color: selectedCategory === c.id ? '#fff' : 'var(--text-muted)',
+                color: selectedCategory === c.id ? 'var(--text-on-primary)' : 'var(--text-muted)',
                 fontWeight: 700,
                 fontSize: 'var(--fs-sm, 12px)',
                 cursor: 'pointer',
@@ -227,7 +227,7 @@ export const MarketplaceStoreView: React.FC = () => {
                   ) : (
                     <button
                       onClick={() => setTargetApp(app)}
-                      style={{ width: '100%', padding: '10px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer' }}
+                      style={{ width: '100%', padding: '10px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, fontSize: 'var(--fs-sm, 12px)', cursor: 'pointer' }}
                     >
                       + Bağlantı Kur (Yükle)
                     </button>
@@ -271,7 +271,7 @@ export const MarketplaceStoreView: React.FC = () => {
                 <button type="button" onClick={() => setTargetApp(null)} style={{ padding: '8px 16px', background: 'var(--bg-surface-secondary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-main)', cursor: 'pointer' }}>
                   İptal
                 </button>
-                <button type="submit" style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>
+                <button type="submit" style={{ padding: '8px 20px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontWeight: 700, cursor: 'pointer' }}>
                   Doğrula ve Bağlan
                 </button>
               </div>

@@ -3,17 +3,20 @@ import type { Customer, DocumentType, Invoice, Tenant, Waybill } from '../db/sch
 import { DocumentStorageService } from './documentStorageService';
 import { XsltEngineService } from './xsltEngineService';
 import { normalizeXsltForBrowser } from './xsltCompatibility';
-import { attrOf, decodeXmlText, findAll, findFirst, parseUblTree, textOf } from './ubl/ublTree';
+import { attrOf, findAll, findFirst, parseUblTree, textOf } from './ubl/ublTree';
 import { standardDocumentXslt } from './ubl/standardDocumentXslt';
 import { UblInvoiceBuilder } from './ubl/ublInvoiceBuilder';
+import { taxTotalsXml } from './ubl/invoiceTaxXml';
 import { ProviderFactory } from './providers/providerFactory';
+import { parseUblDocument } from './ubl/ublParser';
+import { renderIncomingDocumentHtml } from './ubl/incomingDocumentRenderer';
 
 export class DocumentVisualError extends Error {
   constructor(message: string, public status = 422) { super(message); }
 }
 
 /** XML'i ve XSLT'yi salt okunur hazırlar; dönüşüm tarayıcıda yapılır. */
-export function prepareDocumentVisual(xml: string, type: DocumentType, tenantId: string, incoming: boolean) {
+export function prepareDocumentVisual(xml: string, type: DocumentType, tenantId: string, incoming: boolean, allowFallback = false, allowCompanyTemplate = true, includeDetails = false) {
   const tree = parseUblTree(xml);
   if (!tree.ok || !tree.root) throw new DocumentVisualError(tree.error || 'Belge XML içeriği okunamadı.');
   if (tree.root.name !== (type === 'EIRSALIYE' ? 'DespatchAdvice' : 'Invoice')) {
@@ -21,6 +24,10 @@ export function prepareDocumentVisual(xml: string, type: DocumentType, tenantId:
   }
   let xslt = '';
   let templateSource: 'embedded' | 'company' | 'standard' = 'standard';
+  let templateWarning: string | undefined;
+  const parsed = allowFallback || includeDetails ? parseUblDocument(xml) : undefined;
+  const fallbackHtml = allowFallback && !includeDetails && parsed ? renderIncomingDocumentHtml(parsed) : undefined;
+  try {
   for (const reference of findAll(tree.root, 'AdditionalDocumentReference')) {
     const binary = findFirst(reference, 'EmbeddedDocumentBinaryObject');
     if (!binary) continue;
@@ -28,15 +35,17 @@ export function prepareDocumentVisual(xml: string, type: DocumentType, tenantId:
     const mime = attrOf(binary, 'mimeCode') || '';
     if (!/\.xslt?$/i.test(filename) && !/xslt/i.test(mime) && !/xslt/i.test(textOf(reference, 'DocumentType') || textOf(reference, 'DocumentTypeCode') || '')) continue;
     const encoded = binary.text.replace(/\s/g, '');
-    if (!encoded || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded) || encoded.length % 4 !== 0) {
+    if (!encoded || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded) || encoded.replace(/=+$/, '').length % 4 === 1) {
       throw new DocumentVisualError('Belgeye gömülü XSLT içeriği geçerli base64 değil.');
     }
-    xslt = Buffer.from(encoded, 'base64').toString('utf8').replace(/^\uFEFF/, '');
+    const bytes = Buffer.from(encoded, 'base64');
+    const declaredEncoding = /encoding\s*=\s*["'](windows-1254|iso-8859-9)["']/i.exec(bytes.subarray(0, 180).toString('latin1'))?.[1];
+    xslt = new TextDecoder(declaredEncoding || 'utf-8', { fatal: true }).decode(bytes).trim();
     templateSource = 'embedded';
     break;
   }
   // Gelen belgeye alıcı firmanın logo/IBAN/tasarımı eklenmez.
-  if (!xslt && !incoming) {
+  if (!xslt && !incoming && allowCompanyTemplate) {
     const template = storage.getState().documentTemplates?.find(t =>
       t.companyId === tenantId && t.documentType === type && t.isActive && t.isDefault);
     if (template) {
@@ -46,18 +55,19 @@ export function prepareDocumentVisual(xml: string, type: DocumentType, tenantId:
     }
   }
   if (!xslt) xslt = standardDocumentXslt;
-  const validation = XsltEngineService.validateXslt(xslt);
+  const validation = XsltEngineService.validateXslt(xslt, { requireNativeCompatibility: !allowFallback });
   if (!validation.valid) throw new DocumentVisualError(`XSLT görüntülenemedi: ${validation.error}`);
-  const xsltTree = parseUblTree(xslt);
-  // Alternatif namespace önekleri de denetlenir; dış kaynaklar yüklenmez.
-  if (!xsltTree.ok || !xsltTree.root) throw new DocumentVisualError('XSLT içeriği ayrıştırılamadı.');
-  const external = findAll(xsltTree.root, 'include').length || findAll(xsltTree.root, 'import').length;
-  const resourceXPath = (node: typeof xsltTree.root): boolean => !!node && (
-    Object.values(node.attrs).some(value => /\b(?:document|unparsed-text|collection)\s*\(/.test(decodeXmlText(value))) ||
-    node.children.some(resourceXPath));
-  if (external || resourceXPath(xsltTree.root)) throw new DocumentVisualError('XSLT dış kaynak çağrısı içeriyor; belge görüntülenemedi.');
+  } catch (error) {
+    if (!allowFallback) throw error;
+    xslt = standardDocumentXslt;
+    templateSource = 'standard';
+    templateWarning = 'Belgenin XSLT tasarımı kullanılamadı. Standart belge görünümü gösteriliyor.';
+  }
   const normalized = normalizeXsltForBrowser(xslt);
-  return { success: true, renderedBy: 'client' as const, xml, xslt: normalized.content, templateSource,
+  const utf8Xslt = normalized.content.replace(/^(\s*<\?xml\b[^?]*\bencoding\s*=\s*)(["'])[^"']+\2/i, '$1"UTF-8"');
+  return { success: true, renderedBy: 'client' as const, xml, xslt: utf8Xslt, templateSource, templateWarning, fallbackHtml,
+    standardXslt: allowFallback && templateSource !== 'standard' ? standardDocumentXslt : undefined,
+    document: includeDetails ? parsed : undefined,
     documentProfile: textOf(tree.root, 'ProfileID'), documentNumber: textOf(tree.root, 'ID'), adjustments: normalized.adjustments };
 }
 
@@ -114,6 +124,8 @@ function erpPreviewXml(record: Invoice | Waybill, tenant: Tenant, customer: Docu
   const savedSupplier = savedParty(savedModel(record)?.supplier?.supplierParty);
   const companyParty = savedSupplier.taxNumber && savedSupplier.taxNumber === tenant.taxNumber ? { ...tenant, ...savedSupplier } : tenant;
   const groups = invoice ? recordedTaxGroups(invoice) : [];
+  const hasTaxCodes = invoice?.items.some(item => item.exemptionReasonCode || item.withholdingCode);
+  const withheld = invoice?.totalWithholding ?? invoice?.withholdingAmount ?? 0;
   const verifiedUuid = invoice && (incoming || ['SENT', 'DELIVERED', 'ACCEPTED'].includes(invoice.eInvoiceStatus || ''))
     ? invoice.eInvoiceUUID : undefined;
   const party = (p: DocumentParty & { name?: string }, name: string) => `<cac:${name}><cac:Party>
@@ -132,8 +144,9 @@ function erpPreviewXml(record: Invoice | Waybill, tenant: Tenant, customer: Docu
     ${tag('cbc:ID', i + 1)}${tag(invoice ? 'cbc:InvoicedQuantity' : 'cbc:DeliveredQuantity', item.quantity, ` unitCode="${escapeXml(UblInvoiceBuilder.mapUnitToUbl(item.unit))}"`)}
     ${invoice ? amount('cbc:LineExtensionAmount', item.lineTotal, currency) : ''}
     <cac:Item>${tag('cbc:Name', item.productName)}<cac:SellersItemIdentification>${tag('cbc:ID', item.productCode)}</cac:SellersItemIdentification></cac:Item>
-    ${invoice ? `<cac:Price>${amount('cbc:PriceAmount', item.unitPrice, currency)}</cac:Price>
-    <cac:TaxTotal>${amount('cbc:TaxAmount', 'vatAmount' in item ? item.vatAmount : undefined, currency)}<cac:TaxSubtotal>${amount('cbc:TaxableAmount', item.lineTotal, currency)}${amount('cbc:TaxAmount', 'vatAmount' in item ? item.vatAmount : undefined, currency)}${tag('cbc:Percent', item.vatRate)}<cac:TaxCategory><cac:TaxScheme><cbc:Name>KDV</cbc:Name><cbc:TaxTypeCode>0015</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal>` : ''}
+    ${invoice && 'vatAmount' in item && hasTaxCodes ? taxTotalsXml([item], currency) : ''}
+    ${invoice ? `<cac:Price>${amount('cbc:PriceAmount', item.unitPrice, currency)}</cac:Price>` : ''}
+    ${invoice && !hasTaxCodes ? `<cac:TaxTotal>${amount('cbc:TaxAmount', 'vatAmount' in item ? item.vatAmount : undefined, currency)}<cac:TaxSubtotal>${amount('cbc:TaxableAmount', item.lineTotal, currency)}${amount('cbc:TaxAmount', 'vatAmount' in item ? item.vatAmount : undefined, currency)}${tag('cbc:Percent', item.vatRate)}<cac:TaxCategory><cac:TaxScheme><cbc:Name>KDV</cbc:Name><cbc:TaxTypeCode>0015</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal>` : ''}
     </cac:${invoice ? 'InvoiceLine' : 'DespatchLine'}>`).join('');
   return `<?xml version="1.0" encoding="UTF-8"?>
     <${root} xmlns="urn:oasis:names:specification:ubl:schema:xsd:${root}-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">
@@ -143,8 +156,9 @@ function erpPreviewXml(record: Invoice | Waybill, tenant: Tenant, customer: Docu
     ${tag('cbc:InvoiceTypeCode', invoice?.invoiceCategory || textValue(header?.InvoiceTypeCode))}${tag('cbc:DocumentCurrencyCode', invoice ? currency : undefined)}
     ${tag('cbc:Note', 'ERP kaydından oluşturulan önizleme; arşivlenmiş UBL belgesi değildir.')}${tag('cbc:Note', record.notes)}
     ${party(incoming ? customer : companyParty, supplier)}${party(incoming ? companyParty : customer, buyer)}
-    ${invoice ? `<cac:TaxTotal>${amount('cbc:TaxAmount', invoice.totalVat, currency)}${groups.map(g => `<cac:TaxSubtotal>${amount('cbc:TaxableAmount', g.base, currency)}${amount('cbc:TaxAmount', g.tax, currency)}${tag('cbc:Percent', g.rate)}<cac:TaxCategory><cac:TaxScheme><cbc:Name>KDV</cbc:Name><cbc:TaxTypeCode>0015</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>`).join('')}</cac:TaxTotal>
-    <cac:LegalMonetaryTotal>${amount('cbc:LineExtensionAmount', invoice.subTotal, currency)}${amount('cbc:AllowanceTotalAmount', invoice.totalDiscount, currency)}${amount('cbc:TaxExclusiveAmount', numericValue(header?.TaxExclusiveAmount) ?? (groups.length ? groups.reduce((sum, g) => sum + Math.round(g.base * 100), 0) / 100 : undefined), currency)}${amount('cbc:TaxInclusiveAmount', invoice.grandTotal, currency)}${amount('cbc:ChargeTotalAmount', numericValue(header?.ChargeTotalAmount), currency)}${amount('cbc:PayableAmount', numericValue(header?.PayableAmount) ?? invoice.grandTotal, currency)}</cac:LegalMonetaryTotal>` : ''}
+    ${invoice ? `${hasTaxCodes && groups.length ? taxTotalsXml(invoice.items, currency, invoice.totalVat) :
+      `<cac:TaxTotal>${amount('cbc:TaxAmount', invoice.totalVat, currency)}${groups.map(g => `<cac:TaxSubtotal>${amount('cbc:TaxableAmount', g.base, currency)}${amount('cbc:TaxAmount', g.tax, currency)}${tag('cbc:Percent', g.rate)}<cac:TaxCategory><cac:TaxScheme><cbc:Name>KDV</cbc:Name><cbc:TaxTypeCode>0015</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>`).join('')}</cac:TaxTotal>`}
+    <cac:LegalMonetaryTotal>${amount('cbc:LineExtensionAmount', invoice.subTotal, currency)}${amount('cbc:AllowanceTotalAmount', invoice.totalDiscount, currency)}${amount('cbc:TaxExclusiveAmount', numericValue(header?.TaxExclusiveAmount) ?? (groups.length ? groups.reduce((sum, g) => sum + Math.round(g.base * 100), 0) / 100 : undefined), currency)}${amount('cbc:TaxInclusiveAmount', withheld ? (numericValue(invoice.grandTotal) ?? 0) + withheld : invoice.grandTotal, currency)}${amount('cbc:ChargeTotalAmount', numericValue(header?.ChargeTotalAmount), currency)}${amount('cbc:PayableAmount', numericValue(header?.PayableAmount) ?? invoice.grandTotal, currency)}</cac:LegalMonetaryTotal>` : ''}
     ${lines}</${root}>`;
 }
 
@@ -158,6 +172,12 @@ export function getErpDocumentVisual(id: string, tenantId: string, kind: 'INVOIC
   const customer = db.customers.find(c => c.id === record.customerId && owned(c));
   const incoming = record.type === 'PURCHASE' || record.type === 'PURCHASE_DESPATCH';
   const type = kind === 'DESPATCH' ? 'EIRSALIYE' : ((record as Invoice).invoiceProfile || textValue(savedModel(record)?.invoiceheader?.ProfileID)) === 'EARSIVFATURA' ? 'EARSIV' : 'EFATURA';
+  const providerDespatch = kind === 'DESPATCH' ? (record as Waybill).providerDespatch : undefined;
+  if (providerDespatch) {
+    const xml = DocumentStorageService.readOriginalDespatch(tenantId, providerDespatch.uuid, incoming);
+    if (!xml) throw new DocumentVisualError('İrsaliyenin özgün XML arşivi okunamadı.', 404);
+    return { ...prepareDocumentVisual(xml, type, tenantId, incoming, true, false), xmlSource: 'archive' as const };
+  }
   const archived = db.electronicDocuments?.find(d => d.tenantId === tenantId && d.documentType === kind && d.internalDocumentId === id && d.xmlStoragePath);
   let xml = archived?.xmlStoragePath ? DocumentStorageService.readXml(tenantId, archived.xmlStoragePath) : null;
   let xmlSource: 'archive' | 'erp' = archived ? 'archive' : 'erp';
@@ -181,7 +201,7 @@ export function getErpDocumentVisual(id: string, tenantId: string, kind: 'INVOIC
     if (!tenant || !party) throw new DocumentVisualError('Belgenin firma veya kayıtlı alıcı bilgisi bulunamadı.');
     xml = erpPreviewXml(record, tenant, party, kind);
   }
-  return { ...prepareDocumentVisual(xml, type, tenantId, incoming), xmlSource };
+  return { ...prepareDocumentVisual(xml, type, tenantId, incoming, true, xmlSource === 'erp'), xmlSource };
 }
 
 /** Kullanıcının sağladığı özgün UBL'yi mevcut gönderilmiş faturayla eşleştirir. */
@@ -242,5 +262,5 @@ export async function resolveErpDocumentVisual(id: string, tenantId: string, kin
     !tenant?.taxNumber || supplierId !== tenant.taxNumber) {
     throw new DocumentVisualError('Entegratör XML içeriği istenen belgenin tür, ETTN veya satıcı bilgisiyle eşleşmiyor.', 502);
   }
-  return { ...prepareDocumentVisual(result.content, kind === 'DESPATCH' ? 'EIRSALIYE' : profile === 'EARSIVFATURA' ? 'EARSIV' : 'EFATURA', tenantId, false), xmlSource: 'provider' as const };
+  return { ...prepareDocumentVisual(result.content, kind === 'DESPATCH' ? 'EIRSALIYE' : profile === 'EARSIVFATURA' ? 'EARSIV' : 'EFATURA', tenantId, false, true, false), xmlSource: 'provider' as const };
 }

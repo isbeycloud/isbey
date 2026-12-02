@@ -1,7 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import { Modal } from '../../common/Modal';
+import { CustomerTaxIdField } from '../../common/CustomerTaxIdField';
 import type { Customer, CustomerType, PriceList } from '../../../types';
 import { api } from '../../../services/api';
+import { DEFAULT_CUSTOMER_CITY, DEFAULT_CUSTOMER_TYPE, validateCustomerTaxId } from '../../../utils/customerRegistration';
 
 import { useToast } from '../../../context/ToastContext';
 import { useApp } from '../../../context/AppContext';
@@ -12,30 +14,35 @@ interface CustomerModalProps {
   customerToEdit?: Customer | null;
 }
 
+const newCustomerForm = {
+  title: '',
+  contactName: '',
+  type: DEFAULT_CUSTOMER_TYPE as CustomerType,
+  taxNumber: '',
+  taxOffice: '',
+  phone: '',
+  email: '',
+  address: '',
+  city: DEFAULT_CUSTOMER_CITY,
+  district: '',
+  iban: '',
+  priceListId: '',
+  riskLimit: 100000,
+  maturityDays: 30,
+  notes: '',
+};
+
 export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, customerToEdit }) => {
   const { showToast } = useToast();
   const { triggerRefresh } = useApp();
+  const formId = useId();
 
   // 2026-10-12: Carinin bağlanabileceği satış fiyat listeleri.
   const [priceLists, setPriceLists] = useState<PriceList[]>([]);
 
-  const [formData, setFormData] = useState({
-    title: '',
-    contactName: '',
-    type: 'CUSTOMER' as CustomerType,
-    taxNumber: '',
-    taxOffice: '',
-    phone: '',
-    email: '',
-    address: '',
-    city: 'İstanbul',
-    district: '',
-    iban: '',
-    priceListId: '',
-    riskLimit: 100000,
-    maturityDays: 30,
-    notes: '',
-  });
+  const [formData, setFormData] = useState(newCustomerForm);
+  const [taxIdError, setTaxIdError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -47,6 +54,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
   }, [isOpen]);
 
   useEffect(() => {
+    setTaxIdError('');
     if (customerToEdit) {
       setFormData({
         title: customerToEdit.title,
@@ -57,7 +65,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
         phone: customerToEdit.phone || '',
         email: customerToEdit.email || '',
         address: customerToEdit.address || '',
-        city: customerToEdit.city || 'İstanbul',
+        city: customerToEdit.city || '',
         district: customerToEdit.district || '',
         iban: customerToEdit.iban || '',
         priceListId: customerToEdit.priceListId || '',
@@ -66,51 +74,43 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
         notes: customerToEdit.notes || '',
       });
     } else {
-      setFormData({
-        title: '',
-        contactName: '',
-        type: 'CUSTOMER',
-        taxNumber: '',
-        taxOffice: '',
-        phone: '',
-        email: '',
-        address: '',
-        city: 'İstanbul',
-        district: '',
-        iban: '',
-        priceListId: '',
-        riskLimit: 100000,
-        maturityDays: 30,
-        notes: '',
-      });
+      setFormData(newCustomerForm);
     }
   }, [customerToEdit, isOpen]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     if (!formData.title.trim() || !formData.phone.trim()) {
       showToast('Lütfen Ünvan ve Telefon alanlarını doldurunuz.', 'warning');
       return;
     }
 
+    let taxNumber: string | undefined;
+    if (!customerToEdit || formData.taxNumber !== (customerToEdit.taxNumber || '')) {
+      const validation = validateCustomerTaxId(formData.taxNumber);
+      if (validation.error) {
+        setTaxIdError(validation.error);
+        return;
+      }
+      taxNumber = validation.value;
+    }
+
+    const payload = { ...formData, taxNumber, city: formData.city.trim(), district: formData.district.trim() };
+    setSubmitting(true);
     try {
-      if (customerToEdit) {
-        const res = await api.updateCustomer(customerToEdit.id, formData);
-        if (res.success) {
-          showToast(res.message, 'success');
-          triggerRefresh();
-          onClose();
-        }
-      } else {
-        const res = await api.createCustomer(formData);
-        if (res.success) {
-          showToast(res.message, 'success');
-          triggerRefresh();
-          onClose();
-        }
+      const res = customerToEdit
+        ? await api.updateCustomer(customerToEdit.id, payload)
+        : await api.createCustomer(payload);
+      if (res.success) {
+        showToast(res.message, 'success');
+        triggerRefresh();
+        onClose();
       }
     } catch (err: any) {
       showToast(err.message || 'Cari kart kaydedilemedi.', 'error');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -125,17 +125,18 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
           <button type="button" className="btn btn-secondary" onClick={onClose}>
             İptal
           </button>
-          <button type="button" className="btn btn-primary" onClick={handleSubmit}>
+          <button type="submit" form={formId} className="btn btn-primary" disabled={submitting}>
             {customerToEdit ? 'Güncelle' : 'Kaydet'}
           </button>
         </>
       }
     >
-      <form onSubmit={handleSubmit}>
+      <form id={formId} onSubmit={handleSubmit}>
         <div className="form-grid-3">
           <div className="form-group" style={{ gridColumn: 'span 2' }}>
-            <label className="form-label required">Cari Ünvan / Firma Adı</label>
+            <label className="form-label required" htmlFor={`${formId}-title`}>Cari Ünvan / Firma Adı</label>
             <input
+              id={`${formId}-title`}
               type="text"
               className="form-input"
               required
@@ -146,23 +147,25 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
           </div>
 
           <div className="form-group">
-            <label className="form-label required">Cari Tipi</label>
+            <label className="form-label required" htmlFor={`${formId}-type`}>Cari Tipi</label>
             <select
+              id={`${formId}-type`}
               className="form-select"
               value={formData.type}
               onChange={e => setFormData({ ...formData, type: e.target.value as CustomerType })}
             >
               <option value="CUSTOMER">Müşteri (Alıcı)</option>
               <option value="SUPPLIER">Tedarikçi (Satıcı)</option>
-              <option value="BOTH">Hem Müşteri Hem Tedarikçi</option>
+              <option value="BOTH">Hem Alıcı Hem Satıcı</option>
             </select>
           </div>
         </div>
 
         <div className="form-grid-3">
           <div className="form-group">
-            <label className="form-label required">Telefon</label>
+            <label className="form-label required" htmlFor={`${formId}-phone`}>Telefon</label>
             <input
+              id={`${formId}-phone`}
               type="text"
               className="form-input"
               required
@@ -225,16 +228,17 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
             />
           </div>
 
-          <div className="form-group">
-            <label className="form-label">Vergi / TCKN No</label>
-            <input
-              type="text"
-              className="form-input"
-              placeholder="10 veya 11 haneli numara"
-              value={formData.taxNumber}
-              onChange={e => setFormData({ ...formData, taxNumber: e.target.value })}
-            />
-          </div>
+          <CustomerTaxIdField
+            key={customerToEdit?.id ?? 'new-customer'}
+            value={formData.taxNumber}
+            error={taxIdError}
+            disabled={submitting}
+            onMatch={title => setFormData(current => ({ ...current, title }))}
+            onChange={taxNumber => {
+              setFormData({ ...formData, taxNumber });
+              setTaxIdError('');
+            }}
+          />
 
           <div className="form-group">
             <label className="form-label">IBAN Numarası</label>
@@ -248,7 +252,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
           </div>
         </div>
 
-        <div className="form-grid-3">
+        <div className="form-grid-2">
           <div className="form-group">
             <label className="form-label">Risk Limiti (TL)</label>
             <input
@@ -268,15 +272,29 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
               onChange={e => setFormData({ ...formData, maturityDays: Number(e.target.value) })}
             />
           </div>
+        </div>
 
+        <div className="form-grid-2">
           <div className="form-group">
-            <label className="form-label">Şehir / İlçe</label>
+            <label className="form-label" htmlFor={`${formId}-city`}>İl</label>
             <input
+              id={`${formId}-city`}
               type="text"
               className="form-input"
-              placeholder="İstanbul / Kadıköy"
+              placeholder="Örn: Adana"
               value={formData.city}
               onChange={e => setFormData({ ...formData, city: e.target.value })}
+            />
+          </div>
+          <div className="form-group">
+            <label className="form-label" htmlFor={`${formId}-district`}>İlçe</label>
+            <input
+              id={`${formId}-district`}
+              type="text"
+              className="form-input"
+              placeholder="Örn: Seyhan"
+              value={formData.district}
+              onChange={e => setFormData({ ...formData, district: e.target.value })}
             />
           </div>
         </div>

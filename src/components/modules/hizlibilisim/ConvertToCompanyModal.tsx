@@ -1,16 +1,17 @@
 import React, { useState, useEffect } from 'react';
+import { HizliWsConnectionForm } from './HizliWsConnectionForm';
 import { Modal } from '../../common/Modal';
 import { api } from '../../../services/api';
 import { useToast } from '../../../context/ToastContext';
 import { useApp } from '../../../context/AppContext';
-import type { ExternalCustomer, SubscriptionPlan } from '../../../types';
+import type { CompanyHizliIntegration, ExternalCustomer, SubscriptionPlan, Tenant, User } from '../../../types';
+import { companyAdminUsername } from '../../../utils/companyAdminUsername';
 import {
   Building,
   UserCheck,
   Zap,
   Mail,
   ShieldCheck,
-  Copy,
   Check,
   Sparkles,
   Layers,
@@ -38,11 +39,11 @@ export const ConvertToCompanyModal: React.FC<ConvertToCompanyModalProps> = ({
 
   const [submitting, setSubmitting] = useState(false);
   const [createdResult, setCreatedResult] = useState<{
-    company: any;
-    user?: any;
-    activationLink?: string;
+    company: Tenant;
+    hizliIntegration: CompanyHizliIntegration;
+    user?: User;
+    mailStatus?: 'SENT' | 'QUEUED' | 'FAILED';
   } | null>(null);
-  const [copied, setCopied] = useState(false);
 
   // Form State
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
@@ -54,14 +55,14 @@ export const ConvertToCompanyModal: React.FC<ConvertToCompanyModalProps> = ({
   const [customAdminFullName, setCustomAdminFullName] = useState(customer?.contactName || '');
   const [customAdminEmail, setCustomAdminEmail] = useState(customer?.email || '');
   const [customAdminPhone, setCustomAdminPhone] = useState(customer?.phone || '');
-  const [customUsername, setCustomUsername] = useState('');
 
   useEffect(() => {
     if (!isOpen || !customer) return;
     let current = true;
     setCreatedResult(null); setPlanIds([]); setPlanError('');
+    setCreateAdminUser(true);
     setCustomAdminFullName(customer.contactName || ''); setCustomAdminEmail(customer.email || '');
-    setCustomAdminPhone(customer.phone || ''); setCustomUsername('');
+    setCustomAdminPhone(customer.phone || '');
     api.getSubscriptionPlans().then(r => { if (current) setPlans(r.plans.filter(p => p.status === 'ACTIVE')); })
       .catch(e => { if (current) setPlanError(e.message); });
     return () => { current = false; };
@@ -80,7 +81,6 @@ export const ConvertToCompanyModal: React.FC<ConvertToCompanyModalProps> = ({
         isTrial,
         trialDays,
         createAdminUser,
-        customAdminUsername: customUsername || undefined,
         customAdminFullName: customAdminFullName || undefined,
         customAdminEmail: customAdminEmail || undefined,
         customAdminPhone: customAdminPhone || undefined,
@@ -90,8 +90,9 @@ export const ConvertToCompanyModal: React.FC<ConvertToCompanyModalProps> = ({
         showToast(res.message, 'success');
         setCreatedResult({
           company: res.company,
+          hizliIntegration: res.hizliIntegration,
           user: res.user,
-          activationLink: res.activationLink,
+          mailStatus: res.mailStatus,
         });
         triggerRefresh();
         onSuccess();
@@ -103,15 +104,6 @@ export const ConvertToCompanyModal: React.FC<ConvertToCompanyModalProps> = ({
     }
   };
 
-  const handleCopyLink = () => {
-    if (!createdResult?.activationLink) return;
-    const fullUrl = `${window.location.origin}${createdResult.activationLink}`;
-    navigator.clipboard.writeText(fullUrl);
-    setCopied(true);
-    showToast('Aktivasyon bağlantısı panoya kopyalandı.', 'success');
-    setTimeout(() => setCopied(false), 2500);
-  };
-
   const handleCloseAll = () => {
     setCreatedResult(null);
     onClose();
@@ -121,7 +113,7 @@ export const ConvertToCompanyModal: React.FC<ConvertToCompanyModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={handleCloseAll}
-      title={createdResult ? '🎉 İŞBEY Firması ve Kullanıcısı Başarıyla Kuruldu' : `⚡ Hızlı Bilişim → İŞBEY Firması Oluştur`}
+      title={createdResult ? 'İŞBEY Firması ve Kullanıcısı Başarıyla Kuruldu' : `Hızlı Bilişim → İŞBEY Firması Oluştur`}
       size="large"
     >
       {createdResult ? (
@@ -130,14 +122,14 @@ export const ConvertToCompanyModal: React.FC<ConvertToCompanyModalProps> = ({
           <div style={{
             // 2026-09-13 (tasarım sadeleştirmesi): dekoratif gradyan yerine düz başarı token'ı.
             background: 'var(--success-bg)',
-            border: '1px solid rgba(22,163,74,0.3)',
+            border: '1px solid var(--success-border)',
             borderRadius: '8px',
             padding: '16px',
             textAlign: 'center',
           }}>
             <div style={{
               width: '48px', height: '48px', borderRadius: '50%',
-              background: '#16a34a', color: '#fff',
+              background: 'var(--success-solid)', color: 'var(--text-on-primary)',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
               margin: '0 auto 12px',
             }}>
@@ -163,7 +155,7 @@ export const ConvertToCompanyModal: React.FC<ConvertToCompanyModalProps> = ({
               gap: '10px',
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '14px' }}>
-                <UserCheck size={18} style={{ color: '#16a34a' }} />
+                <UserCheck size={18} style={{ color: 'var(--success-text)' }} />
                 <span>Oluşturulan Company Admin Hesabı</span>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', fontSize: '13px' }}>
@@ -173,35 +165,18 @@ export const ConvertToCompanyModal: React.FC<ConvertToCompanyModalProps> = ({
                 <div><strong>Rol:</strong> <span className="badge badge-primary">{createdResult.user.role}</span></div>
               </div>
 
-              {createdResult.activationLink && (
-                <div style={{ marginTop: '8px', background: 'var(--bg-surface)', padding: '12px', borderRadius: '6px', border: '1px dashed var(--border-color)' }}>
-                  <div style={{ fontSize: '12px', fontWeight: 600, marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <Mail size={14} style={{ color: 'var(--primary)' }} />
-                    <span>Kullanıcı Güvenli Aktivasyon & Şifre Belirleme Bağlantısı (24 Saat Geçerli):</span>
-                  </div>
-                  <div style={{ display: 'flex', gap: '8px' }}>
-                    <input
-                      type="text"
-                      className="form-input"
-                      readOnly
-                      value={`${window.location.origin}${createdResult.activationLink}`}
-                      style={{ fontSize: '12px', background: 'var(--bg-surface-secondary)' }}
-                    />
-                    <button
-                      type="button"
-                      className={`btn ${copied ? 'btn-success' : 'btn-primary'}`}
-                      onClick={handleCopyLink}
-                      style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: '6px' }}
-                    >
-                      {copied ? <Check size={14} /> : <Copy size={14} />}
-                      <span>{copied ? 'Kopyalandı' : 'Linki Kopyala'}</span>
-                    </button>
-                  </div>
-                </div>
-              )}
+              {createdResult.mailStatus && <p role="status" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Mail size={14} />
+                {createdResult.mailStatus === 'SENT' ? 'Şifre oluşturma e-postası gönderildi.'
+                  : createdResult.mailStatus === 'QUEUED' ? 'Şifre oluşturma e-postası gönderim kuyruğunda.'
+                  : 'Şifre oluşturma e-postası gönderilemedi.'}
+              </p>}
             </div>
           )}
 
+          {createdResult.hizliIntegration && <HizliWsConnectionForm integration={createdResult.hizliIntegration}
+            taxNumber={createdResult.company.taxNumber} management
+            onSaved={next => setCreatedResult(current => current ? { ...current, hizliIntegration: next } : current)} />}
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '6px' }}>
             <button type="button" className="btn btn-primary" onClick={handleCloseAll}>
               Tamamla ve Listeye Dön
@@ -214,7 +189,7 @@ export const ConvertToCompanyModal: React.FC<ConvertToCompanyModalProps> = ({
           <div style={{
             // 2026-09-13 (tasarım sadeleştirmesi): dekoratif gradyan yerine düz ikincil yüzey token'ı.
             background: 'var(--bg-surface-secondary)',
-            border: '1px solid rgba(26,86,219,0.2)',
+            border: '1px solid var(--info-border)',
             borderRadius: '8px',
             padding: '12px 14px',
             display: 'grid',
@@ -301,7 +276,7 @@ export const ConvertToCompanyModal: React.FC<ConvertToCompanyModalProps> = ({
                 onChange={e => setCreateAdminUser(e.target.checked)}
                 style={{ width: '16px', height: '16px' }}
               />
-              <span>☑ Şirket Yetkilisi Adına <strong>Company Admin</strong> Kullanıcısı Oluştur</span>
+              <span>Şirket Yetkilisi Adına <strong>Company Admin</strong> Kullanıcısı Oluştur</span>
             </label>
 
             {createAdminUser && (
@@ -322,14 +297,13 @@ export const ConvertToCompanyModal: React.FC<ConvertToCompanyModalProps> = ({
                     <input className="form-input" value={customAdminPhone}
                       onChange={e => setCustomAdminPhone(e.target.value)} placeholder="Telefon" />
                   </div>
-                  <div className="form-group" style={{ margin: 0 }}>
-                    <label className="form-label">Kullanıcı adı (isteğe bağlı)</label>
-                    <input className="form-input" value={customUsername}
-                      onChange={e => setCustomUsername(e.target.value)} placeholder="Otomatik oluşturulur" />
-                  </div>
+                  <label className="form-group" style={{ margin: 0 }}>
+                    <span className="form-label">Kullanıcı adı (otomatik)</span>
+                    <input className="form-input" value={companyAdminUsername(customAdminFullName)} readOnly />
+                  </label>
                 </div>
                 <div style={{ color: 'var(--text-muted)' }}>
-                  Rol: <span className="badge badge-primary">COMPANY_ADMIN</span> · Sistem 24 saatlik tek kullanımlık aktivasyon bağlantısı üretir. Bağlantı otomatik e-posta göndermez; yetkili kanaldan paylaşılır.
+                  Kullanıcı adı aynıysa sonuna sıra numarası eklenir. İŞBEY, yetkilinin e-posta adresine 24 saat geçerli şifre oluşturma bağlantısı gönderir.
                 </div>
               </div>
             )}

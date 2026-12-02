@@ -6,29 +6,49 @@ export function packageSidebar(groups: SidebarGroup[], canAccess: (view: string)
   const candidates = groups.map(group => ({ ...group, moduleIds: group.moduleIds.filter(canAccess) }));
   // Role sidebar lists are not exhaustive; include each entitled service once.
   const listed = new Set(candidates.flatMap(group => group.moduleIds));
-  const services: AppView[] = ['cari', 'stok', 'faturalar', 'kasa', 'banka', 'teklif', 'irsaliye', 'gider', 'ceksenet', 'personel', 'pos', 'muhasebe', 'vergi', 'raporlar', 'documents', 'ai', 'otomasyon'];
+  const services: AppView[] = ['dashboard', 'cari', 'alis', 'satis', 'stok', 'faturalar', 'kasa', 'banka', 'teklif', 'irsaliye', 'gider', 'ceksenet', 'personel', 'pos', 'muhasebe', 'vergi', 'raporlar', 'documents', 'ai', 'otomasyon'];
   const missing = services.filter(id => !listed.has(id) && canAccess(id));
   if (missing.length) candidates.push({ groupLabel: 'PAKET HİZMETLERİ', moduleIds: missing });
-  // Electronic-only packages need their own entry when the invoice workspace is unavailable.
-  if (canAccess('edonusum') && !candidates.some(group => group.moduleIds.includes('edonusum'))) {
-    candidates.push({ groupLabel: 'BELGELER', moduleIds: ['edonusum'] });
-  }
   const all = new Set(candidates.flatMap(group => group.moduleIds));
-  const hidden = new Set<AppView>();
+  // The Hızlı Bilişim menu owns these destinations in the sidebar.
+  const hidden = new Set<AppView>(['edonusum']);
   if (all.has('faturalar')) {
-    for (const view of ['alis', 'satis', 'edonusum'] as AppView[]) hidden.add(view);
-    // Only remove the independent waybill entry when its tab is available in the hub.
     if (canAccess('irsaliye')) hidden.add('irsaliye');
   }
   if (all.has('kasa')) hidden.add('finans');
   if (all.has('ai-merkezi')) hidden.add('ai');
-  const management = (['companies', 'tenants', 'platform-admin', 'saas-admin', 'hizlibilisim'] as AppView[]).filter(id => all.has(id));
+  const management = (['companies', 'tenants', 'platform-admin', 'saas-admin'] as AppView[]).filter(id => all.has(id));
   management.slice(1).forEach(id => hidden.add(id));
-  const seen = new Set<AppView>();
-  return candidates.map(group => ({ ...group, moduleIds: group.moduleIds.filter(id => {
+  const core = (['dashboard', 'cari', 'alis', 'satis'] as AppView[]).filter(id => all.has(id));
+  const seen = new Set<AppView>(core);
+  const remaining = candidates.map(group => ({ ...group, moduleIds: group.moduleIds.filter(id => {
     if (hidden.has(id) || seen.has(id)) return false;
     seen.add(id); return true;
   }) })).filter(group => group.moduleIds.length > 0);
+  return core.length ? [{ groupLabel: 'İŞLEMLER', moduleIds: core }, ...remaining] : remaining;
+}
+
+const sidebarOrder: SidebarGroup[] = [
+  { groupLabel: 'ERP', moduleIds: [
+    'dashboard', 'cari', 'alis', 'satis', 'faturalar', 'borc-takibi', 'teklif', 'irsaliye', 'gider', 'stok', 'kasa', 'banka',
+    'ceksenet', 'pos', 'personel', 'muhasebe', 'vergi', 'raporlar', 'rapor-tasarimci', 'rapor-detay', 'muhasebe-kontrol',
+    'ai', 'ai-merkezi', 'support',
+  ] },
+  { groupLabel: 'E-Belge', moduleIds: ['hizlibilisim', 'edonusummerkezi', 'gelen-belgeler'] },
+  { groupLabel: 'Ayarlar', moduleIds: [
+    'ayarlar', 'companies', 'tenants', 'platform-admin', 'saas-admin', 'kullanici-hesaplari', 'mali-musavir', 'dealers',
+    'subscription', 'customer-billing', 'whitelabel-settings', 'developer-portal', 'marketplace-store', 'activity-logs',
+    'otomasyon', 'documents', 'hizmetler',
+  ] },
+];
+
+export function orderSidebarGroups(eligible: SidebarGroup[], hasHizliLinks: boolean): SidebarGroup[] {
+  const visible = new Set(eligible.flatMap(group => group.moduleIds));
+  visible.add('hizmetler');
+  if (hasHizliLinks) visible.add('hizlibilisim');
+  else visible.delete('hizlibilisim');
+  return sidebarOrder.map(group => ({ ...group, moduleIds: group.moduleIds.filter(id => visible.has(id)) }))
+    .filter(group => group.moduleIds.length > 0);
 }
 
 export const invoiceWorkspaceTabs = [

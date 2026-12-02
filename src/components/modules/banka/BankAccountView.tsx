@@ -4,54 +4,36 @@ import type { Column } from '../../common/DataGrid';
 
 import type { BankAccount, BankTransaction } from '../../../types';
 import { api } from '../../../services/api';
+import { financePageSize, useFinancialLedger, type LedgerMovement } from '../../../hooks/useFinancialLedger';
+import { financeCurrencyLabel, formatFinanceAmount, normalizeCurrency } from '../../../utils/financeCurrency';
 
 import { useApp } from '../../../context/AppContext';
 import { useAuth } from '../../../context/AuthContext';
-import { CompanyCardsView } from './CompanyCardsView';
 import { BankTransferModal } from './BankTransferModal';
-import { Landmark, ArrowUpRight, ArrowDownRight, Wallet, Plus } from 'lucide-react';
+import { CollectionPaymentModal } from '../cari/CollectionPaymentModal';
+import { ArrowUpRight, ArrowDownRight, Wallet, Plus } from 'lucide-react';
 
-export const BankAccountView: React.FC = () => {
-  const { activeTenant } = useApp();
-  const { canAccessModule } = useAuth();
-  const [tab, setTab] = useState<'bank' | 'cards'>('bank');
-  return <div className="company-cards-workspace" key={activeTenant?.id}>
-    <div className="company-cards-tabs" aria-label="Banka ve kart ekranları">
-      <button className={`btn ${tab === 'bank' ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={tab === 'bank'} onClick={() => setTab('bank')}>Banka Hesapları</button>
-      {canAccessModule('company-cards') && <button className={`btn ${tab === 'cards' ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={tab === 'cards'} onClick={() => setTab('cards')}>Şirket Kredi Kartları</button>}
-    </div>
-    {tab === 'cards' && canAccessModule('company-cards') ? <CompanyCardsView key={activeTenant?.id} /> : <BankAccountsLedger />}
-  </div>;
-};
+export function BankAccountView({ accountId = 'ALL', posAccountId, filter }: { accountId?: string; posAccountId?: string; filter?: LedgerMovement }) {
+  const { activeTenantId } = useApp();
+  return <BankAccountsLedger key={`${activeTenantId}:${accountId}:${posAccountId || ''}:${filter || ''}`} accountId={accountId} posAccountId={posAccountId} filter={filter} />;
+}
 
-const BankAccountsLedger: React.FC = () => {
-  const { refreshKey, setIsFastCollectionOpen, setIsFastPaymentOpen } = useApp();
+const BankAccountsLedger: React.FC<{ accountId: string; posAccountId?: string; filter?: LedgerMovement }> = ({ accountId, posAccountId, filter }) => {
+  const { refreshKey } = useApp();
+  const { canAccessModule, user } = useAuth();
+  const canWrite = user?.role === 'SUPER_ADMIN' || !!user?.permissionCodes?.some(code => ['*', 'bank.*', 'bank.create'].includes(code));
 
   const [bankAccounts, setBankAccounts] = useState<BankAccount[]>([]);
-  const [transactions, setTransactions] = useState<BankTransaction[]>([]);
-  const [selectedBankId, setSelectedBankId] = useState<string>('ALL');
+  const [selectedBankId, setSelectedBankId] = useState(accountId);
   const [isTransferOpen, setIsTransferOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
-
+  const [movement, setMovement] = useState<'COLLECTION' | 'PAYMENT'>();
+  const ledger = useFinancialLedger(api.getBankTransactions, posAccountId ? 'posAccountId' : 'bankAccountId', posAccountId || selectedBankId, refreshKey, filter);
+  const loading = ledger.loading;
   useEffect(() => {
-    loadData();
-  }, [selectedBankId, refreshKey]);
-
-  const loadData = async () => {
-    setLoading(true);
-    try {
-      const [bRes, tRes] = await Promise.all([
-        api.getBankAccounts(),
-        api.getBankTransactions({ bankAccountId: selectedBankId }),
-      ]);
-      if (bRes.success) setBankAccounts(bRes.bankAccounts);
-      if (tRes.success) setTransactions(tRes.transactions);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  };
+    let active = true;
+    api.getBankAccounts().then(response => { if (active) setBankAccounts(response.bankAccounts); }).catch(() => {});
+    return () => { active = false; };
+  }, [refreshKey]);
 
   const columns: Column<BankTransaction>[] = [
     {
@@ -80,7 +62,8 @@ const BankAccountsLedger: React.FC = () => {
         return (
           <span className={`badge ${isIn ? 'badge-success' : 'badge-danger'}`}>
             {isIn ? <ArrowDownRight size={12} /> : <ArrowUpRight size={12} />}
-            {isIn ? 'Gelen Havale/EFT' : 'Giden Transfer'}
+            {t.type === 'POS_COLLECTION' ? 'POS tahsilatı' : t.type === 'CHECK_COLLECTION' ? 'Çek / senet tahsilatı' :
+              t.type === 'CHECK_PAYMENT' ? 'Çek / senet ödemesi' : isIn ? 'Gelen Havale/EFT' : 'Giden Transfer'}
           </span>
         );
       },
@@ -97,130 +80,80 @@ const BankAccountsLedger: React.FC = () => {
     },
     {
       key: 'amount',
-      title: 'Tutar (TL)',
+      title: 'Tutar',
       numeric: true,
       width: '140px',
       render: t => {
         const isIn = t.direction === 'IN';
         return (
           <span style={{ fontWeight: 700, color: isIn ? 'var(--success)' : 'var(--danger)' }}>
-            {isIn ? '+' : '-'}{t.amount.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
+            {isIn ? '+' : '-'}{t.amount.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} {financeCurrencyLabel(t.currency || bankAccounts.find(account => account.id === t.bankAccountId)?.currency)}
           </span>
         );
       },
     },
   ];
 
-  const totalBankBalance = bankAccounts.reduce((sum, b) => sum + b.balance, 0);
+  const currencies = new Set(bankAccounts.filter(row => selectedBankId === 'ALL' || row.id === selectedBankId).map(row => normalizeCurrency(row.currency)));
+  const showTotals = posAccountId || currencies.size <= 1;
+  const selectedAccount = bankAccounts.find(row => row.id === selectedBankId);
+  const selectedForeignAccount = normalizeCurrency(selectedAccount?.currency) !== 'TRY';
 
   return (
     <div className="view-content-container">
-      {/* Banka Kartları */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '12px' }}>
-        {bankAccounts.length === 0 && !loading && (
-          <div
-            style={{
-              gridColumn: '1 / -1',
-              padding: '28px 16px',
-              textAlign: 'center',
-              border: '1px dashed var(--border-color)',
-              borderRadius: 'var(--radius-md, 8px)',
-              color: 'var(--text-muted)',
-              background: 'var(--bg-surface)',
-            }}
-          >
-            <Landmark size={26} style={{ margin: '0 auto 8px', display: 'block', opacity: 0.5 }} />
-            <div style={{ fontWeight: 700, fontSize: 'var(--fs-base, 13px)', color: 'var(--text-main)' }}>Henüz banka hesabınız yok</div>
-            <div style={{ fontSize: 'var(--fs-sm, 12px)', marginTop: '4px' }}>
-              "Gelen Havale / Tahsilat" işlemiyle ilk hareketi oluşturabilir veya cari kartından banka tahsilatı alabilirsiniz.
-            </div>
-          </div>
-        )}
-        {bankAccounts.map(b => (
-          <div
-            key={b.id}
-            className="kpi-card"
-            style={{
-              borderLeft: '4px solid var(--primary)',
-              cursor: 'pointer',
-              background: selectedBankId === b.id ? 'var(--primary-light)' : 'var(--bg-surface)',
-            }}
-            onClick={() => setSelectedBankId(b.id === selectedBankId ? 'ALL' : b.id)}
-          >
-            <div className="kpi-card-header">
-              <span className="kpi-title">{b.bankName}</span>
-              <div className="kpi-icon-wrapper" style={{ background: 'var(--primary-light)', color: 'var(--primary)' }}>
-                <Landmark size={16} />
-              </div>
-            </div>
-            <div style={{ fontSize: 'var(--fs-sm, 12px)', fontWeight: 600, color: 'var(--text-muted)' }}>{b.accountName}</div>
-            <div className="kpi-value" style={{ color: 'var(--primary)', margin: '4px 0' }}>
-              {b.balance.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
-            </div>
-            <div style={{ fontSize: 'var(--fs-2xs, 10px)', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-              {b.iban}
-            </div>
-          </div>
-        ))}
+      {!posAccountId && <div className="cash-management-controls">
+        <label>Hesap
+          <select className="form-select" aria-label="Hesap" value={selectedBankId} onChange={event => { setSelectedBankId(event.target.value); ledger.firstPage(); }}>
+            <option value="ALL">Tüm banka hareketleri</option>
+            {bankAccounts.map(bank => <option key={bank.id} value={bank.id}>{bank.accountName || bank.bankName}</option>)}
+          </select>
+          {selectedAccount && <small>Bakiye {formatFinanceAmount(selectedAccount.balance, selectedAccount.currency)}</small>}
+        </label>
 
-        {/* Toplam Banka Özeti */}
-        <div className="kpi-card" style={{ borderLeft: '4px solid var(--primary)', background: 'var(--bg-surface-secondary)' }}>
-          <div className="kpi-card-header">
-            <span className="kpi-title">Tüm Bankalar Toplamı</span>
-            <div className="kpi-icon-wrapper" style={{ background: 'var(--primary-light)', color: 'var(--primary)' }}>
-              <Landmark size={16} />
-            </div>
-          </div>
-          <div className="kpi-value" style={{ color: 'var(--primary)' }}>
-            {totalBankBalance.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
-          </div>
-          <div className="kpi-subtext">
-            <span>{bankAccounts.length} Aktif Ticari Hesap</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Araç Çubuğu */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div style={{ display: 'flex', gap: '8px' }}>
-          <button
-            className={`btn ${selectedBankId === 'ALL' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
-            onClick={() => setSelectedBankId('ALL')}
-          >
-            Tüm Banka Hareketleri
-          </button>
-        </div>
-
-        <div style={{ display: 'flex', gap: '8px' }}>
-          <button className="btn btn-secondary" onClick={() => setIsTransferOpen(true)}>
+        {canWrite && selectedForeignAccount && <span>Hızlı tahsilat, ödeme ve virman TL hesaplarıyla yapılır.</span>}
+        {canWrite && !selectedForeignAccount && <div className="cash-management-actions">
+          {!filter && canAccessModule('kasa') && <button className="btn btn-secondary" onClick={() => setIsTransferOpen(true)}>
             <Wallet size={15} />
             <span>Bankadan Kasaya Para Çek</span>
-          </button>
-          <button className="btn btn-success" onClick={() => setIsFastCollectionOpen(true)}>
+          </button>}
+          {filter !== 'PAYMENT' && <button className="btn btn-success" onClick={() => setMovement('COLLECTION')}>
             <Plus size={15} />
-            <span>Gelen Havale / Tahsilat</span>
-          </button>
-          <button className="btn btn-danger" onClick={() => setIsFastPaymentOpen(true)}>
+            <span>{filter ? 'Yeni Tahsilat' : 'Gelen Havale / Tahsilat'}</span>
+          </button>}
+          {filter !== 'COLLECTION' && <button className="btn btn-danger" onClick={() => setMovement('PAYMENT')}>
             <Plus size={15} />
-            <span>Giden Havale / EFT</span>
-          </button>
-        </div>
-      </div>
+            <span>{filter ? 'Yeni Ödeme' : 'Giden Havale / EFT'}</span>
+          </button>}
+        </div>}
+      </div>}
 
       {/* Banka Hareketleri Tablosu */}
+      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+        <label>Başlangıç tarihi <input className="form-input" type="date" value={ledger.dates.startDate}
+          onChange={event => ledger.setDate('startDate', event.target.value)} /></label>
+        <label>Bitiş tarihi <input className="form-input" type="date" value={ledger.dates.endDate}
+          onChange={event => ledger.setDate('endDate', event.target.value)} /></label>
+      </div>
+      {ledger.error && <p role="alert">{ledger.error} <button type="button" className="btn btn-secondary btn-sm" onClick={ledger.retry}>Yenile</button></p>}
       <DataGrid
         columns={columns}
-        data={transactions}
+        data={ledger.rows}
+        remote={ledger.remote}
+        pageSize={financePageSize}
         loading={loading}
         searchPlaceholder="Dekont no, muhatap veya açıklama ile ara..."
-        showTotals={true}
+        showTotals={Boolean(showTotals)}
+        totalCurrencyLabel={financeCurrencyLabel(currencies.values().next().value)}
         totalColumns={['amount']}
       />
 
       <BankTransferModal
         isOpen={isTransferOpen}
         onClose={() => setIsTransferOpen(false)}
+        sourceId={selectedBankId}
       />
+      {movement && <CollectionPaymentModal isOpen mode={movement} onClose={() => setMovement(undefined)} lockAccountType={Boolean(filter)}
+        defaultAccount={{ type: 'BANK', id: selectedBankId }} />}
     </div>
   );
 };

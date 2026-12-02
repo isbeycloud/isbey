@@ -200,7 +200,7 @@ Kingston 64GB USB 3.2 Bellek;8690000106402;STK-USB;140;240;20;50`;
           />
 
           <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '8px' }}>
-            💡 <strong>İpucu:</strong> Kolon ayracı olarak noktalı virgül (;), sekme (Tab) veya virgül (,) kullanabilirsiniz.
+            <strong>Ayraç:</strong> Kolon ayracı olarak noktalı virgül (;), sekme (Tab) veya virgül (,) kullanabilirsiniz.
           </div>
 
           {importType === 'PRODUCTS' && (
@@ -240,8 +240,8 @@ Kingston 64GB USB 3.2 Bellek;8690000106402;STK-USB;140;240;20;50`;
         </div>
       ) : (
         <div>
-          <div style={{ background: '#ecfdf5', border: '1px solid #10b981', borderRadius: '6px', padding: '10px 14px', color: '#065f46', marginBottom: '14px', fontSize: '13px' }}>
-            ✅ <strong>{parsedRows.length} adet geçerli satır</strong> başarıyla ayrıştırıldı. Onayladığınızda veritabanına eklenecektir.
+          <div style={{ background: 'var(--success-bg)', border: '1px solid var(--success-border)', borderRadius: '6px', padding: '10px 14px', color: 'var(--success-text)', marginBottom: '14px', fontSize: '13px' }}>
+            <CheckCircle2 size={14} aria-hidden="true" /> <strong>{parsedRows.length} adet geçerli satır</strong> başarıyla ayrıştırıldı. Onayladığınızda veritabanına eklenecektir.
           </div>
 
           <div style={{ maxHeight: '300px', overflowY: 'auto' }}>

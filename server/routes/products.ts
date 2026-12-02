@@ -1,17 +1,19 @@
 import { Router } from 'express';
 import { storage } from '../db/storage';
 import { Product, ProductPriceEntry, StockMovement } from '../db/schema';
-import { requireAuth, resolveTenant } from '../middleware/authGuards';
+import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../middleware/authGuards';
 // 2026-10-17: Depo sahipliği TEK KAYNAKTAN (bkz. security/tenantOwnership.ts).
 // `filterOwned` = okuma listesi; `requireOwnedWarehouse` = yazma kapısı (boş /
 // geçersiz / yabancı depo seçimini HATA yapar — sessiz fallback yok).
 import {
-  filterOwned,
   isOwnedBy,
   assertOwnedWarehouse,
+  writableWarehouses,
   stockMovementOwnedFields,
   WarehouseGateError,
 } from '../security/tenantOwnership';
+import { inWarehouseScope } from '../security/warehouseAccess';
+import { hasStockOutsideScope, preserveOpeningStock, productsInWarehouses, selectStockVariant, stockAtWarehouse } from '../services/warehouseStock';
 
 export const productsRouter = Router();
 
@@ -19,21 +21,16 @@ productsRouter.use(requireAuth);
 productsRouter.use(resolveTenant);
 
 // List all products (Tenant Isolated)
-productsRouter.get('/', (req, res) => {
+productsRouter.get('/', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req, res) => {
   const { groupId, warehouseId, search, criticalOnly } = req.query;
   const db = storage.getState();
   const tenantId = req.tenantId || 'tnt-isbey';
   
-  let list = db.products.filter(p => 
-    p.tenantId === tenantId || (!p.tenantId && tenantId === 'tnt-isbey')
-  );
+  const selected = typeof warehouseId === 'string' && warehouseId !== 'ALL' ? warehouseId : undefined;
+  let list = productsInWarehouses(db, tenantId, selected);
 
   if (groupId && groupId !== 'ALL') {
     list = list.filter(p => p.groupId === groupId);
-  }
-
-  if (warehouseId && warehouseId !== 'ALL') {
-    list = list.filter(p => p.warehouseId === warehouseId);
   }
 
   if (criticalOnly === 'true') {
@@ -53,12 +50,10 @@ productsRouter.get('/', (req, res) => {
 });
 
 // Barcode Lookup (for POS & Scanner - Tenant Isolated)
-productsRouter.get('/barcode/:barcode', (req, res) => {
+productsRouter.get('/barcode/:barcode', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req, res) => {
   const db = storage.getState();
   const tenantId = req.tenantId || 'tnt-isbey';
-  const product = db.products.find(p => 
-    p.barcode === req.params.barcode && p.active && (p.tenantId === tenantId || (!p.tenantId && tenantId === 'tnt-isbey'))
-  );
+  const product = productsInWarehouses(db, tenantId).find(p => p.barcode === req.params.barcode && p.active);
   if (!product) {
     return res.status(404).json({ success: false, message: 'Barkoda ait aktif ürün bulunamadı.' });
   }
@@ -74,7 +69,7 @@ productsRouter.get('/meta/groups-warehouses', (req, res) => {
   // (`w.id.includes(tenantId) || tenantId === 'tnt-isbey' || w.isDefault`)
   // hem her firmaya varsayılan depoyu açıyor hem de `warehouses` boş kalınca
   // `db.warehouses`'a (TÜM firmalar) düşüyordu. Tek kaynak: sahiplik alanı.
-  const warehouses = filterOwned(db.warehouses, tenantId);
+  const warehouses = writableWarehouses(db.warehouses, tenantId);
 
   res.json({
     success: true,
@@ -84,18 +79,16 @@ productsRouter.get('/meta/groups-warehouses', (req, res) => {
 });
 
 // Get Single Product & Movements (Tenant Isolated & IDOR Protected)
-productsRouter.get('/:id', (req, res) => {
+productsRouter.get('/:id', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req, res) => {
   const db = storage.getState();
   const tenantId = req.tenantId || 'tnt-isbey';
-  const product = db.products.find(p => 
-    p.id === req.params.id && (p.tenantId === tenantId || (!p.tenantId && tenantId === 'tnt-isbey'))
-  );
+  const product = productsInWarehouses(db, tenantId).find(p => p.id === req.params.id);
   if (!product) {
     return res.status(404).json({ success: false, message: 'Stok kartı bulunamadı.' });
   }
 
   const movements = db.stockMovements
-    .filter(m => m.productId === product.id)
+    .filter(m => m.productId === product.id && isOwnedBy(m, tenantId) && inWarehouseScope(tenantId, m.warehouseId))
     .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
   res.json({ success: true, product, movements });
@@ -210,7 +203,7 @@ function sanitizeProductPrices(input: unknown): ProductPriceEntry[] {
 }
 
 // Create Product
-productsRouter.post('/', async (req, res) => {
+productsRouter.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async (req, res) => {
   const { barcode, code, name, groupId, unit, purchasePrice, salePrice, salePrices, variantOptionIds, variants, vatRate, criticalStock, warehouseId, description, imageUrl, initialStock } = req.body;
 
   // 2026-10-12: Satış fiyatı artık YALNIZCA `salePrice` değildir — ürün yalnız
@@ -362,7 +355,7 @@ productsRouter.post('/', async (req, res) => {
 });
 
 // Update Product
-productsRouter.put('/:id', async (req, res) => {
+productsRouter.put('/:id', requirePermission(PERMISSIONS.PRODUCTS_UPDATE), async (req, res) => {
   const { id } = req.params;
   const updateData = req.body;
 
@@ -371,6 +364,11 @@ productsRouter.put('/:id', async (req, res) => {
       const tenantId = req.tenantId!;
       const product = draft.products.find(p => p.id === id && isOwnedBy(p, tenantId));
       if (!product) throw new Error('Stok kartı bulunamadı.');
+      if (!inWarehouseScope(tenantId, product.warehouseId)) assertOwnedWarehouse(draft.warehouses, product.warehouseId, tenantId);
+      if (Array.isArray(updateData.variants) && hasStockOutsideScope(draft, tenantId, product.id)) {
+        throw new WarehouseGateError({ ok: false, code: 'WAREHOUSE_ACCESS_DENIED',
+          message: 'Varyantları düzenlemek için ürünün stok hareketi bulunan tüm depolarında yetkiniz olmalıdır.' });
+      }
 
       const group = draft.productGroups.find(g => g.id === updateData.groupId);
       // 2026-10-17: `warehouseId` KISMİ güncellemede opsiyoneldir. Gönderildiyse
@@ -381,7 +379,9 @@ productsRouter.put('/:id', async (req, res) => {
         ? draft.warehouses.find(w => w.id === product.warehouseId && isOwnedBy(w, tenantId))
         : undefined;
       if (updateData.warehouseId !== undefined && updateData.warehouseId !== null && updateData.warehouseId !== '') {
-        warehouse = assertOwnedWarehouse(draft.warehouses, updateData.warehouseId, tenantId);
+        const target = assertOwnedWarehouse(draft.warehouses, updateData.warehouseId, tenantId);
+        if (target.id !== product.warehouseId) preserveOpeningStock(draft, tenantId, product, req.user.id, warehouse?.id || target.id);
+        warehouse = target;
       }
 
       // 2026-10-12: Varyant stok farkı için ÖNCEKİ değerler (`Object.assign`
@@ -532,11 +532,11 @@ productsRouter.put('/:id', async (req, res) => {
 });
 
 // Direct Stock In / Out Adjustment (Stok Hareketi Giriş / Çıkış)
-productsRouter.post('/adjust', async (req, res) => {
-  const { productId, warehouseId, type, quantity, unitPrice, notes } = req.body;
+productsRouter.post('/adjust', requirePermission(PERMISSIONS.WAREHOUSES_UPDATE), async (req, res) => {
+  const { productId, variantId, warehouseId, type, quantity, unitPrice, notes } = req.body;
   const qty = Number(quantity);
 
-  if (!productId || qty <= 0) {
+  if (!productId || !Number.isFinite(qty) || qty <= 0 || !['IN', 'OUT'].includes(type)) {
     return res.status(400).json({ success: false, message: 'Geçerli bir ürün ve miktar giriniz.' });
   }
 
@@ -553,20 +553,22 @@ productsRouter.post('/adjust', async (req, res) => {
       const product = draft.products.find(p => p.id === productId && isOwnedBy(p, tenantId));
       if (!product) throw new Error('Ürün bulunamadı.');
 
-      const isOut = type === 'OUT';
-      if (isOut && product.currentStock < qty) {
-        throw new Error(`Yetersiz stok! Mevcut stok: ${product.currentStock} ${product.unit}`);
-      }
-
       // Kapı transaction İÇİNDE yeniden doğrulanır: ön okuma ile yazım arasında
       // depo silinmiş/pasife alınmış olabilir. Fallback YOK — seçim yoksa hata.
       const warehouse = assertOwnedWarehouse(draft.warehouses, warehouseId, tenantId);
+      const variant = selectStockVariant(product, variantId);
+      const isOut = type === 'OUT';
+      const available = isOut ? stockAtWarehouse(draft, tenantId, product, warehouse.id, variant?.id) : 0;
+      if (isOut && available < qty) throw new Error(`Seçilen depoda yetersiz stok. Mevcut: ${available} ${product.unit}.`);
+      preserveOpeningStock(draft, tenantId, product, req.user.id);
       const docNo = `DUZ-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`;
 
       const sm: StockMovement = {
         id: `sm-${Date.now()}`,
         ...stockMovementOwnedFields(tenantId, warehouse),
         productId: product.id,
+        variantId: variant?.id,
+        variantName: variant?.name,
         productCode: product.code,
         productName: product.name,
         documentNo: docNo,
@@ -603,11 +605,11 @@ productsRouter.post('/adjust', async (req, res) => {
 });
 
 // Warehouse Transfer (Depolar Arası Transfer)
-productsRouter.post('/transfer', async (req, res) => {
-  const { productId, fromWarehouseId, toWarehouseId, quantity, notes } = req.body;
+productsRouter.post('/transfer', requirePermission(PERMISSIONS.WAREHOUSES_UPDATE), async (req, res) => {
+  const { productId, variantId, fromWarehouseId, toWarehouseId, quantity, notes } = req.body;
   const qty = Number(quantity);
 
-  if (!productId || fromWarehouseId === toWarehouseId || qty <= 0) {
+  if (!productId || fromWarehouseId === toWarehouseId || !Number.isFinite(qty) || qty <= 0) {
     return res.status(400).json({ success: false, message: 'Geçersiz transfer bilgileri veya aynı depolar seçildi.' });
   }
 
@@ -628,9 +630,10 @@ productsRouter.post('/transfer', async (req, res) => {
       const fromWh = assertOwnedWarehouse(draft.warehouses, fromWarehouseId, tenantId);
       const toWh = assertOwnedWarehouse(draft.warehouses, toWarehouseId, tenantId);
 
-      if (product.currentStock < qty) {
-        throw new Error(`Yetersiz stok! Mevcut: ${product.currentStock}`);
-      }
+      const variant = selectStockVariant(product, variantId);
+      const available = stockAtWarehouse(draft, tenantId, product, fromWh.id, variant?.id);
+      if (available < qty) throw new Error(`Kaynak depoda yetersiz stok. Mevcut: ${available} ${product.unit}.`);
+      preserveOpeningStock(draft, tenantId, product, req.user.id);
 
       const docNo = `TRF-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`;
       const dateStr = new Date().toISOString().split('T')[0];
@@ -640,6 +643,8 @@ productsRouter.post('/transfer', async (req, res) => {
         id: `sm-${Date.now()}-out`,
         ...stockMovementOwnedFields(tenantId, fromWh),
         productId: product.id,
+        variantId: variant?.id,
+        variantName: variant?.name,
         productCode: product.code,
         productName: product.name,
         documentNo: docNo,
@@ -660,6 +665,8 @@ productsRouter.post('/transfer', async (req, res) => {
         id: `sm-${Date.now()}-in`,
         ...stockMovementOwnedFields(tenantId, toWh),
         productId: product.id,
+        variantId: variant?.id,
+        variantName: variant?.name,
         productCode: product.code,
         productName: product.name,
         documentNo: docNo,

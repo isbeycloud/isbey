@@ -1,4 +1,5 @@
 import { storage } from '../db/storage';
+import { isCustomerVoucherType, isOpeningVoucher } from '../../src/types/customerVoucher';
 import {
   AccountTransaction,
   CashTransaction,
@@ -781,18 +782,28 @@ export class FinancialTransactionService {
     );
     if (!customer) throw new Error('Cari hesap bulunamadı.');
 
-    let allTx = (db.accountTransactions || [])
-      .filter(t => t.customerId === customerId && t.tenantId === tenantId && !t.isCancelled)
-      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    const accountTransactions = (db.accountTransactions || []).filter(t => t.customerId === customerId && t.tenantId === tenantId && !t.isCancelled);
+    const legacyOpeningNumbers = new Set(accountTransactions.filter(t => t.transactionType === 'OPENING').map(t => t.documentNo || `DEVIR-${customer.code}`));
+    const vouchers: AccountTransaction[] = db.currentTransactions.flatMap(row => {
+      if (row.customerId !== customerId || (row.tenantId || row.companyId) !== tenantId || !isCustomerVoucherType(row.documentType) ||
+          (isOpeningVoucher(row.documentType) && legacyOpeningNumbers.has(row.documentNo))) return [];
+      const transactionType = isOpeningVoucher(row.documentType) ? 'OPENING' : row.documentType === 'TRANSFER' ? 'TRANSFER' : 'ADJUSTMENT';
+      return [{ id: row.id, tenantId, customerId, customerCode: row.customerCode, customerTitle: row.customerTitle, transactionType,
+        documentType: row.documentType, documentNo: row.documentNo, date: row.date, description: row.description, debit: row.debit || 0,
+        credit: row.credit || 0, currency: customer.currency || 'TRY', createdAt: row.createdAt }];
+    });
+    const allTx = [...accountTransactions, ...vouchers].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
     let running = 0;
     let totalDebit = 0;
     let totalCredit = 0;
+    let registeredOpening: number | undefined;
 
     const formatted = allTx.map(t => {
       totalDebit += t.debit || 0;
       totalCredit += t.credit || 0;
       running += (t.debit || 0) - (t.credit || 0);
+      if (t.transactionType === 'OPENING') registeredOpening = (registeredOpening ?? 0) + (t.debit || 0) - (t.credit || 0);
       return {
         ...t,
         runningBalance: running,
@@ -814,7 +825,7 @@ export class FinancialTransactionService {
         totalDebit,
         totalCredit,
         finalBalance: running,
-        openingBalance: (customer.openingDebit || 0) - (customer.openingCredit || 0),
+        openingBalance: registeredOpening ?? (customer.openingDebit || 0) - (customer.openingCredit || 0),
       },
     };
   }

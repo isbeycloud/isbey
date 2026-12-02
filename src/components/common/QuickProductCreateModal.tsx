@@ -121,7 +121,7 @@ export const QuickProductCreateModal: React.FC<QuickProductCreateModalProps> = (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="⚡ Hızlı Yeni Ürün / Stok Kartı Ekle"
+      title="Hızlı Yeni Ürün / Stok Kartı Ekle"
       size="medium"
     >
       <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
@@ -134,7 +134,7 @@ export const QuickProductCreateModal: React.FC<QuickProductCreateModalProps> = (
 
         <div className="form-group">
           <label className="form-label" style={{ fontWeight: 700 }}>
-            Ürün / Hizmet Adı <span style={{ color: '#ef4444' }}>*</span>
+            Ürün / Hizmet Adı <span style={{ color: 'var(--danger-text)' }}>*</span>
           </label>
           <input
             type="text"

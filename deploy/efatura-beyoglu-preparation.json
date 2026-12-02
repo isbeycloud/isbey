@@ -2,7 +2,7 @@
   "status": "PREPARATION_ONLY",
   "productionSendingAuthorized": false,
   "deployment": {
-    "origin": "https://bey360.com",
+    "origin": "https://isbey.com.tr",
     "provider": "Hostinger",
     "method": "GIT_AUTO_DEPLOY",
     "repository": "https://github.com/isbeycloud/isbey.git",

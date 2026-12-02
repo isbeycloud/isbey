@@ -37,7 +37,7 @@
 
 ### Belirlenen yayın adresi
 
-Kullanıcı yayın adresini `https://bey360.com`, dağıtım yöntemini Git üzerinden otomatik dağıtım olarak bildirdi. 24 Eylül 20:05 UTC tarihinde HTTPS yanıtı 200, `/api/health` yanıtı `healthy`, sistem adı İşbey ve sürüm `2.0.0` olarak doğrulandı. Yanıt başlıkları Hostinger barındırmasını gösteriyor. Bu kontrol e-fatura hesabının doğrulandığını veya yerel değişikliklerin yayınlandığını göstermez. Yerel origin `isbeycloud/isbey`, dal `main`; uzak main kontrol anında yerel HEAD ile aynıydı. Canlı DB, kasa anahtarı ve provider hesabı henüz incelenmedi.
+Kullanıcı yayın adresini `https://isbey.com.tr`, dağıtım yöntemini Git üzerinden otomatik dağıtım olarak bildirdi. 24 Eylül 20:05 UTC tarihinde HTTPS yanıtı 200, `/api/health` yanıtı `healthy`, sistem adı İşbey ve sürüm `2.0.0` olarak doğrulandı. Yanıt başlıkları Hostinger barındırmasını gösteriyor. Bu kontrol e-fatura hesabının doğrulandığını veya yerel değişikliklerin yayınlandığını göstermez. Yerel origin `isbeycloud/isbey`, dal `main`; uzak main kontrol anında yerel HEAD ile aynıydı. Canlı DB, kasa anahtarı ve provider hesabı henüz incelenmedi.
 
 
 1. İlk geçilecek firma unvanı, VKN/TCKN ve sunucu/HTTPS alan adı belirlenir. Yetkili kişinin WS hesabı ve etiketleri güvenli ayar ekranında doğrulanır; anahtarlar mesajlara yazılmaz.

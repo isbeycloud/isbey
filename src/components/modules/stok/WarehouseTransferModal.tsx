@@ -6,6 +6,9 @@ import { api } from '../../../services/api';
 import { useToast } from '../../../context/ToastContext';
 import { useApp } from '../../../context/AppContext';
 import { ArrowRightLeft } from 'lucide-react';
+import { StockVariantSelect } from './StockVariantSelect';
+import { QuantityInput } from '../../common/QuantityInput';
+import { validQuantity } from '../../../utils/quantityUnits';
 
 interface WarehouseTransferModalProps {
   isOpen: boolean;
@@ -20,6 +23,8 @@ export const WarehouseTransferModal: React.FC<WarehouseTransferModalProps> = ({ 
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
 
   const [productId, setProductId] = useState('');
+  const [variantId, setVariantId] = useState('');
+  const [saving, setSaving] = useState(false);
   const [fromWarehouseId, setFromWarehouseId] = useState('');
   const [toWarehouseId, setToWarehouseId] = useState('');
   const [quantity, setQuantity] = useState<number | string>('');
@@ -28,6 +33,7 @@ export const WarehouseTransferModal: React.FC<WarehouseTransferModalProps> = ({ 
   useEffect(() => {
     if (isOpen) {
       loadMeta();
+      setVariantId('');
     }
   }, [isOpen]);
 
@@ -53,14 +59,21 @@ export const WarehouseTransferModal: React.FC<WarehouseTransferModalProps> = ({ 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const qty = Number(quantity);
-    if (!productId || fromWarehouseId === toWarehouseId || qty <= 0) {
+    if (saving) return;
+    if (!productId || !fromWarehouseId || !toWarehouseId || fromWarehouseId === toWarehouseId || !validQuantity(quantity, selectedProduct?.unit)) {
       showToast('Lütfen geçerli bir ürün, farklı kaynak/hedef depoları ve miktar giriniz.', 'warning');
+      return;
+    }
+    if (selectedProduct?.variants?.length && !variantId) {
+      showToast('Transfer edilecek varyantı seçin.', 'warning');
       return;
     }
 
     try {
+      setSaving(true);
       const res = await api.transferStock({
         productId,
+        variantId: variantId || undefined,
         fromWarehouseId,
         toWarehouseId,
         quantity: qty,
@@ -74,7 +87,7 @@ export const WarehouseTransferModal: React.FC<WarehouseTransferModalProps> = ({ 
       }
     } catch (err: any) {
       showToast(err.message || 'Transfer başarısız oldu.', 'error');
-    }
+    } finally { setSaving(false); }
   };
 
   return (
@@ -88,7 +101,7 @@ export const WarehouseTransferModal: React.FC<WarehouseTransferModalProps> = ({ 
           <button type="button" className="btn btn-secondary" onClick={onClose}>
             İptal
           </button>
-          <button type="button" className="btn btn-primary" onClick={handleSubmit}>
+          <button type="button" className="btn btn-primary" disabled={saving} onClick={handleSubmit}>
             <ArrowRightLeft size={14} />
             <span>Transferi Tamamla</span>
           </button>
@@ -102,7 +115,7 @@ export const WarehouseTransferModal: React.FC<WarehouseTransferModalProps> = ({ 
             className="form-select"
             required
             value={productId}
-            onChange={e => setProductId(e.target.value)}
+            onChange={e => { setProductId(e.target.value); setVariantId(''); }}
           >
             {products.map(p => (
               <option key={p.id} value={p.id}>
@@ -111,6 +124,7 @@ export const WarehouseTransferModal: React.FC<WarehouseTransferModalProps> = ({ 
             ))}
           </select>
         </div>
+        <StockVariantSelect product={selectedProduct} value={variantId} onChange={setVariantId} />
 
         <div className="form-grid-2">
           <div className="form-group">
@@ -145,18 +159,8 @@ export const WarehouseTransferModal: React.FC<WarehouseTransferModalProps> = ({ 
         </div>
 
         <div className="form-group">
-          <label className="form-label required">Transfer Edilecek Miktar ({selectedProduct?.unit || 'Adet'})</label>
-          <input
-            type="number"
-            min="1"
-            max={selectedProduct?.currentStock}
-            className="form-input"
-            required
-            placeholder="1"
-            value={quantity}
-            onChange={e => setQuantity(e.target.value)}
-            style={{ fontSize: '16px', fontWeight: 'bold' }}
-          />
+          <label className="form-label required">Transfer Edilecek Miktar</label>
+          <QuantityInput key={productId} unit={selectedProduct?.unit} label="Transfer Edilecek Miktar" value={quantity} onChange={setQuantity} />
         </div>
 
         <div className="form-group">

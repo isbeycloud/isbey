@@ -1,8 +1,12 @@
 import { Router } from 'express';
 import { storage } from '../db/storage';
 import { requireAuth, resolveTenant } from '../middleware/authGuards';
+import { balanceGroups } from '../db/affectedBalances';
+import { visibleSystemNotifications } from '../services/systemNotifications';
+import { serviceAllowsPath } from '../../src/data/serviceAccess';
+import { menuAllowsPath } from '../../src/data/erpMenus';
+import type { UserVisibilityScope } from '../db/schema';
 import {
-  DEFAULT_TENANT_ID,
   bankAccountIdOf,
   cashRegisterIdOf,
   filterOwned,
@@ -14,26 +18,28 @@ export const dashboardRouter = Router();
 dashboardRouter.use(requireAuth);
 dashboardRouter.use(resolveTenant);
 
-dashboardRouter.get('/summary', (req, res) => {
-  const db = storage.getState();
-  const tenantId = req.tenantId || 'tnt-isbey';
-  const todayStr = new Date().toISOString().split('T')[0];
-  const currentMonthPrefix = todayStr.substring(0, 7); // YYYY-MM
+function buildSummary(tenantId: string, todayStr: string, canRead = (_resource: string) => true, scope?: UserVisibilityScope) {
+  const db = storage.getState(tenantId);
+  const currentMonthPrefix = todayStr.substring(0, 7);
 
   // Tenant-scoped datasets
   // 2026-10-17: Kasa/banka/gider satırları kimlik dizesine göre süzülüyordu
   // (`id.includes(tenantId)`, `!id.startsWith('cash-tnt-')`) → başka firmanın
   // kasa/banka bakiyesi ve gideri özete SIZIYORDU. Sahiplik tek kaynaktan.
-  const customers = (db.customers || []).filter(c => c.tenantId === tenantId || (!c.tenantId && tenantId === DEFAULT_TENANT_ID));
-  const products = (db.products || []).filter(p => p.tenantId === tenantId || (!p.tenantId && tenantId === DEFAULT_TENANT_ID));
-  const invoices = (db.invoices || []).filter(i => !i.isDeleted && (i.tenantId === tenantId || (!i.tenantId && tenantId === DEFAULT_TENANT_ID)));
-  const cashRegisters = filterOwned(db.cashRegisters, tenantId);
-  const bankAccounts = filterOwned(db.bankAccounts, tenantId);
+  const customers = canRead('customers') ? filterOwned(db.customers, tenantId) : [];
+  const products = canRead('products') ? filterOwned(db.products, tenantId) : [];
+  const invoices = canRead('invoices') ? filterOwned(db.invoices, tenantId).filter(i => !i.isDeleted) : [];
+  const cashRegisters = canRead('cash') ? filterOwned(db.cashRegisters, tenantId)
+    .filter(row => !scope?.cashRegisterIds?.length || scope.cashRegisterIds.includes(row.id)) : [];
+  const bankAccounts = canRead('banks') ? filterOwned(db.bankAccounts, tenantId)
+    .filter(row => !scope?.bankAccountIds?.length || scope.bankAccountIds.includes(row.id)) : [];
+  const cashIds = new Set(cashRegisters.map(row => row.id));
+  const bankIds = new Set(bankAccounts.map(row => row.id));
   const cashTransactions = (db.cashTransactions || []).filter(t =>
-    isOwnedByParent(t, tenantId, db.cashRegisters, cashRegisterIdOf));
+    cashIds.has(t.cashRegisterId) && isOwnedByParent(t, tenantId, db.cashRegisters, cashRegisterIdOf));
   const bankTransactions = (db.bankTransactions || []).filter(t =>
-    isOwnedByParent(t, tenantId, db.bankAccounts, bankAccountIdOf));
-  const expenses = filterOwned(db.expenses, tenantId).filter(e => !e.deletedAt);
+    bankIds.has(t.bankAccountId) && isOwnedByParent(t, tenantId, db.bankAccounts, bankAccountIdOf));
+  const expenses = canRead('expenses') ? filterOwned(db.expenses, tenantId).filter(e => !e.deletedAt) : [];
 
   // 1. Toplam Alacak (Pozitif bakiye: müşterilerin bize borcu)
   const totalReceivables = customers
@@ -102,13 +108,12 @@ dashboardRouter.get('/summary', (req, res) => {
 
   // VADESİ GEÇEN CARİLER (TODAY > VadeTarihi)
   const now = new Date();
+  const unpaidByCustomer = balanceGroups(invoices.filter(invoice => invoice.paymentStatus !== 'PAID'), invoice => invoice.customerId);
   const overdueCustomers = customers
     .filter(c => c.balance > 0)
     .map(cust => {
       // Find past unpaid transactions
-      const unpaidInvoices = invoices.filter(
-        inv => !inv.isDeleted && inv.customerId === cust.id && inv.paymentStatus !== 'PAID'
-      );
+      const unpaidInvoices = unpaidByCustomer.get(cust.id) || [];
       
       let maxOverdueDays = 0;
       let overdueAmount = 0;
@@ -227,7 +232,7 @@ dashboardRouter.get('/summary', (req, res) => {
     return { month: monthLabel, satis: Math.round(satis * 100) / 100, gider: Math.round(gider * 100) / 100, tahsilat: Math.round(tahsilat * 100) / 100, kar: Math.round(kar * 100) / 100 };
   });
 
-  res.json({
+  return {
     success: true,
     data: {
       kpis: {
@@ -250,7 +255,58 @@ dashboardRouter.get('/summary', (req, res) => {
       topDebtors,
       topSellingProducts,
       monthlyTrends,
-      notifications: db.notifications.slice(0, 5),
     },
-  });
+  };
+}
+
+const snapshots = new Map<string, { date: string; revision: number; value: ReturnType<typeof buildSummary>; viewed: number }>();
+let warmTimer: ReturnType<typeof setTimeout> | undefined;
+const dateKey = () => new Date().toISOString().slice(0, 10);
+function snapshot(tenant: string, date: string, viewed: number) {
+  const revision = storage.getRevision();
+  const value = buildSummary(tenant, date);
+  if (!snapshots.has(tenant) && snapshots.size >= 64) snapshots.delete(snapshots.keys().next().value!);
+  snapshots.set(tenant, { date, revision, value, viewed });
+  return value;
+}
+storage.onCommit(() => {
+  if (!snapshots.size || warmTimer) return;
+  warmTimer = setTimeout(() => {
+    warmTimer = undefined;
+    const date = dateKey();
+    const now = Date.now();
+    const tenants = [...snapshots.keys()];
+    const next = () => {
+      const tenant = tenants.shift();
+      if (!tenant) return;
+      const cached = snapshots.get(tenant);
+      if (cached && now - cached.viewed >= 60000) snapshots.delete(tenant);
+      else if (cached && (cached.date !== date || cached.revision !== storage.getRevision())) {
+        try { snapshot(tenant, date, cached.viewed); }
+        catch { snapshots.delete(tenant); }
+      }
+      if (tenants.length) setImmediate(next);
+    };
+    next();
+  }, 400);
+  warmTimer.unref();
+});
+
+dashboardRouter.get('/summary', (req, res) => {
+  const tenant = req.tenantId!;
+  const date = dateKey();
+  const current = snapshots.get(tenant);
+  const { serviceMenuIds, allowedMenuIds } = req.user ?? {};
+  const scope = storage.getState().userScopes?.find(row => row.tenantId === tenant && row.userId === req.user?.id);
+  let summary: ReturnType<typeof buildSummary>;
+  if (serviceMenuIds != null || allowedMenuIds != null || scope) {
+    summary = buildSummary(tenant, date, resource => serviceAllowsPath(serviceMenuIds, resource) && menuAllowsPath(allowedMenuIds, resource), scope);
+  } else if (current && current.date === date && current.revision === storage.getRevision()) {
+    current.viewed = Date.now();
+    summary = current.value;
+  } else {
+    summary = snapshot(tenant, date, Date.now());
+  }
+  const notifications = visibleSystemNotifications(storage.getState(), tenant, req.user).slice(0, 5);
+  return res.json({ ...summary, data: { ...summary.data, notifications } });
 });

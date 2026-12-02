@@ -20,7 +20,7 @@ export function menusForModules(modules: string[]): string[] {
   return [...new Set(modules.flatMap(m => MODULE_MENUS[m.toUpperCase()] || []))];
 }
 
-const COMMON_VIEWS = ['kullanici-hesaplari', 'hizmetler', 'ayarlar', 'admin', 'roles-permissions', 'companies',
+const COMMON_VIEWS = ['dashboard', 'kullanici-hesaplari', 'hizmetler', 'ayarlar', 'admin', 'roles-permissions', 'companies',
   'support', 'support-center', 'device-security', 'activity-logs'];
 const EXTRA_VIEWS: Record<string, string> = {
   'document-ai': 'ai', 'nakit-tahmin': 'ai', 'saha-tahsilat': 'kasa',
@@ -40,9 +40,18 @@ export function serviceAllowsView(menus: string[] | null | undefined, view: stri
 export function serviceAllowsPath(menus: string[] | null | undefined, path: string): boolean {
   if (menus == null) return true;
   const normalized = path.split('?')[0].replace(/^\/api\/(v1\/)?/, '');
+  if (normalized === 'dashboard/summary') return true;
+  if (/^financial-operation-status\/[^/]+$/.test(normalized)) return true;
+  if (/^platform-notices(\/|$)/.test(normalized)) return true;
+  if (/^due-alerts(\/|$)/.test(normalized)) return menus.includes('faturalar') || menus.includes('ceksenet');
+  if (normalized === 'transfer-jobs' || normalized === 'transfer-jobs/') return menus.includes('edonusum') && (menus.includes('faturalar') || menus.includes('irsaliye'));
+  if (normalized === 'transfer-jobs/invoice-preview') return menus.includes('edonusum') && menus.includes('faturalar');
+  if (normalized === 'e-documents/incoming/bulk-transfer') return menus.includes('edonusum') && menus.includes('faturalar');
   if (/^e-documents\/erp-invoices\/[^/]+\/visual$/.test(normalized)) return menus.includes('faturalar');
   if (/^e-documents\/erp-waybills\/[^/]+\/visual$/.test(normalized)) return menus.includes('irsaliye');
+  if (/^document-templates(\/|$)/.test(normalized)) return ['faturalar', 'irsaliye', 'edonusum'].some(id => menus.includes(id));
   if (/^(auth|e-services|users|user-accounts|roles|permissions|invitations|members|companies|tenants|settings|notifications|support|support-faz8|devices|activity-logs|audit|subscriptions|credits|payments|usage|checkout|package-checkout|billing|onboarding)(\/|$)/.test(normalized)) {
+    if (/^e-services\/invoice-history\/(bulk-import|import)$/.test(normalized)) return menus.includes('edonusum') && menus.includes('faturalar');
     if (normalized === 'e-services/invoice-history') return menus.includes('edonusum');
     return true;
   }
@@ -54,9 +63,11 @@ export function serviceAllowsPath(menus: string[] | null | undefined, path: stri
   // menü+servis denetimine TABİDİR. Yeni bir e-donusum/* yolu eklenirse bu
   // desene DAHİL DEĞİLDİR — varsayılan deny (aşağıdaki `!!menu`) sürer.
   if (/^e-donusum\/(choice|applications)(\/|$)/.test(normalized)) return true;
+  const migration = /^import\/migration\/(customers|products)\/(preview|apply)\/?$/.exec(normalized);
+  if (migration) return menus.includes(migration[1] === 'customers' ? 'cari' : 'stok');
   if (/^(search|import|sync)(\/|$)/.test(normalized)) return ERP_MENUS.every(m => menus.includes(m.id));
   const resource = normalized.split('/')[0];
-  const extras: Record<string, string> = { categories: 'stok', units: 'stok', warehouses: 'stok', 'invoice-designs': 'faturalar', 'form-designs': 'form-designer', 'cost-centers': 'gider', 'document-ai': 'ai', tasks: 'documents', approvals: 'documents', messages: 'documents', client: 'documents', visits: 'kasa', mobile: 'pos' };
+  const extras: Record<string, string> = { categories: 'stok', units: 'stok', warehouses: 'stok', 'form-designs': 'form-designer', 'cost-centers': 'gider', 'document-ai': 'ai', tasks: 'documents', approvals: 'documents', messages: 'documents', client: 'documents', visits: 'kasa', mobile: 'pos' };
   if (extras[resource]) return menus.includes(extras[resource]);
   const menu = ERP_MENUS.find(m => (m.paths as readonly string[]).includes(resource));
   return !!menu && menus.includes(menu.id);

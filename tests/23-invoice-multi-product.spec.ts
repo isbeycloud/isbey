@@ -12,14 +12,14 @@ test.beforeEach(async ({ page, request, adminSession }) => {
   await page.addInitScript(token => localStorage.setItem('isbey_token', token), adminSession.token);
 });
 
-const selector = (page: Page) => page.locator('.modal-dialog').filter({ has: page.getByRole('heading', { name: '📦 Ürün & Stok Kartı Seçimi', exact: true }) });
+const selector = (page: Page) => page.locator('.modal-dialog').filter({ has: page.getByRole('heading', { name: 'Ürün & Stok Kartı Seçimi', exact: true }) });
 const invoice = (page: Page) => page.locator('.modal-dialog').filter({ has: page.getByRole('heading', { name: /Yeni Satış & E-Fatura Oluştur|Yeni Alış Faturası Girişi/ }) });
 const row = (page: Page, name: string) => invoice(page).getByRole('row').filter({ has: page.getByText(name, { exact: true }) });
 
 async function openInvoice(page: Page, type = 'Satış') {
   await page.goto('/');
   await page.locator('aside').getByText('Faturalar', { exact: true }).click();
-  await page.getByRole('button', { name: `${type} Faturaları`, exact: true }).click();
+  await page.locator('main').getByRole('button', { name: `${type} Faturaları`, exact: true }).click();
   await page.getByRole('button', { name: type === 'Alış' ? 'Yeni Alış Faturası Girişi' : 'Yeni Satış Faturası', exact: true }).click();
   await page.getByRole('button', { name: /Ürünler Penceresi/ }).click();
 }
@@ -58,7 +58,7 @@ test('cancel discards pending checks, reopening resets selection and mobile conf
   await openInvoice(page);
   await page.setViewportSize({ width: 390, height: 750 });
   await selector(page).getByRole('checkbox', { name: 'Çoklu Alfa seç', exact: true }).check();
-  await selector(page).getByRole('button', { name: 'Kapat', exact: true }).click();
+  await selector(page).getByText('Kapat', { exact: true }).click();
   await expect(row(page, 'Çoklu Alfa')).toHaveCount(0);
   await page.getByRole('button', { name: /Ürünler Penceresi/ }).click();
   await expect(selector(page).getByRole('button', { name: 'Seçilenleri Ekle (0)', exact: true })).toBeDisabled();
@@ -100,4 +100,23 @@ test('two variants and a plain product can be queued and added as separate invoi
   await expect(row(page, 'Çoklu Renkli (Kırmızı)').getByRole('spinbutton').nth(1)).toHaveValue('35');
   await expect(row(page, 'Çoklu Renkli (Mavi)').getByRole('spinbutton').nth(1)).toHaveValue('45');
   await expect(row(page, 'Çoklu Alfa')).toHaveCount(1);
+
+  await invoice(page).getByRole('button', { name: 'e-Devlet', exact: true }).click();
+  const category = invoice(page).getByRole('combobox', { name: 'GİB Fatura Tipi' });
+  await category.selectOption('ISTISNA');
+  const red = row(page, 'Çoklu Renkli (Kırmızı)');
+  const blue = row(page, 'Çoklu Renkli (Mavi)');
+  const redReason = red.getByRole('combobox', { name: /istisna ve gerekçe/ });
+  await expect(redReason).toHaveValue('');
+  await redReason.selectOption('302');
+  await expect(red.getByRole('combobox', { name: /KDV oranı/ })).toHaveValue('0');
+  await expect(blue.getByRole('combobox', { name: /istisna ve gerekçe/ })).toHaveValue('');
+
+  await category.selectOption('TEVKIFAT');
+  await red.getByRole('combobox', { name: /KDV oranı/ }).selectOption('20');
+  await blue.getByRole('combobox', { name: /KDV oranı/ }).selectOption('20');
+  await red.getByRole('combobox', { name: /tevkifat kodu/ }).selectOption('602');
+  await blue.getByRole('combobox', { name: /tevkifat kodu/ }).selectOption('627');
+  await expect(red.getByRole('cell', { name: '35,70 ₺', exact: true })).toBeVisible();
+  await expect(blue.getByRole('cell', { name: '49,50 ₺', exact: true })).toBeVisible();
 });

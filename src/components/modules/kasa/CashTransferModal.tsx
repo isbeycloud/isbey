@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Modal } from '../../common/Modal';
 import type { CashRegister, BankAccount } from '../../../types';
 import { api } from '../../../services/api';
+import { normalizeCurrency } from '../../../utils/financeCurrency';
 
 import { useToast } from '../../../context/ToastContext';
 import { useApp } from '../../../context/AppContext';
@@ -10,9 +11,10 @@ import { Landmark } from 'lucide-react';
 interface CashTransferModalProps {
   isOpen: boolean;
   onClose: () => void;
+  sourceId?: string;
 }
 
-export const CashTransferModal: React.FC<CashTransferModalProps> = ({ isOpen, onClose }) => {
+export const CashTransferModal: React.FC<CashTransferModalProps> = ({ isOpen, onClose, sourceId }) => {
   const { showToast } = useToast();
   const { triggerRefresh } = useApp();
 
@@ -27,25 +29,25 @@ export const CashTransferModal: React.FC<CashTransferModalProps> = ({ isOpen, on
 
   useEffect(() => {
     if (isOpen) loadMeta();
-  }, [isOpen]);
+  }, [isOpen, sourceId]);
 
   const loadMeta = async () => {
     try {
       const [cRes, bRes] = await Promise.all([api.getCashRegisters(), api.getBankAccounts()]);
-      if (cRes.success && cRes.cashRegisters.length > 0) {
-        setCashRegisters(cRes.cashRegisters);
-        setCashRegisterId(cRes.cashRegisters[0].id);
+      if (cRes.success) {
+        const accounts = cRes.cashRegisters.filter(account => account.active !== false && normalizeCurrency(account.currency) === 'TRY');
+        setCashRegisters(accounts);
+        setCashRegisterId(accounts.find(account => account.id === sourceId)?.id || accounts[0]?.id || '');
       }
-      if (bRes.success && bRes.bankAccounts.length > 0) {
-        setBankAccounts(bRes.bankAccounts);
-        setBankAccountId(bRes.bankAccounts[0].id);
+      if (bRes.success) {
+        const accounts = bRes.bankAccounts.filter(account => account.active !== false && normalizeCurrency(account.currency) === 'TRY');
+        setBankAccounts(accounts);
+        setBankAccountId(accounts[0]?.id || '');
       }
     } catch (err) {
       console.error(err);
     }
   };
-
-  const selectedCash = cashRegisters.find(c => c.id === cashRegisterId);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -85,7 +87,7 @@ export const CashTransferModal: React.FC<CashTransferModalProps> = ({ isOpen, on
           <button type="button" className="btn btn-secondary" onClick={onClose}>
             İptal
           </button>
-          <button type="button" className="btn btn-primary" onClick={handleSubmit}>
+          <button type="button" className="btn btn-primary" disabled={!cashRegisterId || !bankAccountId} onClick={handleSubmit}>
             <Landmark size={14} />
             <span>Bankaya Yatır</span>
           </button>
@@ -100,6 +102,7 @@ export const CashTransferModal: React.FC<CashTransferModalProps> = ({ isOpen, on
             value={cashRegisterId}
             onChange={e => setCashRegisterId(e.target.value)}
           >
+            {!cashRegisters.length && <option value="">Aktif TL kasası bulunamadı</option>}
             {cashRegisters.map(c => (
               <option key={c.id} value={c.id}>
                 {c.name} (Bakiye: {c.balance.toLocaleString('tr-TR')} ₺)
@@ -115,6 +118,7 @@ export const CashTransferModal: React.FC<CashTransferModalProps> = ({ isOpen, on
             value={bankAccountId}
             onChange={e => setBankAccountId(e.target.value)}
           >
+            {!bankAccounts.length && <option value="">Aktif TL banka hesabı bulunamadı</option>}
             {bankAccounts.map(b => (
               <option key={b.id} value={b.id}>
                 {b.bankName} - {b.accountName} (Bakiye: {b.balance.toLocaleString('tr-TR')} ₺)
@@ -129,7 +133,7 @@ export const CashTransferModal: React.FC<CashTransferModalProps> = ({ isOpen, on
             <input
               type="number"
               step="0.01"
-              max={selectedCash?.balance}
+              min="0.01"
               className="form-input"
               required
               placeholder="0.00"

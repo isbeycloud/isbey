@@ -81,9 +81,13 @@ async function basla() {
 }
 
 const H = () => ({ Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' });
+const taxFields: Record<string, { withholdingCode?: string; exemptionReasonCode?: string; vatRate?: number }> = {
+  TEVKIFAT: { withholdingCode: '601', vatRate: 20 },
+  ISTISNA: { exemptionReasonCode: '301', vatRate: 0 },
+};
 const govde = (invoiceCategory: string) => ({
   type: 'SALES', customerId: 'c', date: '2026-10-12',
-  items: [{ productId: 'p', quantity: 1, unitPrice: 100 }],
+  items: [{ productId: 'p', quantity: 1, unitPrice: 100, ...taxFields[invoiceCategory] }],
   invoiceCategory,
 });
 
@@ -98,6 +102,14 @@ test('8 geçerli GİB tipi kabul edilir ve aynen saklanır', async () => {
     assert.equal(res.status, 200, `${tip} kabul edilmeli`);
     const inv = (await res.json() as any).invoice;
     assert.equal(inv.invoiceCategory, tip, `${tip} aynen saklanmalı (InvoiceTypeCode)`);
+    if (tip === 'TEVKIFAT') {
+      assert.equal(inv.withholdingCode, '601');
+      assert.equal(inv.grandTotal, 112);
+    }
+    if (tip === 'ISTISNA') {
+      assert.equal(inv.exemptionCode, '301');
+      assert.equal(inv.grandTotal, 100);
+    }
   }
 });
 

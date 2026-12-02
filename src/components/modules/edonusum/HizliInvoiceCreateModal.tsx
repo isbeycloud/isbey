@@ -27,9 +27,7 @@ import {
 } from 'lucide-react';
 import {
   HIZLI_BIRIM_LISTESI,
-  HIZLI_ISTISNA_LISTESI,
   HIZLI_VERGI_LISTESI,
-  HIZLI_TEVKIFAT_LISTESI,
   HIZLI_PARA_BIRIMLERI,
   HIZLI_ODEME_TIPLERI,
   HIZLI_ODEME_KANALLARI,
@@ -46,8 +44,11 @@ import {
   generateEttn,
   calculateHizliLine,
   calculateHizliInvoiceTotals,
+  validateHizliInvoiceTaxes,
   formatCurrency,
 } from '../../../utils/hizliBilisimCalculator';
+import { InvoiceLineTaxSelect } from '../../common/InvoiceLineTaxSelect';
+import { allowsExemption, findExemption, findWithholding, VAT_RATES, zeroVatReason } from '../../../utils/invoiceTaxes';
 import { api } from '../../../services/api';
 import { useToast } from '../../../context/ToastContext';
 import { useApp } from '../../../context/AppContext';
@@ -316,7 +317,7 @@ export const HizliInvoiceCreateModal: React.FC<HizliInvoiceCreateModalProps> = (
       updatedLines[index] = recalculatedLine;
 
       // Fatura toplamlarını hesapla
-      const { header } = calculateHizliInvoiceTotals(prev.invoiceheader, updatedLines);
+      const { header } = calculateHizliInvoiceTotals(prev.invoiceheader, updatedLines, isKdvDahil);
 
       return {
         ...prev,
@@ -337,11 +338,7 @@ export const HizliInvoiceCreateModal: React.FC<HizliInvoiceCreateModalProps> = (
       const updatedLines = [...prev.invoiceLines];
       const targetLine = { ...updatedLines[lineIndex] };
 
-      let tevkPerc = 0;
-      if (tevkifatCode) {
-        const found = HIZLI_TEVKIFAT_LISTESI.find((t) => t.Kodu === tevkifatCode);
-        if (found) tevkPerc = found.Orani;
-      }
+      const tevkPerc = findWithholding(tevkifatCode)?.Orani;
 
       targetLine.lineTaxes = [
         {
@@ -351,6 +348,7 @@ export const HizliInvoiceCreateModal: React.FC<HizliInvoiceCreateModalProps> = (
           Tax_Base: 0,
           Tax_Amnt: 0,
           Tax_Exem_Code: exemptionCode || undefined,
+          Tax_Exem_Reason: findExemption(exemptionCode)?.Adi,
           Tevkifat_Code: tevkifatCode || undefined,
           Tevkifat_Perc: tevkPerc || undefined,
         },
@@ -359,7 +357,7 @@ export const HizliInvoiceCreateModal: React.FC<HizliInvoiceCreateModalProps> = (
       const recalculatedLine = calculateHizliLine(targetLine, isKdvDahil);
       updatedLines[lineIndex] = recalculatedLine;
 
-      const { header } = calculateHizliInvoiceTotals(prev.invoiceheader, updatedLines);
+      const { header } = calculateHizliInvoiceTotals(prev.invoiceheader, updatedLines, isKdvDahil);
 
       return {
         ...prev,
@@ -392,7 +390,7 @@ export const HizliInvoiceCreateModal: React.FC<HizliInvoiceCreateModalProps> = (
         ],
       };
       const updatedLines = [...prev.invoiceLines, calculateHizliLine(newLine, isKdvDahil)];
-      const { header } = calculateHizliInvoiceTotals(prev.invoiceheader, updatedLines);
+      const { header } = calculateHizliInvoiceTotals(prev.invoiceheader, updatedLines, isKdvDahil);
       return { ...prev, invoiceLines: updatedLines, invoiceheader: header };
     });
   };
@@ -407,7 +405,7 @@ export const HizliInvoiceCreateModal: React.FC<HizliInvoiceCreateModalProps> = (
       const updatedLines = prev.invoiceLines
         .filter((_, idx) => idx !== index)
         .map((l, i) => ({ ...l, ID: i + 1 }));
-      const { header } = calculateHizliInvoiceTotals(prev.invoiceheader, updatedLines);
+      const { header } = calculateHizliInvoiceTotals(prev.invoiceheader, updatedLines, isKdvDahil);
       return { ...prev, invoiceLines: updatedLines, invoiceheader: header };
     });
   };
@@ -470,6 +468,11 @@ export const HizliInvoiceCreateModal: React.FC<HizliInvoiceCreateModalProps> = (
     }
     if (model.invoiceLines.some(line => !HIZLI_BIRIM_LISTESI.some(unit => unit.BirimKodu === line.Quantity_Unit_User))) {
       toast('Lütfen tüm satırlarda listeden geçerli bir birim seçin.', 'error');
+      return;
+    }
+    const taxError = validateHizliInvoiceTaxes(model.invoiceheader.InvoiceTypeCode, model.invoiceLines);
+    if (taxError) {
+      toast(taxError, 'error');
       return;
     }
 
@@ -663,16 +666,28 @@ export const HizliInvoiceCreateModal: React.FC<HizliInvoiceCreateModalProps> = (
                   Fatura Tipi *
                 </label>
                 <select
+                  aria-label="Fatura Tipi"
                   value={model.invoiceheader.InvoiceTypeCode}
-                  onChange={(e) =>
-                    setModel((prev) => ({
-                      ...prev,
-                      invoiceheader: {
-                        ...prev.invoiceheader,
-                        InvoiceTypeCode: e.target.value as HizliInvoiceTypeCode,
-                      },
-                    }))
-                  }
+                  onChange={(e) => {
+                    const category = e.target.value as HizliInvoiceTypeCode;
+                    setModel(prev => {
+                      const invoiceLines = prev.invoiceLines.map(line => calculateHizliLine({
+                        ...line,
+                        lineTaxes: line.lineTaxes?.map(tax => {
+                          const keepReason = allowsExemption(category) || tax.Tax_Exem_Code === zeroVatReason.Kodu;
+                          return {
+                            ...tax,
+                            Tax_Exem_Code: keepReason ? tax.Tax_Exem_Code : undefined,
+                            Tax_Exem_Reason: keepReason ? tax.Tax_Exem_Reason : undefined,
+                            Tevkifat_Code: category === 'TEVKIFAT' ? tax.Tevkifat_Code : undefined,
+                            Tevkifat_Perc: category === 'TEVKIFAT' ? tax.Tevkifat_Perc : undefined,
+                          };
+                        }),
+                      }, isKdvDahil));
+                      const { header } = calculateHizliInvoiceTotals({ ...prev.invoiceheader, InvoiceTypeCode: category }, invoiceLines, isKdvDahil);
+                      return { ...prev, invoiceLines, invoiceheader: header };
+                    });
+                  }}
                   className="w-full text-xs font-medium bg-white border border-slate-300 rounded-lg px-2.5 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
                 >
                   <option value="SATIS">SATIŞ</option>
@@ -1593,7 +1608,7 @@ export const HizliInvoiceCreateModal: React.FC<HizliInvoiceCreateModalProps> = (
                       setIsKdvDahil(false);
                       setModel((prev) => {
                         const updated = prev.invoiceLines.map((l) => calculateHizliLine(l, false));
-                        const { header } = calculateHizliInvoiceTotals(prev.invoiceheader, updated);
+                        const { header } = calculateHizliInvoiceTotals({ ...prev.invoiceheader, Kdv_Statu: false }, updated, false);
                         return { ...prev, invoiceLines: updated, invoiceheader: header };
                       });
                     }}
@@ -1609,7 +1624,7 @@ export const HizliInvoiceCreateModal: React.FC<HizliInvoiceCreateModalProps> = (
                       setIsKdvDahil(true);
                       setModel((prev) => {
                         const updated = prev.invoiceLines.map((l) => calculateHizliLine(l, true));
-                        const { header } = calculateHizliInvoiceTotals(prev.invoiceheader, updated);
+                        const { header } = calculateHizliInvoiceTotals({ ...prev.invoiceheader, Kdv_Statu: true }, updated, true);
                         return { ...prev, invoiceLines: updated, invoiceheader: header };
                       });
                     }}
@@ -1653,8 +1668,8 @@ export const HizliInvoiceCreateModal: React.FC<HizliInvoiceCreateModalProps> = (
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {model.invoiceLines.map((line, idx) => {
-                    const currentKdv = line.lineTaxes?.[0]?.Tax_Perc ?? 20;
-                    const isExempt = currentKdv === 0;
+                    const vatTax = line.lineTaxes?.find(tax => tax.Tax_Code === '0015');
+                    const currentKdv = vatTax?.Tax_Perc ?? 20;
 
                     return (
                       <tr key={idx} className="hover:bg-slate-50/80 transition-colors">
@@ -1775,17 +1790,16 @@ export const HizliInvoiceCreateModal: React.FC<HizliInvoiceCreateModalProps> = (
                         {/* KDV % */}
                         <td className="p-2">
                           <select
+                            aria-label={`${idx + 1}. satır KDV oranı`}
                             value={currentKdv}
                             onChange={(e) => {
                               const newPerc = Number(e.target.value);
-                              handleLineTaxChange(idx, newPerc);
+                              handleLineTaxChange(idx, newPerc, newPerc > 0 ? vatTax?.Tevkifat_Code : undefined);
                             }}
                             className="w-full text-xs font-bold bg-white border border-slate-300 rounded px-1.5 py-1.5"
                           >
-                            <option value={20}>%20</option>
-                            <option value={10}>%10</option>
-                            <option value={1}>%1</option>
-                            <option value={0}>%0</option>
+                            {!VAT_RATES.some(rate => rate === currentKdv) && <option value={currentKdv}>%{currentKdv}</option>}
+                            {VAT_RATES.map(rate => <option key={rate} value={rate}>%{rate}</option>)}
                           </select>
                         </td>
 
@@ -1796,38 +1810,12 @@ export const HizliInvoiceCreateModal: React.FC<HizliInvoiceCreateModalProps> = (
 
                         {/* İstisna / Tevkifat Seçimi */}
                         <td className="p-2">
-                          {isExempt ? (
-                            <select
-                              value={line.lineTaxes?.[0]?.Tax_Exem_Code || '350'}
-                              onChange={(e) =>
-                                handleLineTaxChange(idx, 0, undefined, e.target.value)
-                              }
-                              className="w-full text-[11px] bg-amber-50 border border-amber-300 rounded px-1.5 py-1 text-amber-900 font-semibold"
-                            >
-                              {HIZLI_ISTISNA_LISTESI.map((ist) => (
-                                <option key={ist.Kodu} value={ist.Kodu}>
-                                  {ist.Kodu} - {ist.Adi}
-                                </option>
-                              ))}
-                            </select>
-                          ) : model.invoiceheader.InvoiceTypeCode === 'TEVKIFAT' ? (
-                            <select
-                              value={line.lineTaxes?.[0]?.Tevkifat_Code || ''}
-                              onChange={(e) =>
-                                handleLineTaxChange(idx, currentKdv, e.target.value)
-                              }
-                              className="w-full text-[11px] bg-purple-50 border border-purple-300 rounded px-1.5 py-1 text-purple-900 font-semibold"
-                            >
-                              <option value="">Tevkifat Yok</option>
-                              {HIZLI_TEVKIFAT_LISTESI.map((tev) => (
-                                <option key={tev.Kodu} value={tev.Kodu}>
-                                  {tev.Kodu} - {tev.Adi}
-                                </option>
-                              ))}
-                            </select>
-                          ) : (
-                            <span className="text-[11px] text-slate-400 italic">Standart KDV</span>
-                          )}
+                          <InvoiceLineTaxSelect category={model.invoiceheader.InvoiceTypeCode}
+                            row={idx + 1}
+                            line={{ vatRate: currentKdv, withholdingCode: vatTax?.Tevkifat_Code, exemptionReasonCode: vatTax?.Tax_Exem_Code }}
+                            onChange={({ withholdingCode, exemptionReasonCode }) =>
+                              handleLineTaxChange(idx, exemptionReasonCode ? 0 : currentKdv, withholdingCode, exemptionReasonCode)
+                            } />
                         </td>
 
                         {/* Satır Sil */}

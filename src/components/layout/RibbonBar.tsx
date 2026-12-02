@@ -29,16 +29,23 @@ import {
   Upload,
   LayoutTemplate,
   Building,
+  Zap,
+  ArrowDownLeft,
+  ArrowUpRight,
+  Code,
 } from 'lucide-react';
 
 import { useApp } from '../../context/AppContext';
 import type { RibbonTab, AppView } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
+import { getHizliBilisimLinks } from './hizliBilisimLinks';
 
-export const RibbonBar: React.FC = () => {
-  const { canAccessModule } = useAuth();
+export const RibbonBar: React.FC<{ canNavigate: (view: string) => boolean }> = ({ canNavigate: canAccessModule }) => {
+  const { user } = useAuth();
   const {
     activeView,
+    hizliSection,
+    openHizliSection,
     setActiveRibbonTab,
     setActiveView,
     setIsFastCollectionOpen,
@@ -63,27 +70,61 @@ export const RibbonBar: React.FC = () => {
   const tabs: { id: RibbonTab; label: string; view: AppView; icon: React.ReactNode }[] = [
     { id: 'ANASAYFA', label: 'Ana Sayfa', view: 'dashboard', icon: <Home size={14} /> },
     { id: 'CARI', label: 'Cari', view: 'cari', icon: <Users size={14} /> },
+    { id: 'ALIS', label: 'Alışlar', view: 'alis', icon: <ShoppingBag size={14} /> },
+    { id: 'SATIS', label: 'Satışlar', view: 'satis', icon: <ShoppingCart size={14} /> },
     { id: 'TEKLIF', label: 'Teklif & Sipariş', view: 'teklif', icon: <FileText size={14} /> },
     { id: 'IRSALIYE', label: 'İrsaliye', view: 'irsaliye', icon: <Truck size={14} /> },
-    { id: 'SATIS', label: 'Satış', view: 'satis', icon: <ShoppingCart size={14} /> },
-    { id: 'ALIS', label: 'Alış', view: 'alis', icon: <ShoppingBag size={14} /> },
     { id: 'GIDER', label: 'Gider', view: 'gider', icon: <Receipt size={14} /> },
     { id: 'STOK', label: 'Stok', view: 'stok', icon: <Package size={14} /> },
-    { id: 'KASA_BANKA', label: 'Kasa & Banka', view: 'kasa', icon: <Landmark size={14} /> },
+    { id: 'KASA_BANKA', label: 'Nakit / POS', view: 'kasa', icon: <Landmark size={14} /> },
     { id: 'CEK_SENET', label: 'Çek & Senet', view: 'ceksenet', icon: <FileCheck size={14} /> },
     { id: 'RAPORLAR', label: 'Raporlar', view: 'raporlar', icon: <BarChart3 size={14} /> },
     { id: 'AI_ASISTAN', label: 'AI Asistan', view: 'ai', icon: <Sparkles size={14} /> },
-    { id: 'AYARLAR', label: 'Yönetim', view: 'ayarlar', icon: <Settings size={14} /> },
+    { id: 'HIZLI_BILISIM', label: 'Hızlı Bilişim', view: 'edonusum', icon: <Zap size={14} /> },
+    { id: 'AYARLAR', label: 'Ayarlar', view: 'ayarlar', icon: <Settings size={14} /> },
   ];
 
-
-  const activeRibbonTab = tabs.find(tab => tab.view === activeView)?.id;
-  if (!activeRibbonTab) return null;
+  const hizliLinks = getHizliBilisimLinks(canAccessModule, user?.serviceModuleIds);
+  const visibleTabs = tabs.filter(tab => tab.id === 'HIZLI_BILISIM' ? hizliLinks.length > 0 : canAccessModule(tab.view));
+  const activeRibbonTab = hizliSection
+    ? 'HIZLI_BILISIM'
+    : visibleTabs.find(tab => tab.id !== 'HIZLI_BILISIM' && tab.view === activeView)?.id;
+  if (!visibleTabs.length) return null;
 
   return (
     <div className="ribbon-container">
+      <nav className="ribbon-tabs-row" aria-label="Üst menü">
+        {visibleTabs.map(tab => (
+          <button key={tab.id} type="button" className={`ribbon-tab ${tab.id === activeRibbonTab ? 'active' : ''}`}
+            aria-current={tab.id === activeRibbonTab ? 'page' : undefined}
+            onClick={() => {
+              if (tab.id === 'HIZLI_BILISIM') {
+                if (!hizliLinks.some(link => link.id === hizliSection)) openHizliSection(hizliLinks[0].id);
+              } else {
+                setActiveView(tab.view);
+                setActiveRibbonTab(tab.id);
+              }
+            }}>
+            {tab.icon}
+            {tab.label}
+          </button>
+        ))}
+      </nav>
+      {activeRibbonTab === 'HIZLI_BILISIM' && (
+        <nav className="ribbon-tabs-row hizli-ribbon-links" aria-label="Hızlı Bilişim belge ve ayar menüsü">
+          {hizliLinks.map(link => {
+            const Icon = link.id.startsWith('incoming-') ? ArrowDownLeft : link.id.startsWith('outgoing-') ? ArrowUpRight
+              : link.id === 'xslt' ? Code : link.id === 'settings' ? Settings : link.id === 'portfolio' ? Users : FileText;
+            return <button key={link.id} type="button" className={`ribbon-tab ${link.id === hizliSection ? 'active' : ''}`}
+              aria-current={link.id === hizliSection ? 'page' : undefined}
+              onClick={() => { if (link.id !== hizliSection) openHizliSection(link.id); }}>
+              <Icon size={14} aria-hidden="true" />{link.label}
+            </button>;
+          })}
+        </nav>
+      )}
       {/* Ribbon Content Row with Functional Groups */}
-      <div className="ribbon-content-row" style={{ display: tabs.some(t => t.id === activeRibbonTab && canAccessModule(t.view)) ? undefined : 'none' }}>
+      <div className="ribbon-content-row" style={{ display: activeRibbonTab && activeRibbonTab !== 'HIZLI_BILISIM' ? undefined : 'none' }}>
         {/* TAB: ANASAYFA */}
         {activeRibbonTab === 'ANASAYFA' && (
           <>
@@ -211,7 +252,7 @@ export const RibbonBar: React.FC = () => {
             <div className="ribbon-group">
               <div className="ribbon-group-items">
                 {canAccessModule('irsaliye') && (<button className="ribbon-btn-large" onClick={() => setActiveView('irsaliye')}>
-                  <FileText size={20} color="#10b981" />
+                  <FileText size={20} color="var(--success-text)" />
                   <span>Tüm İrsaliyeler</span>
                 </button>)}
               </div>
@@ -354,7 +395,7 @@ export const RibbonBar: React.FC = () => {
             <div className="ribbon-group">
               <div className="ribbon-group-items">
                 {canAccessModule('kasa') && (<button className="ribbon-btn-large" onClick={() => setIsFastCollectionOpen(true)}>
-                  <PlusCircle size={20} color="#10b981" />
+                  <PlusCircle size={20} color="var(--success-text)" />
                   <span>Kasa Giriş</span>
                 </button>)}
                 {canAccessModule('kasa') && (<button className="ribbon-btn-large" onClick={() => setIsFastPaymentOpen(true)}>

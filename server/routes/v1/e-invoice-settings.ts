@@ -1,14 +1,34 @@
 import { Router, Request, Response } from 'express';
 import { storage } from '../../db/storage';
+import { rateLimit } from '../../middleware/productionSecurity';
 import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../../middleware/authGuards';
 import { TenantEinvoiceSettings } from '../../db/schema';
 import { ProviderFactory } from '../../services/providers/providerFactory';
 import { invalidateTenant } from '../../services/hizliTenantCredentialRegistry';
 import { encryptSecret } from '../../security/credentialVault';
+import { configureHizliWsConnection, getCompanyHizliIntegration, HizliCompanyMatchError, hizliConnectionSummary, matchAndSyncCompanyHizliPortfolio } from '../../services/hizliBilisim/hizliPortfolioSettings';
 
 export const v1EinvoiceSettingsRouter = Router();
 
 v1EinvoiceSettingsRouter.use(requireAuth, resolveTenant);
+
+v1EinvoiceSettingsRouter.get('/settings/hizli-connection', requirePermission(PERMISSIONS.COMPANY_UPDATE), (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  return res.json({ success: true, hizliIntegration: getCompanyHizliIntegration(storage.getState(), req.tenantId!) });
+});
+
+v1EinvoiceSettingsRouter.post('/settings/hizli-connection', requirePermission(PERMISSIONS.COMPANY_UPDATE),
+  rateLimit({ name: 'tenant-hizli-ws', windowMs: 60_000, max: 12 }), async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const result = await configureHizliWsConnection(req.tenantId!, req.body,
+        { userId: req.user.id, username: req.user.username, ipAddress: req.ip || '' });
+      return res.json({ success: true, ...result });
+    } catch (error) {
+      const status = error instanceof HizliCompanyMatchError ? error.status : 409;
+      return res.status(status).json({ success: false, message: error instanceof Error ? error.message : 'Firma bağlantısı güncellenemedi.' });
+    }
+  });
 
 /**
  * GET /api/v1/e-invoice/settings
@@ -17,7 +37,9 @@ v1EinvoiceSettingsRouter.use(requireAuth, resolveTenant);
 v1EinvoiceSettingsRouter.get('/settings', requirePermission(PERMISSIONS.COMPANY_VIEW), (req: Request, res: Response) => {
   const tenantId = req.tenantId!;
   const db = storage.getState();
+  const company = db.tenants.find(tenant => tenant.id === tenantId);
   const settings = (db.tenantEinvoiceSettings || []).find(s => s.tenantId === tenantId);
+  const hizliConnection = hizliConnectionSummary(db, tenantId, settings);
 
   if (!settings) {
     // 2026-09-12 (fail-closed): Kiracının kayıtlı ayarı YOKSA burada artık
@@ -31,13 +53,13 @@ v1EinvoiceSettingsRouter.get('/settings', requirePermission(PERMISSIONS.COMPANY_
       tenantId,
       providerId: '',
       environment: 'TEST',
-      senderIdentifier: db.company?.taxNumber || '1111111111',
-      senderTitle: db.company?.name || 'İŞBEY SaaS',
+      senderIdentifier: company?.taxNumber || '',
+      senderTitle: company?.name || '',
       status: 'ACTIVE',
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
-    return res.json({ success: true, configured: false, settings: defaultSettings });
+    return res.json({ success: true, configured: false, settings: defaultSettings, hizliConnection });
   }
 
   // Güvenlik: Hassas şifreleri maskele
@@ -48,7 +70,24 @@ v1EinvoiceSettingsRouter.get('/settings', requirePermission(PERMISSIONS.COMPANY_
     apiSecretEncrypted: settings.apiSecretEncrypted ? '************' : undefined,
   };
 
-  res.json({ success: true, configured: true, settings: maskedSettings });
+  res.json({ success: true, configured: true, settings: maskedSettings, hizliConnection });
+});
+
+v1EinvoiceSettingsRouter.post('/settings/portfolio-sync', requirePermission(PERMISSIONS.COMPANY_UPDATE), async (req, res) => {
+  try {
+    // 2026-12-02: Codex burada `syncLinkedHizliPortfolio` çağırıyordu ama o fonksiyon
+    // HİÇBİR YERDE TANIMLI DEĞİLDİ (yarım iş). Aynı işi yapan MEVCUT fonksiyon
+    // `matchAndSyncCompanyHizliPortfolio` kullanılır; yeni fonksiyon uydurulmadı.
+    const result = await matchAndSyncCompanyHizliPortfolio(req.tenantId!, { userId: req.user.id, username: req.user.username, ipAddress: req.ip || '' });
+    if (!result) return res.status(404).json({ success: false, message: 'Bu firmanın Hızlı Bilişim havuz eşleşmesi bulunamadı.' });
+    return res.json({ success: true, ...result });
+  } catch (error: any) {
+    // 2026-12-02: Test sözleşmesi — havuz eşleşmesi YOKSA 404, çakışma/doğrulama
+    // hatası ise 409. `HizliCompanyMatchError` durum kodunu KENDİ taşır; körü körüne
+    // 409 dönmek "eşleşme yok" durumunu 409'a çeviriyordu (ölçüldü: 409 ≠ 404).
+    const durum = error instanceof HizliCompanyMatchError ? error.status : 502;
+    return res.status(durum).json({ success: false, message: error.message });
+  }
 });
 
 /**
@@ -59,6 +98,7 @@ v1EinvoiceSettingsRouter.put('/settings', requirePermission(PERMISSIONS.COMPANY_
   const tenantId = req.tenantId!;
   const user = req.user!;
   const db = storage.getState();
+  const company = db.tenants.find(tenant => tenant.id === tenantId);
 
   const {
     providerId,
@@ -143,8 +183,8 @@ v1EinvoiceSettingsRouter.put('/settings', requirePermission(PERMISSIONS.COMPANY_
       tenantId,
       providerId: requestedProvider,
       environment: requestedEnvironment,
-      senderIdentifier: senderIdentifier || db.company?.taxNumber || '1111111111',
-      senderTitle,
+      senderIdentifier: senderIdentifier || company?.taxNumber || '',
+      senderTitle: senderTitle || company?.name,
       senderAliasGB,
       senderAliasPK,
       defaultInvoiceProfile: defaultInvoiceProfile || 'TEMELFATURA',

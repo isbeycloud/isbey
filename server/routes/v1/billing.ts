@@ -1,8 +1,6 @@
 import { Router } from 'express';
 import { BillingService } from '../../services/faz9/billingService';
 import { CreditWalletService } from '../../services/faz9/creditWalletService';
-import { UsageMeterService } from '../../services/faz9/usageMeterService';
-import { PlanService } from '../../services/faz9/planService';
 import { storage } from '../../db/storage';
 // FAZ 25.2-C: tenantId yalnızca token'dan çözümlenir (query/body/header kaynağı yasak)
 import { resolveRequestTenantId } from '../../security/policies';
@@ -14,29 +12,19 @@ router.use(requireAuth);
 
 /**
  * GET /api/v1/billing/portal
- * Müşteri Faturalandırma Portalı Özeti (Abonelik, Cüzdan, Kullanım ve Planlar)
+ * Aktif firmanın e-Belge kontör cüzdanı bakiyesi
  */
 router.get('/portal', (req, res) => {
   const tenantId = resolveRequestTenantId(req);
   const db = storage.getState();
   const tenant = (db.tenants || []).find(t => t.id === tenantId);
-  const planSlug = (tenant?.plan || 'pro').toLowerCase();
-
-  const subscription = BillingService.getSubscription(tenantId);
-  const wallet = CreditWalletService.getOrCreateWallet(tenantId);
-  const usage = UsageMeterService.getUsageSummary(tenantId, planSlug);
-  const plans = PlanService.getPlans();
-  const payments = (db.payments || []).filter(p => p.tenantId === tenantId).slice(0, 10);
+  if (!tenant) return res.status(404).json({ success: false, message: 'Firma bulunamadı.' });
+  const wallet = db.creditWallets?.find(w => w.tenantId === tenantId);
 
   return res.json({
     success: true,
     data: {
-      tenant,
-      subscription,
-      wallet,
-      usage,
-      plans,
-      recentPayments: payments,
+      creditBalance: wallet?.balance ?? null,
     },
   });
 });
@@ -92,7 +80,7 @@ router.post('/buy-credits', requirePermission(PERMISSIONS.COMPANY_UPDATE), sandb
  * POST /api/v1/billing/cancel
  * Abonelik iptali
  */
-router.post('/cancel', async (req, res) => {
+router.post('/cancel', requirePermission(PERMISSIONS.COMPANY_UPDATE), async (req, res) => {
   try {
     const tenantId = resolveRequestTenantId(req);
     const { reason, cancelImmediately } = req.body;

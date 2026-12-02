@@ -2,8 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { CompanyPackagePanel } from './CompanyPackageManager';
 import { Modal } from '../../common/Modal';
 import { api } from '../../../services/api';
+import { useAuth } from '../../../context/AuthContext';
 import { useToast } from '../../../context/ToastContext';
 import { CompanyUserModal } from './CompanyUserModal';
+import { HizliWsConnectionForm } from '../hizlibilisim/HizliWsConnectionForm';
 import { PasswordResetModal } from './PasswordResetModal';
 import { DataGrid } from '../../common/DataGrid';
 import type { Column } from '../../common/DataGrid';
@@ -63,12 +65,14 @@ export const CompanyDetailModal: React.FC<CompanyDetailModalProps> = ({
   onRefresh,
 }) => {
   const { showToast } = useToast();
+  const { canAccessModule } = useAuth();
 
   const [activeTab, setActiveTab] = useState<TabType>('GENERAL');
   const [company, setCompany] = useState<Tenant | null>(null);
-  const [details, setDetails] = useState<any>(null);
+  const [details, setDetails] = useState<Awaited<ReturnType<typeof api.getCompanyDetail>>['details'] | null>(null);
   const [serviceCatalog, setServiceCatalog] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [hizliUpdate, setHizliUpdate] = useState<{ companyId: string; pending: boolean; message?: string; error?: boolean }>();
 
   // Sub Modals
   const [isUserModalOpen, setIsUserModalOpen] = useState(false);
@@ -105,6 +109,23 @@ export const CompanyDetailModal: React.FC<CompanyDetailModalProps> = ({
   };
 
   if (!isOpen || !company) return null;
+
+  const hizliIntegration = details?.hizliIntegration;
+  const integrationUpdate = hizliUpdate?.companyId === company.id ? hizliUpdate : undefined;
+  const canUpdateHizli = canAccessModule('platform-admin');
+  const updateHizliIntegration = async () => {
+    const id = company.id;
+    if (id !== companyId || !canUpdateHizli || loading || integrationUpdate?.pending) return;
+    setHizliUpdate({ companyId: id, pending: true });
+    try {
+      const result = await api.syncCompanyHizliIntegration(id);
+      setDetails(current => current?.hizliIntegration?.companyId === id ? { ...current, hizliIntegration: result.hizliIntegration } : current);
+      setHizliUpdate(current => current?.companyId === id ? { companyId: id, pending: false, message: result.message } : current);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Hızlı Bilişim entegrasyonu güncellenemedi.';
+      setHizliUpdate(current => current?.companyId === id ? { companyId: id, pending: false, message, error: true } : current);
+    }
+  };
 
   const handleToggleService = async (serviceCode: string) => {
     try {
@@ -166,13 +187,13 @@ export const CompanyDetailModal: React.FC<CompanyDetailModalProps> = ({
   const tabs: { id: TabType; label: string; icon: React.ReactNode; count?: number }[] = [
     { id: 'GENERAL', label: 'Genel Bilgiler', icon: <Building size={14} /> },
     { id: 'USERS', label: 'Kullanıcılar', icon: <Users size={14} />, count: details?.users?.length || 0 },
+    { id: 'EDOCUMENT', label: 'E-Belge', icon: <Zap size={14} /> },
     { id: 'SERVICES', label: 'Hizmetler', icon: <Layers size={14} />, count: company.activeServices?.length || 0 },
     { id: 'LICENSE', label: 'Paket / Lisans', icon: <Shield size={14} /> },
     { id: 'BRANCHES', label: 'Şubeler', icon: <GitBranch size={14} />, count: company.branches?.length || 1 },
     { id: 'WAREHOUSES', label: 'Depolar', icon: <Package size={14} />, count: details?.warehouses?.length || 1 },
     { id: 'PERMISSIONS', label: 'Yetkiler', icon: <Sliders size={14} /> },
     { id: 'DOCUMENTS', label: 'Belge Ayarları', icon: <FileText size={14} /> },
-    { id: 'EDOCUMENT', label: 'E-Belge', icon: <Zap size={14} /> },
     { id: 'LOGS', label: 'Loglar', icon: <Activity size={14} /> },
     { id: 'SECURITY', label: 'Güvenlik', icon: <Lock size={14} /> },
   ];
@@ -186,8 +207,8 @@ export const CompanyDetailModal: React.FC<CompanyDetailModalProps> = ({
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <div style={{
             width: '28px', height: '28px', borderRadius: '50%',
-            background: u.active ? 'rgba(26,86,219,0.1)' : 'rgba(100,116,139,0.1)',
-            color: u.active ? 'var(--primary)' : '#64748b',
+            background: u.active ? 'var(--info-bg)' : 'var(--bg-surface-hover)',
+            color: u.active ? 'var(--primary)' : 'var(--text-muted)',
             display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '11px',
           }}>
             {u.fullName?.charAt(0) || u.username?.charAt(0)}
@@ -232,7 +253,7 @@ export const CompanyDetailModal: React.FC<CompanyDetailModalProps> = ({
     {
       key: 'actions',
       title: 'İşlemler',
-      width: '220px',
+      width: '300px',
       sortable: false,
       render: u => (
         <div style={{ display: 'flex', gap: '4px' }}>
@@ -244,18 +265,20 @@ export const CompanyDetailModal: React.FC<CompanyDetailModalProps> = ({
             <Edit2 size={11} />
           </button>
           <button
+            type="button"
             className="btn btn-secondary btn-sm"
-            title="Güvenli Şifre Sıfırla"
             onClick={() => setResettingUser(u)}
+            disabled={!u.active}
           >
             <Key size={11} />
+            Şifre Bağlantısı Gönder
           </button>
           <button
             className={`btn ${u.active ? 'btn-secondary' : 'btn-primary'} btn-sm`}
             title={u.active ? 'Pasife Al (Oturumları Düşürür)' : 'Aktifleştir'}
             onClick={() => handleToggleUser(u)}
           >
-            <Power size={11} color={u.active ? '#ef4444' : '#16a34a'} />
+            <Power size={11} color={u.active ? 'var(--danger-text)' : 'var(--success-text)'} />
             <span style={{ fontSize: '10px' }}>{u.active ? 'Pasif' : 'Aktif'}</span>
           </button>
           <button
@@ -314,7 +337,7 @@ export const CompanyDetailModal: React.FC<CompanyDetailModalProps> = ({
               {tab.count !== undefined && tab.count > 0 && (
                 <span style={{
                   background: activeTab === tab.id ? 'var(--primary)' : 'var(--bg-surface-secondary)',
-                  color: activeTab === tab.id ? '#fff' : 'var(--text-muted)',
+                  color: activeTab === tab.id ? 'var(--text-on-primary)' : 'var(--text-muted)',
                   borderRadius: '10px',
                   padding: '1px 6px',
                   fontSize: '10px',
@@ -444,8 +467,8 @@ export const CompanyDetailModal: React.FC<CompanyDetailModalProps> = ({
                     key={srv.serviceCode}
                     style={{
                       padding: '12px 14px',
-                      background: isAct ? 'rgba(22,163,74,0.05)' : 'rgba(100,116,139,0.06)',
-                      border: isAct ? '1.5px solid rgba(22,163,74,0.3)' : '1px solid var(--border-color)',
+                      background: isAct ? 'var(--success-bg)' : 'var(--bg-surface-hover)',
+                      border: isAct ? '1.5px solid var(--success-border)' : '1px solid var(--border-color)',
                       borderRadius: '8px',
                       display: 'flex',
                       justifyContent: 'space-between',
@@ -532,7 +555,7 @@ export const CompanyDetailModal: React.FC<CompanyDetailModalProps> = ({
                 <div style={{ fontSize: '14px', fontWeight: 700, marginTop: '4px' }}>
                   {company.license?.startDate || company.createdAt.split('T')[0]}
                 </div>
-                <div style={{ fontSize: '13px', fontWeight: 800, color: '#dc2626', marginTop: '2px' }}>
+                <div style={{ fontSize: '13px', fontWeight: 800, color: 'var(--danger-text)', marginTop: '2px' }}>
                   Bitiş: {company.license?.endDate || company.expiresAt?.split('T')[0] || '2027-12-31'}
                 </div>
               </div>
@@ -675,48 +698,71 @@ export const CompanyDetailModal: React.FC<CompanyDetailModalProps> = ({
           <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             {/* 2026-09-13 (tasarım sadeleştirmesi): dekoratif gradyan yerine düz ikincil yüzey token'ı. */}
             <div style={{ background: 'var(--bg-surface-secondary)', border: '1.5px solid var(--primary)', borderRadius: '10px', padding: '16px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
                 <div style={{ fontWeight: 900, color: 'var(--primary)', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13.5px' }}>
                   <Zap size={18} />
-                  <span>Hızlı Teknoloji e-Connect Portal Eşlemesi</span>
+                  <span>Hızlı Bilişim Entegrasyonu</span>
                 </div>
-                <span className="badge badge-success" style={{ fontSize: '10.5px' }}>
-                  ✓ Canlı Portal Eşleşti
+                <span className={`badge ${hizliIntegration?.poolMatched ? 'badge-success' : 'badge-secondary'}`}>
+                  {hizliIntegration?.poolMatched ? 'Havuzla eşleşti' : 'Havuz eşleşmesi yok'}
                 </span>
               </div>
               <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                Firma VKN: <strong>{company.taxNumber}</strong> · Portal Müşteri: <code>{company.externalCustomerId || 'HB-' + company.taxNumber}</code>
+                Firma VKN/TCKN <strong>{company.taxNumber || '—'}</strong>
+                {hizliIntegration?.externalCustomerId && <> · Portal müşterisi <code>{hizliIntegration.externalCustomerId}</code></>}
+                {hizliIntegration?.environment && <> · Bağlantı ortamı <strong>{hizliIntegration.environment === 'PRODUCTION' ? 'Canlı' : 'Test'}</strong></>}
+                {hizliIntegration?.environment && <> · Web servis bilgileri <strong>{hizliIntegration.webServiceConfigured ? 'Kayıtlı' : 'Eksik'}</strong></>}
               </div>
+              {canUpdateHizli && (
+                <button type="button" className="btn btn-primary btn-sm" onClick={updateHizliIntegration} style={{ marginTop: '12px' }}
+                  disabled={company.id !== companyId || loading || integrationUpdate?.pending} aria-busy={integrationUpdate?.pending}>
+                  <RefreshCw size={14} className={integrationUpdate?.pending ? 'spin' : ''} />
+                  {integrationUpdate?.pending ? 'Kontrol ediliyor…' : 'Kontrol ve Güncelle'}
+                </button>
+              )}
+              {integrationUpdate?.message && <p role={integrationUpdate.error ? 'alert' : 'status'} style={{ margin: '8px 0 0', color: integrationUpdate.error ? 'var(--danger-text)' : 'var(--text-main)' }}>
+                {integrationUpdate.message}
+              </p>}
             </div>
 
+            {canUpdateHizli && (hizliIntegration?.poolMatched || hizliIntegration?.environment) && (
+              <details key={company.id} className="card-panel" style={{ padding: 12 }}>
+                <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Hızlı Bilişim portal hesabını tanımla</summary>
+                <div style={{ marginTop: 8 }}>
+                  <HizliWsConnectionForm integration={hizliIntegration} taxNumber={company.taxNumber} management
+                    onSaved={next => setDetails(current => current?.hizliIntegration?.companyId === next.companyId
+                      ? { ...current, hizliIntegration: next } : current)} />
+                </div>
+              </details>
+            )}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <div className="card-panel" style={{ padding: '14px' }}>
                 <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600 }}>Gönderici Birim (GB) Posta Kutusu</div>
                 <div style={{ fontSize: '12px', fontWeight: 800, color: 'var(--primary)', fontFamily: 'var(--font-mono)', marginTop: '4px' }}>
-                  {company.edonusumConfig?.gbUrn || 'urn:mail:defaultgb@hizlibilisimteknolojileri.net'}
+                  {hizliIntegration?.senderAliasGB || 'Tanımlı değil'}
                 </div>
               </div>
 
               <div className="card-panel" style={{ padding: '14px' }}>
                 <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600 }}>Posta Kutusu (PK) URN</div>
                 <div style={{ fontSize: '12px', fontWeight: 800, color: 'var(--text-main)', fontFamily: 'var(--font-mono)', marginTop: '4px' }}>
-                  {company.edonusumConfig?.pkUrn || 'urn:mail:defaultpk@hizlibilisimteknolojileri.net'}
+                  {hizliIntegration?.senderAliasPK || 'Tanımlı değil'}
                 </div>
               </div>
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
               <div className="card-panel" style={{ padding: '12px' }}>
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Portal ApiKey</div>
-                <div style={{ fontSize: '12px', fontWeight: 800, fontFamily: 'var(--font-mono)', marginTop: '2px' }}>
-                  {company.edonusumConfig?.apiKey || '—tanımlı değil—'}
+                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>API Anahtarı</div>
+                <div style={{ fontSize: '12px', fontWeight: 800, marginTop: '2px' }}>
+                  {hizliIntegration?.apiKeySource === 'company' ? 'Firma anahtarı kayıtlı' : hizliIntegration?.apiKeySource === 'server' ? 'Sunucu anahtarı tanımlı' : 'Tanımlı değil'}
                 </div>
               </div>
 
               <div className="card-panel" style={{ padding: '12px' }}>
                 <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Fatura Profili</div>
                 <div style={{ fontSize: '12px', fontWeight: 800, marginTop: '2px' }}>
-                  {company.edonusumConfig?.defaultProfile || 'TEMELFATURA'}
+                  {hizliIntegration?.defaultInvoiceProfile || 'Tanımlı değil'}
                 </div>
               </div>
 
@@ -774,7 +820,7 @@ export const CompanyDetailModal: React.FC<CompanyDetailModalProps> = ({
                   <button
                     className="btn btn-secondary btn-sm"
                     onClick={() => handleRevokeSessions(s.userId)}
-                    style={{ fontSize: '11px', color: '#dc2626' }}
+                    style={{ fontSize: '11px', color: 'var(--danger-text)' }}
                   >
                     Oturumu Kapat
                   </button>
@@ -799,6 +845,7 @@ export const CompanyDetailModal: React.FC<CompanyDetailModalProps> = ({
         isOpen={!!resettingUser}
         onClose={() => setResettingUser(null)}
         user={resettingUser}
+        companyId={company.id}
       />
     </>
   );

@@ -40,7 +40,7 @@ for (const unit of HIZLI_UNIT_CATALOG) {
 }
 const preferredUnitNames: Readonly<Record<string, string>> = Object.freeze({
   adet: 'C62', tane: 'C62', nar: 'C62', ton: 'TNE', paket: 'PA',
-  gr: 'GRM', lt: 'LTR', m: 'MTR',
+  kilo: 'KGM', gr: 'GRM', lt: 'LTR', m: 'MTR', mt: 'MTR', cm: 'CMT',
 });
 
 /** Ürün seçimi için: bilinen kod korunur; bilinmeyen birime Adet tahmin edilmez. */

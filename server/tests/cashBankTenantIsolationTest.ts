@@ -46,7 +46,9 @@ const { dashboardRouter } = await import('../routes/dashboard');
 
 const A = 'tnt-kt-a';
 const B = 'tnt-kt-b';
-const now = new Date().toISOString();
+const today = new Date();
+const now = today.toISOString();
+const currentMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
 
 // ── 4. ÜRETİM YOLU: bootstrap AÇIK sahiplik yazıyor mu? ──
 // (Route kurulmadan ÖNCE ölçülür: `bootstrapNewTenant` gerçek üretim yoludur.)
@@ -108,17 +110,17 @@ storage.update(db => {
   ] as any;
 
   db.cashTransactions = [
-    { id: 'ct-a', tenantId: A, type: 'INCOME', direction: 'IN', amount: 1000, date: '2026-10-01', cashRegisterId: 'cash-a-explicit', description: 'A tahsilat', createdAt: now },
+    { id: 'ct-a', tenantId: A, type: 'INCOME', direction: 'IN', amount: 1000, date: `${currentMonth}-01`, cashRegisterId: 'cash-a-explicit', description: 'A tahsilat', createdAt: now },
     // A'nın geçiş kaydı: tenantId YOK, sahiplik KASA üzerinden çözülür
-    { id: 'ct-a-legacy', type: 'INCOME', direction: 'IN', amount: 400, date: '2026-10-02', cashRegisterId: `cash-${A}-default`, description: 'A bootstrap', createdAt: now },
-    { id: 'ct-b', tenantId: B, type: 'INCOME', direction: 'IN', amount: 700, date: '2026-10-03', cashRegisterId: 'cash-b-explicit', description: 'B tahsilat', createdAt: now },
+    { id: 'ct-a-legacy', type: 'INCOME', direction: 'IN', amount: 400, date: `${currentMonth}-02`, cashRegisterId: `cash-${A}-default`, description: 'A bootstrap', createdAt: now },
+    { id: 'ct-b', tenantId: B, type: 'INCOME', direction: 'IN', amount: 700, date: `${currentMonth}-03`, cashRegisterId: 'cash-b-explicit', description: 'B tahsilat', createdAt: now },
     // Eski verinin hareketi: sahiplik ebeveyn (varsayılan firma) üzerinden
-    { id: 'ct-legacy', type: 'INCOME', direction: 'IN', amount: 555, date: '2026-10-04', cashRegisterId: 'cash-1750000000000', description: 'Eski veri', createdAt: now },
+    { id: 'ct-legacy', type: 'INCOME', direction: 'IN', amount: 555, date: `${currentMonth}-04`, cashRegisterId: 'cash-1750000000000', description: 'Eski veri', createdAt: now },
   ] as any;
 
   db.bankTransactions = [
-    { id: 'bt-a', tenantId: A, type: 'HAVALE_EFT_IN', direction: 'IN', amount: 2000, date: '2026-10-01', bankAccountId: 'bnk-a-explicit', description: 'A havale', createdAt: now },
-    { id: 'bt-b', tenantId: B, type: 'HAVALE_EFT_IN', direction: 'IN', amount: 900, date: '2026-10-02', bankAccountId: 'bnk-b-explicit', description: 'B havale', createdAt: now },
+    { id: 'bt-a', tenantId: A, type: 'HAVALE_EFT_IN', direction: 'IN', amount: 2000, date: `${currentMonth}-01`, bankAccountId: 'bnk-a-explicit', description: 'A havale', createdAt: now },
+    { id: 'bt-b', tenantId: B, type: 'HAVALE_EFT_IN', direction: 'IN', amount: 900, date: `${currentMonth}-02`, bankAccountId: 'bnk-b-explicit', description: 'B havale', createdAt: now },
   ] as any;
 });
 

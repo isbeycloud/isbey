@@ -254,7 +254,7 @@ export const SurumGecmisiPaneli: React.FC<SurumGecmisiPaneliProps> = ({
                   v{v.version}
                 </span>
                 {isLatest && (
-                  <span style={{ fontSize: '9px', fontWeight: 700, background: 'var(--success)', color: '#fff', padding: '0 5px', borderRadius: '3px' }}>
+                  <span style={{ fontSize: '9px', fontWeight: 700, background: 'var(--success)', color: 'var(--text-on-primary)', padding: '0 5px', borderRadius: '3px' }}>
                     GÜNCEL
                   </span>
                 )}
