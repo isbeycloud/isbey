@@ -112,3 +112,6 @@ packages/fiscal-device-kit/dist/
 # İçeriği okunmadı. `git add -A` ile depoya girmemesi için AÇIKÇA ignore edildi.
 5478 0002 1542 0235.txt
 5478*.txt
+
+# 2026-12-02: surec kilidi testinin her kosumda urettigi gecici isci betigi.
+tools/.cok-surec-isci.mjs

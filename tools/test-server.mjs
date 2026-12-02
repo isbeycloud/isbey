@@ -3,7 +3,27 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 const port = process.env.ISBEY_E2E_PORT || '4317';
 fs.mkdirSync('.verify-tmp', { recursive: true });
-const directory = fs.mkdtempSync(path.resolve('.verify-tmp/e2e-'));
+/**
+ * ⚠️ 2026-12-02 — DİZİN BİRİKMESİ.
+ * Eski satır her koşumda YENİ bir `e2e-XXXX` dizini açıyordu. 500+ koşumdan
+ * sonra `.verify-tmp` altında 500'den fazla dizin birikti; Windows bind
+ * mount'ta `readdir` + `stat` yavaşladı ve E2E testi posta kutusunu ararken
+ * `ERR_ABORTED`/zaman aşımı verdi. Artık dizin SABİT ve her açılışta
+ * TEMİZLENİR. İzolasyon korunur (tek sunucu = tek dizin; testler sıralı).
+ */
+/**
+ * ⚠️ 2026-12-02 — DİZİN BİRİKMESİ VE SİLİNEMEYEN DOSYALAR.
+ * Eski satır her koşumda YENİ `e2e-XXXX` dizini açıyordu. Bu ortamda dosya
+ * silme EPERM verdiği için 536 dizin birikti ve başlatma 22 saniyeye çıktı.
+ * Artık SABİT bir dizin kullanılır ve içeriği açılışta sıfırlanır.
+ * Silme başarısız olursa (EPERM) DB dosyası YENİDEN YAZILIR — içerik yine
+ * temiz olur, yalnız dosya kimliği kalır.
+ */
+const directory = path.resolve('.verify-tmp/e2e-aktif');
+fs.mkdirSync(directory, { recursive: true });
+for (const n of fs.readdirSync(directory)) {
+  try { fs.rmSync(path.join(directory, n), { recursive: true, force: true }); } catch { /* EPERM: aşağıda üzerine yazılır */ }
+}
 Object.assign(process.env, {
   NODE_ENV: 'test', HOST: '127.0.0.1', PORT: port, SERVE_STATIC: 'true',
   DATABASE_PATH: path.join(directory, 'database.json'), DOTENV_CONFIG_PATH: path.join(directory, 'no-env'),

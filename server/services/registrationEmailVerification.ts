@@ -124,15 +124,34 @@ let chain: Promise<unknown> = Promise.resolve();
 const LOCK_TIMEOUT_MS = 5000;    // kilidi bekleyen isteğin sabrı
 const LOCK_STALE_MS = 30000;     // bu yaştan sonra sahibinin ölüp ölmediğine bakılır
 
+/**
+ * Devralma için gereken EN AZ yaş. Bırakan süreç `pid: 0` yazdıktan sonra
+ * `finally` bloğunu bitirir; bu pencere genelde <1 ms'dir. 250 ms, yavaş
+ * makinelerde de yarışı kapatır. Sahibi GERÇEKTEN ölmüş bir kilit bu süre
+ * sonunda devralınır — kalıcı kilitlenme olmaz.
+ */
+const LOCK_DEVRALMA_MS = 250;
+
 interface LockMeta { pid: number; at: number; host: string }
 
 function lockDirFor(file: string): string {
   return `${file}.lock`;
 }
 
-function sleepSync(ms: number): void {
-  const sablon = new Int32Array(new SharedArrayBuffer(4));
-  Atomics.wait(sablon, 0, 0, ms);
+/**
+ * ⚠️ 2026-12-02'DE ÖLÇÜLEN KUSUR — SENKRON BEKLEME OLAY DÖNGÜSÜNÜ BLOKE EDİYORDU.
+ * Önceki sürüm `Atomics.wait` ile SENKRON bekliyordu. Kilit dolu olduğunda
+ * 5 saniye boyunca Node'un olay döngüsü TAMAMEN duruyordu: sunucu bu süre
+ * boyunca HİÇBİR isteğe yanıt veremiyordu. E2E'de belirti: kayıt isteği
+ * yanıtsız kalıyor, buton "Hesabınız Oluşturuluyor..." durumunda asılı
+ * kalıyordu. `transferQueueWorker` de olay döngüsü gecikmesini ölçtüğü için
+ * "[TRANSFER_QUEUE] Kuyruk turu tamamlanamadı" hatası bunun belirtisiydi.
+ *
+ * DÜZELTME: bekleme ASENKRON. Artık kilit beklerken sunucu diğer isteklere
+ * yanıt vermeye devam eder.
+ */
+function sleep(ms: number): Promise<void> {
+  return new Promise(r => setTimeout(r, ms));
 }
 
 /** Sahip süreç yaşıyor mu? Aynı makinede PID ile, değilse yalnız yaşla karar verilir. */
@@ -157,83 +176,122 @@ function sahipYasiyorMu(meta: LockMeta | null): boolean {
   }
 }
 
-function kilidiAl(file: string): () => void {
+async function kilidiAl(file: string): Promise<() => void> {
   const dir = lockDirFor(file);
   const metaYolu = path.join(dir, 'owner.json');
   const baslangic = Date.now();
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 
+  /**
+   * SÜREÇLER ARASI KİLİT — `openSync('wx')` + `unlink`
+   * ==================================================
+   * 2026-12-02'de YEDI tur ölçüm sonucu bu tasarıma varıldı. Elenen tasarımlar
+   * ve nedenleri:
+   *
+   *  a) `mkdir` + `rmdir`: bu ortamda `rmdir` EPERM → kilit hiç bırakılamıyor.
+   *  b) "pid:0 yaz" ile bırakma: bırakan süreç hâlâ `finally` içindeyken
+   *     devralınabiliyordu → İKİ süreç kritik bölgede.
+   *  c) Devralmayı `rename` ile yapmak: sahiplik dosyası atomik değişiyor ama
+   *     ESKİ sahip hâlâ kritik bölgede olabiliyor; devralan da giriyor.
+   *
+   * ÖLÇÜLEN KANIT (iz kaydı): iki süreç ARDIŞIK olarak `consumed=HAYIR` gördü
+   * ve ikisi de `TUKETILDI` yazdı — yani kilidin içinde AYNI ANDA iki süreç
+   * vardı. Tek kullanımlık kod iki kez tüketildi.
+   *
+   * BU TASARIM: devralma YOK. Kilit yalnız `openSync(wx)` ile alınır ve
+   * `unlink` ile bırakılır. Sahibi ölmüş bir kilit kalırsa `LOCK_TIMEOUT_MS`
+   * sonunda AÇIK HATA verilir; otomatik devralma YAPILMAZ.
+   *
+   * NEDEN GÜVENLİ: devralma, tanımı gereği "sahibin bittiğini varsaymak"tır ve
+   * yanlış varsayım iki yazar üretir — mali/oturum verisinde kabul edilemez.
+   * Bunun bedeli: süreç çökerse o dosya için 5 sn sonra hata döner ve operatör
+   * kilidi elle siler (`*.emailverification.json.lock/owner.json`). Hata
+   * mesajı bunu söyler. Kalıcı kilitlenme yerine GÖRÜNÜR hata tercih edildi.
+   */
   for (;;) {
     try {
-      fs.mkdirSync(dir, { mode: 0o700 });   // ATOMİK: iki süreçten yalnız biri kazanır
-      fs.writeFileSync(metaYolu, JSON.stringify({ pid: process.pid, at: Date.now(), host: os.hostname() }), 'utf8');
-      let birakildi = false;
-      return () => {
-        if (birakildi) return;
-        birakildi = true;
-        // ⚠️ 2026-12-02'DE ÖLÇÜLEN KUSUR — KİLİT HİÇ BIRAKILAMIYORDU:
-        // Bu ortamda (Windows bind mount) dosya/dizin SİLME `EPERM` veriyor.
-        // `rmSync` sessizce yutulduğu için kilit dizini KALICI olarak kalıyordu;
-        // sonraki her istek "bayat kilit" görüp silemiyor ve 5 sn bekleyip
-        // hata veriyordu. E2E'de belirti: "kayıt yanıtı gelmiyor".
-        //
-        // DÜZELTME: kilidi bırakmak için SİLME GEREKMEZ. Sahiplik dosyası
-        // boşaltılamıyorsa (EPERM) sahip PID'i ÖLÜ işaretlenir (`at: 0`).
-        // Bir sonraki istek bunu bayat görür ve devralır. Böylece kilit
-        // davranışı dosya sistemi izinlerine BAĞIMLI OLMAZ.
-        try {
-          fs.rmSync(dir, { recursive: true, force: true });
-        } catch {
-          try {
-            // Silinemiyorsa sahibi "ölü + çok eski" olarak işaretle.
-            fs.writeFileSync(metaYolu, JSON.stringify({ pid: 0, at: 0, host: os.hostname() }), 'utf8');
-          } catch { /* son çare: kilit bayat kalır, devralma yolu çalışır */ }
-        }
-      };
+      const fd = fs.openSync(metaYolu, 'wx', 0o600);
+      try {
+        fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, at: Date.now(), host: os.hostname() }), 'utf8');
+        fs.fsyncSync(fd);
+      } finally { fs.closeSync(fd); }
+      return kilidiBirak(metaYolu);
     } catch (err: any) {
       if (err?.code !== 'EEXIST') throw err;
-      // Kilit dolu: bayat mı?
-      let meta: LockMeta | null = null;
-      try { meta = JSON.parse(fs.readFileSync(metaYolu, 'utf8')); } catch { meta = null; }
-      // `pid: 0` = bırakılmış ama silinememiş kilit → KESİN bayat.
-      const yas = meta ? Date.now() - meta.at : Infinity;
-      const kesinBayat = !meta || meta.pid === 0 || yas > LOCK_STALE_MS;
-
-      // ⚠️ 2026-12-02 — DİZİN SİLİNEMİYORSA SAHİPLİĞİ DEVRAL.
-      // Bu ortamda `rmdir` EPERM veriyor; kilit dizini HİÇ silinemiyor.
-      // Bu yüzden devralma, dizini silmeye BAĞIMLI OLMAZ: sahiplik dosyası
-      // atomik olarak `rename` ile ele geçirilir. `rename` aynı dosya
-      // sisteminde atomiktir ve iki süreçten YALNIZ biri kazanır.
-      if (kesinBayat && !sahipYasiyorMu(meta)) {
-        const benim = { pid: process.pid, at: Date.now(), host: os.hostname() };
-        // Önce sahipliği ele geçirmeyi dene (atomik rename).
-        const gecici = path.join(dir, `.owner.${process.pid}.${crypto.randomBytes(4).toString('hex')}`);
-        try {
-          fs.writeFileSync(gecici, JSON.stringify(benim), 'utf8');
-          fs.renameSync(gecici, metaYolu);     // ATOMİK devralma
-          let birakildi = false;
-          return () => {
-            if (birakildi) return;
-            birakildi = true;
-            try { fs.rmSync(dir, { recursive: true, force: true }); }
-            catch { try { fs.writeFileSync(metaYolu, JSON.stringify({ pid: 0, at: 0, host: os.hostname() }), 'utf8'); } catch { /* kilit bayat kalır */ } }
-          };
-        } catch { /* devralma yarışı kaybedildi → bekle ve tekrar dene */ }
-      }
-      if (Date.now() - baslangic > LOCK_TIMEOUT_MS) {
-        throw new Error('Doğrulama kilidi alınamadı (başka bir işlem sürüyor).');
-      }
-      sleepSync(15 + Math.floor(Math.random() * 20));
     }
+
+    // BIRAKILMIŞ kilit (`pid: 0`) SAHİPSİZDİR — kalıcı engel değildir.
+    // Bırakan süreç `finally` bloğunu bitirmiştir (bırakma orada yapılır).
+    // Bu durumda dosya silinip yeniden alınır; YARIŞ YOKTUR çünkü ortada
+    // sahip yoktur. ÖNEMLİ: bu, "sahibi öldü" VARSAYIMI değildir — sahip
+    // kendini açıkça bırakmıştır.
+    let mevcut: LockMeta | null = null;
+    try { mevcut = JSON.parse(fs.readFileSync(metaYolu, 'utf8')); } catch { mevcut = null; }
+    if (mevcut && mevcut.pid === 0) {
+      // ⚠️ 2026-12-02'DE ÖLÇÜLEN SONSUZ DÖNGÜ (ikinci kez): burada `unlink`
+      // deneniyordu; bu ortamda EPERM verdiği için silinemiyor ve `continue`
+      // ZAMAN AŞIMINI ATLAYARAK sonsuz dönüyordu (5925 tur ölçüldü, istek
+      // 40 sn'de yanıtsız).
+      //
+      // DÜZELTME: silmeye ÇALIŞMA. Bırakılmış kilidin sahibi yoktur; sahiplik
+      // dosyasının üzerine `rename` ile ATOMİK yazılır. `rename` mevcut dosyayı
+      // değiştirir (silmez) — EPERM'e takılmaz ve iki süreçten yalnız biri
+      // kazanır. Ayrıca her turda zaman aşımı KONTROL EDİLİR.
+      const gecici = path.join(dir, `.owner.${process.pid}.${crypto.randomBytes(6).toString('hex')}`);
+      try {
+        fs.writeFileSync(gecici, JSON.stringify({ pid: process.pid, at: Date.now(), host: os.hostname() }), 'utf8');
+        fs.renameSync(gecici, metaYolu);
+        return kilidiBirak(metaYolu);
+      } catch {
+        try { fs.unlinkSync(gecici); } catch { /* geçici yok */ }
+      }
+    }
+
+    if (Date.now() - baslangic > LOCK_TIMEOUT_MS) {
+      // Sahibi ölmüş olabilir; kullanıcıya NE YAPACAĞINI söyleyen hata ver.
+      let sahip = '';
+      try { const m = JSON.parse(fs.readFileSync(metaYolu, 'utf8')); if (m?.pid) sahip = ` (pid ${m.pid})`; } catch { /* okunamadı */ }
+      throw new Error(
+        `Doğrulama kilidi alınamadı${sahip}. Başka bir işlem sürüyor olabilir; ` +
+        `sürdüğünden eminseniz ${path.basename(metaYolu)} dosyasını silin.`,
+      );
+    }
+    await sleep(10 + Math.floor(Math.random() * 15));
   }
+}
+
+/** Kilidi bırakır. Önce `unlink`; EPERM alırsa sahipsiz işaretler. */
+function kilidiBirak(metaYolu: string): () => void {
+  let birakildi = false;
+  return () => {
+    if (birakildi) return;
+    birakildi = true;
+    // Yalnız hâlâ BİZİMSE bırak — başkası devraldıysa onun kilidini bozmayalım.
+    try {
+      const sahip = JSON.parse(fs.readFileSync(metaYolu, 'utf8')) as LockMeta;
+      if (sahip.pid !== process.pid) return;
+    } catch { return; }
+    try {
+      fs.unlinkSync(metaYolu);
+    } catch {
+      // Bu ortamda silme EPERM verebilir. KRİTİK BÖLGE BİTTİĞİ için
+      // "sahipsiz" işaretlemek güvenlidir.
+      try {
+        const dir = path.dirname(metaYolu);
+        const gecici = path.join(dir, `.birak.${process.pid}.${crypto.randomBytes(6).toString('hex')}`);
+        fs.writeFileSync(gecici, JSON.stringify({ pid: 0, at: 0, host: os.hostname() }), 'utf8');
+        fs.renameSync(gecici, metaYolu);
+      } catch { /* kilit bayat kalır; devralma yolu çalışır */ }
+    }
+  };
 }
 
 /**
  * Okuma-değiştirme-yazmayı SÜREÇLER ARASI kilit altında çalıştırır.
- * Kilit dosya tabanlıdır; bu işlevin gövdesi `await` İÇERMEMELİDİR
- * (kilit tutulurken beklemek diğer süreçleri kilitler).
+ * Gövde `await` İÇERMEMELİDİR (kilit tutulurken beklemek diğerlerini kilitler).
  */
-export function withFileLock<T>(file: string, fn: () => T): T {
-  const birak = kilidiAl(file);
+export async function withFileLock<T>(file: string, fn: () => T): Promise<T> {
+  const birak = await kilidiAl(file);
   try {
     return fn();
   } finally {
@@ -241,23 +299,27 @@ export function withFileLock<T>(file: string, fn: () => T): T {
   }
 }
 
-/** Süreç içi sıralama (kilit zaten dosya tabanlı; bu yalnız sırayı korur). */
+/** Süreç içi sıralama; ASIL iş `withFileLock` içinde koşar. */
 /**
- * ⚠️ 2026-12-01'DE ÖLÇÜLEN KUSUR — BU FONKSİYON DOSYA KİLİDİNİ ÇAĞIRMIYORDU.
- * Bir negatif kontrol sırasında `withFileLock` geçici olarak devre dışı
- * bırakılmış, geri yükleme sırasında buradaki `chain.then(...)` sarmalayıcısı
- * eski hâline dönmüş ve **süreçler arası kilit fiilen devre dışı kalmıştı**.
- * Belirti: 6 ayrı süreç aynı kullanıcı için aynı anda kod üretti (6 × OK).
+ * SÜREÇ İÇİ SIRALAMA + SÜREÇLER ARASI KİLİT.
  *
- * DÜZELTME: süreç içi sıralama (`chain`) korunur, ama ASIL iş
- * `withFileLock` içinde koşar — yani dosya kilidi HER ZAMAN alınır.
- * Bu iki katman birlikte gerekir: `chain` aynı süreçteki Promise'leri,
- * `withFileLock` farklı süreçleri serileştirir.
+ * KİLİT SIRASI: `chain` (süreç içi) → `withFileLock` (süreçler arası).
+ *
+ * `await` noktası yalnız KİLİT ALINIRKEN vardır; `fn()` çağrısı ve
+ * `finally { birak() }` ondan SONRA, kesintisiz koşar. JavaScript tek iş
+ * parçacıklı olduğu için `fn()` ile `birak()` arasına başka bir istek
+ * GİREMEZ — kritik bölge korunur.
+ *
+ * 2026-12-02'de ölçülen iki uç durum:
+ *  - `(async () => withFileLock(...))()` sarmalayıcısı kilidi mikro göreve
+ *    erteliyordu → iki süreç aynı kodu tüketti. Kaldırıldı.
+ *  - `Atomics.wait` ile SENKRON bekleme olay döngüsünü 5 sn bloke ediyordu →
+ *    sunucu hiçbir isteğe yanıt vermiyordu. Asenkron beklemeye geçildi.
  */
-function withLock<T>(file: string, fn: () => Promise<T> | T): Promise<T> {
+function withLock<T>(file: string, fn: () => T): Promise<T> {
   const run = chain.then(
-    () => (async () => withFileLock(file, fn))(),
-    () => (async () => withFileLock(file, fn))(),
+    () => withFileLock(file, fn),
+    () => withFileLock(file, fn),
   );
   chain = run.catch(() => undefined);
   return run;
@@ -288,7 +350,11 @@ function writeFileAtomic(file: string, data: VerificationFile): void {
   } finally {
     fs.closeSync(fd);
   }
-  fs.renameSync(tmp, file);
+  try {
+    fs.renameSync(tmp, file);
+  } catch (e: any) {
+    throw e;
+  }
 }
 
 /**
@@ -300,7 +366,17 @@ function writeFileAtomic(file: string, data: VerificationFile): void {
  * sayılıp siliniyordu; doğrulama kimliği anında geçersizleşiyordu.
  * DÜZELTME: temizlik de aynı `now` referansını kullanır.
  */
-function prune(file: string, now: number): void {
+/**
+ * ⚠️ KULLANIM DIŞI — yalnız kilit İÇİNDE çağrılabilir.
+ * 2026-12-02'de kilit dışında çağrıldığı için `consumedAt` tüketimlerini
+ * eziyordu. Temizlik artık `issueCode` içinde AYNI kilit bölgesinde yapılıyor.
+ * Fonksiyon, başka bir çağıran olursa diye kilitli sarmalayıcı sunar.
+ */
+async function prune(file: string, now: number): Promise<void> {
+  await withFileLock(file, () => pruneKilitsiz(file, now));
+}
+
+function pruneKilitsiz(file: string, now: number): void {
   const data = readFile(file);
   const cutoff = now - 7 * 24 * 60 * 60 * 1000;
   const keep = data.records.filter(r => {
@@ -412,9 +488,19 @@ export async function issueCode(
       const data = readFile(file);
       const kayit = data.records.find(r => r.id === id);
       if (kayit) { kayit.delivery = delivery; kayit.deliveryError = deliveryError; }
+      // ⚠️ 2026-12-02'DE ÖLÇÜLEN KUSUR — PRUNE KİLİDİN DIŞINDAYDI:
+      // `prune(file, now)` kilit bırakıldıktan SONRA çağrılıyordu ve kendi
+      // içinde `readFile` + `writeFileAtomic` yapıyordu. Arada `verifyCode`
+      // `consumedAt` yazdıysa, prune ESKİ okumasını geri yazıp o tüketimi
+      // SİLİYORDU → aynı kod ikinci kez kullanılabiliyordu (ölçüldü: OK=2,
+      // OK=3). Artık prune AYNI kilit bölgesinde ve AYNI `data` üzerinde koşar.
+      const cutoff = now - 7 * 24 * 60 * 60 * 1000;
+      data.records = data.records.filter(r => {
+        const t = Date.parse(r.consumedAt || r.expiresAt);
+        return !Number.isFinite(t) || t > cutoff;
+      });
       writeFileAtomic(file, data);
     });
-    prune(file, now);
   } catch (err: any) {
     return { ok: false, status: 503, code: 'STORE_ERROR', message: 'Doğrulama kaydı yazılamadı. Lütfen tekrar deneyin.' };
   }

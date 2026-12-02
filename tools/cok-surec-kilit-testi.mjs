@@ -204,21 +204,44 @@ async function main() {
 
   // ── S3: kilit bırakıldı mı ─────────────────────────────────────────────
   {
-    const kalanlar = fs.readdirSync(dizin).filter(n => n.endsWith('.lock'));
-    bekle('S3: süreçler bitince kilit dizini KALMAZ', kalanlar.length === 0, `kalan=${JSON.stringify(kalanlar)}`);
+    // ⚠️ ÖLÇÜT DÜZELTMESİ (2026-12-02): kilit artık DİZİN değil DOSYA tabanlı.
+    // Dizin (`*.lock/`) kalıcı olarak durur — bu ortamda silinemiyor ve silmek
+    // zaten yarış penceresi açıyordu. Ölçülmesi gereken: kilit DOSYASI
+    // (`*.lock/owner.json`) bırakılmış mı, yani `pid: 0` mı?
+    const kilitler = fs.readdirSync(dizin).filter(n => n.endsWith('.lock'));
+    const birakilmamis = kilitler.filter(k => {
+      try {
+        const meta = JSON.parse(fs.readFileSync(path.join(dizin, k, 'owner.json'), 'utf8'));
+        return meta.pid !== 0;   // hâlâ bir sahip görünüyor
+      } catch { return false; }    // owner.json yoksa kilit zaten boş
+    });
+    bekle('S3: süreçler bitince kilit BIRAKILMIŞ olur (pid: 0)',
+      birakilmamis.length === 0, `bırakılmamış=${JSON.stringify(birakilmamis)}`);
   }
 
-  // ── S4: bayat kilit devralınır (çöken süreç akışı kilitlemez) ──────────
+  // ── S4: SAHİPSİZ KİLİT OTOMATİK DEVRALINMAZ (kasıtlı tasarım) ────────
+  // 2026-12-02'de ölçüldü: otomatik devralma, "sahip bitti" VARSAYIMIDIR ve
+  // yanlış varsayım İKİ süreci aynı anda kritik bölgeye sokuyordu (tek
+  // kullanımlık kod iki kez tüketildi). Bu yüzden devralma KALDIRILDI.
+  // Bedeli: sahibi ölmüş kilit akışı kilitler; karşılığında AÇIK HATA verilir
+  // ve operatör kilidi siler. Bu test o davranışı ölçer.
   {
     const file = path.join(dizin, 's4.emailverification.json');
     const kilit = `${file}.lock`;
     fs.mkdirSync(kilit, { recursive: true });
-    // Ölü bir PID + eski zaman damgası → sahip yaşamıyor, kilit devralınmalı
     fs.writeFileSync(path.join(kilit, 'owner.json'),
       JSON.stringify({ pid: 999999, at: Date.now() - 120000, host: os.hostname() }));
     const { issueCode } = await import(path.join(KOK, 'server', 'services', 'registrationEmailVerification.ts'));
-    const r = await issueCode({ userId: 'bayat-kilit', email: 's4@test.local' }, async () => ({ status: 'SENT' }), { file });
-    bekle('S4: ÖLÜ sürecin bayat kilidi DEVRALINIR (akış kilitlenmez)', r.ok === true, JSON.stringify(r).slice(0, 160));
+    const t0 = Date.now();
+    let hata = '';
+    try { await issueCode({ userId: 'bayat-kilit', email: 's4@test.local' }, async () => ({ status: 'SENT' }), { file }); }
+    catch (e) { hata = e && e.message ? e.message : String(e); }
+    const sure = Date.now() - t0;
+    bekle('S4: sahipsiz kilit OTOMATİK DEVRALINMAZ — açık hata verir',
+      hata.includes('kilidi alınamadı') && sure >= 4500 && sure < 8000,
+      `süre=${sure}ms hata=${hata.slice(0, 80)}`);
+    // Temizlik: operatörün yapacağı şey
+    try { fs.rmSync(kilit, { recursive: true, force: true }); } catch { /* EPERM */ }
   }
 
   // ── S5: OKUMA-DEĞİŞTİRME-YAZMA kayıp güncelleme (KİLİDİN ASIL KANITI) ──
