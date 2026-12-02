@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { kilidiAlSenkron } from './kilit/fileLock.ts';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { getDatabasePath } from '../config/environment';
@@ -118,15 +119,11 @@ export class CompanyCardsStore {
         unchanged?: boolean;
     }): Promise<T> {
         fs.mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
-        const lock = this.file + '.lock';
-        try {
-            fs.mkdirSync(lock, { mode: 0o700 });
-        }
-        catch (e) {
-            if ((e as NodeJS.ErrnoException).code === 'EEXIST')
-                throw new CompanyCardError('Başka bir kart kaydı işleniyor. Lütfen tekrar deneyin.', 503);
-            throw new CompanyCardError('Kart kayıt alanına erişilemiyor.', 503);
-        }
+        // 2026-12-02: `mkdir` + `rmdir` kilidi KALICI KİLİTLENME üretiyordu
+        // (rmdir bu ortamda EPERM veriyor). Ortak, silme gerektirmeyen kilide geçildi.
+        const kilit = kilidiAlSenkron(this.file + '.lock', undefined, 3000);
+        if (!kilit)
+            throw new CompanyCardError('Başka bir kart kaydı işleniyor. Lütfen tekrar deneyin.', 503);
         const temp = this.file + '.' + randomUUID() + '.tmp';
         try {
             const s = this.read();
@@ -167,7 +164,7 @@ export class CompanyCardsStore {
             // fails, subsequent writes fail closed until an operator checks the lock.
             try { if (fs.existsSync(temp)) fs.unlinkSync(temp); }
             catch { console.error('[COMPANY_CARDS] Temporary file cleanup requires attention.'); }
-            try { fs.rmdirSync(lock); }
+            try { kilit.birak(); }
             catch { console.error('[COMPANY_CARDS] Write lock cleanup requires attention.'); }
         }
     }

@@ -115,3 +115,10 @@ packages/fiscal-device-kit/dist/
 
 # 2026-12-02: surec kilidi testinin her kosumda urettigi gecici isci betigi.
 tools/.cok-surec-isci.mjs
+kilit-regresyon
+
+# 2026-12-02: kilit regresyon testinin EPERM artıkları ve geçici fs denemeleri
+.fs-test-*/
+.kilit-regresyon-eperm/
+.fs-test2/
+.fs-test3/

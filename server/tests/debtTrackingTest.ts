@@ -114,10 +114,12 @@ try {
     fs.writeFileSync(process.env.DATABASE_PATH!, JSON.stringify(raw));
     mainBefore = fs.readFileSync(process.env.DATABASE_PATH!, 'utf8');
     assert.equal(store.list('a').rows.find(r => r.customerId === 'receivable')!.dueState, 'CLOSED');
+    // 2026-12-02: kilit artık `lock/current` sahiplik kaydı; "meşgul" = canlı pid.
     const lock = process.env.DATABASE_PATH! + '.debt-tracking.json.lock';
-    fs.mkdirSync(lock);
+    fs.mkdirSync(lock, { recursive: true });
+    fs.writeFileSync(lock + '/current', JSON.stringify({ pid: process.pid, at: Date.now(), host: os.hostname(), token: 'test-mesgul' }));
     await assert.rejects(store.save('a', 'payable', { ...input, expectedDirection: 'PAYABLE', expectedBalance: -80, requestId: randomUUID() }), { status: 503 });
-    fs.rmdirSync(lock);
+    fs.writeFileSync(lock + '/current', '');
     const historyCount = store.list('a').rows.find(r => r.customerId === 'payable')!.history.length;
     async function worker(label: string) {
         return new Promise<void>((resolve, reject) => {

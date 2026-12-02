@@ -91,9 +91,13 @@ try {
     const succeeded = outcomes.filter(r => r.status === 'fulfilled').length;
     assert(succeeded >= 1);
     assert.equal(s2.list('a').cards.length, 1 + succeeded);
-    fs.mkdirSync(file + '.lock');
+    // 2026-12-02: kilit artık `lock/current` sahiplik kaydı. "Meşgul" durumu,
+    // CANLI bir pid ile dolu `current` kaydıdır (dizin oluşturmak yetmez).
+    const kartKilit = file + '.lock';
+    fs.mkdirSync(kartKilit, { recursive: true });
+    fs.writeFileSync(kartKilit + '/current', JSON.stringify({ pid: process.pid, at: Date.now(), host: os.hostname(), token: 'test-mesgul' }));
     await assert.rejects(s1.create('a', input), { status: 503 });
-    fs.rmdirSync(file + '.lock');
+    fs.writeFileSync(kartKilit + '/current', '');   // bırak (silme EPERM verebilir)
     // Separate OS processes share no cache. All successful additions must survive atomic replacement.
     async function worker(label: string) {
         return new Promise<void>((resolve, reject) => {

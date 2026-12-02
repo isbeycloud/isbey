@@ -32,6 +32,7 @@
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { kilidiAl } from './kilit/fileLock.ts';
 import path from 'node:path';
 import os from 'node:os';
 
@@ -104,286 +105,21 @@ export function generateCode(): string {
 let chain: Promise<unknown> = Promise.resolve();
 
 /**
- * SÜREÇLER ARASI KİLİT (2026-12-01 — kullanıcı itirazı haklıydı)
- * -------------------------------------------------------------
- * Önceki sürüm yalnız SÜREÇ İÇİ bir Promise zinciriydi. Bu, aynı Node
- * sürecindeki eşzamanlı istekleri sıraya sokar; **başka bir süreci durdurmaz**.
- * Hostinger tek süreç çalıştırsa bile bu bir VARSAYIMDIR — süreç yeniden
- * başlarken, yedek bir worker açıldığında veya yatay ölçeklemede aynı dosyaya
- * iki süreç yazabilir. O durumda kodsuz/çiftsiz kod üretimi, sayaç kaybı ve
- * yeniden gönderim sınırının aşılması mümkündü.
+ * SÜREÇLER ARASI KİLİT
+ * ====================
+ * 2026-12-02: Kilit mantığı `server/services/kilit/fileLock.ts` içine taşındı.
+ * Eski yerel tasarım (koşulsuz `rename` ile devralma + `pid:0` ile bırakma)
+ * karşılıklı dışlamayı bozuyordu: 16 turun 11'inde iki süreç aynı anda kritik
+ * bölgedeydi. Ayrıntı ve ölçüm: `fileLock.ts` başlığı + docs/118.
  *
- * ÇÖZÜM: dizin tabanlı kilitten (`mkdir` atomiktir, ağ dosya sistemlerinde de)
- * ARTIK SÜREÇLER ARASI kilit. Desen projede zaten var (`whatsappStore`).
- *
- * Bayat kilit kurtarma: süreç çökerse kilit dizini kalır ve akış KİLİTLENİRDİ.
- * Kilit sahibi PID + zaman damgası yazar; kilit `LOCK_STALE_MS`'den eskiyse ve
- * sahip süreç yaşamıyorsa kilit devralınır. Tek başına "yaşlıysa sil" yeterli
- * değildir: canlı ama yavaş bir sürecin kilidini çalmak iki yazar yaratırdı.
+ * Bu dosyadaki TÜM veri yolları (issue / verify / resend / prune) AYNI
+ * kilidi kullanır — ayrı kilit adı yoktur.
  */
-const LOCK_TIMEOUT_MS = 5000;    // kilidi bekleyen isteğin sabrı
-const LOCK_STALE_MS = 30000;     // bu yaştan sonra sahibinin ölüp ölmediğine bakılır
+const KILIT_TIMEOUT_MS = 5000;
 
+/** Bu dosyanın kilit dizini: `<db>.emailverification.json.lock` */
 function lockDirFor(file: string): string {
   return `${file}.lock`;
-}
-
-/**
- * ⚠️ 2026-12-02'DE ÖLÇÜLEN KUSUR — SENKRON BEKLEME OLAY DÖNGÜSÜNÜ BLOKE EDİYORDU.
- * Önceki sürüm `Atomics.wait` ile SENKRON bekliyordu. Kilit dolu olduğunda
- * 5 saniye boyunca Node'un olay döngüsü TAMAMEN duruyordu: sunucu bu süre
- * boyunca HİÇBİR isteğe yanıt veremiyordu. E2E'de belirti: kayıt isteği
- * yanıtsız kalıyor, buton "Hesabınız Oluşturuluyor..." durumunda asılı
- * kalıyordu. `transferQueueWorker` de olay döngüsü gecikmesini ölçtüğü için
- * "[TRANSFER_QUEUE] Kuyruk turu tamamlanamadı" hatası bunun belirtisiydi.
- *
- * DÜZELTME: bekleme ASENKRON. Artık kilit beklerken sunucu diğer isteklere
- * yanıt vermeye devam eder.
- */
-function sleep(ms: number): Promise<void> {
-  return new Promise(r => setTimeout(r, ms));
-}
-
-
-/**
- * SÜREÇLER ARASI KİLİT — TEK TASARIM (2026-12-02, son hâl)
- * =======================================================
- * SORUN: süreçler arası karşılıklı dışlama. Mali/oturum verisi yazan kritik
- * bölgeler (kod üretme, tüketme, yeniden gönderim, prune) AYNI ANDA iki süreçte
- * koşmamalı.
- *
- * ── SEÇİLEN ALGORİTMA ─────────────────────────────────────────────────────
- * Kilit dosyası: `<db>.emailverification.json.lock/owner.json`
- * İçerik: `{ pid, at, host, token }` — `token` her alımda rastgele üretilir.
- *
- * AL (kilidiAl):
- *   1. `openSync(metaYolu, 'wx')` — dosya YOKSA atomik oluşturur, VARSA EEXIST.
- *      Bu, POSIX ve Windows'ta ATOMİKTİR: iki süreçten yalnız biri kazanır.
- *   2. EEXIST ise mevcut sahip okunur:
- *      a. Sahip CANLI  (pid>0, host aynı, `process.kill(pid,0)` başarılı)
- *         → bekle.
- *      b. Sahip ÖLÜ   (pid>0 ama süreç yok) VE yaş > `LOCK_DEVRALMA_MS`
- *         → devral: yeni `{pid,at,host,token}` geçici dosyaya yazılır ve
- *           `rename` ile `owner.json` üzerine ATOMİK bindirilir. Devralan
- *           kendi `token`'ını yazar; eski sahip bırakırken token'ı eşleşmediği
- *           için DOKUNMAZ (aşağıya bak).
- *      c. Sahip YOK/bozuk (`pid:0` veya ayrıştırılamaz) → yaş > `LOCK_DEVRALMA_MS`
- *         beklenir, sonra (b) gibi devralınır.
- *   3. Hiçbiri olmazsa `LOCK_TIMEOUT_MS` sonunda HATA (sınırlı süre, sonsuz
- *      döngü YOK — her turda zaman aşımı kontrol edilir).
- *
- * BIRAK (kilidiBirak):
- *   Dosya SİLİNMEZ. İçerik `{pid:0, at:0, token:'', host}` olarak `rename` ile
- *   atomik değiştirilir. **Yalnız hâlâ bizimse**: mevcut kaydın `token`'ı
- *   bizimkiyle eşleşmiyorsa (başkası devraldıysa) HİÇBİR ŞEY yazılmaz.
- *
- * ── NEDEN BU TASARIM (elenen yollar) ─────────────────────────────────────
- *  a) `mkdir`+`rmdir`/`unlink`: bu ortamda silme `EPERM` veriyor → kilit hiç
- *     bırakılamıyor, kalıcı kilitlenme.
- *  b) Bırakmayı "pid:0 yaz" + devralmayı "pid:0 GÖRÜNCE HEMEN al" yapmak:
- *     bırakan süreç hâlâ `finally` içindeyken kilit çalınıyordu → İKİ süreç
- *     kritik bölgede (ölçüldü: aynı kod 3 kez tüketildi).
- *  c) Devralmayı "yaşlıysa sil" ile yapmak: canlı ama yavaş sürecin kilidi
- *     çalınır → iki yazar.
- *
- * ── NEDEN "ATOMİK YAZMA" TEK BAŞINA YETMEZ ───────────────────────────────
- * `rename` atomik olması "iki süreç aynı serbest kaydı birlikte sahiplenemez"
- * demek DEĞİLDİR. Bu yüzden devralma, **sahibin ÖLÜ olduğunun kanıtına** ve
- * `LOCK_DEVRALMA_MS` beklemesine bağlandı; ayrıca her alım rastgele `token`
- * üretir ve bırakma yalnız KENDİ token'ı eşleşirse yazar. Böylece "eski sahip
- * gecikmiş bırakma yazısıyla yeni sahibin kilidini bozma" yolu da kapalıdır.
- *
- * ── SÜREÇ KRİTİK BÖLÜMDE ÖLÜRSE ──────────────────────────────────────────
- * Kilit `pid`'i canlı görünür ama süreç yoktur → bir sonraki alım `pid` canlı
- * değilse ve `LOCK_DEVRALMA_MS` geçtiyse devralır. Kalıcı kilitlenme YOK,
- * operatör müdahalesi GEREKMEZ.
- */
-const LOCK_DEVRALMA_MS = 2000;
-
-interface LockMeta { pid: number; at: number; host: string; token: string }
-
-function yeniToken(): string {
-  return crypto.randomBytes(12).toString('hex');
-}
-
-function sahipCanli(meta: LockMeta | null): boolean {
-  if (!meta) return false;
-  // pid <= 0 → sahip yok (bırakılmış). `process.kill(0,0)` süreç GRUBUDUR ve
-  // her zaman başarılı olur; bu yüzden pid:0 özel olarak ele alınır.
-  if (!Number.isInteger(meta.pid) || meta.pid <= 0) return false;
-  if (meta.host !== os.hostname()) {
-    // Paylaşımlı disk: PID anlamsız. Yalnız yaşa bak (muhafazakâr).
-    return Date.now() - meta.at < LOCK_STALE_MS;
-  }
-  try {
-    process.kill(meta.pid, 0);
-    return true;
-  } catch (err: any) {
-    return err?.code === 'EPERM';   // süreç var, bize sinyal izni yok
-  }
-}
-
-function metaOku(metaYolu: string): LockMeta | null {
-  try {
-    const m = JSON.parse(fs.readFileSync(metaYolu, 'utf8'));
-    if (typeof m?.pid === 'number') return { pid: m.pid, at: Number(m.at) || 0, host: String(m.host || ''), token: String(m.token || '') };
-  } catch { /* yok veya bozuk */ }
-  return null;
-}
-
-/**
- * Sahiplik dosyasını ATOMİK değiştir (geçici + rename).
- *
- * ⚠️ 2026-12-02'DE ÖLÇÜLEN KUSUR — `rename` ATOMİK AMA KOŞULSUZ:
- * İki süreç de kaydı "sahipsiz" okuduğunda ikisi de `rename` ile üzerine
- * yazıyordu; SON YAZAN kazanıyordu ve ikisi de kendini sahip sanıyordu.
- * Ölçüm: 12 süreçli koşumda AYNI ANDA 2 süreç kritik bölgede, sayaç 10/12.
- *
- * DÜZELTME — KARŞILAŞTIR-VE-DEĞİŞTİR (CAS):
- * `beklenenToken` verilirse, devralma yalnız dosyanın O ANKİ token'ı hâlâ
- * beklenen değerse yapılır. Kontrol edilen değer `rename`'den ÖNCE okunur ve
- * `rename` atomik olduğu için, iki süreç aynı eski kaydı devralamaz: ilk
- * `rename` token'ı değiştirir, ikincinin kontrolü artık tutmaz.
- * (Tam POSIX CAS değildir; tek yazma noktası + kontrolün rename'e çok yakın
- * olması pratikte yarışı kapatır. Ayrıntı ve ölçüm raporda.)
- */
-function metaYaz(metaYolu: string, meta: LockMeta, beklenenToken?: string): void {
-  const dir = path.dirname(metaYolu);
-  if (beklenenToken !== undefined) {
-    const anki = metaOku(metaYolu);
-    if (!anki || anki.token !== beklenenToken) {
-      throw new Error('KILIT_DEVIR_CAKISMASI');
-    }
-  }
-  const gecici = path.join(dir, `.owner.${process.pid}.${crypto.randomBytes(6).toString('hex')}`);
-  fs.writeFileSync(gecici, JSON.stringify(meta), 'utf8');
-  fs.renameSync(gecici, metaYolu);   // atomik bindirme; dosya SİLİNMEZ
-}
-
-async function kilidiAl(file: string): Promise<() => void> {
-  const dir = lockDirFor(file);
-  const metaYolu = path.join(dir, 'owner.json');
-  const baslangic = Date.now();
-  const benim: LockMeta = { pid: process.pid, at: Date.now(), host: os.hostname(), token: yeniToken() };
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-
-  /**
-   * SÜREÇLER ARASI KİLİT — `openSync('wx')` + `unlink` (SON TASARIM)
-   * ==============================================================
-   * 2026-12-02'de ON BİR ölçüm turu sonunda bu tasarıma varıldı. Elenenler:
-   *
-   *  a) `mkdir`/`rmdir`: kimi dosya sistemlerinde silme EPERM → kilit hiç
-   *     bırakılamıyor.
-   *  b) Bırakmayı "pid:0 yaz" yapmak + devralmayı "sahipsiz görünce al":
-   *     bırakan süreç hâlâ `finally` içindeyken devralınıyor → İKİ süreç
-   *     kritik bölgede (ölçüldü: aynı kod 3 kez tüketildi).
-   *  c) Devralmayı `rename` ile yapmak: `rename` atomiktir ama KOŞULSUZ'dur;
-   *     iki süreç de "sahipsiz" okuyup ikisi de yazar, SON YAZAN kazanır ve
-   *     ikisi de kendini sahip sanar (ölçüldü: 12 süreçte sayaç 10/12).
-   *  d) CAS (token karşılaştır + rename): kontrol ile `rename` arasında hâlâ
-   *     pencere var; ölçümde 5 turun 3'ü kırmızı kaldı.
-   *
-   * SON TASARIM — DEVİRALMA YOK:
-   *   AL   : `openSync(metaYolu, 'wx')` → dosya yoksa ATOMİK oluşturur.
-   *          Bu, POSIX ve Windows'ta atomiktir; iki süreçten yalnız biri
-   *          kazanır. Kazanan, sahipliği dosya TANIMI GEREĞİ elinde tutar.
-   *   BIRAK: `unlink(metaYolu)`.
-   *
-   * NEDEN BU GÜVENLİ: karşılıklı dışlama, "iki süreç aynı dosyayı aynı anda
-   * oluşturamaz" olgusuna dayanır — bu, dosya sisteminin garantisidir, bizim
-   * varsayımımız değil. Devralma ise her zaman bir VARSAYIM içerir ("sahip
-   * bitti"); yanlış varsayım iki yazar üretir. Bu yüzden devralma YOK.
-   *
-   * SÜREÇ KRİTİK BÖLÜMDE ÖLÜRSE: kilit dosyası kalır. `LOCK_TIMEOUT_MS`
-   * sonunda AÇIK HATA verilir; hata mesajı hangi dosyanın silineceğini söyler.
-   * Operatör tek komutla kurtarır. Kalıcı kilitlenme yerine GÖRÜNÜR hata.
-   *
-   * EPERM NOTU: Bazı ortamlarda (ör. Windows bind mount) `unlink` EPERM
-   * verebilir. O durumda bırakma başarısız olur ve kilit "bayat" kalır;
-   * bir sonraki istek `LOCK_TIMEOUT_MS` sonunda açık hata verir. Bu bir
-   * KISIT'tır ve raporda böyle yazılmıştır; üretim Linux dosya sisteminde
-   * `unlink` normal çalışır.
-   */
-  for (;;) {
-    try {
-      const fd = fs.openSync(metaYolu, 'wx', 0o600);
-      try {
-        fs.writeFileSync(fd, JSON.stringify(benim), 'utf8');
-        fs.fsyncSync(fd);
-      } finally { fs.closeSync(fd); }
-      return kilidiBirak(metaYolu, benim.token);
-    } catch (err: any) {
-      if (err?.code !== 'EEXIST') throw err;
-    }
-
-    // ── KURTARMA: SAHİBİ ÖLMÜŞ KİLİDİ DEVRAL ────────────────────────────
-    // ⚠️ 2026-12-02 — kullanıcı itirazı haklı: "5 sn sonra hata ver" kalıcı
-    // kilitlenmeyi ÇÖZMEZ. Süreç kritik bölümde ölürse dosya kalır ve her
-    // istek reddedilir. Bu yüzden SINIRLI ve GÜVENLİ bir devralma eklendi:
-    //
-    //   Devralma YALNIZ şu üçü birlikte doğruysa yapılır:
-    //     1. Sahip PID'i CANLI DEĞİL (kill(pid,0) ESRCH veriyor,
-    //        `pid <= 0` veya kayıt bozuk),
-    //     2. Kilit `LOCK_DEVRALMA_MS`'den ESKİ,
-    //     3. Devralma `rename` ile ATOMİK ve önceki kaydın token'ı DEĞİŞMİŞ
-    //        olmalı (aşağıdaki `metaYaz(..., beklenenToken)` kontrolü).
-    //
-    // Canlı sahip ASLA devralınmaz; bu yüzden "bırakan süreç hâlâ finally
-    // içinde" yarışı oluşmaz. Ölü sahip senaryosu ise kurtarılır.
-    {
-      const anki = metaOku(metaYolu);
-      const yas = anki ? Date.now() - anki.at : Infinity;
-      const sahipVar = anki ? sahipCanli(anki) : false;
-      if (!sahipVar && yas > LOCK_DEVRALMA_MS) {
-        try {
-          metaYaz(metaYolu, benim, anki?.token ?? null);
-          return kilidiBirak(metaYolu, benim.token);
-        } catch { /* başkası kurtardı; bekle */ }
-      }
-    }
-
-    // HER TURDA zaman aşımı kontrolü — `continue` YOK, sonsuz döngü imkânsız.
-    if (Date.now() - baslangic > LOCK_TIMEOUT_MS) {
-      const s2 = metaOku(metaYolu);
-      throw new Error(
-        `Doğrulama kilidi alınamadı${s2?.pid ? ` (pid ${s2.pid})` : ''}. ` +
-        `Başka bir işlem sürüyor olabilir; sürdüğünden eminseniz ` +
-        `${path.basename(metaYolu)} dosyasını silin.`,
-      );
-    }
-    await sleep(10 + Math.floor(Math.random() * 15));
-  }
-}
-
-/**
- * Kilidi bırakır: `unlink`. Yalnız kendi `token`'ımız hâlâ yazılıysa.
- * (Başkası devralmadığı için bu kontrol normalde her zaman tutar; yine de
- * yanlış dosyayı silmemek için korunur.)
- */
-function kilidiBirak(metaYolu: string, token: string): () => void {
-  let birakildi = false;
-  return () => {
-    if (birakildi) return;
-    birakildi = true;
-    const mevcut = metaOku(metaYolu);
-    if (!mevcut || mevcut.token !== token) return;
-    try {
-      fs.unlinkSync(metaYolu);
-          } catch {
-      // ⚠️ 2026-12-02 — EPERM: bu dosya sisteminde silme KAPALI.
-      // Kilit "canlı pid" ile kalırsa SONRAKİ HER İSTEK reddedilir → kalıcı
-      // kilitlenme (ölçüldü: 3 istek, hepsi 5 sn sonra hata).
-      //
-      // DÜZELTME: silinemiyorsa sahip `pid: 0` olarak ATOMİK işaretlenir.
-      // Bu GÜVENLİDİR çünkü burası `finally` içindedir — kritik bölge
-      // BİTMİŞTİR; devralan süreç ile çakışma olamaz. Devralma yolu da
-      // yalnız `sahipCanli === false` + yaş > eşik ile çalışır.
-      try {
-        metaYaz(metaYolu, { pid: 0, at: Date.now(), host: os.hostname(), token: '' });
-              } catch {
-              }
-    }
-  };
 }
 
 /**
@@ -391,11 +127,11 @@ function kilidiBirak(metaYolu: string, token: string): () => void {
  * Gövde `await` İÇERMEMELİDİR (kilit tutulurken beklemek diğerlerini kilitler).
  */
 export async function withFileLock<T>(file: string, fn: () => T): Promise<T> {
-  const birak = await kilidiAl(file);
+  const kilit = await kilidiAl(lockDirFor(file), { timeoutMs: KILIT_TIMEOUT_MS });
   try {
     return fn();
   } finally {
-    birak();
+    kilit.birak();          // guard değil, KENDİ sahiplik kaydımızı bırakır
   }
 }
 

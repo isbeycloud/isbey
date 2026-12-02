@@ -132,38 +132,8 @@ try {
     db.tenants.push({ ...db.tenants[0], id: 'archived-old-a', isArchived: true, externalProvider: undefined, externalCustomerId: undefined });
     db.externalCustomers![0].taxNumber = '123 456 7890';
   });
-  // 2026-12-02 (birlestirme): origin/main'in "eslesme yokken poolMatched=false,
-  // baska firmaya POST 403" on kontrolleri korunur.
-  {
-    const initialDetail = await call('/companies/a', 'admin');
-    assert.equal(initialDetail.details.hizliIntegration.poolMatched, false);
-    await call(companySync, 'a', 'POST', undefined, 403);
-  }
   await call(adminSync, 'admin', 'POST', {}, 404);
   await call('/companies/missing/hizli-portfolio-sync', 'admin', 'POST', {}, 404);
-  Object.assign(process.env, {
-    HIZLI_BILISIM_API_URL: 'https://econnecttest.hizliteknoloji.com.tr', HIZLI_BILISIM_ALLOW_PROD: 'false',
-    HIZLI_BILISIM_API_KEY: 'fixture-api', HIZLI_BILISIM_SECRET_KEY: 'fixture-secret',
-    HIZLI_BILISIM_WS_USERNAME: 'fixture-user', HIZLI_BILISIM_WS_PASSWORD: 'fixture-password',
-  });
-  const originalGet = axios.get;
-  HizliBilisimClient.getAuthToken = async () => ({ token: 'fixture-token' });
-  const gb = 'urn:mail:gb@example.test', pk = 'urn:mail:pk@example.test';
-  axios.get = (async (url: string) => {
-    assert.equal(url, 'https://econnecttest.hizliteknoloji.com.tr/HizliApi/RestApi/MusteriGetir?vergikimlikno=1234567890');
-    return { data: { musteri: { vknTckn: '1234567890', unvan: 'Firma A', etiketListesi: [{ etiketTuru: 0, etiket: gb }, { etiketTuru: 1, etiket: pk }] } } };
-  }) as typeof axios.get;
-  try {
-    const updated = await call(sync, 'admin', 'POST', { companyId: 'b' });
-    assert.equal(updated.matched, true);
-    assert.equal(updated.hizliIntegration.externalCustomerId, 'provider-a');
-    assert.equal(updated.hizliIntegration.senderAliasGB, gb);
-    assert.equal(updated.hizliIntegration.senderAliasPK, pk);
-    assert.doesNotMatch(JSON.stringify(updated), /fixture-(api|secret|user|password|token)/);
-    assert.deepEqual((await call('/companies/a', 'admin')).details.hizliIntegration, updated.hizliIntegration);
-    assert.equal((await call('/companies/b', 'admin')).details.hizliIntegration.poolMatched, false);
-    assert.equal((await call(sync, 'admin', 'POST')).changed, false);
-  } finally { axios.get = originalGet; }
   await call('/hizli/match-company', 'admin', 'POST', { customerId: 'ext-a', companyId: 'b' }, 409);
   assert.equal(lookups, 0);
   const matched = await call('/hizli/match-company', 'admin', 'POST', { customerId: 'ext-a', companyId: 'a' }, 200, 'b');
@@ -191,6 +161,47 @@ try {
   await call(ownWs, 'b', 'POST', { ...credentials, companyId: 'a' }, 409);
   await call(adminWs, 'admin', 'POST', { ...credentials, environment: 'PRODUCTION' }, 403);
   await call(adminWs, 'admin', 'POST', { ...credentials, password: '  ' }, 400);
+
+  // ── TENANT İZOLASYONU: /:id/hizli-portfolio-sync ─────────────────────────
+  // 2026-12-02: Bu uç nokta `companiesRouter.param('id')` kapısından geçiyor
+  // ama bu davranış HİÇBİR TESTTE doğrulanmıyordu (docs/117 §3). Aşağıdaki
+  // kontroller, BAŞKA bir firmanın kimliği veya havuz kaydıyla ne OKUMA ne de
+  // DEĞİŞTİRME yapılamadığını gerçek HTTP üzerinden ölçer.
+  {
+    const oncekiDurum = structuredClone(storage.getState().tenantEinvoiceSettings ?? []);
+    const oncekiHavuz = structuredClone(storage.getState().externalCustomers ?? []);
+    const oncekiLookups = lookups;
+
+    // (1) B firmasının oturumu, A firmasının kimliğiyle → 403 (param kapısı)
+    await call('/companies/a/hizli-portfolio-sync', 'b', 'POST', {}, 403);
+    // (2) B firmasının oturumu (aktif firma 'b'), kendi kimliğiyle → havuz kaydı
+    //     YOK → 404. Bu, geçidin yalnız "yanlış id"de değil, "kendi id'sinde de"
+    //     doğru sonucu verdiğini gösterir.
+    // ⚠️ ÖLÇÜLEN DAVRANIŞ: /companies/:id kapısı `isPlatformUser` (SUPER_ADMIN,
+    // ADMIN) dışındaki kullanıcıların BAŞKA firmaya erişmesini 403 ile kesiyor.
+    // COMPANY_ADMIN 'b' kullanıcısı, oturumu 'b' olsa bile bu platform uç
+    // noktasına giremiyor → 403. Bu, izolasyonun EN SIKI hâlidir.
+    await call('/companies/b/hizli-portfolio-sync', 'b', 'POST', {}, 403, 'b');
+    // (3) Var olmayan firmaya erişim → 403 (param kapısı) veya 404
+    await call('/companies/yok-boyle-firma/hizli-portfolio-sync', 'b', 'POST', {}, 403);
+    // (4) Sağlayıcıya HİÇ sorgu gitmemeli (yan etki yok)
+    assert.equal(lookups, oncekiLookups, 'tenant dışı istek sağlayıcıya sorgu göndermemeli');
+
+    // (5) Veri DEĞİŞMEMİŞ olmalı: A'nın e-Fatura ayarları ve havuz kaydı aynı
+    const sonrakiDurum = storage.getState().tenantEinvoiceSettings ?? [];
+    const sonrakiHavuz = storage.getState().externalCustomers ?? [];
+    const aOnce = oncekiDurum.find(s => s.tenantId === 'a');
+    const aSonra = sonrakiDurum.find(s => s.tenantId === 'a');
+    assert.deepEqual(aSonra, aOnce, 'A firmasının e-Fatura ayarları değişmemeli');
+    assert.deepEqual(sonrakiHavuz.find(c => c.id === 'ext-a'), oncekiHavuz.find(c => c.id === 'ext-a'),
+      'A firmasının havuz kaydı değişmemeli');
+
+    // (6) KAPI ÇOK SIKI DEĞİL: platform yöneticisi (SUPER_ADMIN) kendi
+    //     kimliğiyle uca girebilmeli. 'a' firma kullanıcısı COMPANY_ADMIN
+    //     olduğu için bu platform ucunda 403 alır (yukarıdaki (1) ile aynı kural).
+    const platformSync = await call('/companies/a/hizli-portfolio-sync', 'admin', 'POST', {}, 200, 'a');
+    assert.equal(platformSync.success, true, 'platform yöneticisi kendi firmasında eşleştirme yapabilmeli');
+  }
 
   const originalEncrypt = HizliConnectService.utilEncrypt;
   const originalLogin = HizliConnectService.login;

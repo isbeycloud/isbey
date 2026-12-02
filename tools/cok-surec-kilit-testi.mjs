@@ -204,18 +204,20 @@ async function main() {
 
   // ── S3: kilit bırakıldı mı ─────────────────────────────────────────────
   {
-    // ⚠️ ÖLÇÜT DÜZELTMESİ (2026-12-02): kilit artık DİZİN değil DOSYA tabanlı.
-    // Dizin (`*.lock/`) kalıcı olarak durur — bu ortamda silinemiyor ve silmek
-    // zaten yarış penceresi açıyordu. Ölçülmesi gereken: kilit DOSYASI
-    // (`*.lock/owner.json`) bırakılmış mı, yani `pid: 0` mı?
+    // ⚠️ ÖLÇÜT (2026-12-02, YENİ TASARIM): kilit dosyası `*.lock/current`.
+    // Bırakma `rename` ile yapılır (unlink bu ortamda EPERM veriyor), bu yüzden
+    // "bırakıldı" ölçütü: `current` YOK veya içeriği BOŞ. `pid:0` artık
+    // ÜRETİLMEZ — sahte sahip yazmak devralma yarışına kapı açıyordu.
     const kilitler = fs.readdirSync(dizin).filter(n => n.endsWith('.lock'));
     const birakilmamis = kilitler.filter(k => {
+      const yol = path.join(dizin, k, 'current');
+      if (!fs.existsSync(yol)) return false;              // bırakılmış
       try {
-        const meta = JSON.parse(fs.readFileSync(path.join(dizin, k, 'owner.json'), 'utf8'));
-        return meta.pid !== 0;   // hâlâ bir sahip görünüyor
-      } catch { return false; }    // owner.json yoksa kilit zaten boş
+        const ham = fs.readFileSync(yol, 'utf8').trim();
+        return ham.length > 0;                            // hâlâ bir sahip var
+      } catch { return false; }
     });
-    bekle('S3: süreçler bitince kilit BIRAKILMIŞ olur (pid: 0)',
+    bekle('S3: süreçler bitince kilit BIRAKILMIŞ olur (current yok)',
       birakilmamis.length === 0, `bırakılmamış=${JSON.stringify(birakilmamis)}`);
   }
 
@@ -232,7 +234,7 @@ async function main() {
     // (a) ÖLÜ sahip → kurtarılmalı
     const f1 = path.join(dizin, 's4olu.emailverification.json');
     fs.mkdirSync(`${f1}.lock`, { recursive: true });
-    fs.writeFileSync(path.join(`${f1}.lock`, 'owner.json'),
+    fs.writeFileSync(path.join(`${f1}.lock`, 'current'),
       JSON.stringify({ pid: 999999, at: Date.now() - 120000, host: os.hostname(), token: 'eski' }));
     const t1 = Date.now();
     let r1 = null, h1 = '';
@@ -245,7 +247,7 @@ async function main() {
     const f2 = path.join(dizin, 's4canli.emailverification.json');
     fs.mkdirSync(`${f2}.lock`, { recursive: true });
     // Kendi PID'imiz CANLI bir sahiptir
-    fs.writeFileSync(path.join(`${f2}.lock`, 'owner.json'),
+    fs.writeFileSync(path.join(`${f2}.lock`, 'current'),
       JSON.stringify({ pid: process.pid, at: Date.now() - 120000, host: os.hostname(), token: 'canli' }));
     const t2 = Date.now();
     let h2 = '';

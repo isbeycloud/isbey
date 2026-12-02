@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { kilidiAlSenkron } from './kilit/fileLock.ts';
 import path from 'node:path';
 import { randomBytes, randomUUID, createHash, createHmac } from 'node:crypto';
 import bcrypt from 'bcryptjs';
@@ -303,13 +304,11 @@ export class UserAccountsStore {
         result: T;
         unchanged?: boolean;
     }): Promise<T> {
-        const lock = this.file + '.lock';
-        try {
-            fs.mkdirSync(lock, { mode: 0o700 });
-        }
-        catch {
+        // 2026-12-02: `mkdir` + `rmdir` kilidi KALICI KİLİTLENME üretiyordu
+        // (rmdir bu ortamda EPERM veriyor). Ortak, silme gerektirmeyen kilide geçildi.
+        const kilit = kilidiAlSenkron(this.file + '.lock', undefined, 3000);
+        if (!kilit)
             throw new UserAccountsError('Başka bir hesap işlemi sürüyor. Lütfen tekrar deneyin.', 503);
-        }
         const temp = this.file + '.' + randomUUID() + '.tmp';
         try {
             const s = this.read(), db = this.primary(), out = operation(db, s);
@@ -358,7 +357,7 @@ export class UserAccountsStore {
                 console.error('[USER_ACCOUNTS] Temporary cleanup requires attention.');
             }
             try {
-                fs.rmdirSync(lock);
+                kilit.birak();
             }
             catch {
                 console.error('[USER_ACCOUNTS] Lock cleanup requires attention.');

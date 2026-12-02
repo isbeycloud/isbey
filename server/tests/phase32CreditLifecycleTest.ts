@@ -95,7 +95,11 @@ async function main(): Promise<void> {
 
 main()
   .finally(() => {
-    if (fs.existsSync(databasePath)) fs.unlinkSync(databasePath);
+    // 2026-12-02: `unlink` bu dosya sisteminde EPERM verebiliyor (FUSE mount).
+    // Temizlik BAŞARISIZ olsa bile test sonucunu değiştirmemeli; aksi hâlde
+    // geçen bir test "EPERM" yüzünden kırmızı görünüyordu.
+    try { if (fs.existsSync(databasePath)) fs.unlinkSync(databasePath); }
+    catch { /* temizlik yapılamadı; sonuç yine de geçerli */ }
   })
   .catch(error => {
     console.error('❌ Yerel kontör yaşam döngüsü testi başarısız:', error);

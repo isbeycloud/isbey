@@ -3,6 +3,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { getDatabasePath } from '../config/environment';
 import { replaceFileWithRetry } from '../db/atomicWrite';
+import { kilidiAlSenkron } from './kilit/fileLock.ts';
 import type { WhatsAppMessage } from '../../src/types/whatsapp';
 
 export interface WhatsAppRecord extends WhatsAppMessage {
@@ -23,10 +24,22 @@ export function readWhatsAppStore(): WhatsAppData {
   if (!Array.isArray(data.receipts)) throw Error('Invalid WhatsApp receipts');
   return data;
 }
+/**
+ * ⚠️ 2026-12-02 — ESKİ KİLİT KALICI KİLİTLENME ÜRETİYORDU (ÖLÇÜLDÜ).
+ * Önceki sürüm `mkdirSync(lock)` + `finally { rmdirSync(lock) }` kullanıyordu.
+ * Bu ortamda `rmdir` EPERM veriyor: kilit dizini KALIYOR ve sonraki HER yazma
+ * `EEXIST` alıyordu. Belirti: `whatsappTest` 503 (WHATSAPP_UNAVAILABLE) —
+ * test 409 bekliyordu. Aynı hata sınıfı: "bırakma = silme" varsayımı.
+ *
+ * DÜZELTME: `server/services/kilit/fileLock.ts` (link/rename tabanlı, silme
+ * gerektirmeyen) kullanılır. Bekleme senkron ve SINIRLIDIR; süre aşımında
+ * açık hata verilir, sessizce veri kaybedilmez.
+ */
 export function updateWhatsAppStore<T>(operation: (data: WhatsAppData) => T): T {
-  const file = `${getDatabasePath()}.whatsapp.json`, lock = `${file}.lock`, temp = `${file}.${randomUUID()}.tmp`;
+  const file = `${getDatabasePath()}.whatsapp.json`, temp = `${file}.${randomUUID()}.tmp`;
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  fs.mkdirSync(lock, { mode: 0o700 });
+  const kilit = kilidiAlSenkron(`${file}.lock`);
+  if (!kilit) throw new Error('WhatsApp deposu meşgul; işlem tamamlanamadı.');
   try {
     const data = readWhatsAppStore();
     data.records = data.records.filter(row => row.timestamp >= Date.now() - 30 * 86400000);
@@ -38,6 +51,6 @@ export function updateWhatsAppStore<T>(operation: (data: WhatsAppData) => T): T 
     replaceFileWithRetry(temp, file);
     return result;
   } finally {
-    try { if (fs.existsSync(temp)) fs.unlinkSync(temp); } finally { fs.rmdirSync(lock); }
+    try { if (fs.existsSync(temp)) fs.unlinkSync(temp); } catch { /* EPERM: artık dosya */ } finally { kilit.birak(); }
   }
 }

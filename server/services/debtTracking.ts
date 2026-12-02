@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { kilidiAlSenkron } from './kilit/fileLock.ts';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { getDatabasePath } from '../config/environment';
@@ -165,13 +166,11 @@ export class DebtTrackingStore {
     async save(tenantId: string, customerId: string, raw: unknown, actorId = 'system') {
         const input = validate(raw);
         const fingerprint = JSON.stringify({ customerId, ...input });
-        const lock = this.file + '.lock';
-        try {
-            fs.mkdirSync(lock, { mode: 0o700 });
-        }
-        catch (e) {
-            throw new DebtTrackingError((e as NodeJS.ErrnoException).code === 'EEXIST' ? 'Başka bir takip kaydı işleniyor. Lütfen tekrar deneyin.' : 'Takip kayıt alanına erişilemiyor.', 503);
-        }
+        // 2026-12-02: `mkdir` + `rmdir` kilidi KALICI KİLİTLENME üretiyordu
+        // (rmdir bu ortamda EPERM veriyor). Ortak, silme gerektirmeyen kilide geçildi.
+        const kilit = kilidiAlSenkron(this.file + '.lock', undefined, 3000);
+        if (!kilit)
+            throw new DebtTrackingError('Başka bir takip kaydı işleniyor. Lütfen tekrar deneyin.', 503);
         const temp = this.file + '.' + randomUUID() + '.tmp';
         try {
             const sidecar = this.read();
@@ -235,7 +234,7 @@ export class DebtTrackingStore {
                 console.error('[DEBT_TRACKING] Temporary cleanup requires attention.');
             }
             try {
-                fs.rmdirSync(lock);
+                kilit.birak();
             }
             catch {
                 console.error('[DEBT_TRACKING] Lock cleanup requires attention.');
