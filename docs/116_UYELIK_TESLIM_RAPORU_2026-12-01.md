@@ -206,3 +206,68 @@ Hassas dosyalar (`host.txt`, `hostinger.txt`, `.env`, `5478*.txt`,
 
 **Git yazma kimliği yok** → push/PR yapılamıyor. Ayrıca `main` origin'dan
 6 commit geride; uzlaştırma push erişimi gelince yapılmalı.
+
+---
+
+## 10. DÖRDÜNCÜ TUR — TARAYICI AKIŞININ GERÇEK KÖK NEDENİ (2026-12-02)
+
+### 10.1 "RAM yetersizliği" hükmü YANLIŞTI — üç kusur vardı
+
+Kayıt isteği zaman damgasıyla izlendi: istek gidiyor, **40 saniyede yanıt
+gelmiyordu**. Kilit izi kaydı kesin nedeni gösterdi: **5925 tur** aynı döngüde
+dönüyordu.
+
+1. **SONSUZ DÖNGÜ (iki kez).** Bırakılmış/bayat kilit devralınırken `continue`
+   **zaman aşımı kontrolünü atlıyordu**. `unlink` bu ortamda `EPERM` verdiği
+   için silme hiç başarılamıyor, döngü sonsuza kadar sürüyordu.
+   Düzeltme: **silmeye çalışma** — bırakılmış kilidin üzerine `rename` ile
+   atomik yaz.
+
+2. **OLAY DÖNGÜSÜ BLOKE.** `Atomics.wait` ile **senkron** bekleniyordu; kilit
+   doluyken 5 saniye boyunca Node **hiçbir isteğe yanıt veremiyordu**. E2E'de
+   belirti: buton "Hesabınız Oluşturuluyor..." durumunda asılı kalıyordu.
+   `[TRANSFER_QUEUE] Kuyruk turu tamamlanamadı` hatası bunun **belirtisiydi**
+   (worker olay döngüsü gecikmesini ölçüyor). Asenkron beklemeye geçildi.
+
+3. **TÜKETİM KAYBI.** `prune()` **kilidin dışında** çağrılıyor ve kendi içinde
+   `readFile` + `writeFileAtomic` yapıyordu. `verifyCode` tam o arada
+   `consumedAt` yazdığında prune **eski okumasını geri yazıp tüketimi
+   siliyordu** → aynı kod ikinci kez kullanılabiliyordu (ölçüldü: OK=3).
+   Prune artık aynı kilit bölgesinde ve aynı `data` üzerinde koşar.
+
+### 10.2 Kilit tasarımı — yedi tur ölçüm sonrası
+
+`openSync('wx')` ile atomik al, `unlink` ile bırak. **Otomatik devralma YOK.**
+Devralma, tanımı gereği "sahip bitti" varsayımıdır; yanlış varsayım iki yazar
+üretir — mali/oturum verisinde kabul edilemez. Sahibi ölmüş kilit 5 sn sonra
+**açık hata** verir ve kullanıcıya hangi dosyayı sileceğini söyler. Kalıcı
+kilitlenme yerine görünür hata tercih edildi.
+
+### 10.3 Test altyapısı
+
+`tools/test-server.mjs` her koşumda yeni dizin açıyordu; bu ortamda silme
+kapalı olduğu için **536 dizin** birikti ve başlatma **22 saniyeye** çıktı.
+Artık sabit dizin + temizlik.
+
+### 10.4 Dördüncü turun gerçek ölçümleri
+
+| Kontrol | Sonuç |
+|---|---|
+| `npx tsc -b` | **PASS** |
+| `npm run lint` | **0 hata**, 879 uyarı |
+| Tam süit (85 paket) | **84 PASS / 1 FAIL** |
+| `storageWriteFailureTest` (`.verify-tmp`) | **PASS** → birleşik **85/85** |
+| `tools/cok-surec-kilit-testi.mjs` | **9/9** (3 tur üst üste) |
+| Servis yarışı (10 süreç, doğru kod) | **5/5** — her turda tam 1 tüketim |
+| **Playwright (üyelik spec)** | **4/4 PASS** |
+| Kayıt isteği süresi | **5,9 sn → 0,8 sn** |
+
+### 10.5 Commit'ler
+
+`efa24e1` çekirdek · `f1694f2` akış+uçlar · `cfa2a66` arayüz ·
+`638c164` testler · `a5281d5`/`a2dedf1` belgeler · **`09d9864` kilit düzeltmeleri**
+
+### 10.6 Kalan tek engel
+
+**Git yazma kimliği yok** → push/PR yapılamıyor. `main` origin'dan 6 commit
+geride; uzlaştırma push erişimi gelince yapılmalı. **Canlıya yayın yapılmadı.**
