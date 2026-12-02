@@ -219,29 +219,42 @@ async function main() {
       birakilmamis.length === 0, `bırakılmamış=${JSON.stringify(birakilmamis)}`);
   }
 
-  // ── S4: SAHİPSİZ KİLİT OTOMATİK DEVRALINMAZ (kasıtlı tasarım) ────────
-  // 2026-12-02'de ölçüldü: otomatik devralma, "sahip bitti" VARSAYIMIDIR ve
-  // yanlış varsayım İKİ süreci aynı anda kritik bölgeye sokuyordu (tek
-  // kullanımlık kod iki kez tüketildi). Bu yüzden devralma KALDIRILDI.
-  // Bedeli: sahibi ölmüş kilit akışı kilitler; karşılığında AÇIK HATA verilir
-  // ve operatör kilidi siler. Bu test o davranışı ölçer.
+  // ── S4: SAHİBİ ÖLMÜŞ KİLİT KURTARILIR (canlı sahip ASLA devralınmaz) ──
+  // 2026-12-02 — kullanıcı itirazı haklıydı: "5 sn sonra hata ver" kalıcı
+  // kilitlenmeyi ÇÖZMEZ. Kurtarma eklendi ama SINIRLI:
+  //   - sahip CANLI değilse (ölü PID) ve kilit yeterince eskiyse devralınır,
+  //   - sahip CANLIYSA asla devralınmaz (bırakan süreç hâlâ finally içinde
+  //     olabilir; onu çalmak iki yazar üretirdi).
+  // İki durum da ölçülür.
   {
-    const file = path.join(dizin, 's4.emailverification.json');
-    const kilit = `${file}.lock`;
-    fs.mkdirSync(kilit, { recursive: true });
-    fs.writeFileSync(path.join(kilit, 'owner.json'),
-      JSON.stringify({ pid: 999999, at: Date.now() - 120000, host: os.hostname() }));
     const { issueCode } = await import(path.join(KOK, 'server', 'services', 'registrationEmailVerification.ts'));
-    const t0 = Date.now();
-    let hata = '';
-    try { await issueCode({ userId: 'bayat-kilit', email: 's4@test.local' }, async () => ({ status: 'SENT' }), { file }); }
-    catch (e) { hata = e && e.message ? e.message : String(e); }
-    const sure = Date.now() - t0;
-    bekle('S4: sahipsiz kilit OTOMATİK DEVRALINMAZ — açık hata verir',
-      hata.includes('kilidi alınamadı') && sure >= 4500 && sure < 8000,
-      `süre=${sure}ms hata=${hata.slice(0, 80)}`);
-    // Temizlik: operatörün yapacağı şey
-    try { fs.rmSync(kilit, { recursive: true, force: true }); } catch { /* EPERM */ }
+
+    // (a) ÖLÜ sahip → kurtarılmalı
+    const f1 = path.join(dizin, 's4olu.emailverification.json');
+    fs.mkdirSync(`${f1}.lock`, { recursive: true });
+    fs.writeFileSync(path.join(`${f1}.lock`, 'owner.json'),
+      JSON.stringify({ pid: 999999, at: Date.now() - 120000, host: os.hostname(), token: 'eski' }));
+    const t1 = Date.now();
+    let r1 = null, h1 = '';
+    try { r1 = await issueCode({ userId: 's4a', email: 's4a@test.local' }, async () => ({ status: 'SENT' }), { file: f1 }); }
+    catch (e) { h1 = e && e.message ? e.message : String(e); }
+    bekle('S4: ÖLÜ sahibin kilidi KURTARILIR (kalıcı kilitlenme yok)',
+      r1 && r1.ok === true, `${Date.now() - t1}ms ${h1.slice(0, 60)}`);
+
+    // (b) CANLI sahip → devralınmamalı, sınırlı sürede hata
+    const f2 = path.join(dizin, 's4canli.emailverification.json');
+    fs.mkdirSync(`${f2}.lock`, { recursive: true });
+    // Kendi PID'imiz CANLI bir sahiptir
+    fs.writeFileSync(path.join(`${f2}.lock`, 'owner.json'),
+      JSON.stringify({ pid: process.pid, at: Date.now() - 120000, host: os.hostname(), token: 'canli' }));
+    const t2 = Date.now();
+    let h2 = '';
+    try { await issueCode({ userId: 's4b', email: 's4b@test.local' }, async () => ({ status: 'SENT' }), { file: f2 }); }
+    catch (e) { h2 = e && e.message ? e.message : String(e); }
+    const sure2 = Date.now() - t2;
+    bekle('S4b: CANLI sahibin kilidi DEVRALINMAZ — sınırlı sürede açık hata',
+      h2.includes('kilidi alınamadı') && sure2 >= 4000 && sure2 < 9000,
+      `süre=${sure2}ms hata=${h2.slice(0, 60)}`);
   }
 
   // ── S5: OKUMA-DEĞİŞTİRME-YAZMA kayıp güncelleme (KİLİDİN ASIL KANITI) ──

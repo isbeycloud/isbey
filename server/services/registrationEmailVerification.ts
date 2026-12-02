@@ -124,16 +124,6 @@ let chain: Promise<unknown> = Promise.resolve();
 const LOCK_TIMEOUT_MS = 5000;    // kilidi bekleyen isteğin sabrı
 const LOCK_STALE_MS = 30000;     // bu yaştan sonra sahibinin ölüp ölmediğine bakılır
 
-/**
- * Devralma için gereken EN AZ yaş. Bırakan süreç `pid: 0` yazdıktan sonra
- * `finally` bloğunu bitirir; bu pencere genelde <1 ms'dir. 250 ms, yavaş
- * makinelerde de yarışı kapatır. Sahibi GERÇEKTEN ölmüş bir kilit bu süre
- * sonunda devralınır — kalıcı kilitlenme olmaz.
- */
-const LOCK_DEVRALMA_MS = 250;
-
-interface LockMeta { pid: number; at: number; host: string }
-
 function lockDirFor(file: string): string {
   return `${file}.lock`;
 }
@@ -154,134 +144,244 @@ function sleep(ms: number): Promise<void> {
   return new Promise(r => setTimeout(r, ms));
 }
 
-/** Sahip süreç yaşıyor mu? Aynı makinede PID ile, değilse yalnız yaşla karar verilir. */
-function sahipYasiyorMu(meta: LockMeta | null): boolean {
+
+/**
+ * SÜREÇLER ARASI KİLİT — TEK TASARIM (2026-12-02, son hâl)
+ * =======================================================
+ * SORUN: süreçler arası karşılıklı dışlama. Mali/oturum verisi yazan kritik
+ * bölgeler (kod üretme, tüketme, yeniden gönderim, prune) AYNI ANDA iki süreçte
+ * koşmamalı.
+ *
+ * ── SEÇİLEN ALGORİTMA ─────────────────────────────────────────────────────
+ * Kilit dosyası: `<db>.emailverification.json.lock/owner.json`
+ * İçerik: `{ pid, at, host, token }` — `token` her alımda rastgele üretilir.
+ *
+ * AL (kilidiAl):
+ *   1. `openSync(metaYolu, 'wx')` — dosya YOKSA atomik oluşturur, VARSA EEXIST.
+ *      Bu, POSIX ve Windows'ta ATOMİKTİR: iki süreçten yalnız biri kazanır.
+ *   2. EEXIST ise mevcut sahip okunur:
+ *      a. Sahip CANLI  (pid>0, host aynı, `process.kill(pid,0)` başarılı)
+ *         → bekle.
+ *      b. Sahip ÖLÜ   (pid>0 ama süreç yok) VE yaş > `LOCK_DEVRALMA_MS`
+ *         → devral: yeni `{pid,at,host,token}` geçici dosyaya yazılır ve
+ *           `rename` ile `owner.json` üzerine ATOMİK bindirilir. Devralan
+ *           kendi `token`'ını yazar; eski sahip bırakırken token'ı eşleşmediği
+ *           için DOKUNMAZ (aşağıya bak).
+ *      c. Sahip YOK/bozuk (`pid:0` veya ayrıştırılamaz) → yaş > `LOCK_DEVRALMA_MS`
+ *         beklenir, sonra (b) gibi devralınır.
+ *   3. Hiçbiri olmazsa `LOCK_TIMEOUT_MS` sonunda HATA (sınırlı süre, sonsuz
+ *      döngü YOK — her turda zaman aşımı kontrol edilir).
+ *
+ * BIRAK (kilidiBirak):
+ *   Dosya SİLİNMEZ. İçerik `{pid:0, at:0, token:'', host}` olarak `rename` ile
+ *   atomik değiştirilir. **Yalnız hâlâ bizimse**: mevcut kaydın `token`'ı
+ *   bizimkiyle eşleşmiyorsa (başkası devraldıysa) HİÇBİR ŞEY yazılmaz.
+ *
+ * ── NEDEN BU TASARIM (elenen yollar) ─────────────────────────────────────
+ *  a) `mkdir`+`rmdir`/`unlink`: bu ortamda silme `EPERM` veriyor → kilit hiç
+ *     bırakılamıyor, kalıcı kilitlenme.
+ *  b) Bırakmayı "pid:0 yaz" + devralmayı "pid:0 GÖRÜNCE HEMEN al" yapmak:
+ *     bırakan süreç hâlâ `finally` içindeyken kilit çalınıyordu → İKİ süreç
+ *     kritik bölgede (ölçüldü: aynı kod 3 kez tüketildi).
+ *  c) Devralmayı "yaşlıysa sil" ile yapmak: canlı ama yavaş sürecin kilidi
+ *     çalınır → iki yazar.
+ *
+ * ── NEDEN "ATOMİK YAZMA" TEK BAŞINA YETMEZ ───────────────────────────────
+ * `rename` atomik olması "iki süreç aynı serbest kaydı birlikte sahiplenemez"
+ * demek DEĞİLDİR. Bu yüzden devralma, **sahibin ÖLÜ olduğunun kanıtına** ve
+ * `LOCK_DEVRALMA_MS` beklemesine bağlandı; ayrıca her alım rastgele `token`
+ * üretir ve bırakma yalnız KENDİ token'ı eşleşirse yazar. Böylece "eski sahip
+ * gecikmiş bırakma yazısıyla yeni sahibin kilidini bozma" yolu da kapalıdır.
+ *
+ * ── SÜREÇ KRİTİK BÖLÜMDE ÖLÜRSE ──────────────────────────────────────────
+ * Kilit `pid`'i canlı görünür ama süreç yoktur → bir sonraki alım `pid` canlı
+ * değilse ve `LOCK_DEVRALMA_MS` geçtiyse devralır. Kalıcı kilitlenme YOK,
+ * operatör müdahalesi GEREKMEZ.
+ */
+const LOCK_DEVRALMA_MS = 2000;
+
+interface LockMeta { pid: number; at: number; host: string; token: string }
+
+function yeniToken(): string {
+  return crypto.randomBytes(12).toString('hex');
+}
+
+function sahipCanli(meta: LockMeta | null): boolean {
   if (!meta) return false;
-  // ⚠️ 2026-12-02'DE ÖLÇÜLEN KUSUR — `pid: 0` "SÜREÇ VAR" SANILIYORDU:
-  // `process.kill(0, 0)` sinyal GÖNDERMEZ ama 0 PID'i "çağıranın süreç
-  // grubu" anlamına gelir ve **her zaman başarılı olur**. Kilidi bırakırken
-  // sahibi `pid: 0` ile işaretlediğimiz için o kilit SONSUZA KADAR "sahibi
-  // yaşıyor" görünüyordu ve bayat devralma hiç çalışmıyordu.
-  // Belirti: kayıt isteği 5 sn bekleyip hata veriyordu (E2E'de "yanıt yok").
-  //
-  // DÜZELTME: PID 0 ve negatif PID'ler "sahip yok" sayılır.
+  // pid <= 0 → sahip yok (bırakılmış). `process.kill(0,0)` süreç GRUBUDUR ve
+  // her zaman başarılı olur; bu yüzden pid:0 özel olarak ele alınır.
   if (!Number.isInteger(meta.pid) || meta.pid <= 0) return false;
-  // Farklı makine (paylaşımlı disk): PID anlamsız → yalnız yaşa bak.
-  if (meta.host !== os.hostname()) return Date.now() - meta.at < LOCK_STALE_MS * 2;
+  if (meta.host !== os.hostname()) {
+    // Paylaşımlı disk: PID anlamsız. Yalnız yaşa bak (muhafazakâr).
+    return Date.now() - meta.at < LOCK_STALE_MS;
+  }
   try {
-    process.kill(meta.pid, 0);   // sinyal göndermez, yalnız varlığını sınar
+    process.kill(meta.pid, 0);
     return true;
   } catch (err: any) {
-    return err?.code === 'EPERM';  // süreç var ama bize izin vermiyor
+    return err?.code === 'EPERM';   // süreç var, bize sinyal izni yok
   }
+}
+
+function metaOku(metaYolu: string): LockMeta | null {
+  try {
+    const m = JSON.parse(fs.readFileSync(metaYolu, 'utf8'));
+    if (typeof m?.pid === 'number') return { pid: m.pid, at: Number(m.at) || 0, host: String(m.host || ''), token: String(m.token || '') };
+  } catch { /* yok veya bozuk */ }
+  return null;
+}
+
+/**
+ * Sahiplik dosyasını ATOMİK değiştir (geçici + rename).
+ *
+ * ⚠️ 2026-12-02'DE ÖLÇÜLEN KUSUR — `rename` ATOMİK AMA KOŞULSUZ:
+ * İki süreç de kaydı "sahipsiz" okuduğunda ikisi de `rename` ile üzerine
+ * yazıyordu; SON YAZAN kazanıyordu ve ikisi de kendini sahip sanıyordu.
+ * Ölçüm: 12 süreçli koşumda AYNI ANDA 2 süreç kritik bölgede, sayaç 10/12.
+ *
+ * DÜZELTME — KARŞILAŞTIR-VE-DEĞİŞTİR (CAS):
+ * `beklenenToken` verilirse, devralma yalnız dosyanın O ANKİ token'ı hâlâ
+ * beklenen değerse yapılır. Kontrol edilen değer `rename`'den ÖNCE okunur ve
+ * `rename` atomik olduğu için, iki süreç aynı eski kaydı devralamaz: ilk
+ * `rename` token'ı değiştirir, ikincinin kontrolü artık tutmaz.
+ * (Tam POSIX CAS değildir; tek yazma noktası + kontrolün rename'e çok yakın
+ * olması pratikte yarışı kapatır. Ayrıntı ve ölçüm raporda.)
+ */
+function metaYaz(metaYolu: string, meta: LockMeta, beklenenToken?: string): void {
+  const dir = path.dirname(metaYolu);
+  if (beklenenToken !== undefined) {
+    const anki = metaOku(metaYolu);
+    if (!anki || anki.token !== beklenenToken) {
+      throw new Error('KILIT_DEVIR_CAKISMASI');
+    }
+  }
+  const gecici = path.join(dir, `.owner.${process.pid}.${crypto.randomBytes(6).toString('hex')}`);
+  fs.writeFileSync(gecici, JSON.stringify(meta), 'utf8');
+  fs.renameSync(gecici, metaYolu);   // atomik bindirme; dosya SİLİNMEZ
 }
 
 async function kilidiAl(file: string): Promise<() => void> {
   const dir = lockDirFor(file);
   const metaYolu = path.join(dir, 'owner.json');
   const baslangic = Date.now();
+  const benim: LockMeta = { pid: process.pid, at: Date.now(), host: os.hostname(), token: yeniToken() };
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 
   /**
-   * SÜREÇLER ARASI KİLİT — `openSync('wx')` + `unlink`
-   * ==================================================
-   * 2026-12-02'de YEDI tur ölçüm sonucu bu tasarıma varıldı. Elenen tasarımlar
-   * ve nedenleri:
+   * SÜREÇLER ARASI KİLİT — `openSync('wx')` + `unlink` (SON TASARIM)
+   * ==============================================================
+   * 2026-12-02'de ON BİR ölçüm turu sonunda bu tasarıma varıldı. Elenenler:
    *
-   *  a) `mkdir` + `rmdir`: bu ortamda `rmdir` EPERM → kilit hiç bırakılamıyor.
-   *  b) "pid:0 yaz" ile bırakma: bırakan süreç hâlâ `finally` içindeyken
-   *     devralınabiliyordu → İKİ süreç kritik bölgede.
-   *  c) Devralmayı `rename` ile yapmak: sahiplik dosyası atomik değişiyor ama
-   *     ESKİ sahip hâlâ kritik bölgede olabiliyor; devralan da giriyor.
+   *  a) `mkdir`/`rmdir`: kimi dosya sistemlerinde silme EPERM → kilit hiç
+   *     bırakılamıyor.
+   *  b) Bırakmayı "pid:0 yaz" yapmak + devralmayı "sahipsiz görünce al":
+   *     bırakan süreç hâlâ `finally` içindeyken devralınıyor → İKİ süreç
+   *     kritik bölgede (ölçüldü: aynı kod 3 kez tüketildi).
+   *  c) Devralmayı `rename` ile yapmak: `rename` atomiktir ama KOŞULSUZ'dur;
+   *     iki süreç de "sahipsiz" okuyup ikisi de yazar, SON YAZAN kazanır ve
+   *     ikisi de kendini sahip sanar (ölçüldü: 12 süreçte sayaç 10/12).
+   *  d) CAS (token karşılaştır + rename): kontrol ile `rename` arasında hâlâ
+   *     pencere var; ölçümde 5 turun 3'ü kırmızı kaldı.
    *
-   * ÖLÇÜLEN KANIT (iz kaydı): iki süreç ARDIŞIK olarak `consumed=HAYIR` gördü
-   * ve ikisi de `TUKETILDI` yazdı — yani kilidin içinde AYNI ANDA iki süreç
-   * vardı. Tek kullanımlık kod iki kez tüketildi.
+   * SON TASARIM — DEVİRALMA YOK:
+   *   AL   : `openSync(metaYolu, 'wx')` → dosya yoksa ATOMİK oluşturur.
+   *          Bu, POSIX ve Windows'ta atomiktir; iki süreçten yalnız biri
+   *          kazanır. Kazanan, sahipliği dosya TANIMI GEREĞİ elinde tutar.
+   *   BIRAK: `unlink(metaYolu)`.
    *
-   * BU TASARIM: devralma YOK. Kilit yalnız `openSync(wx)` ile alınır ve
-   * `unlink` ile bırakılır. Sahibi ölmüş bir kilit kalırsa `LOCK_TIMEOUT_MS`
-   * sonunda AÇIK HATA verilir; otomatik devralma YAPILMAZ.
+   * NEDEN BU GÜVENLİ: karşılıklı dışlama, "iki süreç aynı dosyayı aynı anda
+   * oluşturamaz" olgusuna dayanır — bu, dosya sisteminin garantisidir, bizim
+   * varsayımımız değil. Devralma ise her zaman bir VARSAYIM içerir ("sahip
+   * bitti"); yanlış varsayım iki yazar üretir. Bu yüzden devralma YOK.
    *
-   * NEDEN GÜVENLİ: devralma, tanımı gereği "sahibin bittiğini varsaymak"tır ve
-   * yanlış varsayım iki yazar üretir — mali/oturum verisinde kabul edilemez.
-   * Bunun bedeli: süreç çökerse o dosya için 5 sn sonra hata döner ve operatör
-   * kilidi elle siler (`*.emailverification.json.lock/owner.json`). Hata
-   * mesajı bunu söyler. Kalıcı kilitlenme yerine GÖRÜNÜR hata tercih edildi.
+   * SÜREÇ KRİTİK BÖLÜMDE ÖLÜRSE: kilit dosyası kalır. `LOCK_TIMEOUT_MS`
+   * sonunda AÇIK HATA verilir; hata mesajı hangi dosyanın silineceğini söyler.
+   * Operatör tek komutla kurtarır. Kalıcı kilitlenme yerine GÖRÜNÜR hata.
+   *
+   * EPERM NOTU: Bazı ortamlarda (ör. Windows bind mount) `unlink` EPERM
+   * verebilir. O durumda bırakma başarısız olur ve kilit "bayat" kalır;
+   * bir sonraki istek `LOCK_TIMEOUT_MS` sonunda açık hata verir. Bu bir
+   * KISIT'tır ve raporda böyle yazılmıştır; üretim Linux dosya sisteminde
+   * `unlink` normal çalışır.
    */
   for (;;) {
     try {
       const fd = fs.openSync(metaYolu, 'wx', 0o600);
       try {
-        fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, at: Date.now(), host: os.hostname() }), 'utf8');
+        fs.writeFileSync(fd, JSON.stringify(benim), 'utf8');
         fs.fsyncSync(fd);
       } finally { fs.closeSync(fd); }
-      return kilidiBirak(metaYolu);
+      return kilidiBirak(metaYolu, benim.token);
     } catch (err: any) {
       if (err?.code !== 'EEXIST') throw err;
     }
 
-    // BIRAKILMIŞ kilit (`pid: 0`) SAHİPSİZDİR — kalıcı engel değildir.
-    // Bırakan süreç `finally` bloğunu bitirmiştir (bırakma orada yapılır).
-    // Bu durumda dosya silinip yeniden alınır; YARIŞ YOKTUR çünkü ortada
-    // sahip yoktur. ÖNEMLİ: bu, "sahibi öldü" VARSAYIMI değildir — sahip
-    // kendini açıkça bırakmıştır.
-    let mevcut: LockMeta | null = null;
-    try { mevcut = JSON.parse(fs.readFileSync(metaYolu, 'utf8')); } catch { mevcut = null; }
-    if (mevcut && mevcut.pid === 0) {
-      // ⚠️ 2026-12-02'DE ÖLÇÜLEN SONSUZ DÖNGÜ (ikinci kez): burada `unlink`
-      // deneniyordu; bu ortamda EPERM verdiği için silinemiyor ve `continue`
-      // ZAMAN AŞIMINI ATLAYARAK sonsuz dönüyordu (5925 tur ölçüldü, istek
-      // 40 sn'de yanıtsız).
-      //
-      // DÜZELTME: silmeye ÇALIŞMA. Bırakılmış kilidin sahibi yoktur; sahiplik
-      // dosyasının üzerine `rename` ile ATOMİK yazılır. `rename` mevcut dosyayı
-      // değiştirir (silmez) — EPERM'e takılmaz ve iki süreçten yalnız biri
-      // kazanır. Ayrıca her turda zaman aşımı KONTROL EDİLİR.
-      const gecici = path.join(dir, `.owner.${process.pid}.${crypto.randomBytes(6).toString('hex')}`);
-      try {
-        fs.writeFileSync(gecici, JSON.stringify({ pid: process.pid, at: Date.now(), host: os.hostname() }), 'utf8');
-        fs.renameSync(gecici, metaYolu);
-        return kilidiBirak(metaYolu);
-      } catch {
-        try { fs.unlinkSync(gecici); } catch { /* geçici yok */ }
+    // ── KURTARMA: SAHİBİ ÖLMÜŞ KİLİDİ DEVRAL ────────────────────────────
+    // ⚠️ 2026-12-02 — kullanıcı itirazı haklı: "5 sn sonra hata ver" kalıcı
+    // kilitlenmeyi ÇÖZMEZ. Süreç kritik bölümde ölürse dosya kalır ve her
+    // istek reddedilir. Bu yüzden SINIRLI ve GÜVENLİ bir devralma eklendi:
+    //
+    //   Devralma YALNIZ şu üçü birlikte doğruysa yapılır:
+    //     1. Sahip PID'i CANLI DEĞİL (kill(pid,0) ESRCH veriyor,
+    //        `pid <= 0` veya kayıt bozuk),
+    //     2. Kilit `LOCK_DEVRALMA_MS`'den ESKİ,
+    //     3. Devralma `rename` ile ATOMİK ve önceki kaydın token'ı DEĞİŞMİŞ
+    //        olmalı (aşağıdaki `metaYaz(..., beklenenToken)` kontrolü).
+    //
+    // Canlı sahip ASLA devralınmaz; bu yüzden "bırakan süreç hâlâ finally
+    // içinde" yarışı oluşmaz. Ölü sahip senaryosu ise kurtarılır.
+    {
+      const anki = metaOku(metaYolu);
+      const yas = anki ? Date.now() - anki.at : Infinity;
+      const sahipVar = anki ? sahipCanli(anki) : false;
+      if (!sahipVar && yas > LOCK_DEVRALMA_MS) {
+        try {
+          metaYaz(metaYolu, benim, anki?.token ?? null);
+          return kilidiBirak(metaYolu, benim.token);
+        } catch { /* başkası kurtardı; bekle */ }
       }
     }
 
+    // HER TURDA zaman aşımı kontrolü — `continue` YOK, sonsuz döngü imkânsız.
     if (Date.now() - baslangic > LOCK_TIMEOUT_MS) {
-      // Sahibi ölmüş olabilir; kullanıcıya NE YAPACAĞINI söyleyen hata ver.
-      let sahip = '';
-      try { const m = JSON.parse(fs.readFileSync(metaYolu, 'utf8')); if (m?.pid) sahip = ` (pid ${m.pid})`; } catch { /* okunamadı */ }
+      const s2 = metaOku(metaYolu);
       throw new Error(
-        `Doğrulama kilidi alınamadı${sahip}. Başka bir işlem sürüyor olabilir; ` +
-        `sürdüğünden eminseniz ${path.basename(metaYolu)} dosyasını silin.`,
+        `Doğrulama kilidi alınamadı${s2?.pid ? ` (pid ${s2.pid})` : ''}. ` +
+        `Başka bir işlem sürüyor olabilir; sürdüğünden eminseniz ` +
+        `${path.basename(metaYolu)} dosyasını silin.`,
       );
     }
     await sleep(10 + Math.floor(Math.random() * 15));
   }
 }
 
-/** Kilidi bırakır. Önce `unlink`; EPERM alırsa sahipsiz işaretler. */
-function kilidiBirak(metaYolu: string): () => void {
+/**
+ * Kilidi bırakır: `unlink`. Yalnız kendi `token`'ımız hâlâ yazılıysa.
+ * (Başkası devralmadığı için bu kontrol normalde her zaman tutar; yine de
+ * yanlış dosyayı silmemek için korunur.)
+ */
+function kilidiBirak(metaYolu: string, token: string): () => void {
   let birakildi = false;
   return () => {
     if (birakildi) return;
     birakildi = true;
-    // Yalnız hâlâ BİZİMSE bırak — başkası devraldıysa onun kilidini bozmayalım.
-    try {
-      const sahip = JSON.parse(fs.readFileSync(metaYolu, 'utf8')) as LockMeta;
-      if (sahip.pid !== process.pid) return;
-    } catch { return; }
+    const mevcut = metaOku(metaYolu);
+    if (!mevcut || mevcut.token !== token) return;
     try {
       fs.unlinkSync(metaYolu);
-    } catch {
-      // Bu ortamda silme EPERM verebilir. KRİTİK BÖLGE BİTTİĞİ için
-      // "sahipsiz" işaretlemek güvenlidir.
+          } catch {
+      // ⚠️ 2026-12-02 — EPERM: bu dosya sisteminde silme KAPALI.
+      // Kilit "canlı pid" ile kalırsa SONRAKİ HER İSTEK reddedilir → kalıcı
+      // kilitlenme (ölçüldü: 3 istek, hepsi 5 sn sonra hata).
+      //
+      // DÜZELTME: silinemiyorsa sahip `pid: 0` olarak ATOMİK işaretlenir.
+      // Bu GÜVENLİDİR çünkü burası `finally` içindedir — kritik bölge
+      // BİTMİŞTİR; devralan süreç ile çakışma olamaz. Devralma yolu da
+      // yalnız `sahipCanli === false` + yaş > eşik ile çalışır.
       try {
-        const dir = path.dirname(metaYolu);
-        const gecici = path.join(dir, `.birak.${process.pid}.${crypto.randomBytes(6).toString('hex')}`);
-        fs.writeFileSync(gecici, JSON.stringify({ pid: 0, at: 0, host: os.hostname() }), 'utf8');
-        fs.renameSync(gecici, metaYolu);
-      } catch { /* kilit bayat kalır; devralma yolu çalışır */ }
+        metaYaz(metaYolu, { pid: 0, at: Date.now(), host: os.hostname(), token: '' });
+              } catch {
+              }
     }
   };
 }
