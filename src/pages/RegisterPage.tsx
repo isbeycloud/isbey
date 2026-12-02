@@ -1,16 +1,18 @@
 import { BrandLogo } from '../components/common/BrandLogo';
 import { ProductPreview } from '../components/common/ProductPreview';
 import React, { useState } from 'react';
-import { User, Mail, Phone, ArrowRight, ArrowLeft, CheckCircle2 } from 'lucide-react';
+import { User, Mail, Phone, ArrowRight, ArrowLeft, CheckCircle2, Lock } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 interface RegisterPageProps {
   onLoginClick: () => void;
   onLandingClick: () => void;
   onSuccessRegister: () => void;
+  /** 2026-12-01: Kayıt artık oturum açmaz; doğrulama ekranına devreder. */
+  onNeedsEmailVerification: (info: { verificationId?: string; email: string; delivery?: string; deliveryMessage?: string }) => void;
 }
 
-export const RegisterPage: React.FC<RegisterPageProps> = ({ onLoginClick, onLandingClick, onSuccessRegister }) => {
+export const RegisterPage: React.FC<RegisterPageProps> = ({ onLoginClick, onLandingClick, onSuccessRegister, onNeedsEmailVerification }) => {
   // 2026-10-16 (kayıt akışı): firma bilgisi Hızlı Bilişim'den VKN ile ÇEKİLİR —
   // kullanıcı firma ünvanı/şifre YAZMAZ. Geçici şifre e-posta ile gider.
   // Eski manuel kayıt (`register`) korunur ama bu formda kullanılmaz.
@@ -19,11 +21,13 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onLoginClick, onLand
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
+  // 2026-12-01: Kullanıcı KENDİ şifresini belirler; e-postayla şifre GİTMEZ.
+  const [password, setPassword] = useState('');
+  const [passwordConfirm, setPasswordConfirm] = useState('');
   const [termsAccepted, setTermsAccepted] = useState(true);
 
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
-  const [successInfo, setSuccessInfo] = useState<{ username: string; mailStatus: string; trialDays: number } | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -43,6 +47,17 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onLoginClick, onLand
       return;
     }
 
+    // 2026-12-01: Şifre kuralları İSTEMCİDE de kontrol edilir (anında geri
+    // bildirim için). Asıl doğrulama SUNUCUDA — istemciye güvenilmez.
+    if (password.length < 8) {
+      setErrorMessage('Şifreniz en az 8 karakter olmalıdır.');
+      return;
+    }
+    if (password !== passwordConfirm) {
+      setErrorMessage('Şifreler birbiriyle uyuşmuyor.');
+      return;
+    }
+
     setIsLoading(true);
     setErrorMessage('');
 
@@ -52,13 +67,19 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onLoginClick, onLand
         fullName: fullName.trim(),
         email: email.trim(),
         phone: phone.trim() || undefined,
+        password,
+        passwordConfirm,
       });
 
       if (res.success) {
-        // Başarıda form KAPANIR, bilgi ekranı açılır: kullanıcı adı + mail durumu.
-        // Şifre ASLA ekranda gösterilmez — e-posta ile gider.
-        setSuccessInfo({ username: res.username || email.trim(), mailStatus: res.mailStatus || 'QUEUED', trialDays: res.trialDays || 14 });
-        onSuccessRegister();
+        // 2026-12-01: OTURUM AÇILMAZ. Doğrulama ekranına devredilir; token
+        // yalnız kod doğrulandıktan sonra yazılır. Şifre hiçbir yerde gösterilmez.
+        onNeedsEmailVerification({
+          verificationId: res.verificationId,
+          email: res.email || email.trim(),
+          delivery: res.verificationDelivery,
+          deliveryMessage: res.verificationMessage,
+        });
       } else {
         setErrorMessage(res.message || 'Kayıt sırasında bir hata oluştu.');
       }
@@ -156,31 +177,21 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onLoginClick, onLand
             </div>
           )}
 
-          {successInfo ? (
-            <div role="status" style={{ background: 'var(--success-bg)', border: '1px solid var(--success-border, var(--border-color))', color: 'var(--text-main)', padding: '16px', borderRadius: 'var(--radius-md, 8px)', fontSize: 'var(--fs-base, 13px)', lineHeight: 1.6 }}>
-              <strong>Hesabınız oluşturuldu.</strong>
-              <br />
-              Kullanıcı adınız: <strong>{successInfo.username}</strong>
-              <br />
-              Geçici şifreniz e-posta adresinize gönderildi
-              {successInfo.mailStatus !== 'SENT' ? ' (e-posta kuyruğa alındı, kısa süre içinde ulaşacak)' : ''}.
-              <br />
-              {successInfo.trialDays} gün boyunca ön muhasebeyi hemen kullanabilirsiniz.
-            </div>
-          ) : (
+          {(
           <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             {/* 1. Sıra: VKN / TCKN — firma Hızlı Bilişim'den ÇEKİLİR, yazılmaz */}
             <div>
-              <label style={{ display: 'block', fontSize: 'var(--fs-sm, 12px)', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+              <label htmlFor="reg-vkn" style={{ display: 'block', fontSize: 'var(--fs-sm, 12px)', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
                 VKN / TCKN *
               </label>
               <input
+                id="reg-vkn"
                 type="text"
                 required
                 inputMode="numeric"
                 value={vknTckn}
                 onChange={e => setVknTckn(e.target.value.replace(/\D/g, '').slice(0, 11))}
-                placeholder="10 veya 11 hane"
+                placeholder=""
                 style={{
                   width: '100%',
                   padding: '10px 14px',
@@ -202,17 +213,18 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onLoginClick, onLand
             {/* 2. Sıra: Ad Soyad & Telefon */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
               <div>
-                <label style={{ display: 'block', fontSize: 'var(--fs-sm, 12px)', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                <label htmlFor="reg-fullname" style={{ display: 'block', fontSize: 'var(--fs-sm, 12px)', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
                   Ad Soyad *
                 </label>
                 <div style={{ position: 'relative' }}>
                   <User size={15} color="var(--text-muted)" style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)' }} />
                   <input
+                id="reg-fullname"
                     type="text"
                     required
                     value={fullName}
                     onChange={e => setFullName(e.target.value)}
-                    placeholder="Ahmet Yılmaz"
+                    placeholder=""
                     style={{
                       width: '100%',
                       padding: '10px 14px 10px 38px',
@@ -231,16 +243,17 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onLoginClick, onLand
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: 'var(--fs-sm, 12px)', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                <label htmlFor="reg-phone" style={{ display: 'block', fontSize: 'var(--fs-sm, 12px)', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
                   Telefon
                 </label>
                 <div style={{ position: 'relative' }}>
                   <Phone size={15} color="var(--text-muted)" style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)' }} />
                   <input
+                id="reg-phone"
                     type="tel"
                     value={phone}
                     onChange={e => setPhone(e.target.value)}
-                    placeholder="0532 000 00 00"
+                    placeholder=""
                     style={{
                       width: '100%',
                       padding: '10px 14px 10px 38px',
@@ -261,17 +274,18 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onLoginClick, onLand
 
             {/* 2. Sıra: E-Posta */}
             <div>
-              <label style={{ display: 'block', fontSize: 'var(--fs-sm, 12px)', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+              <label htmlFor="reg-email" style={{ display: 'block', fontSize: 'var(--fs-sm, 12px)', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
                 E-Posta (Giriş Kullanıcı Adı) *
               </label>
               <div style={{ position: 'relative' }}>
                 <Mail size={15} color="var(--text-muted)" style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)' }} />
                 <input
+                id="reg-email"
                   type="email"
                   required
                   value={email}
                   onChange={e => setEmail(e.target.value)}
-                  placeholder="ornek@sirketiniz.com"
+                  placeholder=""
                   style={{
                     width: '100%',
                     padding: '10px 14px 10px 38px',
@@ -289,10 +303,70 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onLoginClick, onLand
               </div>
             </div>
 
-            {/* 3. Sıra: bilgi notu — şifre e-posta ile gider, formda şifre YOK */}
-            <div style={{ background: 'var(--bg-surface-secondary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md, 8px)', padding: '10px 14px', fontSize: 'var(--fs-sm, 12px)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-              Şifrenizi siz belirlemezsiniz: güvenli bir geçici şifre üretilip e-posta adresinize gönderilir. İlk girişte değiştirebilirsiniz.
+            {/* 3. Sıra: ŞİFRE — 2026-12-01: kullanıcı kendi şifresini belirler.
+                Şifre e-postayla GÖNDERİLMEZ; yalnız sunucuda hash'lenir. */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+              <div>
+                <label htmlFor="reg-password" style={{ display: 'block', fontSize: 'var(--fs-sm, 12px)', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                  Şifre *
+                </label>
+                <div style={{ position: 'relative' }}>
+                  <Lock size={15} color="var(--text-muted)" style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)' }} />
+                  <input
+                    id="reg-password"
+                    type="password"
+                    required
+                    minLength={8}
+                    autoComplete="new-password"
+                    value={password}
+                    onChange={e => setPassword(e.target.value)}
+                    placeholder=""
+                    aria-describedby="reg-password-hint"
+                    style={{
+                      width: '100%', padding: '10px 14px 10px 38px',
+                      borderRadius: 'var(--radius-pill, 9999px)',
+                      background: 'var(--bg-surface-secondary)',
+                      border: '1px solid var(--border-color)',
+                      color: 'var(--text-main)', fontSize: 'var(--fs-base, 13px)',
+                      outline: 'none', boxSizing: 'border-box',
+                    }}
+                    onFocus={e => e.currentTarget.style.borderColor = 'var(--primary)'}
+                    onBlur={e => e.currentTarget.style.borderColor = 'var(--border-color)'}
+                  />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="reg-password-confirm" style={{ display: 'block', fontSize: 'var(--fs-sm, 12px)', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                  Şifre (tekrar) *
+                </label>
+                <div style={{ position: 'relative' }}>
+                  <Lock size={15} color="var(--text-muted)" style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)' }} />
+                  <input
+                    id="reg-password-confirm"
+                    type="password"
+                    required
+                    minLength={8}
+                    autoComplete="new-password"
+                    value={passwordConfirm}
+                    onChange={e => setPasswordConfirm(e.target.value)}
+                    placeholder=""
+                    style={{
+                      width: '100%', padding: '10px 14px 10px 38px',
+                      borderRadius: 'var(--radius-pill, 9999px)',
+                      background: 'var(--bg-surface-secondary)',
+                      border: '1px solid var(--border-color)',
+                      color: 'var(--text-main)', fontSize: 'var(--fs-base, 13px)',
+                      outline: 'none', boxSizing: 'border-box',
+                    }}
+                    onFocus={e => e.currentTarget.style.borderColor = 'var(--primary)'}
+                    onBlur={e => e.currentTarget.style.borderColor = 'var(--border-color)'}
+                  />
+                </div>
+              </div>
             </div>
+            <p id="reg-password-hint" style={{ fontSize: 'var(--fs-sm, 12px)', color: 'var(--text-muted)', margin: 0 }}>
+              En az 8 karakter. Şifreniz e-postayla gönderilmez; kayıttan sonra e-posta adresinize gelen 6 haneli kodla hesabınızı doğrularsınız.
+            </p>
 
             {/* Onay Kutusu */}
             <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', marginTop: '4px' }}>

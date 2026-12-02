@@ -3,21 +3,29 @@ import React, { useState, useEffect } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ServiceCatalogView } from './components/modules/billing/ServiceCatalogView';
 import { ToastProvider } from './context/ToastContext';
-import { AppProvider, useApp } from './context/AppContext';
+import { APP_VIEWS, AppProvider, useApp, type WorkspaceForm } from './context/AppContext';
 import { Header } from './components/layout/Header';
 import { RibbonBar } from './components/layout/RibbonBar';
 import { Sidebar } from './components/layout/Sidebar';
+import { useNavigationAccess } from './components/layout/useNavigationAccess';
+import { hizliSectionView, isElectronicDocumentSection } from './data/hizliBilisimNavigation';
+import { getHizliBilisimLinks } from './components/layout/hizliBilisimLinks';
+import { canCreateNavigationAction } from './data/navigationSearch';
+import { invoiceTransferDraftKey, readInvoiceTransferDraft } from './utils/invoiceTransferDraft';
+import { readWorkspaceLocation, readWorkspaceValue, workspaceKey } from './utils/workspaceMemory';
 import { StatusBar } from './components/layout/StatusBar';
 import { GlobalSearch } from './components/common/GlobalSearch';
 import { PrintModal } from './components/common/PrintModal';
 import { CollectionPaymentModal } from './components/modules/cari/CollectionPaymentModal';
 import { FormDesignerView } from './components/formdesigner/FormDesignerView';
 import { AccessDeniedView } from './components/common/AccessDeniedView';
+import { FinancialNavigationNotice } from './components/common/FinancialNavigationNotice';
 
 // SaaS Pages & Onboarding
 import { LandingPage } from './pages/LandingPage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
+import { EmailVerificationPage } from './pages/EmailVerificationPage';
 import { SetupWizard } from './components/modules/onboarding/SetupWizard';
 import { SupportView } from './components/modules/support/SupportView';
 
@@ -28,8 +36,7 @@ import { POSSalesView } from './components/modules/satis/POSSalesView';
 import { InvoiceListView } from './components/modules/satis/InvoiceListView';
 import { PurchaseInvoiceView } from './components/modules/alis/PurchaseInvoiceView';
 import { ProductListView } from './components/modules/stok/ProductListView';
-import { CashRegisterView } from './components/modules/kasa/CashRegisterView';
-import { BankAccountView } from './components/modules/banka/BankAccountView';
+import { CashManagementView } from './components/modules/finans/CashManagementView';
 import { UserAccountsPanel } from './components/common/UserAccountsPanel';
 import { PasswordSetupPage } from './components/auth/PasswordSetupPage';
 import { DebtTrackingView } from './components/modules/finans/DebtTrackingView';
@@ -49,9 +56,9 @@ import { TenantManagementView } from './components/modules/tenants/TenantManagem
 import { CustomerManagementHub } from './components/modules/companies/CustomerManagementHub';
 import { AdminPanelView } from './components/modules/yonetim/AdminPanelView';
 import { EDonusumView } from './components/modules/edonusum/EDonusumView';
+import { DespatchTransferWorkspace, ElectronicDocumentRegistryView, InvoiceTransferWorkspace } from './components/modules/edonusum/ElectronicDocumentRegistryView';
 import { EDonusumMerkeziView } from './components/modules/edonusummerkezi/EDonusumMerkeziView';
 import { IncomingDocumentsView } from './components/modules/edonusum/IncomingDocumentsView';
-import { RolesPermissionsView } from './components/modules/RolesPermissionsView';
 import { AcceptInvitePage } from './pages/AcceptInvitePage';
 // FAZ 5: SaaS & Bayi Modülleri
 import { ImpersonationBanner } from './components/layout/ImpersonationBanner';
@@ -67,6 +74,8 @@ import { ReportDesignerView } from './components/modules/raporlar/ReportDesigner
 import { ReportDetailView } from './components/modules/raporlar/ReportDetailView';
 import { MobileAppView } from './components/modules/mobile/MobileAppView';
 import { PublicPaymentPage } from './pages/PublicPaymentPage';
+import { PackageCheckoutPage, PackageCheckoutResultPage, PublicCheckoutDocumentPage } from './pages/PackageCheckoutPages';
+import { checkoutDocumentLinks } from './data/checkoutDocumentLinks';
 
 // FAZ 7: AI Muhasebe + OCR + Akıllı Finans + Otomasyon + Mali Müşavir Platformu
 import { AIMerkeziView } from './components/modules/ai/AIMerkeziView';
@@ -103,6 +112,8 @@ import { VergiBeyannameView } from './components/modules/vergi/VergiBeyannameVie
 const MainLayout: React.FC = () => {
   const {
     activeView,
+    hizliSection,
+    hizliNavigationKey,
     isFastCollectionOpen,
     setIsFastCollectionOpen,
     isFastPaymentOpen,
@@ -118,12 +129,17 @@ const MainLayout: React.FC = () => {
     setActiveRibbonTab,
   } = useApp();
 
-  const { showOnboardingWizard, setShowOnboardingWizard, canAccessModule, getInitialView, user } = useAuth();
+  const { showOnboardingWizard, setShowOnboardingWizard, canAccessModule, getInitialView, user, trial } = useAuth();
+  const canNavigate = useNavigationAccess();
 
   // A package change can revoke the currently open screen without changing the tenant.
   useEffect(() => {
-    if (!canAccessModule(activeView)) setActiveView(getInitialView());
-  }, [user, activeView, canAccessModule, getInitialView, setActiveView]);
+    if (!canNavigate(activeView) || (hizliSection &&
+      !getHizliBilisimLinks(canNavigate, user?.serviceModuleIds).some(link => link.id === hizliSection))) {
+      const home = getInitialView();
+      setActiveView(canNavigate(home) ? home : 'hizmetler');
+    }
+  }, [user, activeView, hizliSection, canNavigate, getInitialView, setActiveView]);
 
   // FAZ 17: Guard helper — erişim yoksa AccessDenied döndür
   const guard = (moduleId: string, component: React.ReactNode): React.ReactNode => {
@@ -136,7 +152,7 @@ const MainLayout: React.FC = () => {
   const renderActiveView = () => {
     if (!canAccessModule(activeView)) return <AccessDeniedView moduleId={activeView} />;
     switch (activeView) {
-      case 'hizmetler': return <ServiceCatalogView />;
+      case 'hizmetler': return <ServiceCatalogView onboarding={trial?.packageSelectionRequired} />;
       case 'dashboard': return <DashboardView />;
       case 'cari': return guard('cari', <CustomerListView />);
       case 'kullanici-hesaplari': return guard('kullanici-hesaplari', <UserAccountsPanel />);
@@ -152,13 +168,16 @@ const MainLayout: React.FC = () => {
       case 'alis': return guard('alis', <PurchaseInvoiceView />);
       case 'gider': return guard('gider', <ExpenseListView />);
       case 'stok': return guard('stok', <ProductListView />);
-      case 'kasa': return guard('kasa', <CashRegisterView />);
-      case 'banka': return guard('banka', <BankAccountView />);
+      case 'kasa': return guard('kasa', <CashManagementView />);
+      case 'banka': return guard('banka', <CashManagementView initialSection="bank" />);
       case 'ceksenet': return guard('ceksenet', <CheckNotesView />);
       case 'personel': return guard('personel', <EmployeeView />);
       case 'raporlar': return <ReportsView />;
       case 'ai': return guard('ai', <AIAssistantView />);
-      case 'ayarlar': return guard('ayarlar', <SettingsView />);
+      case 'ayarlar': return guard('ayarlar', <SettingsView
+        key={hizliSection ? hizliNavigationKey : 'settings'}
+        initialTab={hizliSection === 'settings' ? 'HIZLI_CONNECT' : hizliSection === 'xslt' ? 'TEMPLATES' : undefined}
+      />);
       case 'subscription':
       case 'customer-billing': return guard('customer-billing', <CustomerBillingPortalView />);
       case 'dealers':
@@ -192,10 +211,13 @@ const MainLayout: React.FC = () => {
       case 'whitelabel-settings': return guard('whitelabel-settings', <WhiteLabelSettingsView />);
       case 'companies':
       case 'tenants': return guard('companies', <CustomerManagementHub />);
-      case 'roles-permissions': return guard('roles-permissions', <RolesPermissionsView />);
+      case 'roles-permissions': return guard('roles-permissions', <UserAccountsPanel initialSection="roles" />);
       case 'hizlibilisim': return guard('hizlibilisim', <CustomerManagementHub initialSection="portfolio" />);
       case 'admin': return guard('admin', <AdminPanelView />);
-      case 'edonusum': return guard('edonusum', <EDonusumView />);
+      case 'edonusum': return guard('edonusum', hizliSection === 'transfer' ? <InvoiceTransferWorkspace key={hizliNavigationKey} />
+        : hizliSection === 'despatch-transfer' ? <DespatchTransferWorkspace key={hizliNavigationKey} /> : hizliSection && isElectronicDocumentSection(hizliSection)
+        ? <ElectronicDocumentRegistryView key={hizliSection} section={hizliSection} />
+        : <EDonusumView />);
       case 'edonusummerkezi': return guard('edonusummerkezi', <EDonusumMerkeziView />);
       case 'gelen-belgeler': return guard('gelen-belgeler', <IncomingDocumentsView />);
       case 'support': return <SupportView />;
@@ -222,15 +244,15 @@ const MainLayout: React.FC = () => {
 
       <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
         {/* Sol Akıllı Menü */}
-        {!isFormDesigner && <Sidebar />}
+        {!isFormDesigner && <Sidebar canNavigate={canNavigate} />}
 
         {/* Ana Uygulama Gövdesi */}
         <div className="app-main">
           {/* Üst Başlık */}
           {!isFormDesigner && <Header />}
 
-          {/* Fluent Office Ribbon Bar (Modüllerde aktif, Dashboard'da ferah M3 düzeni) */}
-          {!isFormDesigner && activeView !== 'dashboard' && <RibbonBar />}
+          {!isFormDesigner && <RibbonBar canNavigate={canNavigate} />}
+          <FinancialNavigationNotice />
 
           {/* Aktif Modül İçeriği */}
           <main style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
@@ -283,14 +305,40 @@ const MainLayout: React.FC = () => {
 };
 
 const AppContent: React.FC<{ initialAuthScreen?: 'LANDING' | 'LOGIN' | 'REGISTER' }> = ({ initialAuthScreen = 'LANDING' }) => {
-  const { isAuthenticated, isLoading, getInitialView, activeTenant, trial } = useAuth();
-  const [authScreen, setAuthScreen] = useState<'LANDING' | 'LOGIN' | 'REGISTER'>(initialAuthScreen);
+  const { isAuthenticated, isLoading, getInitialView, activeTenant, trial, user, canAccessModule, can } = useAuth();
+  const [authScreen, setAuthScreen] = useState<'LANDING' | 'LOGIN' | 'REGISTER' | 'VERIFY_EMAIL'>(initialAuthScreen);
+  /**
+   * 2026-12-01: Kayıt sonrası doğrulama ekranının ihtiyaç duyduğu bilgi.
+   * Oturum AÇILMAZ — yalnız doğrulama kimliği ve e-posta taşınır. Şifre ve kod
+   * burada TUTULMAZ.
+   */
+  const [pendingVerification, setPendingVerification] = useState<{ verificationId?: string; email: string; delivery?: string; deliveryMessage?: string } | null>(null);
+
+  // `/dogrula` doğrudan açıldığında (e-postadaki bağlantı) sorgu parametresinden
+  // doğrulama kimliğini al. Kimlik yoksa ekran "yeniden kod gönder" ile çalışır.
+  useEffect(() => {
+    if (typeof window === 'undefined' || window.location.pathname !== '/dogrula') return;
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get('v') || undefined;
+    const mail = params.get('e') || '';
+    if (id || mail) {
+      setPendingVerification({ verificationId: id, email: mail });
+      setAuthScreen('VERIFY_EMAIL');
+    }
+  }, []);
+  const pathname = typeof window === 'undefined' ? '/' : window.location.pathname.replace(/\/$/, '');
+  const checkoutDocument = checkoutDocumentLinks.find(link => pathname === '/' + link.slug);
+  if (checkoutDocument) return <PublicCheckoutDocumentPage slug={checkoutDocument.slug} />;
+  const isPackageCheckout = pathname === '/paket-odeme' || pathname === '/odeme-sonucu';
+  if (isPackageCheckout && isAuthenticated && !isLoading) {
+    return pathname === '/paket-odeme' ? <PackageCheckoutPage /> : <PackageCheckoutResultPage />;
+  }
 
   // Check if landing on public payment link (/pay/:token)
   if (typeof window !== 'undefined' && window.location.pathname.startsWith('/pay/')) {
     const token = window.location.pathname.replace('/pay/', '').trim();
     if (token) {
-      return <PublicPaymentPage token={token} />;
+      return <PublicPaymentPage />;
     }
   }
 
@@ -327,11 +375,11 @@ const AppContent: React.FC<{ initialAuthScreen?: 'LANDING' | 'LOGIN' | 'REGISTER
   }
 
   if (!isAuthenticated) {
-    if (authScreen === 'LOGIN') {
+    if (authScreen === 'LOGIN' || (isPackageCheckout && authScreen === 'LANDING')) {
       return (
         <LoginPage
           onRegisterClick={() => setAuthScreen('REGISTER')}
-          onLandingClick={() => setAuthScreen('LANDING')}
+          onLandingClick={() => isPackageCheckout ? window.location.assign('/') : setAuthScreen('LANDING')}
           onSuccessLogin={() => {}}
         />
       );
@@ -342,6 +390,27 @@ const AppContent: React.FC<{ initialAuthScreen?: 'LANDING' | 'LOGIN' | 'REGISTER
           onLoginClick={() => setAuthScreen('LOGIN')}
           onLandingClick={() => setAuthScreen('LANDING')}
           onSuccessRegister={() => {}}
+          onNeedsEmailVerification={info => {
+            setPendingVerification(info);
+            setAuthScreen('VERIFY_EMAIL');
+          }}
+        />
+      );
+    }
+    if (authScreen === 'VERIFY_EMAIL') {
+      return (
+        <EmailVerificationPage
+          verificationId={pendingVerification?.verificationId}
+          email={pendingVerification?.email}
+          delivery={pendingVerification?.delivery}
+          deliveryMessage={pendingVerification?.deliveryMessage}
+          onVerified={() => {
+            // Oturum `verifyEmailCode` içinde açıldı; burada yalnız ekranı bırak.
+            setPendingVerification(null);
+            setAuthScreen('LOGIN');
+          }}
+          onLoginClick={() => setAuthScreen('LOGIN')}
+          onBackToRegister={() => setAuthScreen('REGISTER')}
         />
       );
     }
@@ -353,12 +422,33 @@ const AppContent: React.FC<{ initialAuthScreen?: 'LANDING' | 'LOGIN' | 'REGISTER
     );
   }
 
-  if (trial?.packageSelectionRequired) {
-    return <ServiceCatalogView key={activeTenant?.id} onboarding />;
+  const initialView = getInitialView();
+  const scope = workspaceKey(user?.id, activeTenant?.id);
+  const rememberLocation = !!scope && !trial?.decisionRequired && !trial?.packageSelectionRequired;
+  const saved = rememberLocation ? readWorkspaceLocation(scope) : undefined;
+  const links = getHizliBilisimLinks(canAccessModule, user?.serviceModuleIds);
+  const savedSection = links.find(link => link.id === saved?.hizliSection)?.id;
+  const savedView = APP_VIEWS.find(view => view === saved?.view && canAccessModule(view) &&
+    (!saved.hizliSection || (savedSection && hizliSectionView(savedSection) === view)));
+  const resumeTransfer = rememberLocation && !saved && links.some(link => link.id === 'transfer') &&
+    !!readInvoiceTransferDraft(invoiceTransferDraftKey(user?.id, activeTenant?.id));
+  const canCreate = (resource: string) => user?.role === 'SUPER_ADMIN' ||
+    user?.permissionCodes?.some(code => code === '*' || code === `${resource}.*` || code === `${resource}.create`);
+  const draftExists = (name: string) => !!readWorkspaceValue(`${scope}.draft.${name}`);
+  let initialForm: WorkspaceForm | undefined;
+  if (saved?.form === 'invoice' && (savedView === 'satis' || savedView === 'alis') && canCreate('invoices') &&
+      draftExists(`invoice-${savedView === 'alis' ? 'PURCHASE' : 'SALES'}-`)) initialForm = 'invoice';
+  if (saved?.form === 'quote' && savedView === 'teklif' && canCreate('quotes') && draftExists('quote-SALES_QUOTE-offer-')) initialForm = 'quote';
+  if (saved?.form === 'waybill' && savedView === 'irsaliye' && canCreate('waybills')) {
+    const type = readWorkspaceValue(`${scope}.preference.waybill-type`) === 'PURCHASE_DESPATCH' ? 'PURCHASE_DESPATCH' : 'SALES_DESPATCH';
+    if (draftExists(`waybill-${type}`)) initialForm = 'waybill';
   }
-
+  if (savedView && (saved?.form === 'payment' || saved?.form === 'collection') && canAccessModule('kasa') &&
+      canCreateNavigationAction('COLLECTIONS', can('add', 'COLLECTIONS'), user?.permissionCodes) &&
+      draftExists(`quick-finance-${saved.form.toUpperCase()}--`)) initialForm = saved.form;
   return (
-    <AppProvider key={activeTenant?.id} initialView={getInitialView()}>
+    <AppProvider key={scope} initialView={resumeTransfer ? 'edonusum' : savedView ?? initialView}
+      initialHizliSection={resumeTransfer ? 'transfer' : savedView ? savedSection : undefined} initialForm={initialForm} rememberLocation={rememberLocation}>
       <MainLayout key={activeTenant?.id} />
     </AppProvider>
   );

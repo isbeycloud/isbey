@@ -1,25 +1,44 @@
-import type { GarantiReadiness, PackageCheckoutPreview } from '../types/packageCheckout';
+import type { GarantiReadiness, PackageCheckoutPreview, PackageCheckoutResult } from '../types/packageCheckout';
 import type { ManagementReportsResponse, ManagementReportFilters } from '../types/managementReports';
 import type { ExpenseReportsResponse, ExpenseReportFilters } from '../types/expenseReports';
 import type { UserAccountsResponse, UserAccountMeResponse, UserAccountProfile, UserAccountProfileInput, UserAccountPasswordInput, UserAccountPasswordEmailInput, UserAccountMail } from '../types/userAccounts';
 import type { DebtTrackingResponse, DebtTrackingInput, DebtTrackingRow, DebtFollowup } from '../types/debtTracking';
+import type { DueAlertFilters, DueAlertResponse } from '../types/dueAlerts';
+import type { TransferJob, TransferJobInput } from '../types/transferJob';
+import type { CustomerVoucherInput } from '../types/customerVoucher';
+import type { MigrationInput, MigrationKind, MigrationPreview } from '../types/programMigration';
+import type { CurrentTransaction } from '../types';
+import {
+  financialSession, forgetInterruptedFinancialWrite, holdFinancialNavigation, rememberInterruptedFinancialWrite,
+  type FinancialAction, type FinancialWriteKind, type InterruptedFinancialWrite,
+} from '../utils/financialNavigation';
+import type { AuditStreamEntry } from '../types/auditStream';
+import type { NotificationInbox, PlatformNoticeInput } from '../types/platformNotices';
+import type { SupportDeskTicket, SupportStatus } from '../types/supportDesk';
 import type { CompanyCard, CompanyCardEntry, CompanyCardInput, CompanyCardEntryInput } from '../types/companyCards';
 import type { FiscalDeviceProfile, FiscalDeviceInput, FiscalAdapterManifest, FiscalDeviceReadiness } from '../types/fiscalDevices';
+import type { PosPaymentAccount, RetailPaymentAccount, RetailPaymentAccounts } from '../types/posPaymentAccounts';
 import type {
   User,
   Customer,
   Product,
+  Warehouse,
   PriceList,
   VariantOption,
   VariantOptionValue,
   UserVisibilityScope,
   InvoiceSeries,
+  InvoiceDirection,
+  InvoiceFormOptions,
+  InvoicePreferenceSelection,
   Invoice,
   Quote,
   Order,
   Waybill,
   Expense,
   ExpenseCategory,
+  ExpenseAssignmentOption,
+  CostCenter,
   CashRegister,
   CashTransaction,
   BankAccount,
@@ -32,6 +51,8 @@ import type {
   ExternalCustomer,
   IntegrationSyncLog,
   HizliBilisimSettings,
+  CompanyHizliIntegration,
+  HizliWsConnectionInput,
   SubscriptionPlan,
   Subscription,
   ProrationResult,
@@ -74,7 +95,6 @@ import type {
   SupportTicketFaz8,
   KnowledgeArticle,
   UserDevice,
-  ActivityLog,
   OnboardingProgress,
   SaaSPlanItem,
   PartnerNode,
@@ -190,6 +210,10 @@ export interface DocumentVisualResponse extends PreviewResponse {
   xml: string;
   xslt: string;
   templateSource: 'embedded' | 'company' | 'standard';
+  templateWarning?: string;
+  fallbackHtml?: string;
+  standardXslt?: string;
+  document?: ParsedUblDocument;
   xmlSource?: 'archive' | 'erp' | 'provider';
 }
 
@@ -245,7 +269,17 @@ async function fetchXmlText(endpoint: string, label: string): Promise<string> {
   return text;
 }
 
+const financialPostPaths = new Set([
+  '/transfer-jobs', '/expenses', '/cash/transfer-to-bank', '/banks/transfer-to-cash', '/waybills/bulk-invoice',
+  '/efatura/hizli/create-model-invoice', '/efatura/hizli/send-invoice', '/v1/e-documents/incoming/bulk-transfer',
+  '/e-services/invoice-history/import', '/e-services/invoice-history/bulk-import', '/v1/package-checkout/start',
+]);
+const financialPostPattern = /^\/(?:import\/migration\/(?:customers|products)\/apply|v1\/e-documents\/incoming\/[^/]+\/convert|efatura\/incoming\/[^/]+\/convert-to-purchase|employees\/[^/]+\/pay|invoices\/[^/]+\/convert-return|(?:quotes(?:\/orders)?|waybills)\/[^/]+\/convert-to-invoice)$/;
+
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  const path = endpoint.split('?')[0];
+  const release = options.method === 'POST' && (financialPostPaths.has(path) || financialPostPattern.test(path))
+    ? holdFinancialNavigation() : undefined;
   try {
     const token = localStorage.getItem('isbey_token');
     const authHeaders: Record<string, string> = {};
@@ -254,12 +288,12 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     }
 
     const res = await fetch(`${API_BASE}${endpoint}`, {
+      ...options,
       headers: {
-        'Content-Type': 'application/json',
+        ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
         ...authHeaders,
         ...options.headers,
       },
-      ...options,
     });
 
     const contentType = res.headers.get('content-type') || '';
@@ -282,18 +316,147 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   } catch (error: any) {
     if (error instanceof ApiError) throw error;
     throw new ApiError(error.message || 'Sunucuya bağlanılamadı. Lütfen internet bağlantınızı ve sunucu durumunu kontrol edin.');
+  } finally { release?.(); }
+}
+
+export type FinancialResource = Invoice | CashTransaction | BankTransaction | CurrentTransaction;
+const financeKeys = new Map<string, string>();
+export class FinancialStatusUncertainError extends ApiError {
+  check: () => Promise<FinancialResource>;
+  constructor(check: () => Promise<FinancialResource>) {
+    super('Kayıt durumu doğrulanamadı. Kayıt durumunu kontrol edin veya aynı formu yeniden gönderin.', undefined, 'FINANCIAL_STATUS_UNKNOWN');
+    this.check = check;
   }
 }
 
+function financialOperationStatus(key: string, signal?: AbortSignal) {
+  const timeout = AbortSignal.timeout(8000);
+  return request<{ success: boolean; kind: FinancialWriteKind; committedAt: string; resource: FinancialResource }>(
+    `/financial-operation-status/${encodeURIComponent(key)}`, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout },
+  );
+}
+
+function clearFinancialRetry(scope: string | undefined, slot: string, key: string) {
+  if (financeKeys.get(slot) === key) financeKeys.delete(slot);
+  try { if (sessionStorage.getItem(slot) === key) sessionStorage.removeItem(slot); } catch { /* Storage can be disabled. */ }
+  forgetInterruptedFinancialWrite(scope, key);
+}
+
+async function checkInterruptedFinancialOperation(scope: string, pending: InterruptedFinancialWrite, signal?: AbortSignal) {
+  const token = localStorage.getItem('isbey_token') || '';
+  if (financialSession(token).scope !== scope) throw new ApiError('Aktif oturum değişti.', 409);
+  let resource: FinancialResource | null;
+  try {
+    const status = await financialOperationStatus(pending.key, signal);
+    if (status.kind !== pending.kind) throw new ApiError('Kayıt türü doğrulanamadı.');
+    resource = status.resource;
+  } catch (error) {
+    if (!(error instanceof ApiError && error.status === 410 && error.code === 'ALREADY_COMMITTED')) throw error;
+    resource = null;
+  }
+  if (signal?.aborted || localStorage.getItem('isbey_token') !== token) throw new ApiError('Aktif oturum değişti.', 409);
+  clearFinancialRetry(scope, pending.slot, pending.key);
+  return resource;
+}
+
+function financialAction(endpoint: string, kind: FinancialWriteKind, data: unknown): FinancialAction {
+  if (kind === 'invoice') return endpoint === '/v1/pos/sales' ? 'retail' : 'invoice';
+  const type = data && typeof data === 'object' && 'type' in data ? data.type : undefined;
+  if (type === 'COLLECTION' || type === 'HAVALE_EFT_IN') return 'collection';
+  if (type === 'PAYMENT' || type === 'HAVALE_EFT_OUT') return 'payment';
+  return kind;
+}
+
+async function submitFinance<T extends FinancialResource, F extends 'invoice' | 'transaction'>(
+  endpoint: string, kind: FinancialWriteKind, field: F, data: unknown,
+): Promise<{ success: boolean; message: string } & Record<F, T>> {
+  const release = holdFinancialNavigation();
+  try { return await performFinancialWrite<T, F>(endpoint, kind, field, data); }
+  finally { release(); }
+}
+
+async function performFinancialWrite<T extends FinancialResource, F extends 'invoice' | 'transaction'>(
+  endpoint: string, kind: FinancialWriteKind, field: F, data: unknown,
+): Promise<{ success: boolean; message: string } & Record<F, T>> {
+  const token = localStorage.getItem('isbey_token') || '';
+  const { scope, identity } = financialSession(token);
+  const body = JSON.stringify(data);
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([identity, kind, body])));
+  const sameSession = () => (localStorage.getItem('isbey_token') || '') === token;
+  if (!sameSession()) throw new ApiError('Aktif oturum değişti. İşlemi yeniden açın.', 409);
+  const slot = 'isbey_finance_' + Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+  let cached: string | null = null;
+  try { cached = sessionStorage.getItem(slot); } catch { /* In-memory retry state remains available. */ }
+  const key = cached || financeKeys.get(slot) || crypto.randomUUID();
+  financeKeys.set(slot, key);
+  try { sessionStorage.setItem(slot, key); } catch { /* In-memory retry state remains available. */ }
+  rememberInterruptedFinancialWrite(scope, { key, slot, kind, action: financialAction(endpoint, kind, data) });
+  const clear = () => clearFinancialRetry(scope, slot, key);
+  try {
+    const response = await request<{ success: boolean; message: string } & Record<F, T>>(endpoint, {
+      method: 'POST', body, headers: { 'Idempotency-Key': key }, signal: AbortSignal.timeout(15000),
+    });
+    clear();
+    return response;
+  } catch (error) {
+    if (error instanceof ApiError && error.status && error.status >= 400 && error.status < 500 &&
+        ![401, 403, 408, 429].includes(error.status)) {
+      if (error.code !== 'ALREADY_COMMITTED' && error.code !== 'RETRY_PAYLOAD_CHANGED') clear();
+      throw error;
+    }
+    if (sameSession()) {
+      try {
+        const status = await financialOperationStatus(key);
+        if (status.kind === kind) {
+          clear();
+          return { success: true, message: 'Kayıt sunucuda doğrulandı.', [field]: status.resource } as { success: boolean; message: string } & Record<F, T>;
+        }
+      } catch (statusError) {
+        if (statusError instanceof ApiError && statusError.code === 'ALREADY_COMMITTED') throw statusError;
+      }
+    }
+    throw new FinancialStatusUncertainError(async () => {
+      if (!sameSession()) throw new ApiError('Aktif oturum değişti. İşlemi yeniden açın.', 409);
+      const status = await financialOperationStatus(key);
+      if (status.kind !== kind) throw new ApiError('Bu işlem için kayıt doğrulanamadı.');
+      clear();
+      return status.resource;
+    });
+  }
+}
+
+export interface LedgerPageInfo {
+  pagination?: QueryPagination;
+  totals?: { amount: number };
+}
+
 export const api = {
+  getCustomerWhatsApp: (id: string, signal?: AbortSignal) => request<import('../types/whatsapp').WhatsAppStatus>(`/customers/${encodeURIComponent(id)}/communication/whatsapp`, { signal }),
+  checkCustomerWhatsApp: (id: string, signal?: AbortSignal) => request<{ success: boolean; displayPhone: string }>(`/customers/${encodeURIComponent(id)}/communication/whatsapp/check`, { method: 'POST', signal }),
+  sendCustomerWhatsApp: (id: string, input: { body: string; requestId: string }, signal?: AbortSignal) => request<import('../types/whatsapp').WhatsAppSendResult>(`/customers/${encodeURIComponent(id)}/communication/whatsapp/send`, { method: 'POST', body: JSON.stringify(input), signal }),
+  getCustomerCommunicationStatus: (id: string, signal?: AbortSignal) => request<import('../types/customerCommunication').CommunicationStatus>(`/customers/${encodeURIComponent(id)}/communication/status`, { signal }),
+  createCustomerCommunicationDraft: (id: string, input: import('../types/customerCommunication').CommunicationDraftInput, signal?: AbortSignal) => request<import('../types/customerCommunication').CommunicationDraft>(`/customers/${encodeURIComponent(id)}/communication/draft`, { method: 'POST', body: JSON.stringify(input), signal }),
   getUserAccounts: () => request<UserAccountsResponse>('/user-accounts'),
   getMyUserAccount: () => request<UserAccountMeResponse>('/user-accounts/me'),
-  updateUserAccountProfile: (id: string, input: UserAccountProfileInput) => request<{ success: boolean; user: UserAccountProfile; requiresLogin?: boolean }>(`/user-accounts/${encodeURIComponent(id)}/profile`, { method: 'PUT', body: JSON.stringify(input) }),
-  setUserAccountPassword: (id: string, input: UserAccountPasswordInput) => request<{ success: boolean; user: UserAccountProfile; requiresLogin: boolean }>(`/user-accounts/${encodeURIComponent(id)}/password`, { method: 'POST', body: JSON.stringify(input) }),
-  sendUserAccountPasswordEmail: (id: string, input: UserAccountPasswordEmailInput) => request<{ success: boolean; user: UserAccountProfile; mail?: UserAccountMail }>(`/user-accounts/${encodeURIComponent(id)}/password-email`, { method: 'POST', body: JSON.stringify(input) }),
+  getUserAccount: (id: string, companyId?: string) => request<UserAccountMeResponse>(`/user-accounts/${encodeURIComponent(id)}${buildQuery({ companyId })}`),
+  updateUserAccountProfile: (id: string, input: UserAccountProfileInput, companyId?: string) => request<{ success: boolean; user: UserAccountProfile; requiresLogin?: boolean }>(`/user-accounts/${encodeURIComponent(id)}/profile${buildQuery({ companyId })}`, { method: 'PUT', body: JSON.stringify(input) }),
+  setUserAccountPassword: (id: string, input: UserAccountPasswordInput, companyId?: string) => request<{ success: boolean; user: UserAccountProfile; requiresLogin: boolean }>(`/user-accounts/${encodeURIComponent(id)}/password${buildQuery({ companyId })}`, { method: 'POST', body: JSON.stringify(input) }),
+  sendUserAccountPasswordEmail: (id: string, input: UserAccountPasswordEmailInput, companyId?: string) => request<{ success: boolean; user: UserAccountProfile; mail?: UserAccountMail }>(`/user-accounts/${encodeURIComponent(id)}/password-email${buildQuery({ companyId })}`, { method: 'POST', body: JSON.stringify(input) }),
   completePasswordSetup: (input: { token: string; newPassword: string; confirmPassword: string }) => request<{ success: boolean; message: string }>('/account-password-reset', { method: 'POST', body: JSON.stringify(input) }),
   getDebtTracking: () => request<DebtTrackingResponse>('/debt-tracking'),
   getDebtTrackingSummary: () => request<Pick<DebtTrackingResponse, 'success' | 'today' | 'counts'>>('/debt-tracking/summary'),
+  getDueAlerts: (filters: DueAlertFilters & { page?: number; summary?: 1 }, signal?: AbortSignal) =>
+    request<DueAlertResponse>(`/due-alerts${buildQuery(filters)}`, { signal }),
+  queueInvoiceTransfer: (input: TransferJobInput & { tenantId: string }) =>
+    request<{ success: boolean; job: TransferJob }>('/transfer-jobs', { method: 'POST', body: JSON.stringify(input) }),
+  previewInvoiceTransfer: (input: import('../types/invoiceTransfer').InvoiceTransferPreviewRequest, signal?: AbortSignal) =>
+    request<{ success: boolean; data: import('../types/invoiceTransfer').IncomingTransferPreview[] }>('/transfer-jobs/invoice-preview', {
+      method: 'POST', body: JSON.stringify(input), signal,
+    }),
+  getTransferJobs: () =>
+    request<{ success: boolean; jobs: TransferJob[]; health: { delayed: boolean; eventLoopMs: number; workerError: boolean } }>('/transfer-jobs'),
+  getTransferJob: (requestId: string, signal?: AbortSignal) =>
+    request<{ success: boolean; job: TransferJob | null }>(`/transfer-jobs${buildQuery({ requestId })}`, { signal }),
   updateDebtTracking: (customerId: string, data: DebtTrackingInput) => request<{ success: boolean; row: DebtTrackingRow; followup: DebtFollowup }>(`/debt-tracking/${encodeURIComponent(customerId)}`, { method: 'PUT', body: JSON.stringify(data) }),
   getCompanyCards: () => request<{ success: boolean; cards: CompanyCard[]; entries: CompanyCardEntry[] }>('/company-cards'),
   createCompanyCard: (data: CompanyCardInput) => request<{ success: boolean; card: CompanyCard }>('/company-cards', { method: 'POST', body: JSON.stringify(data) }),
@@ -303,14 +466,14 @@ export const api = {
   getCompanyPackage: (id: string) => request<{ success: boolean; tenant: Tenant; plans: SubscriptionPlan[]; subscription: Subscription | null; history: AuditLog[] }>(`/companies/${encodeURIComponent(id)}/package`),
   updateCompanyPackage: (id: string, data: {
     planIds: string[]; billingMode: 'FREE' | 'PAID' | 'TRIAL'; billingCycle: 'monthly' | 'yearly'; amount: number;
-    startDate: string; endDate: string; autoRenew: boolean; reason: string; expectedUpdatedAt: string;
+    startDate: string; endDate: string; autoRenew: boolean; reason: string; expectedUpdatedAt: string; requestId?: string;
   }) => request<{ success: boolean; tenant: Tenant; message: string }>(`/companies/${encodeURIComponent(id)}/package`, { method: 'PUT', body: JSON.stringify(data) }),
   selectServicePlans: (planIds: string[]) => request<{ success: boolean; message: string }>('/e-services/select-plans', { method: 'POST', body: JSON.stringify({ planIds }) }),
   requestServicePlan: (planId: string, period: 'MONTHLY' | 'YEARLY') => request<{ success: boolean }>('/e-services/plan-requests', { method: 'POST', body: JSON.stringify({ planId, period }) }),
-  getServicePlanRequests: () => request<{ success: boolean; requests: { id: string; tenantId: string; companyName: string; planId: string; planName: string; period: string; status: string }[] }>('/e-services/plan-requests'),
+  getServicePlanRequests: () => request<{ success: boolean; requests: import('../types').ServicePlanRequest[] }>('/e-services/plan-requests'),
   updateErpSubscription: (id: string, data: { startDate: string; endDate: string }) => request<{ success: boolean; message: string }>(`/companies/${id}/erp-subscription`, { method: 'PUT', body: JSON.stringify(data) }),
-  getUserMemberships: (id: string) => request<{ success: boolean; companies: { id: string; name: string }[]; roles: { id: string; name: string; tenantId?: string; isSystem: boolean }[]; memberships: { tenantId: string; roleIds: string[]; status: string; allowedMenuIds?: string[] | null }[] }>(`/users/${id}/memberships`),
-  saveUserMembership: (id: string, tenantId: string, data: { roleIds: string[]; status: string; isOwner?: boolean; allowedMenuIds?: string[] | null }) => request<{ success: boolean; message: string }>(`/users/${id}/memberships/${tenantId}`, { method: 'PUT', body: JSON.stringify(data) }),
+  getUserMemberships: (id: string) => request<{ success: boolean; companies: { id: string; name: string }[]; warehouses: (Pick<Warehouse, 'id' | 'name' | 'code'> & { tenantId: string })[]; roles: { id: string; name: string; tenantId?: string; isSystem: boolean }[]; memberships: { tenantId: string; roleIds: string[]; status: string; isOwner?: boolean; allowedMenuIds?: string[] | null; allowedWarehouseIds?: string[] | null }[] }>(`/users/${id}/memberships`),
+  saveUserMembership: (id: string, tenantId: string, data: { roleIds: string[]; status: string; isOwner?: boolean; allowedMenuIds?: string[] | null; allowedWarehouseIds?: string[] | null }) => request<{ success: boolean; message: string }>(`/users/${id}/memberships/${tenantId}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteUserMembership: (id: string, tenantId: string) => request<{ success: boolean; message: string }>(`/users/${id}/memberships/${tenantId}`, { method: 'DELETE' }),
   // Auth
   login: (credentials: { username?: string; email?: string; password: string }) =>
@@ -378,22 +541,29 @@ export const api = {
   getDashboardSummary: () => request<{ success: boolean; data: any }>('/dashboard/summary'),
 
   // Customers & Suppliers
-  getCustomers: (params?: { type?: string; search?: string }) => {
+  getCustomers: (params?: { type?: string; search?: string }, signal?: AbortSignal) => {
     const query = buildQuery(params as Record<string, unknown>);
-    return request<{ success: boolean; customers: Customer[] }>(`/customers${query}`);
+    return request<{ success: boolean; customers: Customer[] }>(`/customers${query}`, { signal });
   },
   getCustomer: (id: string) => request<{ success: boolean; customer: Customer }>(`/customers/${id}`),
-  getCustomerStatement: (id: string) => request<{ success: boolean; customer: Customer; statement: any[]; summary: any }>(`/customers/${id}/statement`),
+  lookupCustomerTaxId: (taxNumber: string, signal?: AbortSignal) =>
+    request<{ success: true; taxpayer: { identifier: string; title: string } | null; source: 'GIB_LIST' | 'HIZLI' }>('/customers/tax-id-lookup', {
+      method: 'POST', body: JSON.stringify({ taxNumber }), signal,
+    }),
+  getCustomerStatement: (id: string, options?: { recent: number; signal?: AbortSignal }) => request<{ success: boolean; customer: Customer; statement: import('../types').CurrentTransaction[]; summary: any }>(`/customers/${encodeURIComponent(id)}/statement${options ? buildQuery({ recent: options.recent }) : ''}`, { signal: options?.signal }),
+  createCustomerVoucher: (data: CustomerVoucherInput) => submitFinance<CurrentTransaction, 'transaction'>('/customers/vouchers', 'customer-voucher', 'transaction', data),
   createCustomer: (data: Partial<Customer>) => request<{ success: boolean; customer: Customer; message: string }>('/customers', { method: 'POST', body: JSON.stringify(data) }),
   updateCustomer: (id: string, data: Partial<Customer>) => request<{ success: boolean; customer: Customer; message: string }>(`/customers/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
 
   // Products & Stock
-  getProducts: (params?: { groupId?: string; warehouseId?: string; search?: string; criticalOnly?: boolean }) => {
+  getProducts: (params?: { groupId?: string; warehouseId?: string; search?: string; criticalOnly?: boolean }, signal?: AbortSignal) => {
     const query = buildQuery(params as Record<string, unknown>);
-    return request<{ success: boolean; products: Product[] }>(`/products${query}`);
+    return request<{ success: boolean; products: Product[] }>(`/products${query}`, { signal });
   },
   getProductByBarcode: (barcode: string) => request<{ success: boolean; product: Product }>(`/products/barcode/${barcode}`),
-  getProductMeta: () => request<{ success: boolean; groups: any[]; warehouses: any[] }>('/products/meta/groups-warehouses'),
+  getProductMeta: () => request<{ success: boolean; groups: any[]; warehouses: Warehouse[] }>('/products/meta/groups-warehouses'),
+  createWarehouse: (data: { name: string; code: string; address: string }) =>
+    request<{ success: boolean; warehouse: Warehouse }>('/v1/warehouses', { method: 'POST', body: JSON.stringify(data) }),
   getProductDetail: (id: string) => request<{ success: boolean; product: Product; movements: any[] }>(`/products/${id}`),
   createProduct: (data: any) => request<{ success: boolean; product: Product; message: string }>('/products', { method: 'POST', body: JSON.stringify(data) }),
   updateProduct: (id: string, data: any) => request<{ success: boolean; product: Product; message: string }>(`/products/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
@@ -466,28 +636,39 @@ export const api = {
     const query = buildQuery(params);
     return request<{ success: boolean; data: Waybill[]; pagination: QueryPagination }>(`/v1/waybills${query}`, { signal });
   },
-  getInvoice: (id: string) => request<{ success: boolean; invoice: Invoice }>(`/invoices/${id}`),
-  createInvoice: (data: any) => request<{ success: boolean; invoice: Invoice; message: string }>('/invoices', { method: 'POST', body: JSON.stringify(data) }),
+  getInvoice: (id: string, signal?: AbortSignal) => request<{ success: boolean; invoice: Invoice }>(`/invoices/${encodeURIComponent(id)}`, { signal }),
+  createInvoice: (data: any) => submitFinance<Invoice, 'invoice'>('/invoices', 'invoice', 'invoice', data),
+  createRetailSale: (data: any) => submitFinance<Invoice, 'invoice'>('/v1/pos/sales', 'invoice', 'invoice', data),
+  getFinancialOperationStatus: financialOperationStatus,
+  checkInterruptedFinancialOperation,
   deleteInvoice: (id: string) => request<{ success: boolean; message: string }>(`/invoices/${id}`, { method: 'DELETE' }),
   duplicateInvoice: (id: string) => request<{ success: boolean; invoice: Invoice; message: string }>(`/invoices/${id}/duplicate`, { method: 'POST' }),
   convertInvoiceToReturn: (id: string) => request<{ success: boolean; invoice: Invoice; message: string }>(`/invoices/${id}/convert-return`, { method: 'POST' }),
 
   // Cash Registers
   getCashRegisters: () => request<{ success: boolean; cashRegisters: CashRegister[] }>('/cash'),
+  createCashRegister: (data: { name: string; currency: string; openingBalance: number }) =>
+    request<{ success: boolean; cashRegister: CashRegister }>('/v1/cash', { method: 'POST', body: JSON.stringify(data) }),
   getCashTransactions: (params?: any) => {
     const query = buildQuery(params as Record<string, unknown>);
-    return request<{ success: boolean; transactions: CashTransaction[] }>(`/cash/transactions${query}`);
+    return request<{ success: boolean; transactions: CashTransaction[] } & LedgerPageInfo>(`/cash/transactions${query}`);
   },
-  createCashTransaction: (data: any) => request<{ success: boolean; transaction: CashTransaction; message: string }>('/cash/transaction', { method: 'POST', body: JSON.stringify(data) }),
+  createCashTransaction: (data: any) => submitFinance<CashTransaction, 'transaction'>('/cash/transaction', 'cash', 'transaction', data),
   transferCashToBank: (data: any) => request<{ success: boolean; message: string }>('/cash/transfer-to-bank', { method: 'POST', body: JSON.stringify(data) }),
 
   // Bank Accounts
   getBankAccounts: () => request<{ success: boolean; bankAccounts: BankAccount[] }>('/banks'),
+  createBankAccount: (data: { bankName: string; accountName: string; currency: string; openingBalance: number; iban?: string }) =>
+    request<{ success: boolean; bankAccount: BankAccount }>('/v1/banks', { method: 'POST', body: JSON.stringify(data) }),
+  getRetailPaymentAccounts: () => request<RetailPaymentAccounts & { success: boolean }>('/v1/pos/payment-accounts'),
+  getRetailCatalog: () => request<{ success: boolean; products: Product[]; customers: Customer[]; warehouses: Warehouse[] }>('/v1/pos/catalog'),
+  createPosPaymentAccount: (data: { name: string; bankAccountId?: string; bankName?: string }) =>
+    request<{ success: boolean; account: PosPaymentAccount; bank?: RetailPaymentAccount }>('/v1/pos/payment-accounts', { method: 'POST', body: JSON.stringify(data) }),
   getBankTransactions: (params?: any) => {
     const query = buildQuery(params as Record<string, unknown>);
-    return request<{ success: boolean; transactions: BankTransaction[] }>(`/banks/transactions${query}`);
+    return request<{ success: boolean; transactions: BankTransaction[] } & LedgerPageInfo>(`/banks/transactions${query}`);
   },
-  createBankTransaction: (data: any) => request<{ success: boolean; transaction: BankTransaction; message: string }>('/banks/transaction', { method: 'POST', body: JSON.stringify(data) }),
+  createBankTransaction: (data: any) => submitFinance<BankTransaction, 'transaction'>('/banks/transaction', 'bank', 'transaction', data),
   transferBankToCash: (data: any) => request<{ success: boolean; message: string }>('/banks/transfer-to-cash', { method: 'POST', body: JSON.stringify(data) }),
 
   // Checks & Notes
@@ -547,8 +728,8 @@ export const api = {
   },
 
   // Cost Centers
-  getCostCenters: () => request<{ success: boolean; costCenters: any[] }>('/cost-centers'),
-  createCostCenter: (data: any) => request<{ success: boolean; costCenter: any; message: string }>('/cost-centers', { method: 'POST', body: JSON.stringify(data) }),
+  getCostCenters: () => request<{ success: boolean; costCenters: CostCenter[] }>('/cost-centers'),
+  createCostCenter: (data: Pick<CostCenter, 'name' | 'type' | 'description'> & { code?: string }) => request<{ success: boolean; costCenter: CostCenter; message: string }>('/cost-centers', { method: 'POST', body: JSON.stringify(data) }),
   updateCostCenter: (id: string, data: any) => request<{ success: boolean; costCenter: any; message: string }>(`/cost-centers/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteCostCenter: (id: string) => request<{ success: boolean; message: string }>(`/cost-centers/${id}`, { method: 'DELETE' }),
   getCostCenterExpenses: (id: string, params?: any) => { const query = buildQuery(params as Record<string, unknown>); return request<{ success: boolean; expenses: any[]; summary: any }>(`/cost-centers/${id}/expenses${query}`); },
@@ -574,7 +755,12 @@ export const api = {
   },
   getOrderById: (id: string) => request<{ success: boolean; order: Order }>(`/quotes/orders/${id}`),
   createOrder: (data: any) => request<{ success: boolean; order: Order; message: string }>('/quotes/orders', { method: 'POST', body: JSON.stringify(data) }),
-  convertOrderToWaybill: (id: string, data?: any) => request<{ success: boolean; message: string; data: any }>(`/quotes/orders/${id}/convert-to-waybill`, { method: 'POST', body: JSON.stringify(data || {}) }),
+  approveOrder: (id: string) => request<{ success: boolean; order: Order }>(`/quotes/orders/${encodeURIComponent(id)}/approve`, { method: 'POST' }),
+  getOrderFulfillment: (id: string) => request<{ success: boolean; fulfillment: import('../types').OrderFulfillment }>(`/quotes/orders/${encodeURIComponent(id)}/fulfillment`),
+  convertOrderToWaybill: (id: string, data: import('../types').OrderFulfillmentInput) =>
+    request<{ success: boolean; waybill: Waybill }>(`/quotes/orders/${encodeURIComponent(id)}/convert-to-waybill`, { method: 'POST', body: JSON.stringify(data) }),
+  convertOrderToInvoice: (id: string, data: import('../types').OrderFulfillmentInput) =>
+    request<{ success: boolean; invoice: Invoice }>(`/quotes/orders/${encodeURIComponent(id)}/convert-to-invoice`, { method: 'POST', body: JSON.stringify(data) }),
 
   // Waybills
   getWaybills: (params?: any) => {
@@ -582,6 +768,7 @@ export const api = {
     return request<{ success: boolean; waybills: Waybill[] }>(`/waybills${query}`);
   },
   createWaybill: (data: any) => request<{ success: boolean; waybill: Waybill; message: string }>('/waybills', { method: 'POST', body: JSON.stringify(data) }),
+  shipQuote: (quoteId: string, warehouseId: string) => request<{ success: boolean; waybill: Waybill; message: string }>('/waybills/from-quote', { method: 'POST', body: JSON.stringify({ quoteId, warehouseId }) }),
   convertWaybillToInvoice: (id: string) => request<{ success: boolean; message: string; data: any }>(`/waybills/${id}/convert-to-invoice`, { method: 'POST' }),
   bulkWaybillToInvoice: (waybillIds: string[]) => request<{ success: boolean; message: string; data: any }>('/waybills/bulk-invoice', { method: 'POST', body: JSON.stringify({ waybillIds }) }),
 
@@ -591,6 +778,9 @@ export const api = {
     return request<{ success: boolean; expenses: Expense[]; summary: any }>(`/expenses${query}`);
   },
   getExpenseCategories: () => request<{ success: boolean; categories: ExpenseCategory[] }>('/expenses/categories'),
+  getExpenseAssignments: () => request<{ success: boolean; employees: ExpenseAssignmentOption[]; projects: ExpenseAssignmentOption[] }>('/expenses/assignments'),
+  updateExpenseAssignment: (id: string, data: { employeeId: string | null; costCenterId: string | null }) =>
+    request<{ success: boolean; expense: Expense; message: string }>(`/expenses/${encodeURIComponent(id)}/assignment`, { method: 'PATCH', body: JSON.stringify(data) }),
   createExpenseCategory: (data: any) => request<{ success: boolean; category: ExpenseCategory; message: string }>('/expenses/categories', { method: 'POST', body: JSON.stringify(data) }),
   createExpense: (data: any) => request<{ success: boolean; expense: Expense; message: string }>('/expenses', { method: 'POST', body: JSON.stringify(data) }),
   deleteExpense: (id: string) => request<{ success: boolean; message: string }>(`/expenses/${id}`, { method: 'DELETE' }),
@@ -619,6 +809,12 @@ export const api = {
     const query = buildQuery(params as Record<string, unknown>);
     return request<{ success: boolean; invoiceSeries: InvoiceSeries[] }>(`/v1/invoice-series${query}`);
   },
+  getInvoicePreferences: (type: InvoiceDirection, userId?: string) =>
+    request<{ success: true } & InvoiceFormOptions>(`/v1/invoices/preferences${userId ? `/${encodeURIComponent(userId)}` : ''}${buildQuery({ type })}`),
+  saveInvoicePreferences: (type: InvoiceDirection, preferences: InvoicePreferenceSelection, userId?: string) =>
+    request<{ success: true; message: string }>(`/v1/invoices/preferences${userId ? `/${encodeURIComponent(userId)}` : ''}`, {
+      method: 'PUT', body: JSON.stringify({ type, ...preferences }),
+    }),
   createInvoiceSeries: (data: Partial<InvoiceSeries>) =>
     request<{ success: boolean; invoiceSeries: InvoiceSeries; message: string }>('/v1/invoice-series', { method: 'POST', body: JSON.stringify(data) }),
   updateInvoiceSeries: (id: string, data: Partial<InvoiceSeries>) =>
@@ -628,17 +824,40 @@ export const api = {
 
   // E-Invoice & E-Arşiv
   getEInvoiceXml: (invoiceId: string) => fetchXmlText(`/efatura/${invoiceId}/xml`, 'Fatura XML'),
-  getErpInvoiceVisual: (id: string) => request<DocumentVisualResponse>(`/v1/e-documents/erp-invoices/${encodeURIComponent(id)}/visual`),
-  getErpWaybillVisual: (id: string) => request<DocumentVisualResponse>(`/v1/e-documents/erp-waybills/${encodeURIComponent(id)}/visual`),
+  getHizliProviderDocuments: (section: import('../data/hizliBilisimNavigation').ElectronicDocumentSection, dates: { startDate: string; endDate: string }, signal?: AbortSignal) =>
+    request<import('../data/hizliBilisimNavigation').HizliProviderDocumentList>(
+      `/v1/e-documents/provider-list/${section}${buildQuery(dates)}`, { signal }),
+  getHizliProviderDocumentVisual: (section: import('../data/hizliBilisimNavigation').ElectronicDocumentSection, uuid: string, signal?: AbortSignal) =>
+    request<DocumentVisualResponse>(`/v1/e-documents/provider-list/${encodeURIComponent(section)}/${encodeURIComponent(uuid)}/visual`, { signal }),
+  getErpInvoiceVisual: (id: string, signal?: AbortSignal) => request<DocumentVisualResponse>(`/v1/e-documents/erp-invoices/${encodeURIComponent(id)}/visual`, { signal }),
+  getErpWaybillVisual: (id: string, signal?: AbortSignal) => request<DocumentVisualResponse>(`/v1/e-documents/erp-waybills/${encodeURIComponent(id)}/visual`, { signal }),
   getEInvoiceStatus: (invoiceId: string) => request<{ success: boolean; eInvoice: any }>(`/efatura/${invoiceId}/status`),
 
   // Batch Import
+  previewProgramMigration: (kind: MigrationKind, input: MigrationInput, signal?: AbortSignal) =>
+    request<MigrationPreview>(`/import/migration/${kind}/preview`, { method: 'POST', body: JSON.stringify(input), signal }),
+  applyProgramMigration: (kind: MigrationKind, input: MigrationInput, revision: string) =>
+    request<{ imported: number }>(`/import/migration/${kind}/apply`, { method: 'POST', body: JSON.stringify({ ...input, revision }) }),
   importCustomers: (rows: any[]) => request<{ success: boolean; message: string }>('/import/customers', { method: 'POST', body: JSON.stringify({ rows }) }),
   importProducts: (rows: any[]) => request<{ success: boolean; message: string }>('/import/products', { method: 'POST', body: JSON.stringify({ rows }) }),
 
   // Settings & Audit Logs
   getSettings: () => request<{ success: boolean; company: Company; sequences: any; settings: any }>('/settings'),
   getTenantInvoiceDefaults: () => request<{ success: boolean; settings: { defaultInvoicePrefix?: string } }>('/v1/e-invoice/settings'),
+  getTenantHizliSettings: (signal?: AbortSignal) => request<{
+    configured: boolean; settings: {
+      providerId: string; environment: 'TEST' | 'PRODUCTION'; username?: string; encryptedPassword?: string;
+      apiKeyEncrypted?: string; senderAliasGB?: string; senderAliasPK?: string;
+    };
+    hizliConnection?: { poolMatched: boolean; apiKeySource: 'company' | 'server' | 'missing'; secretKeyConfigured: boolean; webServiceConfigured: boolean };
+  }>('/v1/e-invoice/settings', { signal }),
+  syncTenantHizliPortfolio: () => request<{ success: boolean; changed: boolean; message: string }>('/v1/e-invoice/settings/portfolio-sync', { method: 'POST' }),
+  saveTenantHizliSettings: (settings: {
+    environment: 'TEST' | 'PRODUCTION'; apiKey: string;
+    senderAliasGB: string; senderAliasPK: string; senderIdentifier?: string; senderTitle?: string;
+  }) => request<{ success: boolean; message: string }>('/v1/e-invoice/settings', {
+    method: 'PUT', body: JSON.stringify({ ...settings, providerId: 'HIZLI_TEKNOLOJI' }),
+  }),
   getCompany: () => request<{ success: boolean; company: Company; sequences: any; settings: any }>('/settings'),
   updateCompany: (data: Partial<Company>) => request<{ success: boolean; company: Company; message: string }>('/settings/company', { method: 'PUT', body: JSON.stringify(data) }),
 
@@ -738,8 +957,19 @@ export const api = {
         warehouses: any[];
         cashRegisters: any[];
         bankAccounts: any[];
+        hizliIntegration: CompanyHizliIntegration;
       };
     }>(`/admin/companies/${id}`),
+  getTenantHizliConnection: (signal?: AbortSignal) =>
+    request<{ success: boolean; hizliIntegration: CompanyHizliIntegration }>('/v1/e-invoice/settings/hizli-connection', { signal }),
+  saveTenantHizliConnection: (input: HizliWsConnectionInput, signal?: AbortSignal) =>
+    request<{ success: boolean; message: string; hizliIntegration: CompanyHizliIntegration }>(
+      '/v1/e-invoice/settings/hizli-connection', { method: 'POST', body: JSON.stringify(input), signal }),
+  saveCompanyHizliConnection: (id: string, input: HizliWsConnectionInput, signal?: AbortSignal) =>
+    request<{ success: boolean; message: string; hizliIntegration: CompanyHizliIntegration }>(
+      `/admin/companies/${encodeURIComponent(id)}/hizli-ws-connection`, { method: 'POST', body: JSON.stringify(input), signal }),
+  syncCompanyHizliIntegration: (id: string) => request<{ success: boolean; changed: boolean; message: string; hizliIntegration: CompanyHizliIntegration }>(
+    `/admin/companies/${encodeURIComponent(id)}/hizli-portfolio-sync`, { method: 'POST' }),
   createCompany: (data: any) =>
     request<{ success: boolean; company: Tenant; message: string }>('/admin/companies', { method: 'POST', body: JSON.stringify(data) }),
   updateAdminCompany: (id: string, data: any) =>
@@ -990,6 +1220,16 @@ export const api = {
       `/v1/e-documents/incoming/${id}/detail`
     ),
 
+  getIncomingTransferPreview: (filters: { startDate: string; endDate: string; supplier: string; documentNo: string; page: number } | { ids: string }, signal?: AbortSignal) =>
+    request<{ success: boolean; data: import('../types/invoiceTransfer').IncomingTransferPreview[]; total: number; pageSize: number }>(
+      `/v1/e-documents/incoming/bulk-preview${buildQuery(filters)}`, { signal }
+    ),
+
+  bulkTransferIncoming: (documents: { id: string; revision: string }[]) =>
+    request<{ success: boolean; results: import('../types/invoiceTransfer').IncomingTransferResult[] }>(
+      '/v1/e-documents/incoming/bulk-transfer', { method: 'POST', body: JSON.stringify({ documents }) }
+    ),
+
   /** Ham UBL XML. `pretty` verilirse sunucu girintiler (içerik değişmez). */
   getIncomingDocumentXml: (id: string, pretty = true) =>
     request<{ success: boolean; xml: string; formatted: boolean; reason?: string }>(
@@ -997,9 +1237,9 @@ export const api = {
     ),
 
   /** Belgenin XML'i ve gömülü XSLT'si (yoksa nötr standart XSLT). */
-  getIncomingDocumentVisual: (id: string) =>
+  getIncomingDocumentVisual: (id: string, signal?: AbortSignal) =>
     request<DocumentVisualResponse>(
-      `/v1/e-documents/incoming/${id}/visual`
+      `/v1/e-documents/incoming/${id}/visual`, { signal }
     ),
 
   /** İrsaliye detayı. SALT OKUNUR. */
@@ -1015,9 +1255,9 @@ export const api = {
     ),
 
   /** İrsaliye A4 görünümü. */
-  getIncomingDespatchVisual: (id: string) =>
+  getIncomingDespatchVisual: (id: string, signal?: AbortSignal) =>
     request<DocumentVisualResponse>(
-      `/v1/e-documents/incoming-despatches/${id}/visual`
+      `/v1/e-documents/incoming-despatches/${id}/visual`, { signal }
     ),
 
   /**
@@ -1044,13 +1284,14 @@ export const api = {
    * aralığı kendisi hesaplar ve sınırlar. `startDate` yalnız eski imzayla
    * uyumluluk ve `CUSTOM` için gönderilir.
    */
-  syncIncomingDocuments: (aralik?: SyncRangeInput | string) =>
+  syncIncomingDocuments: (aralik?: SyncRangeInput | string, signal?: AbortSignal) =>
     request<{
       success: boolean;
       message: string;
       result: SyncSummary;
     }>('/v1/e-documents/incoming/sync', {
       method: 'POST',
+      signal,
       body: JSON.stringify(typeof aralik === 'string' ? { startDate: aralik } : aralik || {}),
     }),
 
@@ -1089,6 +1330,7 @@ export const api = {
     id: string,
     decisions?: {
       supplierId?: string;
+      splitCashPayments?: { cashRegisterId: string; amount: number }[];
       createSupplier?: boolean;
       lines?: Array<{ lineNo: string; productId?: string; createProduct?: boolean }>;
       /**
@@ -1144,13 +1386,14 @@ export const api = {
   },
 
   /** Entegratörden gelen irsaliyeleri çeker. STOK/CARİ DEĞİŞMEZ. */
-  syncIncomingDespatches: (aralik?: SyncRangeInput | string) =>
+  syncIncomingDespatches: (aralik?: SyncRangeInput | string, signal?: AbortSignal) =>
     request<{
       success: boolean;
       message: string;
       result: SyncSummary;
     }>('/v1/e-documents/incoming-despatches/sync', {
       method: 'POST',
+      signal,
       body: JSON.stringify(typeof aralik === 'string' ? { startDate: aralik } : aralik || {}),
     }),
 
@@ -1206,9 +1449,11 @@ export const api = {
       success: boolean;
       customer: ExternalCustomer;
       linkedCompany?: Tenant;
-      linkedUser?: User;
+      linkedUser?: Pick<User, 'id' | 'username' | 'fullName' | 'role' | 'active'>;
       duplicateCheck?: any;
     }>(`/admin/hizli-bilisim/customers/${id}`),
+  syncHizliCustomerSettings: (id: string) => request<{ success: boolean; changed: boolean; message: string }>(
+    `/admin/hizli-bilisim/customers/${encodeURIComponent(id)}/portfolio-sync`, { method: 'POST' }),
   syncHizliCustomers: () =>
     request<{
       success: boolean;
@@ -1253,7 +1498,6 @@ export const api = {
     isTrial?: boolean;
     trialDays?: number;
     createAdminUser?: boolean;
-    customAdminUsername?: string;
     customAdminFullName?: string;
     customAdminEmail?: string;
     customAdminPhone?: string;
@@ -1261,19 +1505,20 @@ export const api = {
     request<{
       success: boolean;
       company: Tenant;
+      hizliIntegration: CompanyHizliIntegration;
       user?: User;
-      activationLink?: string;
+      mailStatus?: 'SENT' | 'QUEUED' | 'FAILED';
       message: string;
     }>('/admin/hizli-bilisim/create-company', { method: 'POST', body: JSON.stringify(data) }),
-  createHizliUser: (data: { customerId: string; username?: string }) =>
+  createHizliUser: (data: { customerId: string }) =>
     request<{
       success: boolean;
       user: User;
-      activationLink?: string;
+      mailStatus: 'SENT' | 'QUEUED' | 'FAILED';
       message: string;
     }>('/admin/hizli-bilisim/create-user', { method: 'POST', body: JSON.stringify(data) }),
   matchHizliCompany: (data: { customerId: string; companyId: string }) =>
-    request<{ success: boolean; message: string }>('/admin/hizli-bilisim/match-company', { method: 'POST', body: JSON.stringify(data) }),
+    request<{ success: boolean; message: string; hizliIntegration: CompanyHizliIntegration }>('/admin/hizli-bilisim/match-company', { method: 'POST', body: JSON.stringify(data) }),
   bulkConvertHizli: (data: { customerIds: string[]; planIds: string[]; plan?: string; createAdminUser?: boolean }) =>
     request<{
       success: boolean;
@@ -1486,6 +1731,7 @@ export const api = {
       success: boolean;
       matchedCount: number;
       matches: Array<{ companyName: string; externalName: string; taxNumber: string }>;
+      skipped: Array<{ companyName: string; message: string }>;
       message: string;
     }>('/admin/hizli-bilisim/auto-match-matrix', { method: 'POST' }),
 
@@ -1526,15 +1772,17 @@ export const api = {
   // 2026-09-26: Önizleme dönüşümü istemcide yapılır. Sunucu, çalıştırılacak
   // XSLT ile birlikte `renderedBy` alanını döner: 'client' ise dönüşümü
   // tarayıcı yapar, 'fallback' ise sunucunun yedek HTML'i gösterilir.
-  previewDocumentTemplate: (id: string, data?: { customXml?: string; config?: any }) =>
+  previewDocumentTemplate: (id: string, data?: { customXml?: string; config?: any }, signal?: AbortSignal) =>
     request<PreviewResponse>(`/document-templates/${id}/preview`, {
       method: 'POST',
       body: JSON.stringify(data || {}),
+      signal,
     }),
-  previewCustomDocumentTemplate: (data: { documentType?: string; customXml?: string; config?: any; customXslt?: string }) =>
+  previewCustomDocumentTemplate: (data: { documentType?: string; customXml?: string; config?: any; customXslt?: string }, signal?: AbortSignal) =>
     request<PreviewResponse>('/document-templates/preview-custom', {
       method: 'POST',
       body: JSON.stringify(data),
+      signal,
     }),
   validateXslt: (xsltContent: string) =>
     request<XsltValidationResponse>('/document-templates/validate-xslt', {
@@ -1575,11 +1823,26 @@ export const api = {
   // 2026-10-16: VKN ile self-servis kayıt + deneme kararı (kayıt akışı).
   // Firma bilgisi Hızlı Bilişim'den çekilir; 14 gün deneme açılır; rastgele
   // şifre e-posta ile gönderilir. Deneme bitince e-Dönüşüm kararı zorunludur.
-  registerByVkn: (data: { vknTckn: string; fullName: string; email: string; phone?: string }) =>
-    request<{ success: boolean; message?: string; code?: string; token: string; user: any; tenant: any; username: string; mailStatus: string; mailMessage?: string; isFirstLogin: boolean; trialDays: number; edonusumDecisionRequired: boolean }>('/auth/register-by-vkn', {
+  // 2026-12-01: Kullanıcı KENDİ şifresini belirler; yanıt artık JWT DEĞİL
+  // doğrulama kimliği taşır. Oturum, kod doğrulandıktan sonra açılır.
+  registerByVkn: (data: { vknTckn: string; fullName: string; email: string; phone?: string; password: string; passwordConfirm?: string }) =>
+    request<{ success: boolean; message?: string; code?: string; verificationRequired: boolean; verificationId?: string; verificationDelivery: 'SENT' | 'QUEUED' | 'FAILED'; verificationMessage?: string; email: string; username: string; trialDays: number }>('/auth/register-by-vkn', {
       method: 'POST',
       body: JSON.stringify(data),
     }),
+  /** 2026-12-01: Üyelik e-posta doğrulaması. Oturum bu uçta açılır. */
+  verifyEmailCode: (data: { verificationId?: string; code: string }) =>
+    request<{ success: boolean; message?: string; code?: string; attemptsLeft?: number; token?: string; user?: any; trial?: any; activeTenant?: any }>('/auth/email-verification/verify', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  resendEmailCode: (data: { verificationId?: string; email?: string }) =>
+    request<{ success: boolean; message?: string; code?: string; retryAfterSeconds?: number; verificationId?: string; delivery?: string }>('/auth/email-verification/resend', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  getEmailVerificationStatus: (verificationId: string) =>
+    request<{ success: boolean; pending: boolean; email?: string; expiresInSeconds: number; maxAttempts: number }>(`/auth/email-verification/status?verificationId=${encodeURIComponent(verificationId)}`),
   getEDonusumChoice: () =>
     request<{ success: boolean; choice: 'ON_MUHASEBE' | 'E_DONUSUM' | null; choiceAt: string | null; trial: { state: string; expiresAt: string; daysRemaining: number; decisionRequired: boolean }; options: { value: string; label: string }[] }>('/v1/e-donusum/choice'),
   submitEDonusumChoice: (choice: 'ON_MUHASEBE' | 'E_DONUSUM') =>
@@ -1593,7 +1856,12 @@ export const api = {
     request<{ success: boolean; application: import('../components/modules/edonusum/EServiceApplications').ServiceApplication }>('/v1/e-donusum/applications', { method: 'POST', body: JSON.stringify(data) }),
 
   // Hızlı Bilişim e-Connect Belgeler & İşlemler
-  getCompanyInvoiceHistory: (startDate: string, endDate: string) => request<{ success: boolean; documents: import('../components/modules/edonusum/InvoiceHistory').HistoryDocument[] }>(`/e-services/invoice-history?${new URLSearchParams({ startDate, endDate })}`),
+  getCompanyInvoiceHistory: (startDate: string, endDate: string, signal?: AbortSignal) => request<{ success: boolean; documents: import('../components/modules/edonusum/InvoiceHistory').HistoryDocument[] }>(`/e-services/invoice-history?${new URLSearchParams({ startDate, endDate })}`, { signal }),
+  importOutgoingInvoice: (data: { uuid: string; startDate: string; endDate: string; tenantId?: string }) => request<{ success: boolean; outcome: 'IMPORTED' | 'EXISTS' }>('/e-services/invoice-history/import', { method: 'POST', body: JSON.stringify(data) }),
+  bulkTransferOutgoing: (data: { tenantId: string; startDate: string; endDate: string; uuids: string[] }) =>
+    request<{ success: boolean; results: import('../types/invoiceTransfer').IncomingTransferResult[] }>(
+      '/e-services/invoice-history/bulk-import', { method: 'POST', body: JSON.stringify(data) }
+    ),
   getEServiceApplications: () => request<{ success: boolean; applications: import('../components/modules/edonusum/EServiceApplications').ServiceApplication[]; checkoutAvailable: boolean }>('/e-services/applications'),
   submitEServiceApplication: (data: { contactName: string; email: string; phone: string; services: string[]; consent: boolean }) => request<{ success: boolean }>('/e-services/applications', { method: 'POST', body: JSON.stringify(data) }),
   quoteEServiceApplication: (id: string, amountMinor: number) => request<{ success: boolean }>(`/e-services/applications/${id}/quote`, { method: 'POST', body: JSON.stringify({ amountMinor }) }),
@@ -1697,18 +1965,6 @@ export const api = {
     }),
   getDealerDisputes: () =>
     request<{ success: boolean; disputes: any[] }>('/hizli-bayi/disputes'),
-  uploadDealerTransferXml: (documents: any[]) =>
-    request<{
-      success: boolean;
-      importedCount: number;
-      duplicateCount: number;
-      totalCount: number;
-      records: any[];
-      message: string;
-    }>('/hizli-bayi/transfer/upload-xml', {
-      method: 'POST',
-      body: JSON.stringify({ documents }),
-    }),
   // 2026-09-25: Burada `checkHizliGibUser` adında TAMAMEN UYDURMA bir sorgu vardı:
   // sunucuya hiç gitmiyor, VKN uzunluğuna bakıp "mükellef" kararı veriyor ve
   // posta kutusu etiketlerini `urn:mail:defaultpk@<vkn>.com.tr` diye üretiyordu.
@@ -1837,24 +2093,33 @@ export const api = {
 
   // ── Support Tickets ──────────────────────────────────────────────────────
   getSupportTickets: () =>
-    request<{ success: boolean; tickets: any[] }>('/support/tickets'),
+    request<{ success: boolean; tickets: SupportDeskTicket[] }>('/support/tickets'),
   getSupportTicket: (id: string) =>
-    request<{ success: boolean; ticket: any }>(`/support/tickets/${id}`),
-  createSupportTicket: (data: { category: string; priority: string; subject: string; message: string }) =>
-    request<{ success: boolean; message: string; ticket: any }>('/support/tickets', {
+    request<{ success: boolean; ticket: SupportDeskTicket }>(`/support/tickets/${encodeURIComponent(id)}`),
+  createSupportTicket: (data: { category: string; priority: string; subject: string; message: string } | FormData) =>
+    request<{ success: boolean; message: string; ticket: SupportDeskTicket }>('/support/tickets', {
       method: 'POST',
-      body: JSON.stringify(data),
+      body: data instanceof FormData ? data : JSON.stringify(data),
     }),
-  addSupportTicketResponse: (ticketId: string, message: string) =>
-    request<{ success: boolean; message: string; ticket: any }>(`/support/tickets/${ticketId}/responses`, {
+  addSupportTicketResponse: (ticketId: string, message: string | FormData) =>
+    request<{ success: boolean; message: string; ticket: SupportDeskTicket }>(`/support/tickets/${encodeURIComponent(ticketId)}/responses`, {
       method: 'POST',
-      body: JSON.stringify({ message }),
+      body: message instanceof FormData ? message : JSON.stringify({ message }),
     }),
-  updateSupportTicketStatus: (ticketId: string, status: string) =>
-    request<{ success: boolean; message: string; ticket: any }>(`/support/tickets/${ticketId}/status`, {
+  updateSupportTicketStatus: (ticketId: string, status: SupportStatus) =>
+    request<{ success: boolean; message: string; ticket: SupportDeskTicket }>(`/support/tickets/${encodeURIComponent(ticketId)}/status`, {
       method: 'PATCH',
       body: JSON.stringify({ status }),
     }),
+  async getSupportAttachment(ticketId: string, id: string, signal: AbortSignal) {
+    const token = localStorage.getItem('isbey_token');
+    const res = await fetch(`${API_BASE}/support/tickets/${encodeURIComponent(ticketId)}/attachments/${encodeURIComponent(id)}`,
+      { headers: token ? { Authorization: `Bearer ${token}` } : {}, signal });
+    if (!res.ok || !['image/png', 'image/jpeg', 'image/webp'].includes(res.headers.get('content-type') || '')) {
+      throw new ApiError('Ekran görüntüsü açılamadı.', res.status);
+    }
+    return res.blob();
+  },
 
   // ── FAZ 5: SAAS ABONELİK + PAKET + KONTÖR + ONLİNE ÖDEME + BAYİ ──────────
   getSubscriptionPlans: () =>
@@ -1888,6 +2153,14 @@ export const api = {
   getGarantiReadiness: () => request<GarantiReadiness & { success: boolean }>('/v1/package-checkout/admin/readiness'),
   previewPackageCheckout: (data: { planId: string; billingCycle: 'monthly' | 'yearly' }) =>
     request<{ success: boolean; preview: PackageCheckoutPreview }>('/v1/package-checkout/preview', { method: 'POST', body: JSON.stringify(data) }),
+  startPackageCheckout: (data: {
+    planId: string; billingCycle: 'monthly' | 'yearly'; quoteId: string; expiresAt: string; signature: string;
+    preInfoConfirmed: boolean; agreementAccepted: boolean;
+  }) => request<{ success: boolean; url: string; fields: Record<string, string> }>('/v1/package-checkout/start', { method: 'POST', body: JSON.stringify(data) }),
+  getPackageCheckoutOrder: (id: string) =>
+    request<{ success: boolean; order: PackageCheckoutResult }>(`/v1/package-checkout/orders/${encodeURIComponent(id)}`),
+  reconcilePackageCheckoutOrder: (id: string) =>
+    request<{ success: boolean; order: PackageCheckoutResult }>(`/v1/package-checkout/orders/${encodeURIComponent(id)}/reconcile`, { method: 'POST' }),
 
   changeSubscription: (data: {
     targetPlanSlug: string;
@@ -2219,34 +2492,7 @@ export const api = {
 
   // Ödeme & QR Linkleri
   getPaymentLinks: () =>
-    request<{ success: boolean; count: number; paymentLinks: PaymentLink[] }>('/v1/payment-links'),
-
-  createPaymentLink: (data: {
-    customerId: string;
-    amount: number;
-    currency?: 'TRY' | 'USD' | 'EUR';
-    description?: string;
-    expiresInDays?: number;
-  }) =>
-    request<{ success: boolean; message: string; paymentLink: PaymentLink }>('/v1/payment-links', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    }),
-
-  resolvePublicPaymentLink: (token: string) =>
-    request<{ success: boolean; paymentLink: any }>(`/v1/payment-links/resolve/${token}`),
-
-  payPublicPaymentLink: (data: {
-    token: string;
-    cardNumber: string;
-    cardHolder: string;
-    expiry: string;
-    cvv: string;
-  }) =>
-    request<{ success: boolean; message: string; paymentId?: string }>('/v1/payment-links/pay', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    }),
+    request<{ success: boolean; count: number; paymentLinks: Pick<PaymentLink, 'id' | 'customerTitle' | 'amount' | 'currency' | 'status' | 'createdAt'>[] }>('/v1/payment-links'),
 
   // Gelişmiş Raporlar
   getAdvancedDashboardReports: () =>
@@ -2266,6 +2512,11 @@ export const api = {
   // ──────────────────────────────────────────────────────────────────────────
 
   // AI Asistan & Chat
+  askOperationsAssistant: (messages: { role: 'user' | 'assistant'; content: string }[], signal?: AbortSignal) =>
+    request<{ success: boolean; answer: string; sources: { label: string; url: string }[] }>(
+      '/v1/ai/operations-chat', { method: 'POST', body: JSON.stringify({ messages }), signal }
+    ),
+
   sendAIChatMessage: (data: { message: string; conversationId?: string; userId?: string }) =>
     request<{
       success: boolean;
@@ -2307,26 +2558,8 @@ export const api = {
   getDocumentAIJobs: () =>
     request<{ success: boolean; count: number; jobs: DocumentAIJob[] }>('/v1/document-ai/jobs'),
 
-  uploadDocumentAI: (data: {
-    fileName: string;
-    fileSize?: number;
-    mimeType?: string;
-    fileUrl?: string;
-    documentType?: string;
-  }) =>
-    request<{ success: boolean; message: string; job: DocumentAIJob }>('/v1/document-ai/upload', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    }),
-
   getDocumentAIJobDetails: (id: string) =>
     request<{ success: boolean; job: DocumentAIJob }>(`/v1/document-ai/jobs/${id}`),
-
-  createInvoiceFromDocumentJob: (jobId: string, confirmedData: any) =>
-    request<{ success: boolean; invoiceId: string; message: string }>(`/v1/document-ai/jobs/${jobId}/create-invoice`, {
-      method: 'POST',
-      body: JSON.stringify({ confirmedData }),
-    }),
 
   // Mali Müşavir Portalı
   getAccountantClients: () =>
@@ -2395,14 +2628,8 @@ export const api = {
       `/v1/documents${params?.folder ? `?folder=${encodeURIComponent(params.folder)}` : params?.category ? `?category=${encodeURIComponent(params.category)}` : ''}`
     ),
 
-  uploadDocumentItem: (data: any) =>
-    request<{ success: boolean; message: string; document: DocumentItem }>('/v1/documents/upload', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    }),
-
   createDocumentShareToken: (data: {
-    entityType?: 'DOCUMENT' | 'ACCOUNT_STATEMENT' | 'INVOICE';
+    entityType?: 'DOCUMENT' | 'ACCOUNT_STATEMENT';
     entityId: string;
     title: string;
     password?: string;
@@ -2419,9 +2646,13 @@ export const api = {
       success: boolean;
       requiresPassword?: boolean;
       title?: string;
-      token?: PublicShareToken;
-      data?: any;
-    }>(`/v1/documents/public-share/${token}${password ? `?password=${encodeURIComponent(password)}` : ''}`),
+      token?: Pick<PublicShareToken, 'title' | 'expiresAt'>;
+      data?: { fileUrl: string; fileName: string } | {
+        customer: { title: string; currency: string };
+        transactions: { id: string; date: string; documentNo: string; debit: number; credit: number; balance: number }[];
+      };
+    }>(`/v1/documents/public-share/${encodeURIComponent(token)}`,
+      password ? { method: 'POST', body: JSON.stringify({ password }) } : undefined),
 
   // Görev Yönetimi
   getWorkspaceTasks: (status?: string) =>
@@ -2494,17 +2725,14 @@ export const api = {
     }),
 
   // Aktivite & Audit Logları
-  getActivityLogs: () =>
-    request<{ success: boolean; count: number; logs: ActivityLog[] }>('/v1/activity-logs'),
+  getActivityLogs: (filters?: { user?: string; action?: string; module?: string; from?: string; to?: string; page?: number }) =>
+    request<{ success: boolean; count: number; rows: AuditStreamEntry[]; choices: { actions: string[]; modules: string[] }; queueUnavailable: boolean }>(
+      `/v1/activity-logs${buildQuery(filters)}`,
+    ),
 
-  // Onboarding & Demo Veri
+  // Onboarding
   getOnboardingProgress: () =>
     request<{ success: boolean; progress: OnboardingProgress }>('/v1/onboarding/progress'),
-
-  injectDemoData: () =>
-    request<{ success: boolean; message: string }>('/v1/onboarding/demo-data', {
-      method: 'POST',
-    }),
 
   // ──────────────────────────────────────────────────────────────────────────
   // FAZ 9: SAAS PLATFORM + BAYİ + MARKETPLACE + API + WHITE-LABEL API
@@ -2528,6 +2756,18 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
+  getNoticeRecipients: () =>
+    request<{ success: boolean; tenants: { id: string; name: string; companyCode?: string }[] }>('/v1/platform-admin/announcement-recipients'),
+  publishNotice: (data: PlatformNoticeInput) =>
+    request<{ success: boolean; id: string; recipientCount: number }>('/v1/platform-admin/announcements', {
+      method: 'POST', body: JSON.stringify(data),
+    }),
+  getPlatformNotices: (signal?: AbortSignal) => request<NotificationInbox>('/platform-notices', { signal }),
+  markAllNotificationsRead: (tenantId: string) => request<NotificationInbox>('/platform-notices/read-all', {
+    method: 'POST', body: JSON.stringify({ tenantId }),
+  }),
+  markPlatformNoticeRead: (id: string) =>
+    request<{ success: boolean }>(`/platform-notices/${encodeURIComponent(id)}/read`, { method: 'POST' }),
 
   // Bayi & Alt Bayi
   getDealerPartners: (parentId?: string) =>
@@ -2596,7 +2836,7 @@ export const api = {
 
   // Billing & Subscriptions
   getBillingPortalSummary: () =>
-    request<{ success: boolean; data: any }>('/v1/billing/portal'),
+    request<{ success: boolean; data: { creditBalance: number | null } }>('/v1/billing/portal'),
 
   upgradeBillingPlan: (data: { planSlug: string; billingCycle?: 'monthly' | 'yearly'; couponCode?: string; paymentProvider?: string }) =>
     request<{ success: boolean; subscription: any; paidAmount: number }>('/v1/billing/upgrade', {

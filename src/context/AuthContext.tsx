@@ -34,7 +34,12 @@ interface AuthContextType {
     fullName: string;
     email: string;
     phone?: string;
-  }) => Promise<{ success: boolean; message?: string; username?: string; mailStatus?: string; trialDays?: number }>;
+    password: string;
+    passwordConfirm?: string;
+  }) => Promise<{ success: boolean; message?: string; username?: string; email?: string; verificationId?: string; verificationDelivery?: string; verificationMessage?: string; trialDays?: number }>;
+  /** 2026-12-01: 6 haneli kod doğrulanır; başarılıysa oturum BURADA açılır. */
+  verifyEmailCode: (data: { verificationId?: string; code: string }) => Promise<{ success: boolean; message?: string; code?: string; attemptsLeft?: number }>;
+  resendEmailCode: (data: { verificationId?: string; email?: string }) => Promise<{ success: boolean; message?: string; code?: string; retryAfterSeconds?: number; verificationId?: string }>;
   // 2026-10-16: aktif firmanın deneme durumu (AuthContext dışında karar ekranı
   // da okur; giriş sonrası `decisionRequired` ise kullanıcı hizmetlere yönlenir).
   trial: { state: string; expiresAt: string | null; daysRemaining: number; decisionRequired: boolean; packageSelectionRequired?: boolean } | null;
@@ -135,24 +140,58 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     fullName: string;
     email: string;
     phone?: string;
-  }): Promise<{ success: boolean; message?: string; username?: string; mailStatus?: string; trialDays?: number }> => {
+    password: string;
+    passwordConfirm?: string;
+  }): Promise<{ success: boolean; message?: string; username?: string; email?: string; verificationId?: string; verificationDelivery?: string; verificationMessage?: string; trialDays?: number }> => {
     const generation = ++sessionGeneration.current;
     try {
       const res = await api.registerByVkn(data);
       if (generation !== sessionGeneration.current) return { success: false, message: 'Oturum işlemi geçerliliğini yitirdi. Yeniden giriş yapın.' };
-      if (res.success && res.user) {
-        if (res.token) {
-          localStorage.setItem('isbey_token', res.token);
-        }
-        setUser(res.user);
-        if (res.tenant) setActiveTenant(res.tenant);
-        setTrial((res as any).trial || null);
-        await refreshProfile();
-        return { success: true, message: res.message, username: res.username, mailStatus: res.mailStatus, trialDays: res.trialDays };
+      // 2026-12-01: OTURUM AÇILMAZ. Kayıt yalnız doğrulama ekranını açar;
+      // token, kod doğrulandıktan sonra `verifyEmailCode` içinde yazılır.
+      if (res.success && res.verificationRequired) {
+        return {
+          success: true, message: res.message, username: res.username, email: res.email,
+          verificationId: res.verificationId, verificationDelivery: res.verificationDelivery,
+          verificationMessage: res.verificationMessage, trialDays: res.trialDays,
+        };
       }
       return { success: false, message: res.message || 'Kayıt başarısız.' };
     } catch (err: any) {
       return { success: false, message: err.message || 'Kayıt işlemi başarısız.' };
+    }
+  };
+
+  /**
+   * 2026-12-01: E-posta doğrulama kodunu gönderir. Başarılıysa oturum BURADA
+   * açılır — kayıt anında değil. Token yalnız sunucu doğrulamayı onayladıktan
+   * sonra yazılır.
+   */
+  const verifyEmailCode = async (data: { verificationId?: string; code: string }): Promise<{ success: boolean; message?: string; code?: string; attemptsLeft?: number }> => {
+    const generation = ++sessionGeneration.current;
+    try {
+      const res = await api.verifyEmailCode(data);
+      if (generation !== sessionGeneration.current) return { success: false, message: 'Oturum işlemi geçerliliğini yitirdi. Yeniden giriş yapın.' };
+      if (res.success && res.token && res.user) {
+        localStorage.setItem('isbey_token', res.token);
+        setUser(res.user);
+        if (res.activeTenant) setActiveTenant(res.activeTenant);
+        setTrial(res.trial || null);
+        await refreshProfile();
+        return { success: true, message: res.message };
+      }
+      return { success: false, message: res.message || 'Doğrulama başarısız.', code: res.code, attemptsLeft: res.attemptsLeft };
+    } catch (err: any) {
+      return { success: false, message: err.message || 'Doğrulama başarısız.', code: err?.code, attemptsLeft: err?.attemptsLeft };
+    }
+  };
+
+  const resendEmailCode = async (data: { verificationId?: string; email?: string }): Promise<{ success: boolean; message?: string; code?: string; retryAfterSeconds?: number; verificationId?: string }> => {
+    try {
+      const res = await api.resendEmailCode(data);
+      return { success: res.success, message: res.message, code: res.code, retryAfterSeconds: res.retryAfterSeconds, verificationId: res.verificationId };
+    } catch (err: any) {
+      return { success: false, message: err.message || 'Kod gönderilemedi.', code: err?.code, retryAfterSeconds: err?.retryAfterSeconds };
     }
   };
 
@@ -238,7 +277,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const getInitialView = (): AppView => {
     if (!user) return 'dashboard';
     if (trial?.decisionRequired) return 'hizmetler';
-    if (trial?.packageSelectionRequired) return 'hizmetler';
+    if (trial?.packageSelectionRequired) return 'dashboard';
     const home = getInitialViewForRole(user.role);
     if (canAccessModule(home)) return home;
     // Paket kapsamındaki ilk yetkili iş ekranından başla; kapalı bir özet
@@ -260,6 +299,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         login,
         register,
         registerByVkn,
+    verifyEmailCode,
+    resendEmailCode,
         trial,
         logout,
         switchCompany,
