@@ -107,3 +107,8 @@ packages/fiscal-device-kit/dist/
 *.user-accounts.json
 *.user-accounts.json.lock/
 *.user-accounts.json.*.tmp
+
+# 2026-12-01: Takip edilmeyen dosya; adı kredi kartı numarası biçiminde.
+# İçeriği okunmadı. `git add -A` ile depoya girmemesi için AÇIKÇA ignore edildi.
+5478 0002 1542 0235.txt
+5478*.txt

@@ -1,16 +1,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+const port = process.env.ISBEY_E2E_PORT || '4317';
 fs.mkdirSync('.verify-tmp', { recursive: true });
 const directory = fs.mkdtempSync(path.resolve('.verify-tmp/e2e-'));
 Object.assign(process.env, {
-  NODE_ENV: 'test', HOST: '127.0.0.1', PORT: '4317', SERVE_STATIC: 'true',
+  NODE_ENV: 'test', HOST: '127.0.0.1', PORT: port, SERVE_STATIC: 'true',
   DATABASE_PATH: path.join(directory, 'database.json'), DOTENV_CONFIG_PATH: path.join(directory, 'no-env'),
   JWT_SECRET: crypto.randomBytes(48).toString('hex'), WEBHOOK_SECRET: crypto.randomBytes(32).toString('hex'),
   HIZLI_BILISIM_ALLOW_PROD: 'false', HIZLI_BILISIM_IS_TEST_MODE: 'true',
   HIZLI_BILISIM_API_KEY: '', HIZLI_BILISIM_WS_USERNAME: '', HIZLI_BILISIM_WS_PASSWORD: '',
-  CORS_ALLOW_ORIGINS: 'http://127.0.0.1:4317', LOCAL_DEV_ALLOW: 'false', TRUST_PROXY: '',
+  CORS_ALLOW_ORIGINS: `http://127.0.0.1:${port}`, LOCAL_DEV_ALLOW: 'false', TRUST_PROXY: '',
   PUBLIC_APP_URL: 'https://bey360.example.test', SMTP_HOST: '', SMTP_USER: '', SMTP_PASS: '',
+  // Derlenmiş arayüz dizini (Windows bind mount'ta `dist` silinemiyor → /tmp).
+  ISBEY_DIST_DIR: process.env.ISBEY_DIST_DIR || '/tmp/dist-e2e',
   // NOT: Giriş hız sınırı KASITLI olarak burada YÜKSELTİLMEZ. Üretim varsayılanı
   // (15 dk / 20 deneme) aynen geçerli kalır; böylece `application.spec.ts` içindeki
   // "login rate limit cannot be bypassed with forged X-Forwarded-For" testi gerçek
@@ -44,4 +47,75 @@ fixture.invoices.push({ ...structuredClone(fixture.invoices[0]), id: 'inv-xslt-r
 fixture.users.find(user => user.username === 'admin').passwordHash = adminStoredHash;
 migrateMemberships(fixture);
 fs.writeFileSync(process.env.DATABASE_PATH, JSON.stringify(fixture));
+
+/**
+ * 2026-12-01 — E2E E-POSTA YAKALAMA (yalnız test).
+ * ================================================
+ * Üyelik kaydı artık 6 haneli doğrulama kodu e-postayla gönderiyor. Tarayıcı
+ * testinin kodu okuyabilmesi için taşıyıcı yakalanır. GERÇEK E-POSTA GİTMEZ.
+ *
+ * NEDEN BURADA: `nodemailer` modülü, uygulama import edilmeden ÖNCE yamanır.
+ * Uygulama `createTransport`'u import anında değil, ilk gönderimde çağırır;
+ * yine de erken yamalamak yarışı önler.
+ *
+ * GÜVENLİK: Bu kod YALNIZ `NODE_ENV=test` altında ve yalnız E2E sunucusunda
+ * çalışır. Üretim giriş noktası (`server.js` → `tools/start-production.mjs`)
+ * bu dosyayı hiç yüklemez; `NODE_ENV=production` iken bu blok zaten çalışmaz.
+ */
+if (process.env.NODE_ENV === 'test') {
+  const yakalanan = [];
+  const kutu = path.join(directory, 'e2e-postalar.json');
+  fs.writeFileSync(kutu, '[]');
+  globalThis.__isbeyE2ePostalar = yakalanan;
+
+  // ⚠️ 2026-12-01'DE ÖLÇÜLEN KUSUR: `nodemailer.createTransport` yamalamak
+  // İŞE YARAMADI. `mailService` nodemailer'ı **ESM** olarak import ediyor;
+  // CJS nesnesini yamamak o bağlamayı değiştirmiyor → transport gerçek SMTP'ye
+  // bağlanmaya çalışıyor, `smtp.e2e.local` çözümlenemiyor ve kayıt ~6 saniye
+  // sürüp "gönderilemedi" dönüyordu.
+  //
+  // DÜZELTME: taklit MODÜL düzeyinde değil, SERVİS düzeyinde yapılır —
+  // `sendMail` fonksiyonu doğrudan değiştirilir ve gerçek taşıyıcı hiç kurulmaz.
+  const mailService = await import('../server/services/mailService.ts');
+  console.log('[E2E] mailService kancası kuruluyor; NODE_ENV=', process.env.NODE_ENV);
+  const gercekSendMail = mailService.sendMail;
+  mailService.__setTestSendMail(async (message) => {
+    yakalanan.push({ to: String(message.to || ''), subject: String(message.subject || ''), text: String(message.text || ''), html: String(message.html || '') });
+    fs.writeFileSync(kutu, JSON.stringify(yakalanan));
+    return { success: true };
+  });
+  void gercekSendMail;
+  console.log('[E2E] kanca kuruldu:', typeof mailService.__setTestSendMail);
+  // SMTP yapılandırması DOLU olmalı ki `sendMail` gerçekten çağrılsın
+  // (boşsa kuyruk QUEUED kalır ve test kodu okuyamaz).
+  Object.assign(process.env, {
+    SMTP_HOST: 'smtp.e2e.local', SMTP_PORT: '587', SMTP_USER: 'e2e', SMTP_PASS: 'e2e',
+    SMTP_SECURE: 'false', MAIL_FROM: 'no-reply@isbey.test', MAIL_FROM_NAME: 'İŞBEY E2E',
+  });
+}
+
+/**
+ * 2026-12-01 — E2E MÜKELLEF TAKLİDİ (yalnız test).
+ * Üyelik kaydı firma bilgisini Hızlı Bilişim'den çeker; E2E ortamında
+ * kimlik bilgisi YOK ve gerçek sağlayıcıya ÇIKILMAZ. Tarayıcı akışını
+ * ölçebilmek için mükellef sorgusu yerel olarak yanıtlanır.
+ *
+ * GÜVENLİK: Yalnız `NODE_ENV=test`. Üretim giriş noktası bu dosyayı yüklemez.
+ */
+if (process.env.NODE_ENV === 'test') {
+  const { HizliBilisimClient } = await import('../server/services/hizliBilisim/hizliBilisimClient.ts');
+  HizliBilisimClient.sorgulaMukellef = async (vknTckn) => ({
+    durum: 'BULUNDU',
+    musteri: {
+      externalId: 'e2e-' + vknTckn,
+      companyName: 'E2E Test Firma ' + vknTckn,
+      title: 'E2E Test Firma ' + vknTckn,
+      taxNumber: vknTckn,
+      taxOffice: 'E2E Vergi Dairesi',
+      city: 'İstanbul', district: 'Merkez',
+      address: 'E2E Adres', phone: '02120000000',
+    },
+  });
+}
+
 await import('../server/index.ts');

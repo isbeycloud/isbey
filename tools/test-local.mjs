@@ -5,7 +5,10 @@ import crypto from 'node:crypto';
 fs.mkdirSync('.verify-tmp', { recursive: true });
 const directory = fs.mkdtempSync(path.resolve('.verify-tmp/local-'));
 const suites = [
+  'whatsappTest.ts',
+  'customerCommunicationTest.ts',
   'packageNavigationTest.ts',
+  'salesReadinessTest.ts',
   'expenseReportsTest.ts',
   'expenseTenantIsolationTest.ts',
   'managementReportsTest.ts',
@@ -13,9 +16,16 @@ const suites = [
   'userAccountsTest.ts',
   'legacyAccountBoundaryTest.ts',
   'debtTrackingTest.ts',
+  'dueAlertsTest.ts',
+  'noticesSupportTest.ts',
+  'transferQueueTest.ts',
+  'despatchTransferTest.ts',
+  'financialReliabilityTest.ts',
+  'operationLedgerRegressionTest.ts',
   'companyCardsTest.ts',
   'navigationUsabilityTest.ts',
   'fiscalDevicesTest.ts',
+  'posSalePaymentContractTest.ts',
   'garantiPreparationTest.ts',
   'companyPackageManagementTest.ts',
   'documentVisualTest.ts',
@@ -23,6 +33,7 @@ const suites = [
   'hizliCodeListTest.ts',
   'invoiceRecipientContractTest.ts',
   'customerSearchTest.ts',
+  'customerTaxIdLookupTest.ts',
   'optionalFieldsContractTest.ts',
   // 2026-10-06: CANLI SESSİZ VERİ KAYBI. `DocumentConversionService` metotları
   // transaction DIŞINDAN çağrıldığında `getNextSequence` bayatlatmasına
@@ -119,6 +130,7 @@ const suites = [
   // yabancı/pasif seri reddi, sayaç geri alınamaz, tenant izolasyonu ve
   // serisiz faturada eski sayaca düşüş (geriye dönük uyum). Ağa ÇIKMAZ.
   'invoiceSeriesContractTest.ts',
+  'invoicePreferencesContractTest.ts',
   // 2026-10-12: TASLAK FATURA PDF (gelen + giden). Sunucu yazdırılabilir HTML
   // üretir (TASLAK damgalı), istemci PDF'e çevirir. Gönderilmiş/işlenmiş belge
   // buradan alınamaz, TASLAK bandı zorunlu, tutarlar ERP kaydıyla birebir.
@@ -142,6 +154,7 @@ const suites = [
   // kapısını, geçiş verisinin varsayılan firmada kaldığını ve yeni kayıtların
   // AÇIK damgayla yazıldığını ölçer. Ağa ÇIKMAZ.
   'cashBankTenantIsolationTest.ts',
+  'negativeBalanceSettingsTest.ts',
   // 2026-10-17: DEPO SAHİPLİĞİ + STOK HAREKETİ KAPISI (P0).
   // Eski hâlde `POST /api/products` ve `POST /api/products/adjust` depo
   // seçimini `|| draft.warehouses[0]` ile DOLDURUYORDU: B firması A'nın
@@ -192,6 +205,19 @@ const suites = [
   // ve ALIŞ/PROFORMA ile toplamı > 0 olan işlemlerin ENGELLENMEDİĞİNİ ölçer.
   // Ağa ÇIKMAZ.
   'zeroPriceGateContractTest.ts',
+  // 2026-12-01: ÜYELİK E-POSTA DOĞRULAMASI. Kayıt artık JWT vermiyor; kod
+  // doğrulanmadan oturum açılmıyor. Bu dosya 19 değişmezi ölçer: kod düz metin
+  // saklanmıyor, tek kullanımlık, süreli, deneme sınırlı; yeniden gönderim
+  // eskisini öldürüyor; şifre hiçbir e-postada/logda yok; eski hesaplar
+  // kilitlenmiyor. Ağa ÇIKMAZ (SMTP + Hızlı Bilişim yerel taklit).
+  'registrationEmailVerificationTest.ts',
+  // 2026-12-01: ÜRETİM MIDDLEWARE ZİNCİRİ. `serviceEntitlementsTest` gibi
+  // testler route'u doğrudan bağlar; bu, PUBLIC erişim sınırını kanıtlamaz.
+  // Bu paket zinciri üretimdeki sırayla kurar (defaultDeny → requireAuth →
+  // e-posta doğrulama → üyelik → paket) ve kapalı eski kayıt yolunun anonimde
+  // 401 verdiğini, doğrulanmamış hesabın başka yoldan üretilmiş token'la bile
+  // korumalı uca giremediğini ölçer. Ağa ÇIKMAZ.
+  'uretimZinciriEntegrasyonTest.ts',
 ];
 let failures = 0;
 for (const suite of suites) {

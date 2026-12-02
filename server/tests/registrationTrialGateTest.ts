@@ -128,8 +128,28 @@ async function call(url: string, method: string, body?: unknown, token?: string,
   return json;
 }
 
+// 2026-12-01: Kayıt artık KENDİ şifresini ister (geçici şifre kaldırıldı);
+// yanıt JWT değil doğrulama kimliği döner. Bu yardımcı ortak gövdeyi üretir.
+/**
+ * 2026-12-01: Kayıt artık oturum AÇMAZ (e-posta doğrulaması gerekir). Bu testin
+ * konusu DENEME KAPISI olduğu için doğrulama adımı burada kısa yoldan tamamlanır:
+ * kullanıcı `emailVerified: true` yapılır ve token `/api/auth/login`'den alınır.
+ * Doğrulama akışının KENDİSİ `registrationEmailVerificationTest`'te ölçülür.
+ */
+async function kayitVeGiris(vkn: string, email: string, sifre = 'Test-Sifre-123') {
+  const kayit = await call('/api/auth/register-by-vkn', 'POST', { ...kayitGovdesi(vkn, email), password: sifre }, undefined, 201);
+  storage.update(db => {
+    const u = db.users.find(x => (x.email || '').toLowerCase() === email.toLowerCase());
+    if (u) { u.emailVerified = true; u.emailVerifiedAt = new Date().toISOString(); }
+  });
+  const giris = await call('/api/auth/login', 'POST', { username: email, password: sifre });
+  // Tenant kimliği kullanıcıdan okunur (kayıt yanıtı artık tenant döndürmüyor).
+  const kullanici = storage.getState().users.find(u => (u.email || '').toLowerCase() === email.toLowerCase());
+  return { kayit, token: String(giris.token || ''), tenantId: String(kullanici?.companyId || '') };
+}
+
 function kayitGovdesi(vkn: string, email: string) {
-  return { vknTckn: vkn, fullName: 'Test Yetkili', email, phone: '05550000000' };
+  return { vknTckn: vkn, fullName: 'Test Yetkili', email, phone: '05550000000', password: 'Test-Sifre-123' };
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -202,7 +222,7 @@ test('kapı: geçersiz VKN ve geçersiz e-posta 400 ile reddedilir, sorgu YAPILM
   sorguSayaci = 0;
   await call('/api/auth/register-by-vkn', 'POST', kayitGovdesi('12', 'gecersizvkn@x.test'), undefined, 400);
   sahteKurulum = vkn => ({ durum: 'BULUNDU', musteri: musteriVt(vkn) });
-  await call('/api/auth/register-by-vkn', 'POST', { vknTckn: '3333333333', fullName: 'X', email: 'not-an-email' }, undefined, 400);
+  await call('/api/auth/register-by-vkn', 'POST', { vknTckn: '3333333333', fullName: 'X', email: 'not-an-email', password: 'Test-Sifre-123' }, undefined, 400);
   assert.equal(sorguSayaci, 0, 'doğrulama öncesi sağlayıcıya GİDİLMEMELİ');
 });
 
@@ -214,13 +234,14 @@ let trialTenantId = '';
 
 test('kayıt: BULUNDU durumunda 201, deneme 14 gün, e-Dönüşüm kapalı', async () => {
   sahteKurulum = vkn => ({ durum: 'BULUNDU', musteri: musteriVt(vkn) });
-  const json = await call('/api/auth/register-by-vkn', 'POST', kayitGovdesi('4444444444', 'deneme@x.test'), undefined, 201);
+  const { kayit: json, token: girisToken, tenantId } = await kayitVeGiris('4444444444', 'deneme@x.test');
   assert.equal(json.success, true);
   assert.equal(json.trialDays, 14);
-  assert.equal(json.edonusumDecisionRequired, false);
-  assert.equal(json.mailStatus === 'SENT' || json.mailStatus === 'QUEUED', true);
-  trialToken = json.token;
-  trialTenantId = json.tenant.id;
+  // 2026-12-01: kayıt JWT DÖNDÜRMEZ; doğrulama ekranı bilgisi döner.
+  assert.equal(json.verificationRequired, true, 'kayıt doğrulama istemeli');
+  assert.ok(json.verificationId, 'doğrulama kimliği dönmeli');
+  trialToken = girisToken;
+  trialTenantId = tenantId;
 
   const tenant = storage.getState().tenants.find(t => t.id === trialTenantId)!;
   assert.equal(tenant.status, 'TRIAL');
@@ -318,9 +339,8 @@ test('karar: ON_MUHASEBE kilidi açar, e-Dönüşüm menüsü kapalı KALIR', as
 
 test('karar: E_DONUSUM bu uçtan VERİLEMEZ — başvuru yolu zorunludur', async () => {
   sahteKurulum = vkn => ({ durum: 'BULUNDU', musteri: musteriVt(vkn) });
-  const json = await call('/api/auth/register-by-vkn', 'POST', kayitGovdesi('6666666666', 'edonusum@x.test'), undefined, 201);
-  const t2 = json.token;
-  const tenantId2 = json.tenant.id;
+  const { kayit: json, token: t2, tenantId } = await kayitVeGiris('6666666666', 'edonusum@x.test');
+  const tenantId2 = tenantId;
   storage.update(db => {
     db.tenants.find(x => x.id === tenantId2)!.expiresAt = new Date(Date.now() - 1000).toISOString();
   });
@@ -376,9 +396,7 @@ test('tenant izolasyonu: kilit başka firmanın seçimini ENGELLEMEZ', async () 
 // gün önce, deneme 2 gün önce bitti → abonelik EXPIRED, kapı DECISION_REQUIRED.
 test('ölü kilit: deneme günlerce önce bitmişse karar ve başvuru YAZILABİLİR', async () => {
   sahteKurulum = vkn => ({ durum: 'BULUNDU', musteri: musteriVt(vkn) });
-  const json = await call('/api/auth/register-by-vkn', 'POST', kayitGovdesi('7777777777', 'olukilit@x.test'), undefined, 201);
-  const token3 = json.token;
-  const tenantId3 = json.tenant.id;
+  const { token: token3, tenantId: tenantId3 } = await kayitVeGiris('7777777777', 'olukilit@x.test');
   storage.update(db => {
     const t = db.tenants.find(x => x.id === tenantId3)!;
     (t as any).createdAt = new Date(Date.now() - 16 * 86400000).toISOString();
