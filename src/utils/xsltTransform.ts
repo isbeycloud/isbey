@@ -66,7 +66,7 @@ function readParserError(doc: Document): string {
  * Hata durumunda `ok: false` döner ve `error` alanında NEDENİ taşır — çağıran
  * taraf bunu kullanıcıya göstermelidir (boş iframe değil).
  */
-function transformXmlWithNativeXslt(xmlContent: string, xsltContent: string): XsltTransformResult {
+export function transformXmlWithXsltInBrowser(xmlContent: string, xsltContent: string): XsltTransformResult {
   const warnings: string[] = [];
 
   if (!xmlContent?.trim()) {
@@ -186,7 +186,7 @@ function transformInWorker(xml: string, xslt: string, signal?: AbortSignal): Pro
 
 export async function transformXmlWithXslt(xml: string, xslt: string, signal?: AbortSignal): Promise<XsltTransformResult> {
   signal?.throwIfAborted();
-  const native = transformXmlWithNativeXslt(xml, xslt);
+  const native = transformXmlWithXsltInBrowser(xml, xslt);
   if (native.ok || !xml.trim() || !xslt.trim()) return native;
   const html = (await transformInWorker(xml, xslt, signal)).trim();
   signal?.throwIfAborted();

@@ -24,6 +24,19 @@ export function createHizliCompanyAdmin(draft: DatabaseState, customer: External
   }
   const usedNames = new Set(accounts.map(user => user.username.trim().normalize('NFKC').toLowerCase()));
   const { user, token, expiresAt } = HizliBilisimMapper.mapToCompanyAdmin({ ...customer, contactName: fullName, email }, company.id, usedNames);
+
+  // 2026-12-02 (birlestirme): origin/main'deki "elle kullanıcı adı seçme"
+  // davranışı korunur. Verilmezse mapToCompanyAdmin ad-soyaddan turetir.
+  const secilenAd = (customer as ExternalCustomer & { username?: string }).username?.trim();
+  if (secilenAd) {
+    if (secilenAd.length > 48 || /[^A-Za-z0-9._-]/.test(secilenAd)) {
+      throw new HizliOnboardingError('Kullanıcı adı yalnız harf, rakam, nokta, tire ve alt çizgi içerebilir.', 400);
+    }
+    if (usedNames.has(secilenAd.normalize('NFKC').toLowerCase())) {
+      throw new HizliOnboardingError('Bu kullanıcı adı zaten kayıtlı.', 409);
+    }
+    user.username = secilenAd;
+  }
   draft.users.push(user);
   migrateMemberships(draft);
   (draft.passwordResetTokens ??= []).push({ token: companySetupTokenId(token), userId: user.id, userEmail: email,

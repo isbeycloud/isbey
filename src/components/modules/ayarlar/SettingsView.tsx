@@ -12,6 +12,7 @@ import { useApp } from '../../../context/AppContext';
 import { UserManagementTab } from './UserManagementTab';
 import { PriceListManagementTab } from './PriceListManagementTab';
 import { UserScopeTab } from './UserScopeTab';
+import { HizliTenantConnectionSettings } from './HizliTenantConnectionSettings';
 import { HizliConnectSettingsTab } from './HizliConnectSettingsTab';
 import { HizliCompanySettings } from './HizliCompanySettings';
 import { HizliBilisimIntegrationTab } from './HizliBilisimIntegrationTab';

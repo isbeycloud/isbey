@@ -1,9 +1,12 @@
 import { validateProviderMatch } from '../security/providerMatching';
 import { normalizeTaxIdentifier } from '../../src/utils/taxIdentifiers';
+import { migrateMemberships } from '../security/memberships';
+import { applyHizliPortfolioSettings, getCompanyHizliIntegration, HizliCompanyMatchError, linkHizliPortfolioCustomer, matchAndSyncCompanyHizliPortfolio, readNewHizliPortfolioSettings } from '../services/hizliBilisim/hizliPortfolioSettings';
+import { createHizliCompanyAdmin, deliverHizliSetupMail, hizliSetupMailMessage, HizliOnboardingError } from '../services/hizliBilisim/hizliCompanyOnboarding';
 import { Router, Request, Response } from 'express';
 import { storage } from '../db/storage';
+import { matchesLoginAlias, userAccounts } from '../services/userAccounts';
 import { requireAuth, requireRole } from '../middleware/authGuards';
-import { userAccounts } from '../services/userAccounts';
 import { resolveRequestTenantId } from '../security/policies';
 import { HizliBilisimClient } from '../services/hizliBilisim/hizliBilisimClient';
 import { HizliConnectService, tokenStore } from '../services/hizliConnectService';
@@ -11,8 +14,6 @@ import { HizliBilisimSyncService } from '../services/hizliBilisim/hizliBilisimSy
 import { HizliBilisimMapper } from '../services/hizliBilisim/hizliBilisimMapper';
 import { selectedPlans, applyServicePlans } from '../services/serviceEntitlements';
 import { HizliDealerPortal } from '../services/hizliBilisim/hizliDealerPortal';
-import { applyHizliPortfolioSettings, getCompanyHizliIntegration, HizliCompanyMatchError, linkHizliPortfolioCustomer, matchAndSyncCompanyHizliPortfolio, readNewHizliPortfolioSettings } from '../services/hizliBilisim/hizliPortfolioSettings';
-import { createHizliCompanyAdmin, deliverHizliSetupMail, hizliSetupMailMessage, HizliOnboardingError } from '../services/hizliBilisim/hizliCompanyOnboarding';
 import { rateLimit } from '../middleware/productionSecurity';
 import type { ExternalCustomer, TenantPlan } from '../db/schema';
 import { encryptSecret, decryptSecret } from '../security/credentialVault';
@@ -272,12 +273,13 @@ hizliBilisimRouter.post('/create-company', requireAuth, requireRole('SUPER_ADMIN
       isTrial = false,
       trialDays = 14,
       createAdminUser = true,
+      customAdminUsername,
       customAdminFullName,
       customAdminEmail,
       customAdminPhone,
     } = req.body;
 
-    if (typeof createAdminUser !== 'boolean' || [customAdminFullName, customAdminEmail, customAdminPhone].some(value => value !== undefined && typeof value !== 'string')) {
+    if (typeof createAdminUser !== 'boolean' || [customAdminUsername, customAdminFullName, customAdminEmail, customAdminPhone].some(value => value !== undefined && typeof value !== 'string')) {
       return res.status(400).json({ success: false, message: 'Yetkili bilgilerini ve yönetici hesabı seçimini kontrol edin.' });
     }
     const db = storage.getState();
@@ -350,7 +352,10 @@ hizliBilisimRouter.post('/create-company', requireAuth, requireRole('SUPER_ADMIN
 
       const admin = createAdminUser ? createHizliCompanyAdmin(draft, {
         ...ext, contactName: adminFullName, email: adminEmail, phone: adminPhone,
-      }, tenant) : undefined;
+        // 2026-12-02 (birlestirme): origin/main'deki elle kullanici adi secimi
+        // korunur. Verilmezse `companyAdminUsername(adSoyad)` turetilir.
+        username: customAdminUsername?.trim() || undefined,
+      } as ExternalCustomer, tenant) : undefined;
 
       // Update external customer record
       const targetExt = draft.externalCustomers?.find(c => c.id === ext.id);

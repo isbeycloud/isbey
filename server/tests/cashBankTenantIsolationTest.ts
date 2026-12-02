@@ -48,7 +48,8 @@ const A = 'tnt-kt-a';
 const B = 'tnt-kt-b';
 const today = new Date();
 const now = today.toISOString();
-const currentMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+// The dashboard's last trend bucket is the current local calendar month.
+const trendMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
 
 // ── 4. ÜRETİM YOLU: bootstrap AÇIK sahiplik yazıyor mu? ──
 // (Route kurulmadan ÖNCE ölçülür: `bootstrapNewTenant` gerçek üretim yoludur.)
@@ -119,8 +120,8 @@ storage.update(db => {
   ] as any;
 
   db.bankTransactions = [
-    { id: 'bt-a', tenantId: A, type: 'HAVALE_EFT_IN', direction: 'IN', amount: 2000, date: `${currentMonth}-01`, bankAccountId: 'bnk-a-explicit', description: 'A havale', createdAt: now },
-    { id: 'bt-b', tenantId: B, type: 'HAVALE_EFT_IN', direction: 'IN', amount: 900, date: `${currentMonth}-02`, bankAccountId: 'bnk-b-explicit', description: 'B havale', createdAt: now },
+    { id: 'bt-a', tenantId: A, type: 'HAVALE_EFT_IN', direction: 'IN', amount: 2000, date: `${trendMonth}-01`, bankAccountId: 'bnk-a-explicit', description: 'A havale', createdAt: now },
+    { id: 'bt-b', tenantId: B, type: 'HAVALE_EFT_IN', direction: 'IN', amount: 900, date: `${trendMonth}-02`, bankAccountId: 'bnk-b-explicit', description: 'B havale', createdAt: now },
   ] as any;
 });
 

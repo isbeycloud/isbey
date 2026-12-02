@@ -132,8 +132,38 @@ try {
     db.tenants.push({ ...db.tenants[0], id: 'archived-old-a', isArchived: true, externalProvider: undefined, externalCustomerId: undefined });
     db.externalCustomers![0].taxNumber = '123 456 7890';
   });
+  // 2026-12-02 (birlestirme): origin/main'in "eslesme yokken poolMatched=false,
+  // baska firmaya POST 403" on kontrolleri korunur.
+  {
+    const initialDetail = await call('/companies/a', 'admin');
+    assert.equal(initialDetail.details.hizliIntegration.poolMatched, false);
+    await call(companySync, 'a', 'POST', undefined, 403);
+  }
   await call(adminSync, 'admin', 'POST', {}, 404);
   await call('/companies/missing/hizli-portfolio-sync', 'admin', 'POST', {}, 404);
+  Object.assign(process.env, {
+    HIZLI_BILISIM_API_URL: 'https://econnecttest.hizliteknoloji.com.tr', HIZLI_BILISIM_ALLOW_PROD: 'false',
+    HIZLI_BILISIM_API_KEY: 'fixture-api', HIZLI_BILISIM_SECRET_KEY: 'fixture-secret',
+    HIZLI_BILISIM_WS_USERNAME: 'fixture-user', HIZLI_BILISIM_WS_PASSWORD: 'fixture-password',
+  });
+  const originalGet = axios.get;
+  HizliBilisimClient.getAuthToken = async () => ({ token: 'fixture-token' });
+  const gb = 'urn:mail:gb@example.test', pk = 'urn:mail:pk@example.test';
+  axios.get = (async (url: string) => {
+    assert.equal(url, 'https://econnecttest.hizliteknoloji.com.tr/HizliApi/RestApi/MusteriGetir?vergikimlikno=1234567890');
+    return { data: { musteri: { vknTckn: '1234567890', unvan: 'Firma A', etiketListesi: [{ etiketTuru: 0, etiket: gb }, { etiketTuru: 1, etiket: pk }] } } };
+  }) as typeof axios.get;
+  try {
+    const updated = await call(sync, 'admin', 'POST', { companyId: 'b' });
+    assert.equal(updated.matched, true);
+    assert.equal(updated.hizliIntegration.externalCustomerId, 'provider-a');
+    assert.equal(updated.hizliIntegration.senderAliasGB, gb);
+    assert.equal(updated.hizliIntegration.senderAliasPK, pk);
+    assert.doesNotMatch(JSON.stringify(updated), /fixture-(api|secret|user|password|token)/);
+    assert.deepEqual((await call('/companies/a', 'admin')).details.hizliIntegration, updated.hizliIntegration);
+    assert.equal((await call('/companies/b', 'admin')).details.hizliIntegration.poolMatched, false);
+    assert.equal((await call(sync, 'admin', 'POST')).changed, false);
+  } finally { axios.get = originalGet; }
   await call('/hizli/match-company', 'admin', 'POST', { customerId: 'ext-a', companyId: 'b' }, 409);
   assert.equal(lookups, 0);
   const matched = await call('/hizli/match-company', 'admin', 'POST', { customerId: 'ext-a', companyId: 'a' }, 200, 'b');

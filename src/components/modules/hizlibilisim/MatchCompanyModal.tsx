@@ -6,7 +6,7 @@ import { useToast } from '../../../context/ToastContext';
 import { useApp } from '../../../context/AppContext';
 import type { CompanyHizliIntegration, ExternalCustomer, Tenant } from '../../../types';
 import { normalizeTaxIdentifier } from '../../../utils/taxIdentifiers';
-import { Link2 } from 'lucide-react';
+import { Link2, Search } from 'lucide-react';
 
 interface MatchCompanyModalProps {
   isOpen: boolean;
@@ -25,6 +25,8 @@ export const MatchCompanyModal: React.FC<MatchCompanyModalProps> = ({
   const { triggerRefresh } = useApp();
 
   const [companies, setCompanies] = useState<Tenant[]>([]);
+  const [selectedCompanyId, setSelectedCompanyId] = useState('');
+  const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [matchError, setMatchError] = useState('');
@@ -39,19 +41,35 @@ export const MatchCompanyModal: React.FC<MatchCompanyModalProps> = ({
     setCompanies([]);
     setLoadError('');
     setMatchError('');
+    setSelectedCompanyId('');
     api.getCompanies().then(res => {
-      if (current) setCompanies(res.companies || []);
+      if (!current) return;
+      setCompanies(res.companies || []);
+      // 2026-12-02 (birlestirme): origin/main'in "VKN eşleşirse ön-seç"
+      // davranışı korunur — ama normalize edilmiş karşılaştırmayla.
+      const identifier = normalizeTaxIdentifier(customer?.taxNumber);
+      const eslesenler = identifier
+        ? (res.companies || []).filter(c => !c.isArchived && normalizeTaxIdentifier(c.taxNumber) === identifier)
+        : [];
+      if (eslesenler.length === 1) setSelectedCompanyId(eslesenler[0].id);
     }).catch(error => {
       if (current) setLoadError(error instanceof Error ? error.message : 'İŞBEY firmaları yüklenemedi.');
     }).finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
-  }, [isOpen, customer?.id]);
+  }, [isOpen, customer?.id, customer?.taxNumber]);
 
   if (!customer) return null;
 
   const identifier = normalizeTaxIdentifier(customer.taxNumber);
   const matches = identifier ? companies.filter(company => !company.isArchived && normalizeTaxIdentifier(company.taxNumber) === identifier) : [];
-  const match = matches.length === 1 ? matches[0] : undefined;
+  // Seçim: kullanıcı listeden seçtiyse O; seçmediyse VKN tek eşleşme veriyorsa o.
+  const secili = selectedCompanyId ? companies.find(c => c.id === selectedCompanyId && !c.isArchived) : undefined;
+  const match = secili || (matches.length === 1 ? matches[0] : undefined);
+  const arama = search.trim().toLowerCase();
+  const listelenen = arama
+    ? companies.filter(c => !c.isArchived && ((c.name || '').toLowerCase().includes(arama)
+        || (c.companyCode || '').toLowerCase().includes(arama) || (c.taxNumber || '').includes(arama)))
+    : companies.filter(c => !c.isArchived);
 
   const handleMatch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -116,11 +134,53 @@ export const MatchCompanyModal: React.FC<MatchCompanyModalProps> = ({
 
         {loading ? <p role="status">VKN/TCKN ile firma aranıyor…</p>
           : loadError ? <p role="alert">{loadError}</p>
-          : match ? <div className="card-panel" style={{ padding: 12 }}>
-            <div className="form-label">VKN/TCKN ile bulunan İŞBEY firması</div>
-            <strong>{match.name}</strong> · {match.companyCode}
-          </div>
-          : <p role="status">{matches.length > 1 ? 'Aynı VKN/TCKN ile birden fazla firma var. Firma kayıtlarını kontrol edin.' : 'Bu VKN/TCKN ile kayıtlı İŞBEY firması bulunamadı.'}</p>}
+          : <div style={{ display: 'grid', gap: 8 }}>
+            {matches.length === 0 && <p role="status">Bu VKN/TCKN ile kayıtlı İŞBEY firması bulunamadı. Aşağıdan seçebilirsiniz.</p>}
+            {matches.length > 1 && <p role="status">Aynı VKN/TCKN ile birden fazla firma var. Doğru firmayı seçin.</p>}
+            <div style={{ position: 'relative' }}>
+              <input
+                type="search"
+                className="form-input"
+                placeholder="Firma adı, kod (ISB-XXXX) veya VKN ara…"
+                aria-label="İŞBEY firması ara"
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                style={{ paddingLeft: 32 }}
+              />
+              <Search size={15} style={{ position: 'absolute', left: 10, top: 10, color: 'var(--text-muted)' }} />
+            </div>
+            <div role="radiogroup" aria-label="Eşleştirilecek İŞBEY firması"
+              style={{ maxHeight: 180, overflowY: 'auto', border: '1px solid var(--border-color)',
+                borderRadius: 6, background: 'var(--bg-surface-secondary)', display: 'flex', flexDirection: 'column', gap: 2, padding: 4 }}>
+              {listelenen.length === 0 && <p style={{ padding: 8, fontSize: 12 }}>Aramayla eşleşen firma yok.</p>}
+              {listelenen.map(c => {
+                const seciliMi = match?.id === c.id;
+                const vknEslesiyor = !!identifier && normalizeTaxIdentifier(c.taxNumber) === identifier;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={seciliMi}
+                    onClick={() => setSelectedCompanyId(c.id)}
+                    style={{ textAlign: 'left', padding: '8px 10px', borderRadius: 4, cursor: 'pointer',
+                      background: seciliMi ? 'rgba(26,86,219,0.1)' : 'transparent',
+                      border: `1px solid ${seciliMi ? 'var(--primary)' : 'transparent'}`,
+                      display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}
+                  >
+                    <span>
+                      <span style={{ display: 'block', fontSize: 12.5, fontWeight: seciliMi ? 700 : 500,
+                        color: seciliMi ? 'var(--primary)' : 'var(--text-main)' }}>{c.name}</span>
+                      <span style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)' }}>
+                        {c.companyCode} · VKN: {c.taxNumber}
+                      </span>
+                    </span>
+                    {vknEslesiyor && <span className="badge badge-success" style={{ fontSize: 10 }}>VKN Eşleşti</span>}
+                  </button>
+                );
+              })}
+            </div>
+          </div>}
         {matchError && <p role="alert" style={{ color: 'var(--danger-text)' }}>{matchError}</p>}
 
         {/* Butonlar */}
