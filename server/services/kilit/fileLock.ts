@@ -59,7 +59,20 @@ const LOCK_TIMEOUT_MS = 5000;     // kilidi bekleyen isteğin toplam sabrı
 const LOCK_STALE_MS = 30000;      // farklı host'ta sahibin bayat sayılma yaşı
 const BOS_KAYIT_MS = 2000;        // boş/bozuk kaydın "yazılıyor" penceresi
 
-export interface LockMeta { pid: number; at: number; host: string; token: string }
+export interface LockMeta {
+  pid: number; at: number; host: string; token: string;
+  /**
+   * Süreç BAŞLANGIÇ zamanı (çekirdek `ps` alanı, saniye).
+   * ⚠️ 2026-12-02'DE ÖLÇÜLEN KUSUR — PID YENİDEN KULLANIMI.
+   * Kritik bölümde öldürülen sürecin PID'i kısa süre sonra YENİ bir sürece
+   * verilebiliyor. `kill(pid,0)` bu yeni süreci "canlı" görüyor ve ESKİ
+   * kilidi sonsuza kadar canlı sanıyordu (ölçüldü: 12 süreçli kurtarma
+   * senaryosunda turun birinde sayaç 11/12 kaldı, ihlal 1).
+   * DÜZELTME: PID canlı olsa bile sürecin BAŞLANGIÇ ZAMANI kayıttakinden
+   * farklıysa bu BAŞKA bir süreçtir → sahip ölü sayılır.
+   */
+  baslangic?: number;
+}
 
 export interface FileLockOptions {
   /** Bu süre içinde kilit alınamazsa hata verilir. */
@@ -70,6 +83,19 @@ export interface FileLockOptions {
 
 function uyu(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+/** Çekirdekten süreç başlangıç zamanını okur (Linux: /proc/<pid>/stat alan 22, saat tik'i). */
+function surecBaslangici(pid: number): number | undefined {
+  try {
+    const ham = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+    // Format: `pid (comm) state ...`; comm parantez içinde ve boşluk içerebilir.
+    const kapanis = ham.lastIndexOf(')');
+    if (kapanis < 0) return undefined;
+    const alanlar = ham.slice(kapanis + 2).split(' ');
+    const baslangicTik = Number(alanlar[19]);          // 22. alan (state=3'ten sonra)
+    return Number.isFinite(baslangicTik) ? baslangicTik : undefined;
+  } catch { return undefined; }
 }
 
 function yeniToken(): string {
@@ -84,13 +110,17 @@ export function sahipCanli(meta: LockMeta | null, now = Date.now()): boolean {
     // Paylaşımlı disk: PID anlamsız. Yalnız yaşa bak (muhafazakâr).
     return now - meta.at < LOCK_STALE_MS;
   }
-  if (meta.pid === process.pid) return true;
   try {
     process.kill(meta.pid, 0);
-    return true;
   } catch (err: any) {
     return err?.code === 'EPERM';   // süreç var, sinyal izni yok
   }
+  // PID CANLI — ama AYNI süreç mi? PID yeniden kullanımını başlangıç zamanıyla ayır.
+  const simdikiBaslangic = surecBaslangici(meta.pid);
+  if (meta.baslangic !== undefined && simdikiBaslangic !== undefined && meta.baslangic !== simdikiBaslangic) {
+    return false;                   // PID başka bir sürece verilmiş → eski sahip ÖLÜ
+  }
+  return true;
 }
 
 function metaOku(yol: string): LockMeta | null {
@@ -99,7 +129,8 @@ function metaOku(yol: string): LockMeta | null {
     if (!ham) return null;
     const m = JSON.parse(ham);
     if (typeof m?.pid === 'number') {
-      return { pid: m.pid, at: Number(m.at) || 0, host: String(m.host || ''), token: String(m.token || '') };
+      return { pid: m.pid, at: Number(m.at) || 0, host: String(m.host || ''), token: String(m.token || ''),
+        baslangic: typeof m.baslangic === 'number' ? m.baslangic : undefined };
     }
   } catch { /* yok veya bozuk */ }
   return null;
@@ -117,14 +148,19 @@ function bosKayitTaze(yol: string): boolean {
  * `rename` ile `atil.*` adına taşınır.
  */
 function kaydiBirak(yol: string): void {
-  try {
-    fs.unlinkSync(yol);
-    return;
-  } catch (err: any) {
-    if (err?.code === 'ENOENT') return;      // zaten yok
-  }
+  if (!fs.existsSync(yol)) return;
   const atil = path.join(path.dirname(yol), `atil.${path.basename(yol)}.${yeniToken()}`);
-  try { fs.renameSync(yol, atil); } catch { /* yarışta başkası taşımış olabilir */ }
+  try {
+    // ⚠️ ÖNCE RENAME: `current` adını atomik olarak boşaltır; devralan süreç
+    // bir an sonra yeni kaydı oluşturabilir. Sıra tersine çevrilirse (önce
+    // unlink) arada bir pencere kalır ve iki süreç aynı anda sahiplenebilir.
+    fs.renameSync(yol, atil);
+  } catch (err: any) {
+    if (err?.code === 'ENOENT') return;      // zaten bırakılmış
+    return;
+  }
+  // Artık ad alanı dışında: silmek yalnız kozmetik. EPERM olursa zararsız.
+  try { fs.unlinkSync(atil); } catch { /* EPERM: atil.* olarak kalır */ }
 }
 
 /**
@@ -189,7 +225,7 @@ function kilidiAlTekTur(kilitDizini: string, now: () => number): Kilit | null {
   fs.mkdirSync(kilitDizini, { recursive: true, mode: 0o700 });
   const current = path.join(kilitDizini, 'current');
   const benimToken = yeniToken();
-  const meta: LockMeta = { pid: process.pid, at: now(), host: os.hostname(), token: benimToken };
+  const meta: LockMeta = { pid: process.pid, at: now(), host: os.hostname(), token: benimToken, baslangic: surecBaslangici(process.pid) };
 
   const kilidiKur = (): Kilit => {
     let birakildi = false;

@@ -219,18 +219,33 @@ await withFileLock(hedef, () => {
     while (Date.now() < son && !(fs.existsSync(iz) && fs.readFileSync(iz, 'utf8').includes('SAHIP_IN'))) {
       await new Promise(r => setTimeout(r, 20));
     }
+    // TANI: sahip öldürülmeden ÖNCE kilit dizinindeki durumu kaydet
+    const kd = `${hedef}.lock`;
+    const once = fs.existsSync(kd) ? fs.readdirSync(kd).map(a => { try { return a + '=' + fs.readFileSync(`${kd}/${a}`, 'utf8').slice(0, 90); } catch { return a + '=?'; } }) : ['(dizin yok)'];
     sahip.kill('SIGKILL');
     await new Promise(r => sahip.on('close', r));
+    if (process.env.TANI) console.log(`  [tanı tur${tur}] sahip ölümü öncesi:`, once.join(' | '));
 
     // Bariyerli 12 süreç: kurtarmayı AYNI ANDA denemeli
+    // ⚠️ İŞÇİLER ÖLDÜRÜLEN SAHİPTEN ÖNCE BAŞLATILMALI DEĞİL — ama PID
+    // YENİDEN KULLANIMI da engellenmeli: sahip öldükten hemen sonra spawn
+    // edilen bir süreç AYNI PID'i alabilir ve eski kaydı "canlı" gösterir.
+    // Kilit bunu başlangıç zamanıyla ayırır; yine de ölçümü netleştirmek için
+    // her turda durum dosyasını açıkça raporlarız.
     const cocuklar = Array.from({ length: N }, (_, i) => calistir('kilit', hedef, iz, `k${i}`, bar));
-    await bariyerliKos(cocuklar, bar, iz);
+    const hazirSayisi = await bariyerliKos(cocuklar, bar, iz);
+    if (hazirSayisi !== N) ihlaller.push(`tur${tur}: BARIYER eksik ${hazirSayisi}/${N}`);
 
     const n = JSON.parse(fs.readFileSync(`${hedef}.json`, 'utf8')).n;
     const r = izOku(iz);
     const k1 = n === N, k2 = r.ihlal === 0;
     const k3 = !Object.keys(r.sonuclar).some(k => k === 'HATA' || k === 'ZAMAN_ASIMI');
-    if (k1 && k2 && k3) gecen++; else ihlaller.push(`tur${tur}: sayaç=${n}/${N} ihlal=${r.ihlal} sonuç=${JSON.stringify(r.sonuclar)}`);
+    if (k1 && k2 && k3) gecen++;
+    else {
+      const kd2 = `${hedef}.lock`;
+      const durum = fs.existsSync(kd2) ? fs.readdirSync(kd2).map(a => { try { return a + '=' + fs.readFileSync(`${kd2}/${a}`, 'utf8').slice(0, 80); } catch { return a + '=?'; } }) : ['(yok)'];
+      ihlaller.push(`tur${tur}: sayaç=${n}/${N} ihlal=${r.ihlal} sonuç=${JSON.stringify(r.sonuclar)} KILIT=${durum.join('|').slice(0, 400)}`);
+    }
   }
   kaydet(`3) kritik bölümde SIGKILL + bariyerli ${N} süreç × ${TUR_OLDUR} tur`, gecen === TUR_OLDUR,
     `${gecen}/${TUR_OLDUR} tur geçti${ihlaller.length ? ` | ${ihlaller[0]}` : ''}`);
