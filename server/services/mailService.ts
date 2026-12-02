@@ -31,6 +31,27 @@ export interface MailResult {
   message?: string;
   /** Yapılandırma eksik → çağıran maili kuyrukta bırakmalıdır. */
   configurationMissing?: boolean;
+  retryable?: boolean;
+}
+
+export function passwordSetupUrl(configured = process.env.PUBLIC_APP_URL || process.env.APP_PUBLIC_URL): URL | null {
+  try {
+    if (!configured) return null;
+    const url = new URL(configured);
+    if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) return null;
+    return new URL('/reset-password', url);
+  } catch { return null; }
+}
+
+export function companyPasswordSetupMail(fullName: string, username: string, companyName: string, link: URL) {
+  const subject = 'isbey.com.tr şifre oluşturma bağlantısı';
+  const text = [`Sayın ${fullName},`, '', `${companyName} için İŞBEY CLOUD yönetici hesabınız oluşturuldu.`,
+    `Kullanıcı adınız: ${username}`, '', 'Şifrenizi 24 saat içinde bu tek kullanımlık bağlantıyla oluşturun.', link.toString(), '', 'İŞBEY CLOUD'].join('\n');
+  const html = `<html lang="tr"><body style="font-family:Arial,sans-serif;color:#202b3d"><h2>İŞBEY CLOUD hesabınız hazır</h2>
+    <p>Sayın ${escapeHtml(fullName)}, ${escapeHtml(companyName)} için yönetici hesabınız oluşturuldu.</p>
+    <p>Kullanıcı adınız <strong>${escapeHtml(username)}</strong></p>
+    <p><a href="${escapeHtml(link.toString())}">Şifrenizi oluşturun</a></p><p>Bağlantı 24 saat geçerlidir ve bir kez kullanılabilir.</p></body></html>`;
+  return { subject, text, html };
 }
 
 interface SmtpConfig {
@@ -66,18 +87,31 @@ export function readSmtpConfig(env: NodeJS.ProcessEnv = process.env): SmtpConfig
   return { host, port, secure, user, pass, from, fromName: (env.MAIL_FROM_NAME || 'İŞBEY CLOUD').trim() };
 }
 
-let cachedTransporter: { key: string; transporter: Transporter } | null = null;
+let cachedTransporter: { key: string; pass: string; transporter: Transporter } | null = null;
 
 function getTransporter(config: SmtpConfig): Transporter {
+  // 2026-12-01: TEST KANCASI. `sendMail` statik import edildiği için onu
+  // yamalamak işe yaramıyor; transport üretimi ise HER ÇAĞRIDA buradan geçer.
+  if (testSendMail) {
+    return { sendMail: async (o: any) => {
+      const r = await testSendMail!({ to: String(o.to || ''), subject: String(o.subject || ''), text: String(o.text || ''), html: o.html ? String(o.html) : undefined });
+      if (!r.success) throw Object.assign(new Error(r.message || 'test gönderim hatası'), { responseCode: 550 });
+      return { accepted: [o.to], rejected: [] };
+    } } as unknown as Transporter;
+  }
   const key = `${config.host}:${config.port}:${config.secure}:${config.user}`;
-  if (cachedTransporter?.key === key) return cachedTransporter.transporter;
+  if (cachedTransporter?.key === key && cachedTransporter.pass === config.pass) return cachedTransporter.transporter;
   const transporter = nodemailer.createTransport({
     host: config.host,
     port: config.port,
     secure: config.secure,
+    requireTLS: !config.secure,
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
     auth: { user: config.user, pass: config.pass },
   });
-  cachedTransporter = { key, transporter };
+  cachedTransporter = { key, pass: config.pass, transporter };
   return transporter;
 }
 
@@ -89,7 +123,29 @@ export function resetMailTransporter(): void {
 /**
  * Tek bir mail gönderir. Hata ASLA yutulmaz; çağıran gerçek sonucu görür.
  */
+/**
+ * 2026-12-01 — TEST GÖNDERİM KANCASI (yalnız test).
+ * ================================================
+ * E2E sunucusu gerçek SMTP'ye ÇIKMAMALIDIR (ne gerçek müşteriye ne de
+ * çözümlenemeyen bir konağa). `nodemailer.createTransport`'u yamalamak
+ * İŞE YARAMADI çünkü bu modül ESM bağlaması kullanıyor; bu yüzden taklit
+ * SERVİS düzeyinde yapılır.
+ *
+ * GÜVENLİK: `__setTestSendMail` YALNIZ `NODE_ENV=test` iken etkili olur.
+ * Üretimde çağrılsa bile yok sayılır ve gerçek taşıyıcı kullanılır.
+ */
+let testSendMail: ((m: MailMessage) => Promise<MailResult>) | null = null;
+export function __setTestSendMail(fn: ((m: MailMessage) => Promise<MailResult>) | null): void {
+  if (process.env.NODE_ENV !== 'test') return;   // üretimde DEVRE DIŞI
+  testSendMail = fn;
+}
+
 export async function sendMail(message: MailMessage, env: NodeJS.ProcessEnv = process.env): Promise<MailResult> {
+  // TEST KANCASI EN BAŞTA: yapılandırma/doğrulama kontrollerinden ÖNCE.
+  // (2026-12-01'de ölçüldü: kanca yalnız `getTransporter` içinde olduğu için
+  // SMTP yapılandırması boşken `configurationMissing` erken dönüşü yapılıyor
+  // ve kanca HİÇ çağrılmıyordu → E2E'de kod üretilemiyordu.)
+  if (testSendMail) return testSendMail(message);
   const config = readSmtpConfig(env);
   if (!config) {
     return {
@@ -104,18 +160,22 @@ export async function sendMail(message: MailMessage, env: NodeJS.ProcessEnv = pr
   }
 
   try {
-    await getTransporter(config).sendMail({
+    const result = await getTransporter(config).sendMail({
       from: `"${config.fromName}" <${config.from}>`,
       to: message.to,
       subject: message.subject,
       text: message.text,
       html: message.html,
     });
-    return { success: true };
+    const accepted = Array.isArray(result.accepted) && result.accepted.some((to: unknown) =>
+      typeof to === 'string' && to.toLowerCase() === message.to.toLowerCase());
+    return accepted ? { success: true } : { success: false, message: 'SMTP sunucusu alıcıyı kabul etmedi.' };
   } catch (err: any) {
-    // Sunucu yanıtı loglanır ama kimlik bilgisi/token YAZILMAZ.
-    const reason = err?.response || err?.code || err?.message || 'bilinmeyen hata';
-    return { success: false, message: `Mail gönderilemedi: ${String(reason).slice(0, 200)}` };
+    const responseCode = Number(err?.responseCode);
+    const retryable = (responseCode >= 400 && responseCode < 500)
+      || (['ECONNECTION', 'EDNS', 'ETIMEDOUT'].includes(err?.code) && err?.command === 'CONN');
+    return { success: false, retryable, message: Number.isInteger(responseCode) && responseCode >= 400 && responseCode < 600
+      ? `SMTP gönderimi kabul etmedi (${responseCode}).` : 'SMTP gönderimi doğrulanamadı.' };
   }
 }
 
@@ -160,6 +220,54 @@ export function registrationPasswordMail(input: {
     <p style="margin:0 0 20px"><a href="${escapeHtml(input.loginUrl)}" style="display:inline-block;background:#0066cc;color:#fff;text-decoration:none;padding:12px 24px;border-radius:8px;font-weight:600">Sisteme Giriş Yap</a></p>
     <p style="margin:0 0 8px;font-size:13px;color:#6b7280">Güvenliğiniz için ilk girişten sonra şifrenizi değiştirmenizi öneririz.</p>
     <p style="margin:0;font-size:13px;color:#6b7280">Deneme süreniz boyunca ön muhasebe modüllerini serbestçe kullanabilirsiniz. Süre sonunda e-Dönüşüm tercihinizi seçmeniz istenecektir.</p>
+  </div></body></html>`;
+
+  return { subject, text, html };
+}
+
+/**
+ * 2026-12-01 — ÜYELİK E-POSTA DOĞRULAMA KODU.
+ *
+ * ÖNEMLİ: Bu e-postada ŞİFRE YOKTUR. Kullanıcı şifresini kayıt formunda kendisi
+ * belirler; şifre hiçbir e-postaya, loga veya doğrulama dosyasına yazılmaz.
+ * Ayrıca kodun kendisi de loglanmaz — yalnız e-posta gövdesinde taşınır.
+ */
+export function registrationVerificationMail(input: {
+  fullName: string;
+  code: string;
+  companyName: string;
+  expiresMinutes: number;
+  verifyUrl: string;
+}): { subject: string; text: string; html: string } {
+  const subject = `İŞBEY CLOUD — E-posta doğrulama kodunuz: ${input.code}`;
+  const text = [
+    `Sayın ${input.fullName},`,
+    '',
+    `İŞBEY CLOUD hesabınız oluşturuldu. E-posta adresinizi doğrulamak için aşağıdaki kodu girin.`,
+    '',
+    `Doğrulama kodu: ${input.code}`,
+    '',
+    `Kod ${input.expiresMinutes} dakika geçerlidir ve yalnız bir kez kullanılabilir.`,
+    `Firma: ${input.companyName}`,
+    '',
+    `Kod giriş ekranı: ${input.verifyUrl}`,
+    '',
+    'Bu kaydı siz yapmadıysanız bu e-postayı dikkate almayın; hesap doğrulanmadığı sürece kullanılamaz.',
+    '',
+    'İŞBEY CLOUD',
+  ].join('\n');
+
+  const html = `<!doctype html><html lang="tr"><body style="margin:0;padding:24px;background:#f5f6f8;font-family:'Segoe UI',Arial,sans-serif;color:#1f2937">
+  <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:12px;padding:32px">
+    <h2 style="margin:0 0 16px;font-size:20px">E-posta adresinizi doğrulayın</h2>
+    <p style="margin:0 0 20px">Sayın ${escapeHtml(input.fullName)}, İŞBEY CLOUD hesabınız oluşturuldu. Aşağıdaki kodu girerek devam edin.</p>
+    <div style="margin:0 0 20px;padding:18px;background:#f3f4f6;border-radius:10px;text-align:center">
+      <div style="font-size:13px;color:#6b7280;margin-bottom:6px">Doğrulama kodu</div>
+      <div style="font-size:34px;font-weight:700;letter-spacing:10px;font-family:Consolas,monospace">${escapeHtml(input.code)}</div>
+    </div>
+    <p style="margin:0 0 20px;font-size:13px;color:#6b7280">Kod <strong>${input.expiresMinutes} dakika</strong> geçerlidir ve yalnız bir kez kullanılabilir.</p>
+    <p style="margin:0 0 20px"><a href="${escapeHtml(input.verifyUrl)}" style="display:inline-block;background:#0066cc;color:#fff;text-decoration:none;padding:12px 24px;border-radius:8px;font-weight:600">Doğrulama ekranını aç</a></p>
+    <p style="margin:0;font-size:13px;color:#6b7280">Bu kaydı siz yapmadıysanız bu e-postayı dikkate almayın; hesap doğrulanmadığı sürece kullanılamaz.</p>
   </div></body></html>`;
 
   return { subject, text, html };

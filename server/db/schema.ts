@@ -1,3 +1,6 @@
+import type { PackageCheckoutResult } from '../../src/types/packageCheckout';
+import type { PosPaymentAccount } from '../../src/types/posPaymentAccounts';
+
 export type UserRole = 'SUPER_ADMIN' | 'ADMIN' | 'COMPANY_ADMIN' | 'MUHASEBE' | 'SATIS' | 'KASA' | 'DEPO' | 'PERSONEL' | 'SAHA' | 'RAPOR';
 
 export interface UserPermission {
@@ -34,6 +37,19 @@ export interface User {
   lastLoginDevice?: string;
   passwordChangedAt?: string;
   failedLoginAttempts?: number;
+  /**
+   * 2026-12-01 — ÜYELİK E-POSTA DOĞRULAMASI.
+   *
+   * `false` → hesap açıldı ama e-posta adresi HENÜZ kanıtlanmadı. Bu durumda
+   * sunucu oturum/JWT VERMEZ ve özel uçlara erişimi reddeder (bkz.
+   * `middleware/authGuards.ts` → `EMAIL_VERIFICATION_REQUIRED`).
+   *
+   * `undefined` → ESKİ hesaplar. Geriye dönük uyumluluk gereği DOĞRULANMIŞ
+   * sayılır; mevcut müşteriler yeni sürümde kilitlenmez. Bu ayrım bilinçli:
+   * alan yalnız yeni kayıtlarda `false` yazılır.
+   */
+  emailVerified?: boolean;
+  emailVerifiedAt?: string;
 }
 
 export interface UserSession {
@@ -522,6 +538,7 @@ export type InvoiceProfile = 'TICARIFATURA' | 'TEMELFATURA' | 'EARSIVFATURA' | '
 export type InvoiceCategory = 'SATIS' | 'IADE' | 'TEVKIFAT' | 'ISTISNA' | 'OZELMATRAH' | 'IHRACKAYITLI' | 'KONAKLAMA' | 'SGK';
 
 export interface InvoiceItem {
+  sourceOrderLine?: number;
   id: string;
   invoiceId: string;
   productId: string;
@@ -584,6 +601,7 @@ export interface Invoice {
   paidAmount: number;
   paymentStatus: PaymentStatus;
   paymentType?: 'CASH' | 'CREDIT_CARD' | 'BANK_TRANSFER' | 'OPEN_ACCOUNT' | 'SPLIT';
+  posAccountId?: string;
   cashRegisterId?: string;
   bankAccountId?: string;
   warehouseId: string;
@@ -616,6 +634,7 @@ export interface Invoice {
    * seçilmeden kesilen faturalarda undefined (eski tek sayaçtan gelmiştir).
    */
   invoiceSeriesId?: string;
+  invoiceDesignId?: string;
   sourceQuoteId?: string;
   sourceQuoteNo?: string;
   sourceOrderId?: string;
@@ -645,6 +664,9 @@ export type CurrentTransactionType =
   | 'CHECK_IN'
   | 'CHECK_OUT'
   | 'OPENING_BALANCE'
+  | 'CARRY_FORWARD'
+  | 'DEBIT_VOUCHER'
+  | 'CREDIT_VOUCHER'
   | 'TRANSFER'
   | 'EXPENSE';
 
@@ -781,6 +803,7 @@ export interface BankTransaction {
   tenantId?: string;
   companyId?: string;
   bankAccountId: string;
+  posAccountId?: string;
   bankAccountName?: string;
   documentNo?: string;
   type: BankTransactionType;
@@ -813,6 +836,8 @@ export type CheckStatus = 'IN_PORTFOLIO' | 'COLLECTED' | 'PAID' | 'ENDORSED' | '
 
 export interface CheckNote {
   id: string;
+  tenantId?: string;
+  companyId?: string;
   type: CheckType;
   documentNo: string;
   bankName?: string;
@@ -838,6 +863,7 @@ export interface CheckNote {
 
 export interface Employee {
   id: string;
+  tenantId?: string;
   code: string;
   fullName: string;
   phone: string;
@@ -921,6 +947,8 @@ export interface AuditLog {
 
 export interface SystemNotification {
   id: string;
+  tenantId?: string;
+  userId?: string;
   type: 'CRITICAL_STOCK' | 'OVERDUE_MATURITY' | 'UPCOMING_CHECK' | 'LOW_CASH' | 'SYSTEM_INFO';
   severity: 'INFO' | 'WARNING' | 'ERROR' | 'SUCCESS';
   title: string;
@@ -984,6 +1012,8 @@ export interface Quote {
   convertedInvoiceNo?: string;
   convertedOrderId?: string;
   convertedOrderNo?: string;
+  convertedWaybillId?: string;
+  convertedWaybillNo?: string;
   items: QuoteItem[];
   userId: string;
   createdAt: string;
@@ -1048,6 +1078,7 @@ export type WaybillType = 'SALES_DESPATCH' | 'PURCHASE_DESPATCH';
 export type WaybillStatus = 'PENDING' | 'INVOICED' | 'CANCELLED';
 
 export interface WaybillItem {
+  sourceOrderLine?: number;
   id?: string;
   productId: string;
   /** 2026-10-12: Satırın varyantı (iz kaydı). */
@@ -1069,6 +1100,7 @@ export interface WaybillItem {
 }
 
 export interface Waybill {
+  providerDespatch?: { uuid: string; archiveOnly?: boolean };
   id: string;
   tenantId?: string;
   waybillNo: string;
@@ -1087,6 +1119,8 @@ export interface Waybill {
   invoiceNo?: string;
   sourceOrderId?: string;
   sourceOrderNo?: string;
+  sourceQuoteId?: string;
+  sourceQuoteNo?: string;
   notes?: string;
   items: WaybillItem[];
   userId: string;
@@ -1104,6 +1138,7 @@ export interface ExpenseCategory {
 
 export interface CostCenter {
   id: string;
+  tenantId?: string;
   name: string;
   code: string;
   type: 'BRANCH' | 'DEPARTMENT' | 'PROJECT';
@@ -1122,6 +1157,8 @@ export interface Expense {
   categoryName?: string;
   costCenterId?: string;
   costCenterName?: string;
+  employeeId?: string;
+  employeeName?: string;
   title: string;
   amount: number;
   vatRate: number;
@@ -1381,15 +1418,17 @@ export interface Tenant {
 export interface EmailOutboxItem {
   id: string;
   tenantId?: string;
+  recipientUserId?: string;
   to: string;
   subject: string;
   /** Düz metin gövde. HTML gövde ayrı alanda tutulur. */
   text: string;
   html?: string;
   /** İş amacı: kayıt şifresi, davet, hatırlatma... */
-  kind: 'REGISTRATION_PASSWORD' | 'TRIAL_EXPIRY' | 'EDONUSUM_CHOICE' | 'OTHER';
+  kind: 'REGISTRATION_PASSWORD' | 'REGISTRATION_VERIFICATION' | 'ACCOUNT_SETUP' | 'TRIAL_EXPIRY' | 'EDONUSUM_CHOICE' | 'OTHER';
   status: 'QUEUED' | 'SENT' | 'FAILED';
   attempts: number;
+  nextAttemptAt?: string;
   lastError?: string;
   sentAt?: string;
   createdAt: string;
@@ -1541,6 +1580,7 @@ export interface DocumentTemplate {
   version: number;
   isActive: boolean;
   isDefault: boolean;
+  defaultSelectedAt?: string;
   createdBy: string;
   createdAt: string;
   updatedAt: string;
@@ -1876,6 +1916,8 @@ export interface UserVisibilityScope {
 }
 
 export interface DatabaseState {
+  userInvoicePreferences?: UserInvoicePreference[];
+  financialWriteReceipts?: Record<string, import('../services/financialWrite').FinancialWriteReceipt>;
   tenantConfigurations?: Record<string, {
     company: Company;
     sequences: Record<string, DocumentSequence>;
@@ -1885,7 +1927,7 @@ export interface DatabaseState {
   activeTenantId?: string;
   tenants: Tenant[];
   eServiceApplications?: import('../services/eServiceApplications').EServiceApplication[];
-  servicePlanRequests?: { id: string; tenantId: string; userId: string; planId: string; planName: string; period: 'MONTHLY' | 'YEARLY'; amount: number; currency: string; status: 'REQUESTED'; createdAt: string }[];
+  servicePlanRequests?: { id: string; tenantId: string; userId: string; planId: string; planName: string; period: 'MONTHLY' | 'YEARLY'; amount: number; currency: string; status: 'REQUESTED' | 'COMPLETED'; createdAt: string; reviewedAt?: string; reviewedBy?: string }[];
   users: User[];
   customers: Customer[];
   productGroups: ProductGroup[];
@@ -1988,6 +2030,7 @@ export interface DatabaseState {
   creditWallets?: CreditWallet[];
   creditPackages?: CreditPackage[];
   paymentOrders?: PaymentOrder[];
+  garantiPackageOrders?: GarantiPackageOrder[];
   payments?: Payment[];
   billingInvoices?: BillingInvoice[];
   usageRecords?: UsageRecord[];
@@ -1999,6 +2042,7 @@ export interface DatabaseState {
   fieldCollectionReceipts?: FieldCollectionReceipt[];
   customerVisits?: CustomerVisit[];
   posTransactions?: PosTransaction[];
+  posPaymentAccounts?: (PosPaymentAccount & { tenantId: string })[];
   bankTransactionMatches?: BankTransactionMatch[];
   paymentLinks?: PaymentLink[];
   mobileDevices?: MobileDevice[];
@@ -2059,6 +2103,7 @@ export interface DatabaseState {
   customDomains?: CustomDomainVerification[];
   brandEmailConfigs?: BrandEmailConfig[];
   platformAnnouncements?: PlatformAnnouncement[];
+  notificationReceipts?: { tenantId: string; userId: string; keys: string[] }[];
   systemHealthIndicators?: SystemHealthIndicator[];
   tenantSuccessMetrics?: TenantSuccessMetric[];
   tenantDataExportJobs?: TenantDataExportJob[];
@@ -2070,6 +2115,8 @@ export interface DatabaseState {
     receiptHeader: string;
     receiptFooter: string;
     printerType: 'THERMAL_80MM' | 'A4_INVOICE';
+    allowNegativeCashBalance?: boolean;
+    allowNegativeBankBalance?: boolean;
     enableSoundEffects: boolean;
     autoBackupDaily: boolean;
     barcodeStandard: 'EAN13' | 'CODE128' | 'QR';
@@ -2080,6 +2127,14 @@ export interface DatabaseState {
   // eski database.json dosyaları alan yokluğunda sorunsuz açılır)
   invoiceDesigns?: InvoiceDesignRecord[];
   reportDesigns?: ReportDesignRecord[];
+}
+
+export interface UserInvoicePreference {
+  tenantId: string;
+  userId: string;
+  type: 'SALES' | 'PURCHASE';
+  invoiceSeriesId?: string;
+  invoiceDesignId?: string;
 }
 
 /** FAZ 25.3-A: Fatura tasarım kaydı (Ayarlar → Fatura Tasarımı) */
@@ -2123,6 +2178,7 @@ export interface SupportTicketResponse {
   isAdmin: boolean;
   message: string;
   createdAt: string;
+  attachments?: import('../../src/types/supportDesk').SupportAttachment[];
 }
 
 export interface SupportTicket {
@@ -2141,10 +2197,12 @@ export interface SupportTicket {
   createdAt: string;
   updatedAt: string;
   responses?: SupportTicketResponse[];
+  attachments?: import('../../src/types/supportDesk').SupportAttachment[];
 }
 
 export interface TenantUser {
   allowedMenuIds?: string[] | null;
+  allowedWarehouseIds?: string[] | null;
   id: string;
   tenantId: string;
   userId: string;
@@ -2195,6 +2253,7 @@ export interface Invitation {
   email: string;
   fullName?: string;
   roleSlug: string;
+  allowedWarehouseIds?: string[] | null;
   tokenHash: string; // SHA-256 hash
   tokenPlain?: string; // Sadece davet anında döner
   expiresAt: string;
@@ -2229,8 +2288,8 @@ export interface TenantEinvoiceSettings {
   apiSecretEncrypted?: string;
   senderIdentifier: string; // VKN veya TCKN
   senderTitle?: string;
-  senderAliasGB?: string; // Gelen kutusu etiketi (urn:mail:defaultgb)
-  senderAliasPK?: string; // Gönderici posta kutusu (urn:mail:defaultpk)
+  senderAliasGB?: string; // Gönderici birim etiketi (GB)
+  senderAliasPK?: string; // Gelen posta kutusu etiketi (PK)
   defaultInvoicePrefix?: string;
   defaultInvoiceProfile?: 'TEMELFATURA' | 'TICARIFATURA' | 'EARSIVFATURA';
   defaultDespatchProfile?: 'TEMELIRSALIYE';
@@ -2754,6 +2813,20 @@ export interface DealerCommission {
 export type PaymentOrderStatus = 'PENDING' | 'SUCCESS' | 'FAILED' | 'CANCELLED';
 export type PaymentOrderType = 'PLAN_UPGRADE' | 'CREDIT_PURCHASE';
 
+export interface GarantiPackageOrder extends PackageCheckoutResult {
+  tenantId: string;
+  userId: string;
+  mode: 'TEST';
+  merchantId: string;
+  terminalId: string;
+  planId: string;
+  quoteSignature: string;
+  legalVersion: string;
+  buyerEmail: string;
+  buyerIp: string;
+  bankAuthCode?: string;
+}
+
 export interface PaymentOrder {
   id: string;
   tenantId: string;
@@ -2812,6 +2885,9 @@ export interface FieldCollection {
   syncStatus: 'SYNCED' | 'PENDING' | 'FAILED';
   currentTransactionId?: string;
   cashTransactionId?: string;
+  bankTransactionId?: string;
+  targetCashRegisterId?: string;
+  targetBankAccountId?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -3816,6 +3892,10 @@ export interface PlatformAnnouncement {
   priority: 'NORMAL' | 'URGENT';
   isActive: boolean;
   createdAt: string;
+  delivery?: import('../../src/types/platformNotices').NoticeKind;
+  targetTenantIds?: string[];
+  createdBy?: string;
+  readBy?: string[];
 }
 
 export interface SystemHealthIndicator {

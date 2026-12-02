@@ -6,6 +6,7 @@ import { serviceAllowsPath, allowsElectronicService } from '../../src/data/servi
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { storage } from '../db/storage';
+import { warehouseContext } from '../security/warehouseAccess';
 import { UserRole } from '../db/schema';
 import { userAccounts } from '../services/userAccounts';
 
@@ -119,6 +120,30 @@ export const requireAuth = (req: Request, res: Response, next: NextFunction) => 
     });
   }
 
+  // ── 2026-12-01: E-POSTA DOĞRULAMA KAPISI (yalnız ÖZEL uçlarda) ──────────
+  // Kural: `emailVerified === false` olan hesap hiçbir iş verisine erişemez.
+  // `undefined` (alanı taşımayan ESKİ hesaplar) doğrulanmış sayılır — mevcut
+  // müşteriler yeni sürümde kilitlenmez.
+  //
+  // NEDEN BURADA: kapı `requireAuth` içinde olunca /api/* altındaki HER korumalı
+  // uç otomatik kapsanır. Tek tek route'lara yazmak, yeni eklenen bir ucu
+  // korumasız bırakma riski taşır.
+  //
+  // İSTİSNA: doğrulama akışının KENDİSİ (`/api/auth/email-verification/*`) ve
+  // oturum kapatma çalışabilmeli. Aksi hâlde kullanıcı kilitlenir.
+  if (resolvedUser.emailVerified === false) {
+    const yol = (req.originalUrl || req.url).split('?')[0];
+    const dogrulamaAkisi = /^\/api\/auth\/email-verification(\/|$)/.test(yol)
+      || /^\/api\/auth\/(logout|me)(\/|$)/.test(yol);
+    if (!dogrulamaAkisi) {
+      return res.status(403).json({
+        success: false,
+        message: 'E-posta adresiniz doğrulanmadı. Kayıt sırasında gönderilen 6 haneli kodu girin.',
+        code: 'EMAIL_VERIFICATION_REQUIRED',
+      });
+    }
+  }
+
   if (!canEnterCompany(db, resolvedUser, resolvedTenantId)) {
     return res.status(403).json({ success: false, message: 'Bu firmada aktif üyeliğiniz bulunmuyor veya firma erişime kapalı.', code: 'MEMBERSHIP_REQUIRED' });
   }
@@ -147,11 +172,16 @@ export const requireAuth = (req: Request, res: Response, next: NextFunction) => 
   // membership, permission and current-password checks during read-only periods.
   const identityOperation = (req.method === 'PUT' && /^\/api\/user-accounts\/[^/]+\/profile$/.test(path))
     || (req.method === 'POST' && /^\/api\/user-accounts\/[^/]+\/(password|password-email)$/.test(path));
+  const supportOperation = req.method === 'POST' && (/^\/api\/support\/tickets(\/[^/]+\/responses)?$/.test(path)
+    || /^\/api\/platform-notices\/(?:read-all|[^/]+\/read)\/?$/.test(path));
+  const renewalRequest = req.method === 'POST' && /^\/api\/e-services\/plan-requests\/?$/.test(path);
   if (!identity.roleSlugs.includes('platform_admin') && subscription !== 'ACTIVE'
-      && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !sessionOperation && !decisionOperation && !identityOperation) {
+      && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !sessionOperation && !decisionOperation && !identityOperation && !supportOperation && !renewalRequest) {
     return res.status(403).json({ success: false, code: `ERP_SUBSCRIPTION_${subscription}`, message: 'ERP aboneliği etkin değil. Görüntüleme açık; yeni kayıt ve değişiklik için abonelik yenilenmeli.' });
   }
-  tenantContext.run(resolvedTenantId, next);
+  warehouseContext.run({ tenantId: resolvedTenantId, userId: identity.id,
+    platform: identity.roleSlugs.includes('platform_admin'), ids: identity.allowedWarehouseIds },
+  () => tenantContext.run(resolvedTenantId, next));
 };
 
 /**
@@ -191,7 +221,7 @@ export const requireRole = (...allowedRoles: (UserRole | string)[]) => {
 /**
  * 3. Granular Permission Guard (Örn: 'customers.create', 'invoices.delete')
  */
-export const requirePermission = (permissionCode: string) => {
+export const requirePermission = (permissionCode: string, ...alternativeCodes: string[]) => {
   return (req: Request, res: Response, next: NextFunction) => {
     const user = req.user;
     if (!user) {
@@ -207,12 +237,16 @@ export const requirePermission = (permissionCode: string) => {
     }
 
     const userPerms = req.userPermissions || [];
-    const hasPerm = userPerms.includes('*') || userPerms.includes(permissionCode) || userPerms.includes(`${permissionCode.split('.')[0]}.*`);
+    const hasPerm = userPerms.includes('*') || [permissionCode, ...alternativeCodes].some(code =>
+      userPerms.includes(code) || userPerms.includes(`${code.split('.')[0]}.*`)
+    );
 
     if (!hasPerm) {
       return res.status(403).json({
         success: false,
-        message: `Bu işlem için gerekli '${permissionCode}' iznine sahip değilsiniz.`,
+        message: alternativeCodes.length
+          ? 'Bu işlem için gerekli izinlerden birine sahip olmanız gerekir.'
+          : `Bu işlem için gerekli '${permissionCode}' iznine sahip değilsiniz.`,
         code: 'FORBIDDEN_PERMISSION',
         requiredPermission: permissionCode,
       });
