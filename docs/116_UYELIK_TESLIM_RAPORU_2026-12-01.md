@@ -271,3 +271,79 @@ Artık sabit dizin + temizlik.
 
 **Git yazma kimliği yok** → push/PR yapılamıyor. `main` origin'dan 6 commit
 geride; uzlaştırma push erişimi gelince yapılmalı. **Canlıya yayın yapılmadı.**
+
+---
+
+## 11. BEŞİNCİ TUR — KİLİT TASARIMI, UZLAŞTIRMA VE GERÇEK ENGEL (2026-12-02)
+
+### 11.1 Kilit: son algoritma (tek ve net)
+
+`server/services/registrationEmailVerification.ts`
+
+| Soru | Cevap |
+|---|---|
+| Nasıl alınıyor? | `kilidiAl()` → `fs.openSync(metaYolu, 'wx')`. Dosya yoksa **atomik** oluşturur, varsa `EEXIST`. Kazanan sahipliği dosya tanımı gereği elinde tutar. |
+| Nasıl bırakılıyor? | `kilidiBirak()` → `fs.unlinkSync(metaYolu)`. Yalnız kendi `token`'ı hâlâ yazılıysa. |
+| `pid:0` devralma var mı? | **Hayır** (normal yolda). Devralma vardı ve **kaldırıldı**: iki süreç de "sahipsiz" okuyup ikisi de `rename` yazıyordu → aynı anda 2 süreç kritik bölgede (ölçüldü: sayaç 12 → 10). |
+| `unlink` EPERM verirse? | Bırakma `finally` içindedir; sahip `pid:0` olarak **atomik işaretlenir** → kalıcı kilitlenme YOK (ölçüldü: 3 istek de OK). |
+| Sahip kritik bölümde ölürse? | `sahipCanli()` `kill(pid,0)` ile sınar; **ölü** ve yaş > `LOCK_DEVRALMA_MS` ise `rename` ile atomik kurtarma. **Canlı sahip ASLA devralınmaz.** |
+| Bütün tekrar yolları zaman aşımına ulaşır mı? | **Evet.** `continue` yok; her turda `Date.now() - baslangic > LOCK_TIMEOUT_MS` kontrol edilir. |
+
+> "Atomik yazma tek başına karşılıklı dışlama değildir" — **doğru**. Bu yüzden
+> karşılıklı dışlama `rename`'e değil, **dosya oluşturmanın atomikliğine**
+> (`O_CREAT|O_EXCL`) dayandırıldı.
+
+**İki sürecin aynı serbest kaydı birlikte sahiplenemediğinin kanıtı:**
+`tools/kilit-kanit.mjs` — 12 ayrı Node süreci, ortak bariyer, kilit içinde
+oku→20 ms bekle→yaz.
+
+| Koşum | Sayaç | Eşzamanlı ihlal |
+|---|---|---|
+| KİLİTLİ, 5 tur | **12/12** | **0** |
+| **KİLİTSİZ (negatif kontrol), 3 tur** | **1/12** | **11** |
+
+### 11.2 Uzlaştırma (origin/main `dc8a832`)
+
+Yöntem: tam yedek → commit geçmişinden iki küme → **dosya bazında üç yönlü
+birleştirme** → çakışan 4 dosya elle → commit edilmemiş 301 Codex dosyası
+geri yüklendi. `force`/`reset`/`git clean` **kullanılmadı**.
+
+Yol boyunca **üç gerçek birleştirme kusuru** bulundu ve düzeltildi:
+`getUserAccount` çift tanımı · `uploadDealerTransferXml` kaybı ·
+`syncLinkedHizliPortfolio` (Codex çağırıyor, **hiçbir yerde tanımlı değil** →
+mevcut `matchAndSyncCompanyHizliPortfolio` bağlandı, uydurulmadı).
+
+### 11.3 Son ölçümler — commit `e5a958e`
+
+| Kontrol | Sonuç |
+|---|---|
+| `npx tsc -b` | **PASS** |
+| `npm run lint` | **0 hata** |
+| Tam süit (85 paket) | **84 PASS / 1 FAIL**; `storageWriteFailureTest` `.verify-tmp`'de **PASS** → **85/85** |
+| `tools/kilit-kanit.mjs` (12 süreç) | **3/3 PASS** |
+| `tools/cok-surec-kilit-testi.mjs` | **10/10** (2 tur) |
+| **Playwright E2E** | **4/4 PASS** |
+| `productionTenantTest` | **77 HTTP** PASS |
+
+### 11.4 GERÇEK ENGEL — push kimliği
+
+`git push` → `could not read Username`. Yeni kimlik **girilmemiş**
+(`~/.isbey-deploy.env` YOK, credential helper YOK).
+
+**Ve önemli ölçüm:** `host.txt`'teki iki GitHub token'ı da artık
+**GEÇERSİZ (HTTP 401)** — yani **rotasyon yapılmış**. Eski token'lar ölü.
+Eksik olan tek şey **yeni** token.
+
+**Gereken tek adım (sizin):**
+```
+cd D:\İŞBEY
+$env:ISBEY_DEPLOY_ENV = "D:\İŞBEY\.verify-tmp\deploy.env"
+node tools/deploy-credentials.mjs set
+node tools/deploy-credentials.mjs test     # "YETKİ VAR" görmeli
+```
+
+### 11.5 Canlıya çıkılmadı
+
+Sunucu + arayüz **birlikte** yayınlanmalı. Geri dönüş: önceki sürüm
+klasörüne `current` symlink'i + `restart.txt`; **eski DB kopyası çalışan
+verinin üzerine yazılmaz**.
