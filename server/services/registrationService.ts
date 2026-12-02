@@ -7,10 +7,12 @@
  *      kayıt OLUŞTURULMAZ ve firma bilgisi UYDURULMAZ (fail-closed).
  *   3. 14 günlük TRIAL tenant açılır. e-Dönüşüm seçimi SORULMAZ — kullanıcı
  *      doğrudan ön muhasebeyi kullanmaya başlar.
- *   4. Rastgele şifre üretilir, bcrypt ile saklanır ve e-posta ile gönderilir.
+ *   4. 2026-12-01: Kullanıcı KENDİ şifresini belirler; bcrypt ile saklanır ve
+ *      HİÇBİR YERE açık gönderilmez. Kayıt sonrası 6 haneli doğrulama kodu
+ *      e-postayla gelir; kod doğrulanana kadar OTURUM/JWT VERİLMEZ.
  *
  * KURALLAR:
- *  - Şifre yalnız mail gövdesinde taşınır; loglanmaz, DB'de açık yazılmaz.
+ *  - Şifre hiçbir e-postada, logda veya doğrulama dosyasında açık bulunmaz.
  *  - HB erişilemezse kayıt açılmaz (gerçek hata döner) — sahte başarı YASAK.
  *  - Mail gönderilemezse KAYIT GERİ ALINMAZ; mail kuyrukta bekler ve durum
  *    çağırana gerçek hâliyle bildirilir.
@@ -18,10 +20,12 @@
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 import { storage } from '../db/storage';
+import { matchesLoginAlias, userAccounts } from './userAccounts';
 import type { Tenant, User, TenantModule } from '../db/schema';
 import { HizliBilisimClient, type RemoteHizliCustomer } from './hizliBilisim/hizliBilisimClient';
 import { queueAndSendMail } from './emailOutboxService';
-import { registrationPasswordMail } from './mailService';
+import { registrationVerificationMail } from './mailService';
+import { issueCode, CODE_TTL_MS } from './registrationEmailVerification';
 import { PRE_ACCOUNTING_MENU_IDS } from './trialGateService';
 
 export const TRIAL_DAYS = 14;
@@ -31,7 +35,34 @@ export interface RegisterByVknInput {
   fullName: string;
   email: string;
   phone?: string;
+  /**
+   * 2026-12-01: Kullanıcının KENDİ belirlediği şifre. Boşsa kayıt reddedilir —
+   * geçici şifre üretilip e-postayla gönderilmesi KALDIRILDI (şifre e-postada
+   * açık metin olarak taşınıyordu ve e-posta sahipliği hiç kanıtlanmıyordu).
+   */
+  password: string;
   loginUrl?: string;
+}
+
+/** Şifre politikası — kayıt, davet ve kullanıcı uçlarında AYNI kural. */
+export const PASSWORD_MIN_LENGTH = 8;
+export const PASSWORD_MAX_BYTES = 72;   // bcrypt sınırı
+
+/**
+ * Şifre doğrulaması. Dönen `null` = geçerli.
+ *
+ * NEDEN AYRI FONKSİYON: kural üç yerde (kayıt, davet, personel) tekrarlanırsa
+ * biri güncellenip diğeri unutulur. Tek kaynak.
+ */
+export function validatePassword(password: unknown): string | null {
+  if (typeof password !== 'string' || password.length === 0) return 'Şifre zorunludur.';
+  if (Array.from(password).length < PASSWORD_MIN_LENGTH) {
+    return `Şifre en az ${PASSWORD_MIN_LENGTH} karakter olmalıdır.`;
+  }
+  if (Buffer.byteLength(password, 'utf8') > PASSWORD_MAX_BYTES) {
+    return 'Şifre çok uzun.';
+  }
+  return null;
 }
 
 /**
@@ -47,7 +78,20 @@ export interface RegisterFailure {
 }
 
 export type RegisterByVknResult =
-  | { ok: true; tenant: Tenant; user: User; username: string; mailStatus: 'SENT' | 'QUEUED' | 'FAILED'; mailMessage?: string }
+  | {
+      ok: true;
+      tenant: Tenant;
+      user: User;
+      username: string;
+      /**
+       * 2026-12-01: Kayıt artık JWT DÖNDÜRMEZ. Bunun yerine istemcinin
+       * doğrulama ekranını açabilmesi için doğrulama kimliği döner. Oturum
+       * ancak kod doğrulandıktan sonra açılır.
+       */
+      verificationId?: string;
+      verificationDelivery: 'SENT' | 'QUEUED' | 'FAILED';
+      verificationMessage?: string;
+    }
   | RegisterFailure;
 
 /** VKN (10) veya TCKN (11) — rakam dışı karakterler temizlenir. */
@@ -66,6 +110,11 @@ function isValidEmail(email: string): boolean {
 /**
  * Rastgele geçici şifre: en az bir büyük/küçük harf ve rakam içerir.
  * Okunabilirlik için karıştırılabilecek karakterler (0/O, 1/l/I) kullanılmaz.
+ *
+ * ⚠️ 2026-12-01: ÜYELİK AKIŞI BU FONKSİYONU ARTIK KULLANMIYOR — kullanıcı
+ * kendi şifresini belirliyor. Fonksiyon, kendi şifresini belirleyemeyen
+ * yönetici-davetli hesaplar için korunmuştur. Üyelikte kullanılmadığını
+ * `registrationEmailVerificationTest` ölçer.
  */
 export function generateTemporaryPassword(length = 12): string {
   const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -85,7 +134,7 @@ export function generateTemporaryPassword(length = 12): string {
 }
 
 /** E-posta yerel kısmından kullanıcı adı; DB'de benzersiz olana kadar numaralanır. */
-function buildUsername(email: string, existing: { username: string }[]): string {
+function buildUsername(email: string, existing: Pick<User, 'username' | 'email'>[]): string {
   const base = (email.split('@')[0] || 'kullanici')
     .toLowerCase()
     .replace(/ğ/g, 'g').replace(/ü/g, 'u').replace(/ş/g, 's')
@@ -94,7 +143,7 @@ function buildUsername(email: string, existing: { username: string }[]): string 
     .slice(0, 24) || 'kullanici';
   let candidate = base;
   let counter = 1;
-  while (existing.some(u => u.username.toLowerCase() === candidate.toLowerCase())) {
+  while (existing.some(u => matchesLoginAlias(u, candidate))) {
     candidate = `${base}${counter++}`;
   }
   return candidate;
@@ -142,8 +191,13 @@ export async function registerByVkn(input: RegisterByVknInput): Promise<Register
   if (!fullName) return { ok: false, status: 400, code: 'FULLNAME_REQUIRED', message: 'Yetkili ad soyad zorunludur.' };
   if (!isValidEmail(email)) return { ok: false, status: 400, code: 'INVALID_EMAIL', message: 'Geçerli bir e-posta adresi giriniz.' };
 
+  // 2026-12-01: Kullanıcı kendi şifresini belirler; geçici şifre üretimi
+  // kaldırıldı. Şifre SUNUCUDA hash'lenir ve hiçbir yere açık yazılmaz.
+  const passwordError = validatePassword(input.password);
+  if (passwordError) return { ok: false, status: 400, code: 'INVALID_PASSWORD', message: passwordError };
+
   const db = storage.getState();
-  if (db.users.some(u => u.email.toLowerCase() === email)) {
+  if (userAccounts.effectiveUsers(db.users).some(u => matchesLoginAlias(u, email))) {
     return { ok: false, status: 400, code: 'EMAIL_EXISTS', message: 'Bu e-posta adresi ile kayıtlı bir kullanıcı zaten mevcut. Lütfen giriş yapınız.' };
   }
   if ((db.tenants || []).some(t => normalizeVkn(t.taxNumber) === vkn && !t.isArchived)) {
@@ -162,8 +216,9 @@ export async function registerByVkn(input: RegisterByVknInput): Promise<Register
   const tenantId = `tnt-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
   const companyName = String(customer.companyName || customer.title || '').trim() || `Firma ${vkn}`;
 
-  const temporaryPassword = generateTemporaryPassword();
-  const passwordHash = bcrypt.hashSync(temporaryPassword, 10);
+  // 2026-12-01: Kullanıcının seçtiği şifre. Açık metin DEĞİŞKENDE TUTULMAZ
+  // (yalnız hash üretmek için bir kez okunur); e-postaya/loga yazılmaz.
+  const passwordHash = bcrypt.hashSync(input.password, 10);
 
   // Yeni üye ilk açılışta paketini kendisi seçer.
 
@@ -224,13 +279,14 @@ export async function registerByVkn(input: RegisterByVknInput): Promise<Register
     if (draft.tenants.some(t => normalizeVkn(t.taxNumber) === vkn && !t.isArchived)) {
       throw new Error('Bu VKN/TCKN ile kayıtlı bir firma zaten mevcut.');
     }
-    if (draft.users.some(u => u.email.toLowerCase() === email)) {
+    const accounts = userAccounts.effectiveUsers(draft.users);
+    if (accounts.some(u => matchesLoginAlias(u, email))) {
       throw new Error('Bu e-posta adresi ile kayıtlı bir kullanıcı zaten mevcut.');
     }
 
     adminUser = {
       id: `usr-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
-      username: buildUsername(email, draft.users),
+      username: buildUsername(email, accounts),
       fullName,
       email,
       phone,
@@ -242,6 +298,9 @@ export async function registerByVkn(input: RegisterByVknInput): Promise<Register
       allowedCompanyIds: [tenantId],
       createdAt: now.toISOString(),
       passwordChangedAt: now.toISOString(),
+      // 2026-12-01: E-posta KANITLANANA kadar hesap kilitli. `requireAuth` bu
+      // alan `false` iken oturum vermez (bkz. authGuards EMAIL_VERIFICATION_REQUIRED).
+      emailVerified: false,
     };
 
     storage.bootstrapNewTenant(tenant, adminUser, draft);
@@ -271,33 +330,64 @@ export async function registerByVkn(input: RegisterByVknInput): Promise<Register
     ipAddress: 'self-service',
   });
 
-  // 2. Şifre maili: kuyruğa yazılır, hemen denenir. Kayıt mail yüzünden geri alınmaz.
-  const mail = registrationPasswordMail({
-    fullName,
-    username: createdUser.username,
-    password: temporaryPassword,
-    companyName,
-    trialEndsAt,
-    loginUrl: input.loginUrl || process.env.APP_PUBLIC_URL || 'https://bey360.com',
-  });
+  // 2. DOĞRULAMA KODU maili — ŞİFRE İÇERMEZ.
+  // Kayıt, mail gönderiminden BAĞIMSIZDIR: mail başarısız olsa da firma açılır,
+  // ama durum GERÇEK hâliyle bildirilir ("gönderildi" yalanı yok).
+  const loginUrl = input.loginUrl || process.env.PUBLIC_APP_URL || process.env.APP_PUBLIC_URL || 'https://isbey.com.tr';
+  const verifyUrl = `${loginUrl.replace(/\/+$/, '')}/dogrula`;
 
-  const outbox = await queueAndSendMail({
-    tenantId,
-    to: email,
-    kind: 'REGISTRATION_PASSWORD',
-    subject: mail.subject,
-    text: mail.text,
-    html: mail.html,
-  });
+  const issued = await issueCode(
+    { userId: createdUser.id, email },
+    async code => {
+      const mail = registrationVerificationMail({
+        fullName,
+        code,
+        companyName,
+        expiresMinutes: Math.round(CODE_TTL_MS / 60000),
+        verifyUrl,
+      });
+      const outbox = await queueAndSendMail({
+        tenantId,
+        recipientUserId: createdUser.id,
+        to: email,
+        kind: 'REGISTRATION_VERIFICATION',
+        subject: mail.subject,
+        text: mail.text,
+        html: mail.html,
+      });
+      return {
+        status: outbox.status === 'SENT' ? 'SENT' as const : outbox.status === 'FAILED' ? 'FAILED' as const : 'QUEUED' as const,
+        error: outbox.lastError,
+      };
+    },
+  );
+
+  if (issued.ok === false) {
+    // Kayıt GERİ ALINMAZ: firma ve kullanıcı oluştu, kullanıcı "yeniden kod
+    // gönder" diyerek devam edebilir. Ama istemciye doğrulama kimliği
+    // verilemezse akış çıkmaza girer → dürüst hata döndürülür.
+    storage.addAuditLog({
+      userId: createdUser.id, username: createdUser.username, companyId: tenantId, companyName,
+      action: 'MAIL_FAILED', module: 'AUTH',
+      details: `Doğrulama kodu üretilemedi: ${issued.code} — ${issued.message}`,
+      ipAddress: 'self-service',
+    });
+    return {
+      ok: true, tenant, user: createdUser, username: createdUser.username,
+      verificationDelivery: 'FAILED',
+      verificationMessage: 'Hesabınız oluşturuldu ancak doğrulama kodu gönderilemedi. Giriş ekranından yeni kod isteyebilirsiniz.',
+    };
+  }
 
   storage.addAuditLog({
     userId: createdUser.id,
     username: createdUser.username,
     companyId: tenantId,
     companyName,
-    action: 'MAIL_SENT',
+    action: issued.delivery === 'SENT' ? 'MAIL_SENT' : issued.delivery === 'QUEUED' ? 'MAIL_QUEUED' : 'MAIL_FAILED',
     module: 'AUTH',
-    details: `Kayıt şifre maili: ${email} → durum ${outbox.status}${outbox.lastError ? ` (${outbox.lastError})` : ''}`,
+    // Denetim kaydı KODU İÇERMEZ — yalnız teslim durumu yazılır.
+    details: `Doğrulama kodu maili: ${email} → durum ${issued.delivery}${issued.deliveryError ? ` (${issued.deliveryError})` : ''}`,
     ipAddress: 'self-service',
   });
 
@@ -306,7 +396,11 @@ export async function registerByVkn(input: RegisterByVknInput): Promise<Register
     tenant,
     user: createdUser,
     username: createdUser.username,
-    mailStatus: outbox.status === 'SENT' ? 'SENT' : outbox.status === 'FAILED' ? 'FAILED' : 'QUEUED',
-    mailMessage: outbox.status === 'SENT' ? undefined : outbox.lastError,
+    verificationId: issued.id,
+    verificationDelivery: issued.delivery,
+    verificationMessage: issued.delivery === 'SENT' ? undefined
+      : issued.delivery === 'QUEUED'
+        ? 'Doğrulama e-postası kuyruğa alındı; birkaç dakika içinde ulaşacak.'
+        : 'Doğrulama e-postası şu anda gönderilemedi. Doğrulama ekranından yeniden deneyebilirsiniz.',
   };
 }

@@ -1,92 +1,136 @@
-/**
- * İŞBEY CLOUD — E-posta Kuyruğu (Outbox) Servisi (2026-10-15)
- * ============================================================
- * Kayıt akışında mail gönderimi kaydı GERİ ALMAMALIDIR: kayıt ile gönderim
- * ayrı adımlardır. Bu servis maili önce kuyruğa yazar, sonra göndermeyi
- * dener ve sonucu GERÇEK hâliyle işaretler:
- *
- *   QUEUED  → henüz gönderilmedi (SMTP yapılandırması yok veya deneme başarısız)
- *   SENT    → SMTP kabul etti
- *   FAILED  → SMTP reddetti (kalıcı hata); sebep `lastError`'da
- *
- * SAHTE BAŞARI YASAK (CLAUDE.md md.1): SMTP yokken kayıt SENT'e çevrilmez.
- * Bu, kayıt akışında "mail gönderildi" denip gönderilmemesini engeller.
- */
+import { randomUUID } from 'node:crypto';
 import { storage } from '../db/storage';
-import type { EmailOutboxItem } from '../db/schema';
-import { sendMail, type MailMessage } from './mailService';
+import type { DatabaseState, EmailOutboxItem } from '../db/schema';
+import { membershipFor } from '../security/memberships';
+import { decryptSecret, encryptSecret, isEncrypted } from '../security/credentialVault';
+import { readSmtpConfig, sendMail, type MailMessage, type MailResult } from './mailService';
+import { userAccounts } from './userAccounts';
 
 export interface QueueMailInput extends MailMessage {
   tenantId?: string;
+  recipientUserId?: string;
   kind: EmailOutboxItem['kind'];
 }
 
-/**
- * Maili kuyruğa yazar ve hemen göndermeyi dener.
- * Dönen nesne kuyruktaki GERÇEK kaydı taşır (SENT ise gönderilmiştir).
- */
-export async function queueAndSendMail(input: QueueMailInput): Promise<EmailOutboxItem> {
-  const now = new Date().toISOString();
+const retryMinutes = [1, 5, 15, 60];
+const registrationMaxAge = 72 * 60 * 60 * 1000;
+const sending = new Map<string, Promise<EmailOutboxItem | null>>();
+
+// 2026-12-01: `REGISTRATION_VERIFICATION` BİLİNÇLİ OLARAK LİSTEDE DEĞİL.
+// O e-posta ŞİFRE İÇERMEZ; yalnız 6 haneli doğrulama kodu taşır. Yine de
+// şifreli saklanır (aşağıda `encryptSecret` tüm gövdeler için çalışıyor) —
+// buradaki liste yalnız "kimlik bilgisi içeren posta" politikasını belirler.
+const containsCredentials = (item: EmailOutboxItem) => item.kind === 'REGISTRATION_PASSWORD' || item.kind === 'ACCOUNT_SETUP';
+
+export function enqueueMail(db: DatabaseState, input: QueueMailInput): EmailOutboxItem {
   const item: EmailOutboxItem = {
-    id: `mail-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    tenantId: input.tenantId,
+    ...input,
+    id: randomUUID(),
     to: input.to.trim().toLowerCase(),
-    subject: input.subject,
-    text: input.text,
-    html: input.html,
-    kind: input.kind,
     status: 'QUEUED',
     attempts: 0,
-    createdAt: now,
+    createdAt: new Date().toISOString(),
   };
-
-  storage.update(draft => {
-    if (!draft.emailOutbox) draft.emailOutbox = [];
-    draft.emailOutbox.unshift(item);
-    if (draft.emailOutbox.length > 2000) draft.emailOutbox = draft.emailOutbox.slice(0, 2000);
-  });
-
-  return await attemptDelivery(item.id);
+  if (containsCredentials(item)) {
+    try {
+      item.text = encryptSecret(item.text) || '';
+      item.html = encryptSecret(item.html);
+    } catch {
+      item.text = '';
+      item.html = undefined;
+      item.status = 'FAILED';
+      item.lastError = 'Kayıt e-postası için güvenli kuyruk kullanılamadı.';
+    }
+  }
+  (db.emailOutbox ||= []).unshift(item);
+  if (db.emailOutbox.length > 2000) db.emailOutbox = db.emailOutbox.filter((mail, index) => index < 2000 || mail.status === 'QUEUED');
+  return item;
 }
 
-/**
- * Kuyuktaki tek bir maili göndermeyi dener ve durumunu günceller.
- * Kayıt bulunamazsa `null` döner (sessizce "gönderildi" denmez).
- */
-export async function attemptDelivery(id: string): Promise<EmailOutboxItem | null> {
-  const current = (storage.getState().emailOutbox || []).find(m => m.id === id);
-  if (!current) return null;
-  if (current.status === 'SENT') return current;
+export async function queueAndSendMail(input: QueueMailInput): Promise<EmailOutboxItem> {
+  const item = await storage.runTransaction(db => enqueueMail(db, input));
+  return (await attemptDelivery(item.id)) || item;
+}
 
-  const result = await sendMail({ to: current.to, subject: current.subject, text: current.text, html: current.html });
+function registrationMailIsCurrent(item: EmailOutboxItem) {
+  if (!item.tenantId || !(Date.now() - Date.parse(item.createdAt) < registrationMaxAge)) return false;
+  const db = storage.getState();
+  const account = item.recipientUserId
+    ? db.users.find(u => u.id === item.recipientUserId)
+    : db.users.find(u => u.email?.toLowerCase() === item.to && u.companyId === item.tenantId);
+  if (!account?.active) return false;
+  const user = userAccounts.effectiveProfile(account);
+  if (user.email?.toLowerCase() !== item.to) return false;
+  const member = membershipFor(db, user.id, item.tenantId);
+  return member?.status === 'active' && !member.deletedAt
+    && (!user.passwordChangedAt || Date.parse(user.passwordChangedAt) <= Date.parse(item.createdAt));
+}
 
-  let updated: EmailOutboxItem | null = null;
-  storage.update(draft => {
-    const target = (draft.emailOutbox || []).find(m => m.id === id);
-    if (!target) return;
-    target.attempts = (target.attempts || 0) + 1;
+async function sendQueuedMail(item: EmailOutboxItem): Promise<MailResult> {
+  if (!containsCredentials(item)) return sendMail(item);
+  if (!credentialMailIsCurrent(item)) {
+    return { success: false, message: 'Şifre e-postasının süresi doldu veya giriş bilgileri değişti.' };
+  }
+  try {
+    return sendMail({ ...item, text: decryptSecret(item.text, 'plaintext'),
+      html: item.html ? decryptSecret(item.html, 'plaintext') : undefined });
+  } catch {
+    return { success: false, message: 'Kayıt e-postasının güvenli içeriği açılamadı.' };
+  }
+}
+
+function credentialMailIsCurrent(item: EmailOutboxItem) {
+  if (item.kind === 'REGISTRATION_PASSWORD') return registrationMailIsCurrent(item);
+  const db = storage.getState();
+  const account = db.users.find(user => user.id === item.recipientUserId && user.companyId === item.tenantId);
+  return !!account && userAccounts.hasCurrentInitialSetup(db, account, item.to);
+}
+
+async function deliver(id: string) {
+  const item = storage.getState().emailOutbox?.find(m => m.id === id);
+  if (!item || item.status !== 'QUEUED' || (item.nextAttemptAt && Date.parse(item.nextAttemptAt) > Date.now())) return item || null;
+  const result = await sendQueuedMail(item);
+
+  return storage.runTransaction(db => {
+    const target = db.emailOutbox?.find(m => m.id === id);
+    if (!target) return null;
+    if (!result.configurationMissing) target.attempts = (target.attempts || 0) + 1;
+    target.lastError = result.message;
+    target.nextAttemptAt = undefined;
     if (result.success) {
       target.status = 'SENT';
       target.sentAt = new Date().toISOString();
-      target.lastError = undefined;
+    } else if (result.configurationMissing) {
+      target.status = 'QUEUED';
+    } else if (result.retryable && target.attempts <= retryMinutes.length) {
+      target.nextAttemptAt = new Date(Date.now() + retryMinutes[target.attempts - 1] * 60_000).toISOString();
     } else {
-      // Yapılandırma eksikliği KALICI bir hata değildir: mail kuyrukta kalır ve
-      // SMTP kurulduğunda yeniden denenebilir. Diğer hatalar FAILED işaretlenir.
-      target.status = result.configurationMissing ? 'QUEUED' : 'FAILED';
-      target.lastError = result.message;
+      target.status = 'FAILED';
     }
-    updated = { ...target };
+    if (target.status !== 'QUEUED' && containsCredentials(target)) {
+      target.text = '';
+      target.html = undefined;
+    }
+    return { ...target };
   });
-
-  if (!result.success) {
-    console.warn(`[MAIL] Gönderilemedi (${current.kind}/${current.to}): ${result.message}`);
-  }
-  return updated;
 }
 
-/** Kuyrukta bekleyenleri (QUEUED) göndermeyi dener — SMTP kurulduktan sonra çağrılır. */
-export async function retryQueuedMails(limit = 25): Promise<{ sent: number; failed: number; remaining: number }> {
-  const queued = (storage.getState().emailOutbox || []).filter(m => m.status === 'QUEUED').slice(0, limit);
+export async function attemptDelivery(id: string): Promise<EmailOutboxItem | null> {
+  const existing = sending.get(id);
+  if (existing) return existing;
+  const result = deliver(id);
+  sending.set(id, result);
+  try { return await result; }
+  finally { sending.delete(id); }
+}
+
+export async function retryQueuedMails(limit = 10): Promise<{ sent: number; failed: number; remaining: number }> {
+  const configured = !!readSmtpConfig();
+  const now = Date.now();
+  const queued = (storage.getState().emailOutbox || []).filter(m => m.status === 'QUEUED'
+    && (!m.nextAttemptAt || Date.parse(m.nextAttemptAt) <= now)
+    && (configured || (containsCredentials(m) && !credentialMailIsCurrent(m))))
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt)).slice(0, limit);
   let sent = 0;
   let failed = 0;
   for (const item of queued) {
@@ -96,4 +140,39 @@ export async function retryQueuedMails(limit = 25): Promise<{ sent: number; fail
   }
   const remaining = (storage.getState().emailOutbox || []).filter(m => m.status === 'QUEUED').length;
   return { sent, failed, remaining };
+}
+
+export function startEmailOutboxWorker() {
+  let running = false;
+  let migratedBodies = false;
+  const timer = setInterval(async () => {
+    if (running) return;
+    running = true;
+    try {
+      if (!migratedBodies) {
+        const legacyBodies = (storage.getState().emailOutbox || []).filter(m => m.kind === 'REGISTRATION_PASSWORD'
+          && ((m.text && !isEncrypted(m.text)) || (m.html && !isEncrypted(m.html))));
+        if (legacyBodies.length) await storage.runTransaction(db => {
+          for (const item of db.emailOutbox || []) {
+            if (item.kind !== 'REGISTRATION_PASSWORD') continue;
+            if (item.status !== 'QUEUED') {
+              item.text = '';
+              item.html = undefined;
+            } else {
+              if (item.text && !isEncrypted(item.text)) item.text = encryptSecret(item.text) || '';
+              if (item.html && !isEncrypted(item.html)) item.html = encryptSecret(item.html);
+            }
+          }
+        });
+        migratedBodies = true;
+      }
+      const { sent, failed } = await retryQueuedMails();
+      if (sent || failed) console.info(`[MAIL] Kuyruk sonucu: ${sent} kabul edildi, ${failed} kapanan kayıt.`);
+    } catch {
+      console.warn('[MAIL] E-posta kuyruğu işlenemedi.');
+    } finally {
+      running = false;
+    }
+  }, 60_000);
+  timer.unref();
 }
