@@ -6,7 +6,12 @@ import { renderToString } from 'react-dom/server';
 
 // Render exactly the same public component for everyone. No bot detection,
 // private data, runtime API calls, credentials or paid-service activation.
-const server = await createServer({ server: { middlewareMode: true, watch: null }, optimizeDeps: { noDiscovery: true, entries: [] }, appType: 'custom' });
+// 2026-12-02: cacheDir AÇIKÇA verilebilir; `node_modules/.vite` yazılamayan
+// ortamlarda (EPERM) prerender düşüyordu → SEO testi kırmızı kalıyordu.
+// `watch: null` + boş watcher: `.verify-tmp` altındaki artıklar EIO üretiyordu.
+const server = await createServer({ server: { middlewareMode: true, watch: null, hmr: false },
+  cacheDir: process.env.VITE_CACHE_DIR || undefined,
+  optimizeDeps: { noDiscovery: true, entries: [] }, appType: 'custom' });
 try {
   const { LandingPage } = await server.ssrLoadModule('/src/pages/LandingPage.tsx');
   const { marketing, marketingFaqs, marketingFeatures } = await server.ssrLoadModule('/src/data/marketingContent.ts');

@@ -59,8 +59,14 @@ test('password page accepts the actual link produced by the account mail service
   } finally {
     if (previousUrl === undefined) delete process.env.PUBLIC_APP_URL; else process.env.PUBLIC_APP_URL = previousUrl;
     if (previousSecret === undefined) delete process.env.JWT_SECRET; else process.env.JWT_SECRET = previousSecret;
-    for (const file of [database, database + '.user-accounts.json']) if (fs.existsSync(file)) fs.unlinkSync(file);
-    fs.rmdirSync(folder);
+    // 2026-12-02: kilit artık `<veri>.lock/` dizini bırakır (silme EPERM verebilir).
+    // Temizlik bu dizini de hesaba katar; aksi hâlde test "ENOTEMPTY" ile düşerdi.
+    for (const file of [database, database + '.user-accounts.json']) {
+      if (fs.existsSync(file)) { try { fs.unlinkSync(file); } catch { /* EPERM */ } }
+      const kilit = file + '.lock';
+      if (fs.existsSync(kilit)) { try { fs.rmSync(kilit, { recursive: true, force: true }); } catch { /* EPERM */ } }
+    }
+    try { fs.rmdirSync(folder); } catch { /* EPERM/ENOTEMPTY: geçici dizin kalabilir */ }
   }
 });
 

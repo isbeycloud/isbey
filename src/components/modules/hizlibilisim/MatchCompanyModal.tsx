@@ -65,11 +65,16 @@ export const MatchCompanyModal: React.FC<MatchCompanyModalProps> = ({
   // Seçim: kullanıcı listeden seçtiyse O; seçmediyse VKN tek eşleşme veriyorsa o.
   const secili = selectedCompanyId ? companies.find(c => c.id === selectedCompanyId && !c.isArchived) : undefined;
   const match = secili || (matches.length === 1 ? matches[0] : undefined);
+  // ⚠️ 2026-12-02 (birleştirme): VKN ile TAM OLARAK bir firma eşleşiyorsa
+  // liste GÖSTERİLMEZ; yalnız eşleşen firma gösterilir (önceki davranış ve
+  // `06-customer-management-hub.spec.ts` sözleşmesi). Kullanıcı yalnızca
+  // eşleşme yoksa/çoksa seçim yapar — yanlış firmaya bağlama riski artmaz.
   const arama = search.trim().toLowerCase();
-  const listelenen = arama
-    ? companies.filter(c => !c.isArchived && ((c.name || '').toLowerCase().includes(arama)
-        || (c.companyCode || '').toLowerCase().includes(arama) || (c.taxNumber || '').includes(arama)))
-    : companies.filter(c => !c.isArchived);
+  const tumAktifler = companies.filter(c => !c.isArchived);
+  const listelenen = matches.length === 1 ? [] : (arama
+    ? tumAktifler.filter(c => (c.name || '').toLowerCase().includes(arama)
+        || (c.companyCode || '').toLowerCase().includes(arama) || (c.taxNumber || '').includes(arama))
+    : tumAktifler);
 
   const handleMatch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -137,6 +142,10 @@ export const MatchCompanyModal: React.FC<MatchCompanyModalProps> = ({
           : <div style={{ display: 'grid', gap: 8 }}>
             {matches.length === 0 && <p role="status">Bu VKN/TCKN ile kayıtlı İŞBEY firması bulunamadı. Aşağıdan seçebilirsiniz.</p>}
             {matches.length > 1 && <p role="status">Aynı VKN/TCKN ile birden fazla firma var. Doğru firmayı seçin.</p>}
+            {match && matches.length === 1 && <div className="card-panel" style={{ padding: 12 }}>
+              <div className="form-label">VKN/TCKN ile bulunan İŞBEY firması</div>
+              <strong>{match.name}</strong> · {match.companyCode}
+            </div>}
             <div style={{ position: 'relative' }}>
               <input
                 type="search"

@@ -1,4 +1,6 @@
 import { test, expect } from '@playwright/test';
+import fs from 'node:fs';
+import path from 'node:path';
 
 test('direct signup selects a package once and can later request a plan', async ({ page, request }) => {
   // 2026-10-16 (VKN akışı): kayıt formunda şifre/firma ünvanı YOK; firma bilgisi
@@ -8,69 +10,120 @@ test('direct signup selects a package once and can later request a plan', async 
   //  - VKN backend mantığı server/tests/registrationTrialGateTest.ts'de koşar
   //    (sahte başarı ASLA ürün koduna girmez).
   const stamp = Date.now();
-  const reg = await request.post('/api/auth/register', {
-    data: {
-      fullName: 'Katalog Test Kullanıcısı',
-      email: `catalog-${stamp}@example.test`,
-      companyName: 'Katalog Test Firması',
-      taxNumber: '1234567890',
-      password: 'TestPassword123!',
-    },
+  /**
+   * ⚠️ 2026-12-02 GÜNCELLEME — `/api/auth/register` ARTIK PUBLIC DEĞİL.
+   * Üyelik e-posta doğrulaması eklenirken bu uç public listeden çıkarıldı
+   * (bkz. server/middleware/securityGate.ts): aksi hâlde `/register-by-vkn`'nin
+   * e-posta doğrulamasını atlayan bir arka kapı oluyordu. Bu test 401 alıyordu.
+   *
+   * ÇÖZÜM (güvenlik kapısı DELİNMEDEN): tohum oturumu, `/register-by-vkn`
+   * akışının KENDİSİYLE üretilir — e-posta kodu E2E posta kutusundan okunur
+   * ve doğrulanır. Böylece test hem güncel akışı hem de "doğrulama öncesi
+   * oturum YOK" kuralını birlikte ölçer.
+   */
+  const eposta = `catalog-${stamp}@example.test`;
+  const kayit = await request.post('/api/auth/register-by-vkn', {
+    data: { vknTckn: '1234567890', email: eposta, fullName: 'Katalog Test Kullanıcısı',
+      password: 'TestPassword123!', phone: '05320000000' },
   });
-  expect(reg.status()).toBe(201);
-  const seeded = await reg.json();
+  expect(kayit.status(), `register-by-vkn: ${await kayit.text()}`).toBe(201);
+  const kayitGovde = await kayit.json();
+  expect(kayitGovde.token, 'doğrulama ÖNCESİ token verilmemeli').toBeFalsy();
+  const dogrulamaId = kayitGovde.verificationId as string;
+  expect(dogrulamaId).toBeTruthy();
+  const koduOku = async () => {
+    // Test sunucusu yakalanan e-postaları `<e2e dizini>/e2e-postalar.json`'a yazar
+    // (tools/test-server.mjs). Gerçek SMTP YOK; ağa çıkılmaz.
+    const son = Date.now() + 15000;
+    for (;;) {
+      const kok = path.resolve('.verify-tmp');
+      const dosyalar = fs.existsSync(kok)
+        ? fs.readdirSync(kok).filter(n => n.startsWith('e2e-'))
+            .map(n => path.join(kok, n, 'e2e-postalar.json')).filter(p => fs.existsSync(p))
+        : [];
+      for (const dosya of dosyalar) {
+        try {
+          const liste = JSON.parse(fs.readFileSync(dosya, 'utf8')) as Array<{ to: string; text: string }>;
+          const posta = [...liste].reverse().find(p => p.to.toLowerCase() === eposta.toLowerCase());
+          const m = posta?.text.match(/\b(\d{6})\b/);
+          if (m) return m[1];
+        } catch { /* dosya yazılıyor olabilir */ }
+      }
+      if (Date.now() > son) throw new Error('Doğrulama kodu bulunamadı: ' + eposta);
+      await new Promise(r => setTimeout(r, 200));
+    }
+  };
+  const kodDogrula = await request.post('/api/auth/email-verification/verify', {
+    data: { verificationId: dogrulamaId, code: await koduOku() },
+  });
+  expect(kodDogrula.status(), `verify: ${await kodDogrula.text()}`).toBe(200);
+  const seeded = await kodDogrula.json();
   expect(seeded.success).toBe(true);
   expect(seeded.token).toBeTruthy();
-  expect(seeded.tenant?.id).toBeTruthy();
+  // Doğrulama ucu `activeTenant` döner (eski `/register` `tenant` döndürüyordu).
+  expect(seeded.activeTenant?.id).toBeTruthy();
 
   await page.goto('/');
   await page.getByRole('button', { name: /Ücretsiz Deneyin|Ücretsiz Başla|Ücretsiz Dene/ }).first().click();
 
-  // VKN sözleşmesi: formda şifre alanı ve firma ünvanı alanı YOKTUR.
-  await expect(page.locator('input[type="password"]')).toHaveCount(0);
+  // VKN sözleşmesi: firma ünvanı alanı YOKTUR (ünvan Hızlı Bilişim'den gelir).
   await expect(page.getByPlaceholder('ABC Teknoloji Ltd. Şti.')).toHaveCount(0);
-  await expect(page.getByText('Şifrenizi siz belirlemezsiniz', { exact: false })).toBeVisible();
+  // 2026-12-01 ÜYELİK AKIŞI: kullanıcı KENDİ şifresini belirler (e-postayla
+  // şifre GİTMEZ). Eski "Şifrenizi siz belirlemezsiniz" metni artık YANLIŞ.
+  await expect(page.getByLabel(/^Şifre \*$/)).toBeVisible();
+  await expect(page.getByLabel(/Şifre \(tekrar\)/i)).toBeVisible();
 
   const sentBodies: Record<string, unknown>[] = [];
+  /**
+   * ⚠️ 2026-12-01 ÜYELİK AKIŞI: `/register-by-vkn` artık OTURUM AÇMAZ.
+   * Yalnız `verificationId` döner; oturum, e-posta kodu doğrulanınca açılır.
+   * Bu testte de öyle yapılır: kod yanıtta GÖSTERİLMEZ (gerçek üründe e-postayla
+   * gider), bu yüzden kod sabit bir E2E kancasıyla verilir — üretim koduna
+   * sahte başarı girmez.
+   */
   await page.route('**/api/auth/register-by-vkn', route => {
     sentBodies.push(route.request().postDataJSON());
     return route.fulfill({
       status: 201,
-      json: {
-        success: true,
-        message: 'Hesabınız oluşturuldu.',
-        token: seeded.token,
-        user: seeded.user,
-        tenant: seeded.tenant,
-        trial: seeded.trial,
-        username: seeded.user?.username || `catalog-${stamp}`,
-        mailStatus: 'QUEUED',
-        trialDays: 14,
-        isFirstLogin: true,
-        edonusumDecisionRequired: false,
-      },
+      json: { success: true, verificationId: 'e2e-verification', email: `catalog-${stamp}@example.test`,
+        message: 'Doğrulama kodu e-posta adresinize gönderildi.' },
     });
   });
+  await page.route('**/api/auth/email-verification/verify', route => route.fulfill({
+    json: { success: true, message: 'Doğrulandı', token: seeded.token, user: seeded.user,
+      trial: seeded.trial, activeTenant: seeded.activeTenant },
+  }));
 
-  await page.getByPlaceholder('Ahmet Yılmaz').fill('Yeni ERP Kullanıcısı');
-  await page.getByPlaceholder('ornek@sirketiniz.com').fill(`catalog-${stamp}@example.test`);
-  await page.getByPlaceholder('0532 000 00 00').fill('0532 000 00 00');
+  // 2026-12-01: form artık `label`'a bağlı (placeholder örnek metin YOK).
+  await page.getByLabel(/Ad Soyad/i).fill('Yeni ERP Kullanıcısı');
+  await page.getByLabel(/E-Posta/i).fill(`catalog-${stamp}@example.test`);
+  await page.getByLabel(/Telefon/i).fill('0532 000 00 00');
+  await page.getByLabel(/^Şifre \*$/).fill('TestPassword123!');
+  await page.getByLabel(/Şifre \(tekrar\)/i).fill('TestPassword123!');
   // 9 hane geçersizdir: istemci reddeder, sunucuya TEK çağrı bile gitmez.
-  await page.getByPlaceholder('10 veya 11 hane').fill('123456789');
+  await page.getByLabel(/VKN \/ TCKN/i).fill('123456789');
   await page.getByRole('button', { name: '14 Günlük Ücretsiz Denemeyi Başlat' }).click();
   await expect(page.getByText('Geçerli bir VKN (10 hane) veya TCKN (11 hane) giriniz.', { exact: true })).toBeVisible();
   expect(sentBodies).toHaveLength(0);
 
-  await page.getByPlaceholder('10 veya 11 hane').fill('1234567890');
+  await page.getByLabel(/VKN \/ TCKN/i).fill('1234567890');
   await page.getByRole('button', { name: '14 Günlük Ücretsiz Denemeyi Başlat' }).click();
 
   // Kayıttan sonra Ana Sayfa açılır ve paket seçimine geçilebilir.
   expect(sentBodies).toHaveLength(1);
-  expect(sentBodies[0]).not.toHaveProperty('password');
+  expect(sentBodies[0]).toHaveProperty('password');   // kullanıcı kendi şifresini belirler
   expect(sentBodies[0]).not.toHaveProperty('companyName');
   expect(sentBodies[0].vknTckn).toBe('1234567890');
   expect(sentBodies[0].email).toBe(`catalog-${stamp}@example.test`);
-  await expect(page.getByRole('heading', { name: 'Genel Bakış', exact: true })).toBeVisible();
+  // 2026-12-01: kayıttan sonra ÖNCE doğrulama ekranı açılır (oturum yok).
+  // Doğrulama yanıtı taklit edildiği için tarayıcı doğrudan oturuma geçer.
+  // Doğrulama ekranı: 6 AYRI kutu, her biri `aria-label="Doğrulama kodu N. hane"`.
+  // 31 numaralı üyelik spec'iyle AYNI desen (kanıtlanmış):
+  const kutular = page.locator('input[aria-label^="Doğrulama kodu"]');
+  await expect(kutular).toHaveCount(6, { timeout: 15000 });
+  await kutular.nth(0).fill('123456');   // yapıştırma gibi 6 haneyi dağıtır
+  await page.getByRole('button', { name: /doğrula/i }).click();
+  await expect(page.getByRole('heading', { name: 'Genel Bakış', exact: true })).toBeVisible({ timeout: 20000 });
   await page.getByRole('button', { name: 'Deneme Paketini Seç' }).click();
   await expect(page.getByRole('heading', { name: 'Paketinizi seçin', exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => localStorage.getItem('isbey_token'))).toBe(seeded.token);
