@@ -249,18 +249,43 @@ function kilidiAlTekTur(kilitDizini: string, now: () => number): Kilit | null {
   const canli = mevcut ? sahipCanli(mevcut, now()) : bosKayitTaze(current);
   if (canli) return null;                       // CANLI sahip → bekle
 
-  // ── 3. Ölü kaydı ATOMİK at; yalnız ATAN süreç yeniden sahiplenir ───
-  const atil = path.join(kilitDizini, `atil.current.${yeniToken()}`);
+  // ── 3. DEVRALMA — kısa süreli `guard` altında ───────────────────────
+  /**
+   * ⚠️ 2026-12-03'TE ÖLÇÜLEN YARIŞ (SIGKILL senaryosu, ~1/6 tur):
+   * Guard'sız devralmada iki süreç aynı ÖLÜ kaydı okuyup sırayla
+   * `rename(current → atil)` yapıyordu. İkinci sürecin `rename`'i, birincinin
+   * AZ ÖNCE oluşturduğu CANLI kaydı taşıyordu → ikisi de kendini sahip sandı
+   * (aynı anda 2 süreç kritik bölgede, sayaç 11/12).
+   *
+   * DÜZELTME: devralma kararı ve eylemi `guard` altında, kayıt YENİDEN
+   * okunarak yapılır. Guard `link` ile atomik alınır (içeriği önceden yazılır),
+   * `rename` ile bırakılır. Guard yalnız ÖLÜ sahip durumunda kullanılır;
+   * normal yol (adım 1) guard'sızdır, dolayısıyla ek maliyet yoktur.
+   */
+  const guardYolu = path.join(kilitDizini, 'guard');
+  const guardMeta: LockMeta = { pid: process.pid, at: now(), host: os.hostname(),
+    token: `guard-${benimToken}`, baslangic: surecBaslangici(process.pid) };
+  if (!atomikSahiplen(guardYolu, guardMeta)) return null;   // başkası devralıyor
+
   try {
-    fs.renameSync(current, atil);
-  } catch (err: any) {
-    // Başkası bizden önce attı → bu turu kaybettik (bekle, tekrar dene).
-    if (err?.code === 'ENOENT') return null;
-    return null;
+    // Guard altında YENİDEN oku: bu arada sahiplik değişmiş olabilir.
+    const guncel = metaOku(current);
+    const halaCanli = guncel ? sahipCanli(guncel, now()) : bosKayitTaze(current);
+    if (halaCanli) return null;                 // canlı sahip → bekle
+
+    const atil = path.join(kilitDizini, `atil.current.${yeniToken()}`);
+    try {
+      fs.renameSync(current, atil);
+    } catch (err: any) {
+      if (err?.code === 'ENOENT') return null;
+      return null;
+    }
+    return atomikSahiplen(current, meta) ? kilidiKur() : null;
+  } finally {
+    // Guard'ı bırak — yalnız kendi guard'ımızsa.
+    const g = metaOku(guardYolu);
+    if (!g || g.token === guardMeta.token) kaydiBirak(guardYolu);
   }
-  // Attıysak `current` boş OLMALI. Yine de yarışa karşı tek deneme yapılır:
-  // bu arada başkası sahiplendiyse EEXIST alır ve turu kaybederiz.
-  return atomikSahiplen(current, meta) ? kilidiKur() : null;
 }
 
 /**
