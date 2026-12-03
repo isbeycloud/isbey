@@ -58,7 +58,13 @@ test('180 günü iki dilimde sorgular ve yalnız uygun faturaları toplu kuyruğ
   await page.getByRole('button', { name: 'Son 180 gün', exact: true }).click();
   await page.getByRole('button', { name: 'Faturaları getir' }).click();
   await expect(page.getByRole('row').filter({ hasText: 'MEVCUT' }).getByRole('checkbox')).toHaveCount(0);
-  expect(windows).toHaveLength(2);
+  /**
+   * ⚠️ 2026-12-03: TEST YARIŞI (ölçüldü). Sorgu 90 günlük pencerelere BÖLÜNÜR
+   * ve her pencere ARDIŞIK çağrılır; test pencereler dolmadan sayıyordu
+   * (1500 ms beklenince 2/2 geliyordu). Beklenti koşula bağlanır:
+   * ikinci pencere gelene kadar bekle, sonra say.
+   */
+  await expect.poll(() => windows.length, { timeout: 10000 }).toBe(2);
   expect(Date.parse(windows[1].startDate) - Date.parse(windows[0].endDate)).toBe(86_400_000);
   await page.getByRole('button', { name: 'Bu sayfadaki uygun faturaları seç' }).click();
   await page.getByRole('button', { name: 'Seçilenleri aktar (2)' }).click();
