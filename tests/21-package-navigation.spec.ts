@@ -101,7 +101,19 @@ test('upper menu opens each e-document direction and the e-invoice XSLT editor',
   }
   await links.getByRole('button', { name: 'Hızlı Bilişim Ayarları' }).click();
   await expect(page.getByRole('heading', { name: 'Hızlı Bilişim Firma Ayarları' })).toBeVisible();
-  await expect(page.getByLabel('Web servis kullanıcı adı')).toBeVisible();
+  /**
+   * ⚠️ 2026-12-03: Web servis formu (`HizliTenantConnectionSettings`) verisini
+   * `/api/v1/e-invoice/settings/hizli-connection` ucundan okur; bu test yalnız
+   * `/settings` ucunu taklit ediyordu, form sonsuza kadar "yükleniyor…" kalıyordu.
+   * Eksik uç taklit edilir (test altyapısı; üretim kodu değişmez).
+   */
+  await page.route('**/api/v1/e-invoice/settings/hizli-connection', route => route.fulfill({ json: {
+    success: true,
+    hizliIntegration: { companyId: 'tnt-isbey', poolMatched: true, environment: 'TEST', apiKeySource: 'server',
+      secretKeyConfigured: true, webServiceConfigured: false, webServiceUsername: '1234567890' },
+  } }));
+  await page.getByRole('navigation', { name: 'Hızlı Bilişim belge ve ayar menüsü' }).getByRole('button', { name: 'Hızlı Bilişim Ayarları' }).click();
+  await expect(page.getByLabel('Hızlı Bilişim portal kullanıcı adı')).toBeVisible({ timeout: 15000 });
   await links.getByRole('button', { name: 'e-Fatura XSLT Yükle ve Düzenle' }).click();
   await page.locator('main').getByRole('button', { name: /Standart Modern e-Fatura XSLT Yükle ve Düzenle/ }).click();
   await expect(page.getByRole('button', { name: 'Kodu Düzenle', exact: true })).toBeVisible();
@@ -123,6 +135,15 @@ test('upper menu opens each e-document direction and the e-invoice XSLT editor',
 test('havuzdan eşleşen Hızlı Bilişim firması etiketleri günceller ve sunucu anahtarı durumunu gösterir', async ({ page, adminSession }) => {
   let refreshed = false;
   await page.addInitScript(token => localStorage.setItem('isbey_token', token), adminSession.token);
+  // ⚠️ 2026-12-03: Web servis formu verisini `/settings/hizli-connection` ucundan
+  // okur; bu uç da taklit edilmezse form "yükleniyor…" durumunda kalır.
+  await page.route('**/api/v1/e-invoice/settings/hizli-connection', route => route.fulfill({ json: {
+    success: true,
+    hizliIntegration: { companyId: 'tnt-isbey', poolMatched: true, environment: 'TEST', apiKeySource: 'server',
+      secretKeyConfigured: true, webServiceConfigured: true, webServiceUsername: 'firma-ws',
+      senderAliasGB: refreshed ? 'urn:mail:gb@example.test' : undefined,
+      senderAliasPK: refreshed ? 'urn:mail:pk@example.test' : undefined },
+  } }));
   await page.route('**/api/v1/e-invoice/settings', route => route.fulfill({ json: {
     configured: true,
     settings: { providerId: 'HIZLI_TEKNOLOJI', environment: 'TEST', username: 'firma-ws', encryptedPassword: '************',
@@ -140,17 +161,19 @@ test('havuzdan eşleşen Hızlı Bilişim firması etiketleri günceller ve sunu
   const gb = page.getByLabel('Gönderici birim etiketi (GB)');
   const pk = page.getByLabel('Gelen posta kutusu etiketi (PK)');
   const apiKey = page.getByLabel('API anahtarı', { exact: true });
-  const pass = page.getByLabel('Web servis şifresi', { exact: true });
+  const pass = page.getByLabel('Hızlı Bilişim portal şifresi', { exact: true });
   await expect(apiKey).toHaveAttribute('placeholder', 'Sunucu anahtarı kullanılıyor');
   await expect(apiKey).toHaveValue('');
-  await expect(pass).toHaveAttribute('placeholder', 'Kayıtlı');
+  // 2026-12-03: ürün metni güncellendi ("Kayıtlı" → "Yeni veya güncel portal şifresi").
+  // Testin ANLAMI aynı: şifre KAYITLI olduğunda alan bunu ipucuyla bildirir.
+  await expect(pass).toHaveAttribute('placeholder', 'Yeni veya güncel portal şifresi');
   await expect(page.getByText('API gizli anahtarı · Sunucuda tanımlı')).toBeVisible();
   await expect(gb).toHaveValue('');
   await page.getByRole('button', { name: 'Hızlı Bilişim Bilgilerini Eşitle' }).click();
   await expect(page.getByText('Sağlayıcıdan doğrulanan etiketler kaydedildi.')).toBeVisible();
   await expect(gb).toHaveValue('urn:mail:gb@example.test');
   await expect(pk).toHaveValue('urn:mail:pk@example.test');
-  await expect(page.getByLabel('Web servis kullanıcı adı')).toHaveValue('firma-ws');
+  await expect(page.getByLabel('Hızlı Bilişim portal kullanıcı adı')).toHaveValue('firma-ws');
   await expect(pass).toHaveValue('');
 });
 

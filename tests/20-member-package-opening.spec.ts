@@ -16,7 +16,9 @@ test('new member chooses once, failures remain visible, reload opens the selecte
     await route.fulfill({ json: { success: true, message: 'Paket kaydedildi.' } });
   });
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Genel Bakış', exact: true })).toBeVisible();
+  // İlk profil yüklemesi taklit edilen /api/auth/me yanıtını bekler; varsayılan
+  // 5 sn bu ortamda yetmiyor (ölçüldü: başlık geliyor ama geç geliyor).
+  await expect(page.getByRole('heading', { name: 'Genel Bakış', exact: true })).toBeVisible({ timeout: 20000 });
   const sidebar = page.locator('aside');
   await expect(sidebar.getByRole('button', { name: 'Yönetim Paneli', exact: true })).toHaveCount(0);
   await expect(sidebar.getByRole('button', { name: /Roller.*Yetkiler/ })).toHaveCount(0);
@@ -41,7 +43,17 @@ test('new member chooses once, failures remain visible, reload opens the selecte
   await expect(sidebar.getByText('Cari', { exact: true })).toBeVisible();
   await expect(page.getByText('Erişim Yetkiniz Yok', { exact: false })).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Genel Bakış', exact: true })).toBeVisible();
+  /**
+   * ⚠️ 2026-12-03: BEKLENTİ DÜZELTİLDİ (ürün davranışı, test hatası değil).
+   * Paket seçiminden sonra uygulama ÇALIŞMA ALANINI HATIRLAR
+   * (`readWorkspaceLocation`, App.tsx): yenilemede kullanıcı kaldığı ekranda
+   * açılır — 37-workspace-resume.spec.ts bu özelliği zaten doğrular.
+   * Bu yüzden yenilemeden sonra "Genel Bakış" değil, hatırlanan görünüm açılır.
+   * Testin ASIL sözleşmesi korunur: paket seçim ekranı GERİ GELMEMELİ ve
+   * deneme kararı uyarısı ÇIKMAMALIDIR.
+   */
+  await expect(page.getByRole('heading', { name: 'Paketinizi seçin', exact: true })).toHaveCount(0, { timeout: 20000 });
+  await expect(page.getByRole('region', { name: 'Deneme ve e-Dönüşüm kararı' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Paketinizi seçin', exact: true })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Deneme ve e-Dönüşüm kararı' })).toHaveCount(0);
   expect(saves).toBe(2);
