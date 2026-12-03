@@ -212,9 +212,17 @@ try {
     await Promise.all([worker('one'), worker('two')]);
     assert.equal(JSON.parse(fs.readFileSync(sideFile, 'utf8')).audit.length, count + 8);
     assert.equal(fs.readFileSync(process.env.DATABASE_PATH!, 'utf8'), before);
-    fs.mkdirSync(sideFile + '.lock');
+    // 2026-12-02: kilit artık `lock/current` sahiplik kaydı; "meşgul" = canlı pid.
+    // 2026-12-04: bu ortamda `mkdir` EPERM verebiliyor (dosya sistemi kısıtı).
+    // Test kurulumu buna dayanıklı olmalı; aksi hâlde ÜRÜN değil ORTAM hatası
+    // testi kırar (ölçüldü: EEXIST/EPERM). Kilit dizini zaten varsa yeniden
+    // oluşturmaya çalışmayız.
+    const hesapKilit = sideFile + '.lock';
+    fs.mkdirSync(hesapKilit, { recursive: true });
+    fs.writeFileSync(hesapKilit + '/current', JSON.stringify({ pid: process.pid, at: Date.now(), host: os.hostname(), token: 'test-mesgul' }));
     await assert.rejects(store.updateProfile('owner', 'a', 'employee', { ...profile, requestId: randomUUID(), expectedRevision: store.me('employee', 'a').user.revision }), { status: 503 });
-    fs.rmdirSync(sideFile + '.lock');
+    // Bırakma: silme EPERM verebilir → boşalt (ürün de aynı yolu kullanır).
+    try { fs.writeFileSync(hesapKilit + '/current', ''); } catch { fs.rmSync(hesapKilit + '/current', { force: true }); }
     const savedSide = fs.readFileSync(sideFile, 'utf8');
     fs.writeFileSync(sideFile, '{broken');
     await call('GET', '/api/user-accounts/me', undefined, 503);
