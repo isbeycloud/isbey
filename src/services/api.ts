@@ -547,7 +547,14 @@ export const api = {
   },
   getCustomer: (id: string) => request<{ success: boolean; customer: Customer }>(`/customers/${id}`),
   lookupCustomerTaxId: (taxNumber: string, signal?: AbortSignal) =>
-    request<{ success: true; taxpayer: { identifier: string; title: string } | null; source: 'GIB_LIST' | 'HIZLI' }>('/customers/tax-id-lookup', {
+    request<{
+      success: true;
+      taxpayer: { identifier: string; title?: string; taxOffice?: string; address?: string; city?: string; district?: string } | null;
+      source: 'GIB_LIST' | 'HIZLI' | 'NONE';
+      /** Ünvan + en az bir adres bileşeni geldiyse true. */
+      complete: boolean;
+      errors: Array<{ source: string; kind: string }>;
+    }>('/customers/tax-id-lookup', {
       method: 'POST', body: JSON.stringify({ taxNumber }), signal,
     }),
   getCustomerStatement: (id: string, options?: { recent: number; signal?: AbortSignal }) => request<{ success: boolean; customer: Customer; statement: import('../types').CurrentTransaction[]; summary: any }>(`/customers/${encodeURIComponent(id)}/statement${options ? buildQuery({ recent: options.recent }) : ''}`, { signal: options?.signal }),

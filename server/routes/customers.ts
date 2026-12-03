@@ -4,7 +4,7 @@ import { Customer } from '../db/schema';
 import { customerCommunicationRouter } from './customerCommunication';
 import { requireAuth, resolveTenant, requirePermission, PERMISSIONS } from '../middleware/authGuards';
 import { rateLimit } from '../middleware/productionSecurity';
-import { findCustomerInGibRegistries, GibUserListError } from '../services/gibUserList';
+import { resolveCustomerTaxProfile } from '../services/customerTaxIdResolver';
 import { DEFAULT_CUSTOMER_CITY, DEFAULT_CUSTOMER_TYPE, validateCustomerTaxId } from '../../src/utils/customerRegistration';
 import { runFinancialWrite } from '../services/financialWrite';
 import { parseCustomerVoucher, recordCustomerVoucher } from '../services/customerVoucher';
@@ -33,15 +33,12 @@ customersRouter.post('/tax-id-lookup', requirePermission(PERMISSIONS.CUSTOMERS_C
     return res.status(400).json({ success: false, message: taxId.error || 'VKN veya TCKN giriniz.' });
   }
 
-  try {
-    const result = await findCustomerInGibRegistries(taxId.value);
-    return res.json({ success: true, ...result });
-  } catch (error) {
-    if (error instanceof GibUserListError) {
-      return res.status(error.status).json({ success: false, message: error.message });
-    }
-    throw error;
-  }
+  // 2026-12-03: Yanıt ÜNVAN + VERGİ DAİRESİ + ADRES + İL/İLÇE taşır.
+  // GİB listesi yalnız ünvan verir; adres alanları Hızlı Bilişim'den gelir.
+  // Dış servis hatası cari kaydını ENGELLEMEZ: 200 + `complete:false` döner,
+  // kullanıcı eksik alanları elle tamamlar.
+  const result = await resolveCustomerTaxProfile(taxId.value);
+  return res.json({ success: true, ...result });
 });
 
 customersRouter.get('/', requirePermission(PERMISSIONS.CUSTOMERS_VIEW), (req, res) => {

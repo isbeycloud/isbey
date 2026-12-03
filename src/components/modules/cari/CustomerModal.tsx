@@ -218,8 +218,9 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
 
         <div className="form-grid-3">
           <div className="form-group">
-            <label className="form-label">Vergi Dairesi</label>
+            <label className="form-label" htmlFor={`${formId}-taxoffice`}>Vergi Dairesi</label>
             <input
+              id={`${formId}-taxoffice`}
               type="text"
               className="form-input"
               placeholder="Örn: Kadıköy"
@@ -233,9 +234,25 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
             value={formData.taxNumber}
             error={taxIdError}
             disabled={submitting}
-            onMatch={title => setFormData(current => ({ ...current, title }))}
+            currentTitle={formData.title}
+            onMatch={title => setFormData(current => (current.title.trim() ? current : { ...current, title }))}
+            // 2026-12-03: Getirilen vergi dairesi/adres/il/ilçe forma yazılır.
+            // Kullanıcının ELLE girdiği değer EZİLMEZ; yalnız boş alanlar dolar.
+            // Ünvan + vergi dairesi + il/ilçe: YALNIZ BOŞ alanlar dolar.
+            onProfile={profile => setFormData(current => ({
+              ...current,
+              title: current.title.trim() ? current.title : (profile.title || current.title),
+              taxOffice: current.taxOffice.trim() ? current.taxOffice : (profile.taxOffice || ''),
+              city: current.city.trim() && current.city !== DEFAULT_CUSTOMER_CITY ? current.city : (profile.city || current.city),
+              district: current.district.trim() ? current.district : (profile.district || ''),
+            }))}
+            // Sokak adresi: yalnız kullanıcı "Adresi aktar" derse VE alan boşsa.
+            onAddressAccepted={address => setFormData(current => ({
+              ...current,
+              address: current.address.trim() ? current.address : address,
+            }))}
             onChange={taxNumber => {
-              setFormData({ ...formData, taxNumber });
+              setFormData(current => ({ ...current, taxNumber }));
               setTaxIdError('');
             }}
           />
@@ -300,8 +317,9 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
         </div>
 
         <div className="form-group">
-          <label className="form-label">Açık Adres</label>
+          <label className="form-label" htmlFor={`${formId}-address`}>Açık Adres</label>
           <textarea
+            id={`${formId}-address`}
             className="form-textarea"
             rows={2}
             placeholder="Cadde, sokak, bina ve kapı no"

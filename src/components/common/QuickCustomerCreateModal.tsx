@@ -200,7 +200,16 @@ export const QuickCustomerCreateModal: React.FC<QuickCustomerCreateModalProps> =
             value={taxNumber}
             error={taxIdError}
             disabled={submitting}
+            currentTitle={title}
             onMatch={setTitle}
+            onProfile={profile => {
+              setTitle(current => (current.trim() ? current : (profile.title || current)));
+              if (profile.taxOffice) setTaxOffice(current => (current.trim() ? current : profile.taxOffice!));
+              if (profile.city) setCity(current => (current.trim() ? current : profile.city!));
+              if (profile.district) setDistrict(current => (current.trim() ? current : profile.district!));
+            }}
+            // Sokak adresi yalnız kullanıcı kabul ederse ve alan boşsa.
+            onAddressAccepted={next => setAddress(current => (current.trim() ? current : next))}
             onChange={value => {
               setTaxNumber(value);
               setTaxIdError('');
