@@ -39,12 +39,18 @@ test('cari kartı yeni varsayılanlarla açılır ve ilçe düzenleme formuna ge
     return route.fulfill({ json: { success: true, source: 'HIZLI', taxpayer: { identifier: '10000000146', title: updatedTitle } } });
   });
   await editor.getByRole('button', { name: 'Sorgula', exact: true }).click();
-  await expect(editor.getByLabel('Cari Ünvan / Firma Adı')).toHaveValue(updatedTitle);
+  // ⚠️ 2026-12-04 KULLANICI KARARI: "Kullanıcının elle girdiği HİÇBİR alan
+  // ezilmez." Kayıtlı carinin ünvanı DOLU olduğu için GİB ünvanı forma
+  // YAZILMAZ; bunun yerine UYARI gösterilir (kayıt engellenmez).
+  await expect(editor.getByLabel('Cari Ünvan / Firma Adı')).toHaveValue(title);
+  await expect(editor.getByText(/GİB kaydındaki ünvan/i)).toContainText(updatedTitle);
   await expect(editor.getByLabel('İlçe', { exact: true })).toHaveValue('Seyhan');
   await expect(page.getByRole('row').filter({ hasText: title })).toHaveCount(1);
   await editor.getByRole('button', { name: 'Güncelle', exact: true }).click();
   await expect(editor).toBeHidden();
-  await expect(page.getByRole('row').filter({ hasText: updatedTitle })).toHaveCount(1);
+  // Ünvan EZİLMEDİ: satır hâlâ kullanıcının yazdığı ünvanla görünür.
+  await expect(page.getByRole('row').filter({ hasText: title })).toHaveCount(1);
+  await expect(page.getByRole('row').filter({ hasText: updatedTitle })).toHaveCount(0);
 });
 
 test('faturadan hızlı cari ekleme ilçe ve VKN bilgilerini kaydeder', async ({ page }) => {

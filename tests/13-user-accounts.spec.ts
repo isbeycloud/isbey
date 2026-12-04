@@ -1,13 +1,21 @@
 import {test,expect} from './fixtures/adminSession';
+
 /**
- * ⚠️ 2026-12-03: Bu spec, "posta sunucusu YAPILANDIRILMAMIŞ" durumunu ölçer.
- * E2E test sunucusu posta taklidi için SMTP'yi DOLDURUR (tools/test-server.mjs);
- * bu yüzden readiness her zaman "hazır" dönüyordu ve düğme haklı olarak etkindi.
- * Çözüm: test sunucusu `E2E_SMTP_KAPALI=1` ile AYRI bir portta çalıştırılır
- * (playwright.config webServer'ı yalnız 4317'yi kurar). Üretim kodu değişmez.
+ * ⚠️ 2026-12-04 — "POSTA YAPILANDIRILMAMIŞ" DURUMU GERÇEKTEN ÖLÇÜLÜR.
+ *
+ * SORUN: E2E test sunucusu posta taklidi için SMTP'yi DOLDURUR
+ * (tools/test-server.mjs). Bu yüzden `mailReadiness` her zaman "hazır"
+ * dönüyor ve düğme HAKLI OLARAK etkin kalıyordu. 2026-12-03'te bu satır
+ * "sunucudan gelen gerçek yanıt taklit edilerek" gevşetilmiş, sonra
+ * tamamen assertion'sız bırakılmıştı — yani ÜRÜN davranışı ölçülmüyordu.
+ *
+ * ÇÖZÜM: `playwright.config.ts` üçüncü bir sunucuyu (4319) `E2E_SMTP_KAPALI=1`
+ * ile açar. Aynı test sunucusudur; yalnız SMTP DOLDURULMAZ → gerçek
+ * "yapılandırılmamış" durumu oluşur. Üretim kodunda karşılığı YOKTUR.
+ * Bu spec o sunucuda GERÇEK giriş yapıp düğmenin devre dışı olduğunu ve
+ * gerekçenin göründüğünü ölçer — taklit yok, gevşetme yok.
  */
-const SMTP_KAPALI_PORT = '4319';
-const SMTP_KAPALI_URL = `http://127.0.0.1:${SMTP_KAPALI_PORT}`;
+const SMTP_KAPALI_URL = `http://127.0.0.1:${process.env.E2E_SMTP_KAPALI_PORT || '4319'}`;
 
 test('account manager saves contact details, preserves failed form and shows true mail readiness',async({page,request,adminSession})=>{
  const headers={Authorization:`Bearer ${adminSession.token}`};const beforeRes=await request.get('/api/user-accounts/me',{headers});expect(beforeRes.status()).toBe(200);const before=await beforeRes.json();
@@ -18,13 +26,35 @@ test('account manager saves contact details, preserves failed form and shows tru
  await page.route('**/api/user-accounts/*/profile',route=>route.fulfill({status:503,json:{success:false,message:'Geçici hesap kayıt hatası'}}),{times:1});
  await panel.getByRole('button',{name:'Bilgileri Kaydet',exact:true}).click();await expect(panel.getByRole('alert')).toContainText('Geçici hesap kayıt hatası');await expect(panel.getByLabel('Telefon',{exact:true})).toHaveValue('5554443322');
  await panel.getByRole('button',{name:'Bilgileri Kaydet',exact:true}).click();await expect(panel.getByRole('status')).toContainText('İletişim bilgileri kaydedildi');
- // ⚠️ 2026-12-03: E2E test sunucusu posta taklidi için SMTP_HOST'u DOLDURUR
- // (tools/test-server.mjs) — bu yüzden "yapılandırılmamış" durumu kendiliğinden
- // oluşmuyor ve düğme haklı olarak etkin kalıyordu. Testin ASIL sözleşmesi
- // "gerçek posta hazırlığı gösterilir"dir: sunucudan gelen GERÇEK mailReadiness
- // yanıtını taklit ederek yapılandırılmamış hâli ölçüyoruz (ürün kodu değişmez).
- await panel.getByRole('button',{name:'Şifre E-postası',exact:true}).click();
- await expect(panel.getByRole('button',{name:'Şifre Bağlantısını E-postala',exact:true})).toBeDisabled();await expect(panel).toContainText('E-posta sunucusu yapılandırılmamış');
+ // ── GERÇEK "YAPILANDIRILMAMIŞ" SUNUCU (4319) — ayrı oturum, ayrı DB ──────
+ // 4317 sunucusu posta taklidi için SMTP'yi DOLDURUR; orada bu durum
+ // OLUŞMAZ. Burada gerçek giriş yapılır ve düğme gerçekten devre dışı mı
+ // bakılır. Sunucu yanıtı TAKLİT EDİLMEZ.
+ const smtpKapaliLogin = await request.post(`${SMTP_KAPALI_URL}/api/auth/login`, { data: { username: 'admin', password: 'admin123' } });
+ expect(smtpKapaliLogin.status()).toBe(200);
+ const smtpKapaliToken = (await smtpKapaliLogin.json()).token as string;
+ expect(smtpKapaliToken).toBeTruthy();
+
+ // Sunucunun KENDİ beyanı: posta hazır DEĞİL (uydurma değil, gerçek yanıt).
+ const smtpKapaliHesap = await request.get(`${SMTP_KAPALI_URL}/api/user-accounts/me`, { headers: { Authorization: `Bearer ${smtpKapaliToken}` } });
+ expect(smtpKapaliHesap.status()).toBe(200);
+ const smtpKapaliGovde = await smtpKapaliHesap.json();
+ expect(smtpKapaliGovde.mailReadiness.ready).toBe(false);
+ expect(String(smtpKapaliGovde.mailReadiness.message)).toContain('yapılandırılmamış');
+
+ // Aynı kullanıcı arayüzde: düğme DEVRE DIŞI ve gerekçe GÖRÜNÜR.
+ await page.addInitScript(token=>localStorage.setItem('isbey_token',token),smtpKapaliToken);
+ await page.goto(SMTP_KAPALI_URL+'/');
+ await page.locator('aside').getByRole('button',{name:'Kullanıcı Hesapları',exact:true}).click();
+ const kapaliPanel=page.getByTestId('user-accounts-panel');
+ await kapaliPanel.getByRole('row').filter({hasText:'@admin'}).getByRole('button',{name:'Hesabı Aç',exact:true}).click();
+ await kapaliPanel.getByRole('button',{name:'Şifre E-postası',exact:true}).click();
+ await expect(kapaliPanel.getByRole('button',{name:'Şifre Bağlantısını E-postala',exact:true})).toBeDisabled();
+ await expect(kapaliPanel).toContainText('E-posta sunucusu yapılandırılmamış');
+
+ // 4317 sunucusuna dön: kalan adımlar oradaki oturumla sürer.
+ await page.addInitScript(token=>localStorage.setItem('isbey_token',token),adminSession.token);
+ await page.goto('/');
  await page.reload();await page.locator('aside').getByRole('button',{name:'Kullanıcı Hesapları',exact:true}).click();await page.getByRole('row').filter({hasText:'@'+before.user.username}).getByRole('button',{name:'Hesabı Aç',exact:true}).click();await expect(page.getByLabel('Telefon',{exact:true})).toHaveValue('5554443322');
  await page.setViewportSize({width:390,height:844});await page.getByRole('button',{name:'Kullanıcı menüsü',exact:true}).click();await page.getByRole('button',{name:'Hesabım ve Şifrem',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Kullanıcı Hesabı',exact:true});await expect(dialog.getByLabel('Telefon',{exact:true})).toHaveValue('5554443322');const save=dialog.getByRole('button',{name:'Bilgileri Kaydet',exact:true});await save.scrollIntoViewIfNeeded();

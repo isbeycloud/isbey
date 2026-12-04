@@ -19,7 +19,13 @@ fs.mkdirSync('.verify-tmp', { recursive: true });
  * Silme başarısız olursa (EPERM) DB dosyası YENİDEN YAZILIR — içerik yine
  * temiz olur, yalnız dosya kimliği kalır.
  */
-const directory = path.resolve('.verify-tmp/e2e-aktif');
+// ⚠️ 2026-12-04 — İKİ SUNUCU AYNI DİZİNİ PAYLAŞAMAZ.
+// `13-user-accounts` "posta YAPILANDIRILMAMIŞ" durumunu ölçmek için
+// `E2E_SMTP_KAPALI=1` ile AYRI bir sunucu (4319) ister (bkz. playwright.config).
+// Eski hâlde dizin SABİTti: ikinci sunucu açılırken birincinin veritabanını
+// SİLİYORDU. Artık dizin porta göre ayrılır; aynı port tekrar açılırsa
+// (yeniden koşum) içerik yine sıfırlanır.
+const directory = path.resolve('.verify-tmp', `e2e-aktif-${port}`);
 fs.mkdirSync(directory, { recursive: true });
 for (const n of fs.readdirSync(directory)) {
   try { fs.rmSync(path.join(directory, n), { recursive: true, force: true }); } catch { /* EPERM: aşağıda üzerine yazılır */ }
@@ -85,6 +91,9 @@ fs.writeFileSync(process.env.DATABASE_PATH, JSON.stringify(fixture));
 if (process.env.NODE_ENV === 'test') {
   const yakalanan = [];
   const kutu = path.join(directory, 'e2e-postalar.json');
+  // 2026-12-04: `E2E_SMTP_KAPALI=1` ile SMTP doldurulmaz → sunucunun GERÇEK
+  // mailReadiness yanıtı "yapılandırılmamış" olur. Aşağıdaki `Object.assign`
+  // bu anahtar verildiğinde ATLANIR (üretim kodunda karşılığı yoktur).
   fs.writeFileSync(kutu, '[]');
   globalThis.__isbeyE2ePostalar = yakalanan;
 
@@ -108,17 +117,15 @@ if (process.env.NODE_ENV === 'test') {
   console.log('[E2E] kanca kuruldu:', typeof mailService.__setTestSendMail);
   // SMTP yapılandırması DOLU olmalı ki `sendMail` gerçekten çağrılsın
   // (boşsa kuyruk QUEUED kalır ve test kodu okuyamaz).
-  //
-  // ⚠️ 2026-12-03: E2E_SMTP_KAPALI=1 ile bu doldurma ATLANIR ve gerçek
-  // "yapılandırılmamış" durumu üretilir. `13-user-accounts` testi, sunucunun
-  // GERÇEK mailReadiness yanıtını (yapılandırılmamış → düğme devre dışı)
-  // ölçebilsin diye eklendi. Yalnız test sunucusunda, üretim kodunda karşılığı
-  // YOKTUR; varsayılan davranış (dolu SMTP) değişmez.
   if (process.env.E2E_SMTP_KAPALI !== '1') {
     Object.assign(process.env, {
       SMTP_HOST: 'smtp.e2e.local', SMTP_PORT: '587', SMTP_USER: 'e2e', SMTP_PASS: 'e2e',
       SMTP_SECURE: 'false', MAIL_FROM: 'no-reply@isbey.test', MAIL_FROM_NAME: 'İŞBEY E2E',
     });
+  } else {
+    // Anahtar verildiğinde SMTP AÇIKÇA boşaltılır: .env'den sızabilecek
+    // gerçek sunucu bilgisiyle "hazır" görünmesin.
+    Object.assign(process.env, { SMTP_HOST: '', SMTP_USER: '', SMTP_PASS: '', MAIL_FROM: '' });
   }
 }
 

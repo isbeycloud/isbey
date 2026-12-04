@@ -34,6 +34,18 @@ const suites = [
   'invoiceRecipientContractTest.ts',
   'customerSearchTest.ts',
   'customerTaxIdLookupTest.ts',
+  // 2026-12-04: CARİ VKN SORGUSU — VERİ KAPSAMI + İKİ TENANT SINIRI.
+  // "DB'ye yazmıyor" tenant izolasyonu kanıtı DEĞİLDİR. Platform kimliğiyle
+  // giden sorgunun portföy (MusteriGetir) ucunu kullanması, başka firmaya ait
+  // telefon/e-posta/yetkili/alias bilgisini yanıta taşıyordu. Bu dosya sorgu
+  // hattının YALNIZ mükellef profilini (MukellefBilgisiSorgulama) kullandığını,
+  // iki tenant'ın aynı yanıtı aldığını ve ucun oturum/yetki kapılarını ölçer.
+  // Ağa ÇIKMAZ (axios adaptörü yerel taklit).
+  'customerTaxLookupScopeTest.ts',
+  // 2026-12-04: KİLİT MEŞGUL KAPISI. Kilit senaryosu ürünün KENDİ ilkeliyle
+  // (kilidiAlSenkron) kurulur; EEXIST/EPERM yutulmaz. Karşılıklı dışlama,
+  // bırakma, ölü sahip devralma ve yabancı token koruması ayrı ayrı ölçülür.
+  'kilitMesgulKapisiTest.ts',
   'optionalFieldsContractTest.ts',
   // 2026-10-06: CANLI SESSİZ VERİ KAYBI. `DocumentConversionService` metotları
   // transaction DIŞINDAN çağrıldığında `getNextSequence` bayatlatmasına

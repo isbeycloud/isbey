@@ -85,6 +85,9 @@ test('direct signup selects a package once and can later request a plan', async 
     sentBodies.push(route.request().postDataJSON());
     return route.fulfill({
       status: 201,
+      // `verificationRequired: true` ZORUNLU: ürün doğrulama ekranını bu alan
+      // görülünce açıyor (bkz. AuthContext.registerByVkn). Alan kaldırılınca
+      // 6 haneli kod ekranı HİÇ açılmıyor ve test "kutu yok" ile düşüyordu.
       json: { success: true, verificationRequired: true, verificationId: 'e2e-verification',
         email: `catalog-${stamp}@example.test`, username: 'catalog-e2e', trialDays: 14,
         verificationDelivery: 'QUEUED', verificationMessage: 'Doğrulama kodu e-posta adresinize gönderildi.',
@@ -103,7 +106,7 @@ test('direct signup selects a package once and can later request a plan', async 
   await page.getByLabel(/^Şifre \*$/).fill('TestPassword123!');
   await page.getByLabel(/Şifre \(tekrar\)/i).fill('TestPassword123!');
   // 9 hane geçersizdir: istemci reddeder, sunucuya TEK çağrı bile gitmez.
-  // KVKK/hizmet sözleşmesi onayı ZORUNLUDUR (#terms).
+  // KVKK/hizmet sözleşmesi onayı ZORUNLUDUR (#terms) — kaldırılmaz.
   await page.getByLabel(/Hizmet Sözleşmesi ve KVKK/i).check();
   await page.getByLabel(/VKN \/ TCKN/i).fill('123456789');
   await page.getByRole('button', { name: '14 Günlük Ücretsiz Denemeyi Başlat' }).click();

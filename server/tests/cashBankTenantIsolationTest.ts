@@ -50,6 +50,11 @@ const today = new Date();
 const now = today.toISOString();
 // The dashboard's last trend bucket is the current local calendar month.
 const trendMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+// 2026-12-04: `currentMonth` adı, birleştirme (merge) sırasında `trendMonth`
+// olarak yeniden adlandırılmış ama kasa hareketi fikstüründeki 4 kullanım
+// güncellenmemişti → test `ReferenceError: currentMonth is not defined` ile
+// HİÇ koşmuyordu (ürün değil TEST hatası; kapı bunu yakaladı).
+const currentMonth = trendMonth;
 
 // ── 4. ÜRETİM YOLU: bootstrap AÇIK sahiplik yazıyor mu? ──
 // (Route kurulmadan ÖNCE ölçülür: `bootstrapNewTenant` gerçek üretim yoludur.)
