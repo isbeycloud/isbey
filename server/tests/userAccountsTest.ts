@@ -18,6 +18,7 @@ const { migrateMemberships } = await import('../security/memberships');
 const { generateToken, authRouter } = await import('../routes/auth');
 const { UserAccountsStore } = await import('../services/userAccounts');
 const { userAccountsRouter, accountPasswordResetRouter } = await import('../routes/userAccounts');
+const { kilidiAlSenkron } = await import('../services/kilit/fileLock');
 const password = 'InitialPassword-123';
 storage.update(db => {
     db.tenants = ['a', 'b'].map(id => ({ ...structuredClone(db.tenants[0]), id, status: 'ACTIVE', isArchived: false, selectedServicePlanIds: undefined, erpSubscription: undefined }));
@@ -212,17 +213,30 @@ try {
     await Promise.all([worker('one'), worker('two')]);
     assert.equal(JSON.parse(fs.readFileSync(sideFile, 'utf8')).audit.length, count + 8);
     assert.equal(fs.readFileSync(process.env.DATABASE_PATH!, 'utf8'), before);
-    // 2026-12-02: kilit artık `lock/current` sahiplik kaydı; "meşgul" = canlı pid.
-    // 2026-12-04: bu ortamda `mkdir` EPERM verebiliyor (dosya sistemi kısıtı).
-    // Test kurulumu buna dayanıklı olmalı; aksi hâlde ÜRÜN değil ORTAM hatası
-    // testi kırar (ölçüldü: EEXIST/EPERM). Kilit dizini zaten varsa yeniden
-    // oluşturmaya çalışmayız.
+    // 2026-12-04: KİLİT MEŞGUL SENARYOSU — ürünün GERÇEK kilidi ile kurulur.
+    // Önceki test `current` dosyasını elle yazıyordu; bu hem üretim ilkellerini
+    // (link/rename, token, pid) ATLIYOR hem de bırakmayı "boşalt" gibi ürün
+    // yolunda OLMAYAN bir hâle düşürüyordu. Artık kilit `kilidiAlSenkron`
+    // (ürünün `transaction` içinde kullandığı fonksiyon) ile GERÇEKTEN alınır:
+    // sahibi canlı pid'dir → `updateProfile` bekleyip 503 vermelidir.
+    // EEXIST/EPERM yutulmaz: kilit alınamazsa test AÇIKÇA düşer.
     const hesapKilit = sideFile + '.lock';
-    fs.mkdirSync(hesapKilit, { recursive: true });
-    fs.writeFileSync(hesapKilit + '/current', JSON.stringify({ pid: process.pid, at: Date.now(), host: os.hostname(), token: 'test-mesgul' }));
-    await assert.rejects(store.updateProfile('owner', 'a', 'employee', { ...profile, requestId: randomUUID(), expectedRevision: store.me('employee', 'a').user.revision }), { status: 503 });
-    // Bırakma: silme EPERM verebilir → boşalt (ürün de aynı yolu kullanır).
-    try { fs.writeFileSync(hesapKilit + '/current', ''); } catch { fs.rmSync(hesapKilit + '/current', { force: true }); }
+    const meşgul = kilidiAlSenkron(hesapKilit, undefined, 0);
+    assert.ok(meşgul, 'meşgul kilidi ürünün kendi ilkeli ile KURULAMADI (test kurulumu başarısız)');
+    // Kilidin gerçekten kurulduğunu kanıtla: `current` sahiplik kaydı okunabilir
+    // ve pid CANLI olmalı — aksi hâlde 503 "kilit meşgul" yüzünden değil,
+    // başka bir sebeple gelebilirdi.
+    const kilitKaydi = JSON.parse(fs.readFileSync(hesapKilit + '/current', 'utf8'));
+    assert.equal(kilitKaydi.pid, process.pid, 'kilit kaydı bu sürece ait olmalı');
+    await assert.rejects(
+        store.updateProfile('owner', 'a', 'employee', { ...profile, requestId: randomUUID(), expectedRevision: store.me('employee', 'a').user.revision }),
+        (error: any) => error?.status === 503,
+        'CANLI kilit varken yazma 503 ile REDDEDİLMELİ (kilit atlanmamalı)',
+    );
+    meşgul!.birak();
+    // Bırakma sonrası kilit GERÇEKTEN boş mu? (yoksa aşağıdaki yazma yolu
+    // sessizce hep 503 verir ve test "geçiyor" görünürdü)
+    assert.equal(fs.existsSync(hesapKilit + '/current'), false, 'bırakma sonrası kilit kaydı KALMAMALI');
     const savedSide = fs.readFileSync(sideFile, 'utf8');
     fs.writeFileSync(sideFile, '{broken');
     await call('GET', '/api/user-accounts/me', undefined, 503);

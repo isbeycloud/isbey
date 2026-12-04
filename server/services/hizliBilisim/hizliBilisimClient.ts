@@ -397,6 +397,89 @@ export class HizliBilisimClient {
   }
 
   /**
+   * 3c. YALNIZ MÜKELLEF PROFİLİ (2026-12-04) — cari VKN sorgusu için.
+   *
+   * NEDEN AYRI: `sorgulaMukellef` önce **portföy** ucunu (`MusteriGetir`)
+   * çağırıyor. O uç, platformun MÜŞTERİ KAYDINI döndürür: şube telefonu,
+   * e-posta, yetkili kişi, PK/GB alias'ları, sözleşme ve "bayi mi" bilgisi.
+   * Bu kayıt PLATFORM kimliğiyle okunur; sorgu oturumdaki firmaya göre
+   * filtrelenmez. Cari formunda (yeni müşteri tanımı) buna GEREK YOKTUR ve
+   * gereksiz yere iş ilişkisi verisi taşır.
+   *
+   * Bu metot YALNIZ `MukellefBilgisiSorgulama` ucunu kullanır: VKN/TCKN'ye
+   * bağlı, kamuya açık mükellef profili (ünvan, vergi dairesi, adres, il,
+   * ilçe). İletişim/alias/sözleşme alanları KASITLI olarak boş bırakılır.
+   */
+  public static async sorgulaMukellefProfili(vknTckn: string): Promise<{
+    durum: 'BULUNDU' | 'BULUNAMADI' | 'HATA';
+    musteri: RemoteHizliCustomer | null;
+    hataSinifi?: 'YAPILANDIRMA' | 'KIMLIK' | 'YETKI' | 'HIZ_SINIRI' | 'SUNUCU' | 'ZAMAN_ASIMI' | 'AG' | 'BILINMEYEN';
+    hataMesaji?: string;
+  }> {
+    try {
+      const musteri = await this.mukellefProfiliCagri(vknTckn);
+      return musteri ? { durum: 'BULUNDU', musteri } : { durum: 'BULUNAMADI', musteri: null };
+    } catch (err: any) {
+      const sinif = this.hataSiniflandir(err);
+      console.warn(`[HizliBilisim] Mükellef profili sorgu hatası (${vknTckn}) [${sinif}]:`, err?.message);
+      return { durum: 'HATA', musteri: null, hataSinifi: sinif, hataMesaji: err?.message };
+    }
+  }
+
+  /**
+   * `MukellefBilgisiSorgulama` — portföy ucuna HİÇ dokunmaz.
+   * Taşıma hatasında FIRLATIR; "kayıt yok" durumunda `null` döner.
+   */
+  private static async mukellefProfiliCagri(vknTckn: string): Promise<RemoteHizliCustomer | null> {
+    const auth = await this.getAuthToken();
+    if (!auth.token) {
+      const hata: any = new Error(auth.error || 'Hızlı Bilişim API oturumu açılamadı.');
+      hata.isAuth = true;
+      throw hata;
+    }
+
+    const config = this.getConfig();
+    const headers = {
+      Authorization: `Bearer ${auth.token}`,
+      'Content-Type': 'application/json',
+    };
+
+    const isTckn = vknTckn.length === 11;
+    const mbPayload = isTckn ? { Tckn: vknTckn } : { Vkn: vknTckn };
+
+    const mbRes = await axios.post(
+      `${config.apiUrl}/HizliApi/RestApi/MukellefBilgisiSorgulama`,
+      { ...mbPayload, VknTckn: vknTckn },
+      { headers, timeout: config.timeout },
+    );
+
+    const muk = mbRes.data?.mukellef;
+    if (!muk || !(muk.unvan || muk.kimlikUnvani || muk.ad)) return null;
+
+    const unvan = muk.unvan || muk.kimlikUnvani || `${muk.ad || ''} ${muk.soyad || ''}`.trim();
+    const adresInfo = muk.adresBilgileri?.[0] || {};
+    const address = `${adresInfo.mahalleSemt || ''} ${adresInfo.caddeSokak || ''} ${adresInfo.disKapiNo || ''}`.trim();
+
+    // Portföy alanları (telefon/e-posta/yetkili/alias/sözleşme) BİLEREK yok:
+    // bu kayıt yalnız mükellef profili olduğunu sözleşmeyle garanti eder.
+    return {
+      externalId: `HB-PROFIL-${vknTckn}`,
+      companyName: unvan,
+      title: unvan,
+      taxNumber: vknTckn,
+      taxOffice: muk.vergiDairesiAdi || '',
+      contactName: '',
+      phone: '',
+      email: '',
+      address,
+      city: adresInfo.ilAdi || '',
+      district: adresInfo.ilceAdi || '',
+      isActive: undefined,
+      customerType: isTckn ? 'Şahıs Firması' : 'Tüzel Şirket',
+    };
+  }
+
+  /**
    * Taşıma hatalarını operatörün anlayacağı sınıfa çevirir.
    * Kimlik/parola DÖNDÜRÜLMEZ — yalnız sınıf adı.
    */

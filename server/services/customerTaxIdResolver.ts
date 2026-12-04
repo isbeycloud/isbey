@@ -20,6 +20,14 @@ import { HizliBilisimClient } from './hizliBilisim/hizliBilisimClient';
  *    dış servis kesintisi cari kart açmayı ENGELLEMEZ.
  *  - Tenant sınırı: bu servis DB'ye YAZMAZ, yalnız okur; tenant verisi
  *    döndürmez. Kimlik bilgisi (token/parola) yanıta konmaz.
+ *  - 2026-12-04 — KAPSAM DÜZELTMESİ: "DB'ye yazmıyor" tenant izolasyonu
+ *    KANITI DEĞİLDİR. Hızlı Bilişim çağrısı PLATFORM kimliğiyle gider;
+ *    `sorgulaMukellef` portföy ucunu (`MusteriGetir`) kullandığı için
+ *    yanıta şube telefonu/e-postası, yetkili kişi, PK/GB alias'ları ve
+ *    sözleşme bilgisi sızabiliyordu — bunlar müşteriye ÖZEL iş ilişkisi
+ *    verisidir. Cari sorgusu artık yalnız `sorgulaMukellefProfili`
+ *    (`MukellefBilgisiSorgulama`) kullanır: VKN'ye bağlı kamuya açık
+ *    mükellef profili. Kanıt: `customerTaxLookupScopeTest.ts`.
  */
 
 export interface CustomerTaxProfile {
@@ -74,7 +82,8 @@ export async function resolveCustomerTaxProfile(
   deps: CustomerTaxResolverDeps = {},
 ): Promise<CustomerTaxLookupResult> {
   const gibLookup = deps.gibLookup ?? ((id: string) => findCustomerInGibRegistries(id));
-  const hizliLookup = deps.hizliLookup ?? ((id: string) => HizliBilisimClient.sorgulaMukellef(id));
+  // Portföy ucu DEĞİL, mükellef profili ucu (bkz. yukarıdaki kapsam notu).
+  const hizliLookup = deps.hizliLookup ?? ((id: string) => HizliBilisimClient.sorgulaMukellefProfili(id));
   const GibHata = deps.GibErrorClass ?? GibUserListError;
   const errors: CustomerTaxLookupResult['errors'] = [];
   let profile: CustomerTaxProfile = { identifier };
