@@ -441,6 +441,11 @@ class StorageManager {
           subscriptions: parsed.subscriptions || initialDatabaseState.subscriptions || [],
           creditWallets: parsed.creditWallets || initialDatabaseState.creditWallets || [],
           creditPackages: parsed.creditPackages && parsed.creditPackages.length > 0 ? parsed.creditPackages : initialDatabaseState.creditPackages || [],
+          // 2026-12-04: Kontör bakiye/hareket takibi. Eski veri dosyalarında
+          // bu alanlar yoktur; `|| []` ile geriye dönük uyumlu okunur.
+          providerBalances: parsed.providerBalances || [],
+          providerCreditMovements: parsed.providerCreditMovements || [],
+          kontorLedger: parsed.kontorLedger || [],
           paymentOrders: parsed.paymentOrders || [],
           garantiPackageOrders: parsed.garantiPackageOrders || [],
           posPaymentAccounts: parsed.posPaymentAccounts || [],

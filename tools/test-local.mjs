@@ -46,6 +46,14 @@ const suites = [
   // (kilidiAlSenkron) kurulur; EEXIST/EPERM yutulmaz. Karşılıklı dışlama,
   // bırakma, ölü sahip devralma ve yabancı token koruması ayrı ayrı ölçülür.
   'kilitMesgulKapisiTest.ts',
+  // 2026-12-04: KONTÖR BAKİYE VE HAREKET TAKİBİ. Üç bakiye (uygulama içi /
+  // bayi tahsisi / sağlayıcı) AYRI tutulur; sağlayıcı bakiyesi yalnız yetkili
+  // role döner. Sağlayıcı yanıtı `kalanKontor: "2088,00"` (Türkçe ondalık,
+  // STRING) olduğu için sayı çözümlemesi ayrıca ölçülür. Servis hatasında son
+  // bakiye korunur, gerçek 0 ile "bilinmiyor" ayrılır, gecikmiş yanıt yeniyi
+  // ezmez, mükerrer tüketim engellenir, eşzamanlı yazma kayıpsızdır.
+  // Ağa ÇIKMAZ; sağlayıcı yerel taklit (belge gönderimi/kontör harcaması YOK).
+  'kontorBakiyeHareketTest.ts',
   'optionalFieldsContractTest.ts',
   // 2026-10-06: CANLI SESSİZ VERİ KAYBI. `DocumentConversionService` metotları
   // transaction DIŞINDAN çağrıldığında `getNextSequence` bayatlatmasına

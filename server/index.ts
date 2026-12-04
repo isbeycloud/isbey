@@ -84,6 +84,7 @@ import { hizliIntegrationsRouter } from './routes/v1/hizli-integrations';
 import { plansRouter } from './routes/v1/plans';
 import { subscriptionsRouter } from './routes/v1/subscriptions';
 import { creditsRouter } from './routes/v1/credits';
+import { kontorRouter } from './routes/v1/kontor';
 import { paymentsRouter } from './routes/v1/payments';
 import { usageRouter } from './routes/v1/usage';
 import { dealersRouter } from './routes/v1/dealers';
@@ -286,6 +287,8 @@ app.use('/api/admin/integrations/hizli-bilisim', hizliIntegrationsRouter);
 app.use('/api/v1/plans', plansRouter);
 app.use('/api/v1/subscriptions', subscriptionsRouter);
 app.use('/api/v1/credits', creditsRouter);
+// 2026-12-04: Kontör bakiye/hareket takibi (üç bakiye ayrı; sağlayıcı yalnız yetkili).
+app.use('/api/v1/kontor', kontorRouter);
 app.use('/api/v1/payments', paymentsRouter);
 app.use('/api/v1/usage', usageRouter);
 app.use('/api/v1/dealers', dealersRouter);

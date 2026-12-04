@@ -18,6 +18,7 @@ import type { SupportDeskTicket, SupportStatus } from '../types/supportDesk';
 import type { CompanyCard, CompanyCardEntry, CompanyCardInput, CompanyCardEntryInput } from '../types/companyCards';
 import type { FiscalDeviceProfile, FiscalDeviceInput, FiscalAdapterManifest, FiscalDeviceReadiness } from '../types/fiscalDevices';
 import type { PosPaymentAccount, RetailPaymentAccount, RetailPaymentAccounts } from '../types/posPaymentAccounts';
+import type { KontorOzet, KontorSaglayiciSayaclari, KontorHareketSatiri, KontorUzlastirmaRaporu } from '../types/kontor';
 import type {
   User,
   Customer,
@@ -2253,6 +2254,57 @@ export const api = {
 
   getCreditTransactions: () =>
     request<{ success: boolean; transactions: CreditTxRecord[] }>('/v1/credits/transactions'),
+
+  // ── Kontör Bakiye ve Hareket Takibi (2026-12-04) ────────────────────────
+  // Üç bakiye AYRI döner: uygulamaIci (ana bakiye), bayiTahsisi, saglayici.
+  getKontorOzet: (tenantId?: string) =>
+    request<KontorOzet>('/v1/kontor/ozet' + (tenantId ? `?tenantId=${encodeURIComponent(tenantId)}` : '')),
+
+  refreshKontorSaglayici: () =>
+    request<{
+      success: boolean;
+      environment: 'PRODUCTION' | 'TEST';
+      remaining: number | null;
+      counters: KontorSaglayiciSayaclari | null;
+      lastSuccessAt: string | null;
+      lastAttemptAt: string | null;
+      guncellenemedi: boolean;
+      message: string;
+    }>('/v1/kontor/saglayici/yenile', { method: 'POST' }),
+
+  refreshKontorSaglayiciHareketler: () =>
+    request<{
+      success: boolean;
+      environment: 'PRODUCTION' | 'TEST';
+      totalCount: number | null;
+      pageSize: number;
+      lastSuccessAt: string | null;
+      lastError: string | null;
+      sayfalamaSiniri: string | null;
+    }>('/v1/kontor/saglayici/hareketler/yenile', { method: 'POST' }),
+
+  getKontorHareketler: (params: { from?: string; to?: string; kind?: string; tenantId?: string; kaynak?: string } = {}) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) if (v) q.set(k, String(v));
+    const qs = q.toString();
+    return request<{ success: boolean; count: number; rows: KontorHareketSatiri[]; filters: Record<string, unknown> }>(
+      '/v1/kontor/hareketler' + (qs ? `?${qs}` : ''),
+    );
+  },
+
+  getKontorAyarlar: (tenantId?: string) =>
+    request<{ success: boolean; lowCreditThreshold: number | null; canEdit: boolean }>(
+      '/v1/kontor/ayarlar' + (tenantId ? `?tenantId=${encodeURIComponent(tenantId)}` : ''),
+    ),
+
+  setKontorEsik: (lowCreditThreshold: number, tenantId?: string) =>
+    request<{ success: boolean; lowCreditThreshold: number; message: string }>(
+      '/v1/kontor/ayarlar' + (tenantId ? `?tenantId=${encodeURIComponent(tenantId)}` : ''),
+      { method: 'PUT', body: JSON.stringify({ lowCreditThreshold }) },
+    ),
+
+  getKontorUzlastirma: () =>
+    request<{ success: boolean; report: KontorUzlastirmaRaporu }>('/v1/kontor/uzlastirma'),
 
   // Ödemeler ve Faturalandırma
   getPaymentHistory: () =>

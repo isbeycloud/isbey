@@ -2029,6 +2029,14 @@ export interface DatabaseState {
   subscriptions?: Subscription[];
   creditWallets?: CreditWallet[];
   creditPackages?: CreditPackage[];
+  /**
+   * 2026-12-04 — KONTÖR BAKİYE/HAREKET TAKİBİ.
+   * `providerBalances` TEK kayıttır (platform kapsamı, ortam başına).
+   * `kontorLedger` firma cüzdanının defteridir (tenantId zorunlu).
+   */
+  providerBalances?: ProviderBalanceSnapshot[];
+  providerCreditMovements?: ProviderCreditMovementCache[];
+  kontorLedger?: KontorLedgerEntry[];
   paymentOrders?: PaymentOrder[];
   garantiPackageOrders?: GarantiPackageOrder[];
   payments?: Payment[];
@@ -2620,6 +2628,132 @@ export interface CreditWallet {
   lowCreditThreshold: number; // Varsayılan 20
   updatedAt: string;
 }
+
+// ──────────────────────────────────────────────────────────────────────────
+// KONTÖR BAKİYE KAYNAKLARI (2026-12-04)
+// ──────────────────────────────────────────────────────────────────────────
+/**
+ * ÜÇ AYRI BAKİYE VARDIR ve BİRBİRİNE KARIŞTIRILMAZ:
+ *
+ *  1. PROVIDER  — Hızlı Bilişim'in kendi sayacı (`KalanKontorSorgula`).
+ *     Platform hesabının sağlayıcıdaki kalan kontörüdür. MÜŞTERİYE ait
+ *     değildir; yalnız yetkili platform rollerine gösterilir.
+ *
+ *  2. DEALER (bayi/portföy) — platformun bayiye/müşteriye TANIMLADIĞI
+ *     kontör (`DealerCustomer.credits`). Platform içi bir tahsistir;
+ *     sağlayıcı bakiyesiyle birebir eşleşmek zorunda değildir.
+ *
+ *  3. TENANT (uygulama içi) — firmanın ERP'de KULLANABİLECEĞİ kontör
+ *     (`CreditWallet`). Belge gönderiminde düşen bakiye BUDUR.
+ *
+ * Kullanıcının gördüğü ANA BAKİYE: 3 (kendi firmasının kullanabileceği).
+ */
+export interface ProviderBalanceSnapshot {
+  id: string;
+  /** Sağlayıcı hesabı — platform kimliği (tenant değil). */
+  scope: 'PLATFORM';
+  environment: 'PRODUCTION' | 'TEST';
+  /** Sorguda kullanılan VKN (maskelenmez; sağlayıcı hesabının kimliği). */
+  accountTaxNumber: string;
+  /** Sağlayıcının bildirdiği kalan kontör. `null` = yanıtta yok (bilinmiyor). */
+  remaining: number | null;
+  /** Sağlayıcının kendi sayaçları (`sonucVerisi`). Yoksa `null`. */
+  counters: ProviderBalanceCounters | null;
+  /** Son BAŞARILI sorgu zamanı. Hata durumunda DEĞİŞMEZ. */
+  lastSuccessAt: string | null;
+  /** Son DENEME zamanı (başarısız olsa da yazılır). */
+  lastAttemptAt: string | null;
+  /** Son deneme başarısızsa dolu; başarılıysa `null`. */
+  lastError: string | null;
+  /** Sağlayıcı yanıtının ham ama güvenli özeti (sır yok). */
+  rawShape?: Record<string, unknown> | null;
+}
+
+/**
+ * Sağlayıcının `sonucVerisi` bloğu — YALNIZ desteklenen alanlar.
+ * `KalanKontorSorgula` yanıtında `birimTuru=FaturaAdedi` ile gelir.
+ * Belge ADEDİ ile kontör TÜKETİMİ aynı şey DEĞİLDİR; burada ikisi ayrı
+ * tutulur.
+ */
+export interface ProviderBalanceCounters {
+  toplamFaturaAdedi: number | null;
+  toplamAlanBoyutu: number | null;
+  harcananGelenFaturaMiktari: number | null;
+  harcananGidenFaturaMiktari: number | null;
+  harcananEArsivFaturaMiktari: number | null;
+  harcananAlanMiktari: number | null;
+}
+
+/**
+ * Sağlayıcıdan çekilen kontör hareketi (yalnız okunur; yerel muhasebe değil).
+ * Alan adları sağlayıcı sözleşmesiyle BİREBİR aynıdır (2026-12-04 ölçümü).
+ */
+export interface ProviderCreditMovement {
+  /** Sağlayıcının hareket kimliği — mükerrer kayıt korumasının anahtarı. */
+  kontorId: number;
+  vknTckn: string;
+  /** 0 = yükleme, 1 = satın alma, 8 = mükellef sorgusu düşümü (ölçüldü). */
+  islemTuru: number;
+  odemeTuru: number;
+  birimTuru: number;
+  birimMiktari: number;
+  fiyat: number;
+  satinAlmaTarihi: string | null;
+  kullanimBaslangicTarihi: string | null;
+  kullanimBitisTarihi: string | null;
+  aciklama: string;
+}
+
+/** Sağlayıcı hareketlerinin son başarılı çekimi (önbellek; tenant verisi DEĞİL). */
+export interface ProviderCreditMovementCache {
+  id: 'provider-credit-movements';
+  scope: 'PLATFORM';
+  environment: 'PRODUCTION' | 'TEST';
+  accountTaxNumber: string;
+  movements: ProviderCreditMovement[];
+  /** Sağlayıcının bildirdiği toplam kayıt sayısı (sayfalama yoksa > dönen). */
+  providerTotalCount: number | null;
+  /** Sağlayıcı tek yanıtta kaç kayıt döndürdü (2026-12-04: 10). */
+  pageSize: number;
+  lastSuccessAt: string | null;
+  lastAttemptAt: string | null;
+  lastError: string | null;
+}
+
+/**
+ * Uygulama içi kontör hareketi — firmanın KENDİ cüzdanının defteri.
+ * `creditTransactions` (legacy) ile karıştırılmaz: burada tenantId ZORUNLU,
+ * işlem sonrası bakiye bilinmiyorsa `null` (uydurulmuş geçmiş bakiye YOK).
+ */
+export interface KontorLedgerEntry {
+  id: string;
+  tenantId: string;
+  /** 'GRANT' | 'PURCHASE' | 'USAGE' | 'REFUND' | 'ADJUSTMENT' | 'EXPIRY' */
+  kind: KontorLedgerKind;
+  /** Pozitif = eklenen, negatif = kullanılan. */
+  amount: number;
+  balanceAfter: number | null;
+  /** 'ONLINE_PAYMENT' | 'ADMIN_GRANT' | 'PROVIDER_DEBIT' | 'REFUND' | 'MANUAL' */
+  source: KontorLedgerSource;
+  /** Belge numarası / sipariş numarası / sağlayıcı hareket kimliği. */
+  referenceNo?: string;
+  /** Aynı işlemin iki kez yazılmasını engelleyen anahtar (idempotency). */
+  idempotencyKey?: string;
+  description: string;
+  performedBy: string;
+  performedByRole?: string;
+  createdAt: string;
+}
+
+export type KontorLedgerKind = 'GRANT' | 'PURCHASE' | 'USAGE' | 'REFUND' | 'ADJUSTMENT' | 'EXPIRY';
+export type KontorLedgerSource = 'ONLINE_PAYMENT' | 'ADMIN_GRANT' | 'PROVIDER_DEBIT' | 'REFUND' | 'MANUAL';
+
+/** Sağlayıcı hareket türü kodlarının ANLAMI — yalnız ÖLÇÜLEN kodlar. */
+export const PROVIDER_ISLEM_TURU: Record<number, { label: string; direction: 'IN' | 'OUT' | 'UNKNOWN' }> = {
+  0: { label: 'Kontör yüklemesi', direction: 'IN' },
+  1: { label: 'Kontör satın alma', direction: 'IN' },
+  8: { label: 'Mükellef (VKN/TCKN) sorgusu düşümü', direction: 'OUT' },
+};
 
 export type CreditTransactionKind =
   | 'purchase'

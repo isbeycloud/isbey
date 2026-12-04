@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../../../services/api';
 import { useToast } from '../../../context/ToastContext';
+import { KontorBakiyeHareketView } from '../kontor/KontorBakiyeHareketView';
 import {
   Zap,
   Key,
@@ -330,6 +331,11 @@ export const HizliConnectSettingsTab: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* ─── 2026-12-04: KONTÖR BAKİYE VE HAREKETLERİ ───
+          Üç bakiye AYRI kart olarak gösterilir; sağlayıcı bakiyesi yalnız
+          yetkili rollerde görünür (backend de doğrular). */}
+      <KontorBakiyeHareketView />
 
       {/* ─── 2. İki Sütunlu Yapılandırma ─── */}
       <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '16px' }}>

@@ -351,6 +351,96 @@ export class HizliBilisimClient {
       && process.env.HIZLI_BILISIM_IS_TEST_MODE !== 'true') return 'PRODUCTION';
   }
 
+  /**
+   * KALAN KONTÖR SORGUSU (2026-12-04) — sağlayıcının KENDİ sayacı.
+   *
+   * ÖLÇÜLEN SÖZLEŞME (salt-okuma sondası):
+   *   GET /HizliApi/RestApi/KalanKontorSorgula?vkn_tckn=<vkn>&birimTuru=FaturaAdedi
+   *   → 200 { kalanKontor: "2088,00", sonucVerisi: { toplamFaturaAdedi,
+   *           toplamAlanBoyutu, harcananGelenFaturaMiktari,
+   *           harcananGidenFaturaMiktari, harcananEArsivFaturaMiktari,
+   *           harcananAlanMiktari }, IsSucceeded, Message }
+   *
+   *   • `birimTuru` YALNIZ `FaturaAdedi` kabul ediyor; diğer değerler 400
+   *     ("The request is invalid.") → e-Arşiv/e-İrsaliye için AYRI bakiye YOK.
+   *   • `kalanKontor` STRING ve Türkçe ondalık ("2088,00").
+   *
+   * Bu metot YALNIZ OKUR. Kontör tüketmez, hareket oluşturmaz.
+   */
+  public static async kalanKontorSorgula(vknTckn: string, birimTuru = 'FaturaAdedi'): Promise<{
+    success: boolean;
+    data?: any;
+    message?: string;
+    hataSinifi?: 'YAPILANDIRMA' | 'KIMLIK' | 'YETKI' | 'HIZ_SINIRI' | 'SUNUCU' | 'ZAMAN_ASIMI' | 'AG' | 'BILINMEYEN';
+  }> {
+    const auth = await this.getAuthToken();
+    if (!auth.token) {
+      return { success: false, message: auth.error || 'Hızlı Bilişim API oturumu açılamadı.', hataSinifi: 'KIMLIK' };
+    }
+    const config = this.getConfig();
+    try {
+      const res = await axios.get(
+        `${config.apiUrl}/HizliApi/RestApi/KalanKontorSorgula?vkn_tckn=${encodeURIComponent(vknTckn)}&birimTuru=${encodeURIComponent(birimTuru)}`,
+        { headers: { Authorization: `Bearer ${auth.token}` }, timeout: config.timeout },
+      );
+      return { success: true, data: res.data };
+    } catch (err: any) {
+      const sinif = this.hataSiniflandir(err);
+      console.warn(`[HizliBilisim] KalanKontorSorgula hatası (${vknTckn}) [${sinif}]:`, err?.response?.data?.Message || err?.message);
+      return {
+        success: false,
+        message: `Kalan kontör sorgulanamadı: ${err?.response?.data?.Message || err?.message}`,
+        hataSinifi: sinif,
+      };
+    }
+  }
+
+  /**
+   * KONTÖR HAREKETLERİ (2026-12-04) — platform hesabının hareket listesi.
+   *
+   * ÖLÇÜLEN SÖZLEŞME:
+   *   GET /HizliApi/RestApi/KontorHareketleri
+   *   → 200 { krediRaporList: [...10 kayıt], TotalCount: 202, IsSucceeded, Message }
+   *     Kayıt alanları: KontorId, VknTckn, BirimTuru, IslemTuru, OdemeTuru,
+   *     BirimMiktari, Fiyat, SatinAlmaTarihi, TaksitSayisi,
+   *     KullanimBaslangicTarihi, KullanimBitisTarihi, Aciklama
+   *
+   *   ⚠️ SAYFALAMA YOK: 13 farklı parametre adı denendi (page/pageSize,
+   *   sayfa/sayfaBoyutu, PageIndex/PageSize, offset, start, limit, take,
+   *   size, count…) — hepsi YOK SAYILDI, her zaman aynı ilk 10 kayıt döndü.
+   *   Tarih filtresi parametreleri de yok sayıldı. Bu yüzden `TotalCount` 202
+   *   olsa da yalnız ilk 10 kayıt alınabilir; bu SINIR çağırana bildirilir
+   *   (`totalCount` + `pageSize`).
+   *
+   * Bu metot YALNIZ OKUR.
+   */
+  public static async kontorHareketleri(): Promise<{
+    success: boolean;
+    data?: any;
+    message?: string;
+    hataSinifi?: 'YAPILANDIRMA' | 'KIMLIK' | 'YETKI' | 'HIZ_SINIRI' | 'SUNUCU' | 'ZAMAN_ASIMI' | 'AG' | 'BILINMEYEN';
+  }> {
+    const auth = await this.getAuthToken();
+    if (!auth.token) {
+      return { success: false, message: auth.error || 'Hızlı Bilişim API oturumu açılamadı.', hataSinifi: 'KIMLIK' };
+    }
+    const config = this.getConfig();
+    try {
+      const res = await axios.get(`${config.apiUrl}/HizliApi/RestApi/KontorHareketleri`, {
+        headers: { Authorization: `Bearer ${auth.token}` }, timeout: config.timeout,
+      });
+      return { success: true, data: res.data };
+    } catch (err: any) {
+      const sinif = this.hataSiniflandir(err);
+      console.warn(`[HizliBilisim] KontorHareketleri hatası [${sinif}]:`, err?.response?.data?.Message || err?.message);
+      return {
+        success: false,
+        message: `Kontör hareketleri alınamadı: ${err?.response?.data?.Message || err?.message}`,
+        hataSinifi: sinif,
+      };
+    }
+  }
+
   public static async readPortfolioCustomer(vknTckn: string, environment: 'TEST' | 'PRODUCTION') {
     if (!process.env.HIZLI_BILISIM_API_URL?.trim()) return { state: 'unavailable' as const };
     if (this.portfolioEnvironment() !== environment) {
