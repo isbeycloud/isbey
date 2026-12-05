@@ -70,8 +70,11 @@ export function CustomerTaxIdField({
    * istenmez.
    */
   const [onayBekliyor, setOnayBekliyor] = useState(false);
-  const [onaylandi, setOnaylandi] = useState(false);
+  /** Sunucunun ürettiği tek kullanımlık onay belirteci. */
+  const [bekleyenBelirtec, setBekleyenBelirtec] = useState<string | null>(null);
   const [billingNotu, setBillingNotu] = useState<string | null>(null);
+  /** Kaynak + sorgulanma zamanı (kullanıcıya gösterilir). */
+  const [kaynakNotu, setKaynakNotu] = useState<string | null>(null);
   const lookup = feedback?.value === value ? feedback : null;
   const message = lookup?.message || error;
   const invalid = lookup?.kind === 'invalid' || Boolean(error && !lookup);
@@ -85,8 +88,14 @@ export function CustomerTaxIdField({
     trimmedTitle.toLocaleLowerCase('tr-TR') !== officialTitle.toLocaleLowerCase('tr-TR'));
 
   /**
-   * Ücretli sorgu için KULLANICI ONAYI. Onay verilmeden sağlayıcıya çıkılmaz.
-   * Önbellek isabetinde sunucu ücret bildirmez; o durumda onay sorulmaz.
+   * ÜCRETLİ SORGU AKIŞI (2026-12-05, sunucu tarafı onay):
+   *
+   *  1. ÖNCE ÖNBELLEK SORULUR (`/consent`). Sunucu "önbellekte var" derse
+   *     ÜCRET DOĞMAZ → onay İSTENMEZ, doğrudan sorgu yapılır.
+   *  2. Önbellekte yoksa sunucu TEK KULLANIMLIK onay belirteci üretir; onay
+   *     kullanıcıya gösterilir.
+   *  3. Kullanıcı onaylarsa belirteç sorguyla birlikte gönderilir. Belirteç
+   *     olmadan sunucu ücretli sorguyu REDDEDER (402).
    */
   function sorguBaslat() {
     const taxId = validateCustomerTaxId(value);
@@ -94,14 +103,29 @@ export function CustomerTaxIdField({
       setFeedback({ kind: 'invalid', message: taxId.error || 'VKN veya TCKN giriniz.', value });
       return;
     }
-    if (!onaylandi) {
-      setOnayBekliyor(true);
-      return;
-    }
-    void handleLookup(false);
+    void (async () => {
+      setFeedback({ kind: 'pending', message: '', value });
+      try {
+        const onay = await api.requestTaxLookupConsent(taxId.value);
+        if (!onay.required) {
+          // Önbellekte var: onay YOK, ücret YOK.
+          await handleLookup(false, undefined);
+          return;
+        }
+        setBekleyenBelirtec(onay.consentToken || null);
+        setOnayBekliyor(true);
+        setFeedback(null);
+      } catch (err) {
+        setFeedback({
+          kind: 'error',
+          message: err instanceof Error ? err.message : 'Sorgu hazırlanamadı.',
+          value,
+        });
+      }
+    })();
   }
 
-  async function handleLookup(forceRefresh: boolean) {
+  async function handleLookup(forceRefresh: boolean, consentToken?: string | null) {
     const taxId = validateCustomerTaxId(value);
     if (taxId.error || !taxId.value) {
       setFeedback({ kind: 'invalid', message: taxId.error || 'VKN veya TCKN giriniz.', value });
@@ -112,19 +136,29 @@ export function CustomerTaxIdField({
     const controller = new AbortController();
     request.current = controller;
     setOnayBekliyor(false);
-    setOnaylandi(true);
+    setBekleyenBelirtec(null);
     setFeedback({ kind: 'pending', message: '', value });
     try {
-      const { taxpayer, source, billing } = await api.lookupCustomerTaxId(taxId.value, controller.signal, forceRefresh);
+      const { taxpayer, source, billing, cache } = await api.lookupCustomerTaxId(taxId.value, controller.signal, forceRefresh, consentToken || undefined);
       if (controller.signal.aborted) return;
       // ÜCRET BİLDİRİMİ: önbellekten mi geldi, sağlayıcıya mı çıkıldı?
+      // 2026-12-05 (kullanıcı kararı): KESİN tüketim yanıtı yoksa "yaklaşık N
+      // kontör harcandı" DENMEZ. Tarife bildirilir.
       setBillingNotu(
         billing?.fromCache
-          ? `Önbellekten geldi (${billing.cacheAgeHours ?? 0} saat önce sorgulanmış) — kontör harcanmadı.`
-          : billing?.estimatedCredits
-            ? `Bu sorgu için yaklaşık ${billing.estimatedCredits} kontör harcandı (sağlayıcı ücreti).`
+          ? 'Önbellekten geldi — kontör harcanmadı.'
+          : billing?.calledProvider
+            ? 'Ücretli sorgu yapıldı; sağlayıcı tarifesi 1 kontör.'
             : null,
       );
+      // KAYNAK ve ZAMAN: bilgi nereden, ne zaman geldi?
+      if (cache?.fetchedAt) {
+        const kaynakAdi = cache.source === 'GIB_LIST' ? 'GİB listesi' : cache.source === 'HIZLI' ? 'Hızlı Bilişim' : 'kaynak yok';
+        const zaman = new Date(cache.fetchedAt).toLocaleString('tr-TR');
+        setKaynakNotu(`Kaynak: ${kaynakAdi} · Sorgulanma: ${zaman}`);
+      } else {
+        setKaynakNotu(null);
+      }
       if (!taxpayer) {
         const list = source === 'HIZLI' ? 'e-Fatura listesinde' : 'e-Fatura ve e-İrsaliye listelerinde';
         setFeedback({ kind: 'missing', message: `Numara GİB ${list} bulunamadı. Bilgileri elle girin.`, value });
@@ -184,8 +218,9 @@ export function CustomerTaxIdField({
             setOfficialTitle('');
             setSuggestedAddress('');
             setOnayBekliyor(false);
-            setOnaylandi(false);
+            setBekleyenBelirtec(null);
             setBillingNotu(null);
+            setKaynakNotu(null);
             onChange(e.target.value);
           }}
         />
@@ -212,7 +247,7 @@ export function CustomerTaxIdField({
           </p>
           <div style={{ display: 'flex', gap: '6px', marginTop: '6px' }}>
             <button type="button" className="btn btn-primary btn-sm"
-              onClick={() => void handleLookup(false)}>
+              onClick={() => void handleLookup(false, bekleyenBelirtec)}>
               Sorgula (1 kontör)
             </button>
             <button type="button" className="btn btn-secondary btn-sm"
@@ -225,6 +260,11 @@ export function CustomerTaxIdField({
       {billingNotu && (
         <small role="status" style={{ color: 'var(--text-muted)', display: 'block', marginTop: '4px' }}>
           {billingNotu}
+        </small>
+      )}
+      {kaynakNotu && (
+        <small role="status" style={{ color: 'var(--text-muted)', display: 'block', fontSize: '11px' }}>
+          {kaynakNotu}
         </small>
       )}
       {message && (

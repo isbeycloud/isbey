@@ -1,5 +1,6 @@
 import { findCustomerInGibRegistries, GibUserListError } from './gibUserList';
 import { HizliBilisimClient } from './hizliBilisim/hizliBilisimClient';
+import { persistentTaxProfileCache } from './taxProfileCacheStore';
 
 /**
  * CARİ VKN/TCKN ÇÖZÜMLEYİCİ (2026-12-03)
@@ -69,6 +70,16 @@ export interface CustomerTaxLookupResult {
     /** Önbellek yaşı (saat) — yalnız `fromCache` ise dolu. */
     cacheAgeHours?: number;
   };
+  /**
+   * 2026-12-05 — KAYNAK VE SORGU ZAMANI.
+   * Kullanıcı "bu bilgi nereden, ne zaman geldi" görebilmeli.
+   * `fetchedAt` null ise kayıt bulunamadı (önbelleğe yazılmadı).
+   */
+  cache: {
+    source: 'GIB_LIST' | 'HIZLI' | 'NONE';
+    /** Sağlayıcıdan/GİB'den bu kaydın alındığı an (ISO). */
+    fetchedAt: string | null;
+  };
 }
 
 /** Boş/anlamsız değerleri eler; `undefined` döner. */
@@ -93,13 +104,19 @@ export interface CustomerTaxResolverDeps {
    * 2026-12-05 — ÖNBELLEK.
    * Mükellef sorgusu ÜCRETLİ (1 kontör/sorgu). Aynı VKN'yi tekrar tekrar
    * sorgulamak kontör yakar. Bu yüzden başarılı sonuç önbelleğe alınır.
-   * `deps.cache` verilmezse varsayılan bellek-içi önbellek kullanılır.
+   * `deps.cache` verilmezse KALICI önbellek (`taxProfileCacheStore`) kullanılır.
    */
   cache?: TaxProfileCache;
   /** Önbelleği atla (operatör "yine de sorgula" derse). */
   forceRefresh?: boolean;
   /** Test için saat. */
   now?: () => number;
+  /**
+   * 2026-12-05 — EŞZAMANLI İSTEK BİRLEŞTİRME (single-flight).
+   * Aynı VKN için eşzamanlı iki istek geldiğinde İKİ AYRI ücretli sorgu
+   * yapılmamalıdır. `deps.inflight` verilmezse süreç geneli harita kullanılır.
+   */
+  inflight?: Map<string, Promise<CustomerTaxLookupResult>>;
 }
 
 /** Önbellek girişi. `key` = VKN/TCKN. */
@@ -143,7 +160,18 @@ export function createMemoryTaxProfileCache(saat: () => number = Date.now): TaxP
   };
 }
 
-const varsayilanOnbellek = createMemoryTaxProfileCache();
+/**
+ * Süreç geneli varsayılan önbellek: KALICI (diske yazılır).
+ * Sunucu yeniden başladığında boşalmaz → gereksiz ÜCRETLİ sorgu doğmaz.
+ * Testler `deps.cache` ile kendi izole önbelleğini verir.
+ *
+ * NOT: `taxProfileCacheStore` bu dosyadan YALNIZ `import type` yapar (çalışma
+ * zamanında silinir) → döngüsel bağımlılık YOK.
+ */
+const varsayilanOnbellek: TaxProfileCache = persistentTaxProfileCache();
+
+/** Süreç geneli single-flight haritası (aynı VKN'ye eşzamanlı istekler). */
+const varsayilanInflight = new Map<string, Promise<CustomerTaxLookupResult>>();
 
 /**
  * VKN/TCKN için cari profil bilgisi getirir.
@@ -157,34 +185,86 @@ export async function resolveCustomerTaxProfile(
   // Portföy ucu DEĞİL, mükellef profili ucu (bkz. yukarıdaki kapsam notu).
   const hizliLookup = deps.hizliLookup ?? ((id: string) => HizliBilisimClient.sorgulaMukellefProfili(id));
   const GibHata = deps.GibErrorClass ?? GibUserListError;
-  const onbellek = deps.cache ?? varsayilanOnbellek;
   const simdi = deps.now ?? Date.now;
-  const errors: CustomerTaxLookupResult['errors'] = [];
-  let profile: CustomerTaxProfile = { identifier };
 
   // ── 0. ÖNBELLEK: mükellef sorgusu ÜCRETLİ (1 kontör/sorgu) ─────────────
   // Sağlayıcı hareketi: "Her Türmob mükellef sorgusu için 1 adet kontör
   // düşümü yapılmıştır." Aynı VKN'yi tekrar sorgulamak kontör yakar.
   // Önbellekte taze kayıt varsa SAĞLAYICIYA HİÇ ÇIKILMAZ.
   const anahtar = identifier.trim();
+  const onbellek = deps.cache ?? varsayilanOnbellek;
+
   if (!deps.forceRefresh) {
     const kayitli = onbellek.get(anahtar);
-    if (kayitli) {
+    if (kayitli) return onbellektenSonuc(kayitli, simdi());
+
+    // ── 0b. EŞZAMANLI İSTEK BİRLEŞTİRME (single-flight) ─────────────────
+    // Aynı VKN için eşzamanlı iki istek geldiğinde İKİ AYRI ücretli sorgu
+    // yapılmamalıdır. İlk istek sağlayıcıya çıkar; diğerleri ONUN sonucunu
+    // bekler. Bu, süreç İÇİ bir korumadır; süreçler ARASI mükerrer sorgu
+    // için ayrıca `saglayiciSorguKilidi` kullanılır (route katmanı).
+    const harita = deps.inflight ?? varsayilanInflight;
+    const bekleyen = harita.get(anahtar);
+    if (bekleyen) {
+      const sonuc = await bekleyen;
+      // Paylaşılan sonucu döndürürken bunun ikinci istek olduğunu bildir.
       return {
-        taxpayer: kayitli.profile,
-        source: kayitli.source,
-        complete: Boolean(kayitli.profile.title && (kayitli.profile.address || kayitli.profile.city)),
-        errors: [],
+        ...sonuc,
         billing: {
-          calledProvider: false,
+          ...sonuc.billing,
           fromCache: true,
           estimatedCredits: 0,
-          note: 'Kayıt önbellekten geldi; sağlayıcıya çıkılmadı, kontör harcanmadı.',
-          cacheAgeHours: Math.max(0, Math.round((simdi() - kayitli.fetchedAt) / 3_600_000)),
+          note: 'Aynı numara için süren sorguya katıldı; ek ücretli çağrı YAPILMADI.',
         },
       };
     }
+
+    const is = sorgulaVeOnbellekle(anahtar, { gibLookup, hizliLookup, GibHata, onbellek, simdi });
+    harita.set(anahtar, is);
+    try {
+      return await is;
+    } finally {
+      harita.delete(anahtar);
+    }
   }
+
+  // `forceRefresh`: önbellek ve birleştirme ATLANIR — bilinçli ücretli sorgu.
+  return sorgulaVeOnbellekle(anahtar, { gibLookup, hizliLookup, GibHata, onbellek, simdi });
+}
+
+/** Önbellekten dönen sonucu sözleşmeye çevirir. */
+function onbellektenSonuc(kayitli: TaxProfileCacheEntry, simdiMs: number): CustomerTaxLookupResult {
+  return {
+    taxpayer: kayitli.profile,
+    source: kayitli.source,
+    complete: Boolean(kayitli.profile.title && (kayitli.profile.address || kayitli.profile.city)),
+    errors: [],
+    billing: {
+      calledProvider: false,
+      fromCache: true,
+      estimatedCredits: 0,
+      note: 'Kayıt önbellekten geldi; sağlayıcıya çıkılmadı, kontör harcanmadı.',
+      cacheAgeHours: Math.max(0, Math.round((simdiMs - kayitli.fetchedAt) / 3_600_000)),
+    },
+    cache: { source: kayitli.source, fetchedAt: new Date(kayitli.fetchedAt).toISOString() },
+  };
+}
+
+/** Sağlayıcıya çıkan gerçek sorgu (önbellek/birleştirme dışında). */
+async function sorgulaVeOnbellekle(
+  identifier: string,
+  ctx: {
+    gibLookup: (id: string) => Promise<{ taxpayer: { identifier: string; title: string } | null }>;
+    hizliLookup: (id: string) => Promise<{ durum: 'BULUNDU' | 'BULUNAMADI' | 'HATA'; musteri: any; hataSinifi?: string }>;
+    GibHata: new (...args: any[]) => Error;
+    onbellek: TaxProfileCache;
+    simdi: () => number;
+  },
+): Promise<CustomerTaxLookupResult> {
+  const { gibLookup, hizliLookup, GibHata, onbellek, simdi } = ctx;
+  const anahtar = identifier.trim();
+  const errors: CustomerTaxLookupResult['errors'] = [];
+  let profile: CustomerTaxProfile = { identifier };
 
   // ── 1. GİB listesi: resmî ünvan ────────────────────────────────────────
   try {
@@ -242,9 +322,16 @@ export async function resolveCustomerTaxProfile(
       // Ücret YALNIZ sağlayıcı sonucu döndüyse/denendiyse doğar; hata olsa bile
       // sağlayıcı sayabilir. Bu yüzden çağrı denendiğinde 1 kontör varsayılır.
       estimatedCredits: hizliCagrildi ? 1 : 0,
+      // 2026-12-05 (kullanıcı kararı): KESİN tüketim yanıtı YOK. Sağlayıcı
+      // "kaç kontör düştü" bilgisini bu yanıtta vermiyor. Bu yüzden "yaklaşık
+      // 1 kontör harcandı" DEMEYİZ; tarifeyi bildiririz.
       note: hizliCagrildi
-        ? 'Mükellef sorgusu ÜCRETLİDİR: sağlayıcı her sorgu için 1 kontör düşer.'
+        ? 'Ücretli sorgu yapıldı; sağlayıcı tarifesi 1 kontör.'
         : 'Sağlayıcıya çıkılmadı; ücret doğmadı.',
+    },
+    cache: {
+      source,
+      fetchedAt: taxpayer ? new Date(simdi()).toISOString() : null,
     },
   };
 }

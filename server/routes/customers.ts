@@ -5,6 +5,10 @@ import { customerCommunicationRouter } from './customerCommunication';
 import { requireAuth, resolveTenant, requirePermission, PERMISSIONS } from '../middleware/authGuards';
 import { rateLimit } from '../middleware/productionSecurity';
 import { resolveCustomerTaxProfile } from '../services/customerTaxIdResolver';
+import { onayBelirteciUret, onayBelirteciniDogrula } from '../services/taxLookupConsent';
+import { persistentTaxProfileCache } from '../services/taxProfileCacheStore';
+import { kilidiAl } from '../services/kilit/fileLock';
+import path from 'node:path';
 import { DEFAULT_CUSTOMER_CITY, DEFAULT_CUSTOMER_TYPE, validateCustomerTaxId } from '../../src/utils/customerRegistration';
 import { runFinancialWrite } from '../services/financialWrite';
 import { parseCustomerVoucher, recordCustomerVoucher } from '../services/customerVoucher';
@@ -40,12 +44,115 @@ customersRouter.post('/tax-id-lookup', requirePermission(PERMISSIONS.CUSTOMERS_C
   //
   // 2026-12-05 — ÜCRET: mükellef sorgusu ÜCRETLİ (sağlayıcı: "Her Türmob
   // mükellef sorgusu için 1 adet kontör düşümü"). Bu yüzden:
-  //   • başarılı sonuç ÖNBELLEKTEN döner (30 gün) → tekrar sorgu kontör yakmaz
-  //   • `forceRefresh: true` yalnız kullanıcı AÇIKÇA isterse gönderilir ve
-  //     o durumda yanıt `billing.estimatedCredits = 1` bildirir.
+  //   • başarılı sonuç ÖNBELLEKTEN döner (30 gün, KALICI) → tekrar sorgu kontör yakmaz
+  //   • ÖNBELLEKTE kayıt YOKSA sunucu tarafı ONAY BELİRTECİ zorunludur
+  //   • `forceRefresh: true` TEK BAŞINA onay SAYILMAZ — o da belirteç ister.
   const forceRefresh = req.body?.forceRefresh === true;
-  const result = await resolveCustomerTaxProfile(taxId.value, { forceRefresh });
-  return res.json({ success: true, ...result });
+  const consentToken = typeof req.body?.consentToken === 'string' ? req.body.consentToken : undefined;
+
+  // ── 1. ÖNBELLEK: kayıt varsa ÜCRET DOĞMAZ, onay İSTENMEZ ───────────────
+  if (!forceRefresh) {
+    const kayitli = persistentTaxProfileCache().get(taxId.value);
+    if (kayitli) {
+      const sonuc = await resolveCustomerTaxProfile(taxId.value, { forceRefresh: false });
+      return res.json({ success: true, ...sonuc });
+    }
+  }
+
+  // ── 2. ONAY ZORUNLU: doğrudan API çağrısı ücretli sorgu YAPAMAZ ────────
+  const onay = onayBelirteciniDogrula(consentToken, {
+    tenantId: req.tenantId!,
+    userId: req.user!.id,
+    identifier: taxId.value,
+  });
+  if (onay.ok === false) {
+    return res.status(402).json({
+      success: false,
+      code: onay.code,
+      message: onay.message,
+      billing: {
+        required: true,
+        tariffCredits: 1,
+        note: 'Ücretli sorgu yapılmadı; sağlayıcı tarifesi 1 kontör.',
+      },
+    });
+  }
+
+  // ── 3. SÜREÇLER ARASI KİLİT: ayrı Node süreçleri mükerrer ücretli sorgu
+  //       yapmasın. Kilit altında ÖNBELLEK YENİDEN okunur (başka süreç
+  //       bu arada sorgulamış olabilir).
+  const kilitDizini = path.join(path.dirname(persistentTaxProfileCache().file()), 'tax-profile-cache.json.lock');
+  let kilit: Awaited<ReturnType<typeof kilidiAl>> | null = null;
+  try {
+    kilit = await kilidiAl(kilitDizini, { timeoutMs: 5000 });
+  } catch {
+    // Kilit alınamadıysa ücretli sorgu BAŞLATILMAZ (mükerrer ücret riski).
+    return res.status(503).json({
+      success: false,
+      code: 'LOOKUP_BUSY',
+      message: 'Mükellef sorgusu şu anda başka bir işlem tarafından yürütülüyor. Kısa süre sonra tekrar deneyin.',
+    });
+  }
+  try {
+    if (!forceRefresh) {
+      const simdiKayit = persistentTaxProfileCache().get(taxId.value);
+      if (simdiKayit) {
+        // Başka süreç biz beklerken sorgulamış: ÜCRET İKİNCİ KEZ DOĞMAZ.
+        const sonuc = await resolveCustomerTaxProfile(taxId.value, { forceRefresh: false });
+        return res.json({
+          success: true,
+          ...sonuc,
+          billing: {
+            ...sonuc.billing,
+            note: 'Kayıt başka bir işlem tarafından sorgulandı; ek ücretli çağrı YAPILMADI.',
+          },
+        });
+      }
+    }
+    const result = await resolveCustomerTaxProfile(taxId.value, { forceRefresh });
+    return res.json({ success: true, ...result });
+  } finally {
+    kilit.birak();
+  }
+});
+
+/**
+ * POST /tax-id-lookup/consent — ÜCRETLİ SORGU ONAYI.
+ * Kullanıcı ücreti gördüğünü BEYAN eder; 5 dakika geçerli, tek kullanımlık,
+ * VKN + kullanıcı + firma bağlı bir belirteç alır.
+ */
+customersRouter.post('/tax-id-lookup/consent', requirePermission(PERMISSIONS.CUSTOMERS_CREATE, PERMISSIONS.CUSTOMERS_UPDATE), rateLimit({
+  name: 'customer-tax-id-consent',
+  windowMs: 60_000,
+  max: 60,
+  identifier: req => `${req.tenantId}:${req.user!.id}`,
+}), (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const taxId = validateCustomerTaxId(req.body?.taxNumber);
+  if (taxId.error || !taxId.value) {
+    return res.status(400).json({ success: false, message: taxId.error || 'VKN veya TCKN giriniz.' });
+  }
+  // Önbellekte kayıt varsa onay GEREKSİZ — çağıran ücret ödemeyecek.
+  if (persistentTaxProfileCache().get(taxId.value)) {
+    return res.json({
+      success: true,
+      required: false,
+      message: 'Bu numara önbellekte; ücret doğmayacak, onay gerekmez.',
+    });
+  }
+  const { token, expiresAt } = onayBelirteciUret({
+    tenantId: req.tenantId!,
+    userId: req.user!.id,
+    identifier: taxId.value,
+  });
+  return res.json({
+    success: true,
+    required: true,
+    consentToken: token,
+    expiresAt,
+    tariffCredits: 1,
+    message: 'Onay alındı. Sorgu ücreti: sağlayıcı tarifesi 1 kontör.',
+  });
 });
 
 customersRouter.get('/', requirePermission(PERMISSIONS.CUSTOMERS_VIEW), (req, res) => {

@@ -60,6 +60,12 @@ const suites = [
   // sayacıyla), boş/hatalı sonucun önbelleğe YAZILMADIĞINI ve `forceRefresh`
   // ile bilinçli ücretli sorgunun çalıştığını ölçer. Ağa ÇIKMAZ.
   'customerTaxIdBillingTest.ts',
+  // 2026-12-05: SUNUCU TARAFI ÜCRET ONAYI + KALICI ÖNBELLEK. Onaysız doğrudan
+  // API çağrısı ücretli sorgu YAPAMAZ (402); `forceRefresh` tek başına onay
+  // sayılmaz. Belirteç tek kullanımlık, VKN+kullanıcı+firma bağlı, 5 dk.
+  // Önbellek DİSKE yazılır (yeniden başlatmada gereksiz ücret yok) ve
+  // eşzamanlı istekler TEK sağlayıcı çağrısında birleşir. Ağa ÇIKMAZ.
+  'taxLookupConsentTest.ts',
   'optionalFieldsContractTest.ts',
   // 2026-10-06: CANLI SESSİZ VERİ KAYBI. `DocumentConversionService` metotları
   // transaction DIŞINDAN çağrıldığında `getNextSequence` bayatlatmasına

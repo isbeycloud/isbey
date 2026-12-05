@@ -34,10 +34,11 @@ test('cari kartı yeni varsayılanlarla açılır ve ilçe düzenleme formuna ge
   await expect(editor.getByLabel('İl', { exact: true })).toHaveValue('Adana');
 
   const updatedTitle = 'GİB Kayıtlı Cari';
+  await page.route('**/api/customers/tax-id-lookup/consent', route => route.fulfill({ json: { success: true, required: true, consentToken: 'e2e-onay', tariffCredits: 1, message: 'ok' } }));
   await page.route('**/api/customers/tax-id-lookup', route => {
-    // 2026-12-05: gövde artık `forceRefresh` de taşır (ücretli sorgu onayı).
-    // VKN yine BİREBİR doğrulanır; ek alan da açıkça iddia edilir.
-    expect(route.request().postDataJSON()).toEqual({ taxNumber: '10000000146', forceRefresh: false });
+    // 2026-12-05: gövde `forceRefresh` ve `consentToken` taşır. VKN yine
+    // BİREBİR doğrulanır; ek alanlar da açıkça iddia edilir.
+    expect(route.request().postDataJSON()).toEqual({ taxNumber: '10000000146', forceRefresh: false, consentToken: 'e2e-onay' });
     return route.fulfill({ json: { success: true, source: 'HIZLI', taxpayer: { identifier: '10000000146', title: updatedTitle } } });
   });
   await editor.getByRole('button', { name: 'Sorgula', exact: true }).click();
@@ -78,8 +79,9 @@ test('faturadan hızlı cari ekleme ilçe ve VKN bilgilerini kaydeder', async ({
 
   await taxId.fill('012 345 6789');
   let titleFromRegistry: string | null = null;
+  await page.route('**/api/customers/tax-id-lookup/consent', route => route.fulfill({ json: { success: true, required: true, consentToken: 'e2e-onay', tariffCredits: 1, message: 'ok' } }));
   await page.route('**/api/customers/tax-id-lookup', route => {
-    expect(route.request().postDataJSON()).toEqual({ taxNumber: '0123456789', forceRefresh: false });
+    expect(route.request().postDataJSON()).toEqual({ taxNumber: '0123456789', forceRefresh: false, consentToken: 'e2e-onay' });
     return route.fulfill({ json: { success: true, taxpayer: titleFromRegistry && { identifier: '0123456789', title: titleFromRegistry } } });
   });
   const lookup = form.getByRole('button', { name: 'Sorgula', exact: true });

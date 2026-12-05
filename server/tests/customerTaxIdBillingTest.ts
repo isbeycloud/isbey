@@ -70,7 +70,8 @@ function kurulum() {
   bekle('Ü1 calledProvider=true', r.billing.calledProvider === true);
   bekle('Ü1 fromCache=false', r.billing.fromCache === false);
   bekle('Ü1 estimatedCredits=1', r.billing.estimatedCredits === 1);
-  bekle('Ü1 ücret notu var', /ÜCRETLİ/i.test(r.billing.note));
+  bekle('Ü1 ücret notu TARİFE bildirir (yaklaşık tüketim İDDİA EDİLMEZ)',
+    /Ücretli sorgu yapıldı; sağlayıcı tarifesi 1 kontör/.test(r.billing.note), r.billing.note);
 }
 
 // ── Ü2 + Ü3 + Ü4: önbellek ikinci sorguda sağlayıcıya ÇIKMAZ ─────────────
@@ -210,15 +211,24 @@ function kurulum() {
     });
     return { status: r.status, j: await r.json() };
   };
+  // 2026-12-05: ÜCRETLİ sorgu ÖNCE onay belirteci ister; yardımcı üretir.
+  const onayAl = async (taxNumber: string) => {
+    const r = await fetch(`http://127.0.0.1:${port}/api/customers/tax-id-lookup/consent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ taxNumber }),
+    });
+    return (await r.json()).consentToken as string;
+  };
   try {
     // Sağlayıcı erişilemez: yanıt 200 ama billing bilgisi YİNE dönmeli.
-    const r = await cagir({ taxNumber: '1234567890' });
+    const r = await cagir({ taxNumber: '1234567890', consentToken: await onayAl('1234567890') });
     bekle('Ü10 uç 200 döner (dış servis hatası kaydı engellemez)', r.status === 200, `status=${r.status}`);
     bekle('Ü10 yanıtta billing bloğu VAR', !!r.j?.billing);
     bekle('Ü10 billing.calledProvider boolean', typeof r.j?.billing?.calledProvider === 'boolean');
     bekle('Ü10 billing.estimatedCredits sayı', typeof r.j?.billing?.estimatedCredits === 'number');
 
-    const zorla = await cagir({ taxNumber: '1234567890', forceRefresh: true });
+    const zorla = await cagir({ taxNumber: '1234567890', forceRefresh: true, consentToken: await onayAl('1234567890') });
     bekle('Ü10 forceRefresh gövdesi kabul edilir', zorla.status === 200, `status=${zorla.status}`);
     bekle('Ü10 forceRefresh yanıtı fromCache=false', zorla.j?.billing?.fromCache === false);
 
@@ -257,11 +267,19 @@ function kurulum() {
   await new Promise<void>(r => server.once('listening', () => r()));
   const port = (server.address() as any).port;
   const token = generateToken({ ...storage.getState().users[0], tenantId: T } as any, T);
+  const onayAl = async () => {
+    const r = await fetch(`http://127.0.0.1:${port}/api/customers/tax-id-lookup/consent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ taxNumber: '4444444444' }),
+    });
+    return (await r.json()).consentToken as string;
+  };
   const cagir = async () => {
     const r = await fetch(`http://127.0.0.1:${port}/api/customers/tax-id-lookup`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ taxNumber: '4444444444' }),
+      body: JSON.stringify({ taxNumber: '4444444444', consentToken: await onayAl() }),
     });
     return r.json();
   };

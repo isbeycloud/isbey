@@ -21,6 +21,10 @@ const TAM = {
   source: 'HIZLI', complete: true, errors: [],
 };
 
+// 2026-12-05: ücret/önbellek bildirimi (gerçek yanıt sözleşmesi).
+const BILLING = { calledProvider: true, fromCache: false, estimatedCredits: 1, note: 'Ücretli sorgu yapıldı; sağlayıcı tarifesi 1 kontör.' };
+const CACHE = { source: 'HIZLI', fetchedAt: '2026-12-05T08:00:00.000Z' };
+
 const KISMI = {
   taxpayer: { identifier: '1234567890', title: 'SADE ÜNVAN LTD.' },
   source: 'GIB_LIST', complete: false, errors: [{ source: 'HIZLI', kind: 'AG' }],
@@ -42,7 +46,9 @@ const vknAlani = (d: ReturnType<Page['getByRole']>) => d.getByLabel('VKN / TCKN'
 
 test.describe('Cari VKN sorgusu', () => {
   test('A: başarılı sorgu ünvan/vergi dairesi/il/ilçe doldurur, adresi ÖNERİR', async ({ page, adminSession }) => {
-    await page.route('**/api/customers/tax-id-lookup', r => r.fulfill({ json: { success: true, ...TAM } }));
+    // 2026-12-05: ÜCRETLİ sorgu için sunucu onay belirteci ister.
+    await page.route('**/api/customers/tax-id-lookup/consent', r => r.fulfill({ json: { success: true, required: true, consentToken: 'e2e-onay', tariffCredits: 1, message: 'ok' } }));
+    await page.route('**/api/customers/tax-id-lookup', r => r.fulfill({ json: { success: true, billing: BILLING, cache: CACHE, ...TAM } }));
     const d = await cariFormu(page, adminSession);
 
     await vknAlani(d).fill('1234567890');
@@ -70,7 +76,8 @@ test.describe('Cari VKN sorgusu', () => {
   });
 
   test('B: kısmi sonuç — eksik alanlar adıyla bildirilir, uydurulmaz', async ({ page, adminSession }) => {
-    await page.route('**/api/customers/tax-id-lookup', r => r.fulfill({ json: { success: true, ...KISMI } }));
+    await page.route('**/api/customers/tax-id-lookup/consent', r => r.fulfill({ json: { success: true, required: true, consentToken: 'e2e-onay', tariffCredits: 1, message: 'ok' } }));
+    await page.route('**/api/customers/tax-id-lookup', r => r.fulfill({ json: { success: true, billing: BILLING, cache: CACHE, ...KISMI } }));
     const d = await cariFormu(page, adminSession);
 
     await vknAlani(d).fill('1234567890');
@@ -87,6 +94,7 @@ test.describe('Cari VKN sorgusu', () => {
   });
 
   test('C: servis hatası kaydı engellemez ve sır sızdırmaz', async ({ page, adminSession }) => {
+    await page.route('**/api/customers/tax-id-lookup/consent', r => r.fulfill({ json: { success: true, required: true, consentToken: 'e2e-onay', tariffCredits: 1, message: 'ok' } }));
     await page.route('**/api/customers/tax-id-lookup', r => r.fulfill({
       status: 502,
       json: { success: false, message: 'GİB e-Fatura kaydı sorgulanamadı. Lütfen tekrar deneyin.' },
@@ -111,7 +119,9 @@ test.describe('Cari VKN sorgusu', () => {
   });
 
   test('D: ünvan uyuşmazlığı uyarır ama kaydı ENGELLEMEZ', async ({ page, adminSession }) => {
-    await page.route('**/api/customers/tax-id-lookup', r => r.fulfill({ json: { success: true, ...TAM } }));
+    // 2026-12-05: ÜCRETLİ sorgu için sunucu onay belirteci ister.
+    await page.route('**/api/customers/tax-id-lookup/consent', r => r.fulfill({ json: { success: true, required: true, consentToken: 'e2e-onay', tariffCredits: 1, message: 'ok' } }));
+    await page.route('**/api/customers/tax-id-lookup', r => r.fulfill({ json: { success: true, billing: BILLING, cache: CACHE, ...TAM } }));
     await page.route('**/api/customers', r => r.request().method() === 'POST'
       ? r.fulfill({ json: { success: true, customer: { id: 'c1' }, message: 'Cari kart başarıyla kaydedildi.' } })
       : r.fallback());
@@ -136,7 +146,9 @@ test.describe('Cari VKN sorgusu', () => {
   });
 
   test('E: elle girilmiş alanlar korunur', async ({ page, adminSession }) => {
-    await page.route('**/api/customers/tax-id-lookup', r => r.fulfill({ json: { success: true, ...TAM } }));
+    // 2026-12-05: ÜCRETLİ sorgu için sunucu onay belirteci ister.
+    await page.route('**/api/customers/tax-id-lookup/consent', r => r.fulfill({ json: { success: true, required: true, consentToken: 'e2e-onay', tariffCredits: 1, message: 'ok' } }));
+    await page.route('**/api/customers/tax-id-lookup', r => r.fulfill({ json: { success: true, billing: BILLING, cache: CACHE, ...TAM } }));
     const d = await cariFormu(page, adminSession);
 
     // Kullanıcı ÖNCE elle doldurur
@@ -165,6 +177,7 @@ test.describe('Cari VKN sorgusu', () => {
 
   test('F: hızlı VKN değişimi — eski yanıt yeni cariye yazılmaz', async ({ page, adminSession }) => {
     let cozumle: (v: unknown) => void = () => {};
+    await page.route('**/api/customers/tax-id-lookup/consent', r => r.fulfill({ json: { success: true, required: true, consentToken: 'e2e-onay', tariffCredits: 1, message: 'ok' } }));
     await page.route('**/api/customers/tax-id-lookup', async r => {
       const govde = r.request().postDataJSON() as { taxNumber: string };
       if (govde.taxNumber === '1234567890') {

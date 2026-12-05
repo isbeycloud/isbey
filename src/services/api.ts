@@ -547,7 +547,17 @@ export const api = {
     return request<{ success: boolean; customers: Customer[] }>(`/customers${query}`, { signal });
   },
   getCustomer: (id: string) => request<{ success: boolean; customer: Customer }>(`/customers/${id}`),
-  lookupCustomerTaxId: (taxNumber: string, signal?: AbortSignal, forceRefresh = false) =>
+  /**
+   * ÜCRETLİ sorgu onayı: 5 dk geçerli, tek kullanımlık belirteç alır.
+   * Önbellekte kayıt varsa `required:false` döner (ücret doğmaz).
+   */
+  requestTaxLookupConsent: (taxNumber: string) =>
+    request<{ success: boolean; required: boolean; consentToken?: string; expiresAt?: string; tariffCredits?: number; message: string }>(
+      '/customers/tax-id-lookup/consent',
+      { method: 'POST', body: JSON.stringify({ taxNumber }) },
+    ),
+
+  lookupCustomerTaxId: (taxNumber: string, signal?: AbortSignal, forceRefresh = false, consentToken?: string) =>
     request<{
       success: true;
       taxpayer: { identifier: string; title?: string; taxOffice?: string; address?: string; city?: string; district?: string } | null;
@@ -566,8 +576,10 @@ export const api = {
         note: string;
         cacheAgeHours?: number;
       };
+      /** Kaynak ve sorgulanma zamanı (kullanıcıya gösterilir). */
+      cache: { source: 'GIB_LIST' | 'HIZLI' | 'NONE'; fetchedAt: string | null };
     }>('/customers/tax-id-lookup', {
-      method: 'POST', body: JSON.stringify({ taxNumber, forceRefresh }), signal,
+      method: 'POST', body: JSON.stringify({ taxNumber, forceRefresh, consentToken }), signal,
     }),
   getCustomerStatement: (id: string, options?: { recent: number; signal?: AbortSignal }) => request<{ success: boolean; customer: Customer; statement: import('../types').CurrentTransaction[]; summary: any }>(`/customers/${encodeURIComponent(id)}/statement${options ? buildQuery({ recent: options.recent }) : ''}`, { signal: options?.signal }),
   createCustomerVoucher: (data: CustomerVoucherInput) => submitFinance<CurrentTransaction, 'transaction'>('/customers/vouchers', 'customer-voucher', 'transaction', data),
