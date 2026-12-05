@@ -443,6 +443,8 @@ class StorageManager {
           creditPackages: parsed.creditPackages && parsed.creditPackages.length > 0 ? parsed.creditPackages : initialDatabaseState.creditPackages || [],
           // 2026-12-04: Kontör bakiye/hareket takibi. Eski veri dosyalarında
           // bu alanlar yoktur; `|| []` ile geriye dönük uyumlu okunur.
+          // 2026-12-05: Aktarım işleri (idempotency/onay izi). Mali kayıt DEĞİL.
+          transferImportJobs: parsed.transferImportJobs || [],
           providerBalances: parsed.providerBalances || [],
           providerCreditMovements: parsed.providerCreditMovements || [],
           kontorLedger: parsed.kontorLedger || [],

@@ -66,6 +66,20 @@ const suites = [
   // Önbellek DİSKE yazılır (yeniden başlatmada gereksiz ücret yok) ve
   // eşzamanlı istekler TEK sağlayıcı çağrısında birleşir. Ağa ÇIKMAZ.
   'taxLookupConsentTest.ts',
+  // 2026-12-05: VERİ GEÇİŞİ — normalizasyon, yön, cari eşleme, mahsup.
+  // Tarih/Türkçe sayı/VKN/IBAN DETERMİNİSTİK kodla; cari tipinden yön
+  // çıkarılmaz; ünvan benzerliği KESİN kimlik sayılmaz; ortak IBAN'a otomatik
+  // seçim yok; aşırı mahsup engellenir; para birimleri toplanmaz. Ağa ÇIKMAZ.
+  'transferMatchingTest.ts',
+  // 2026-12-05: BANKA EKSTRESİ + AI SINIRLARI. Ekstre ayrıştırma, işlem türü
+  // KANITLA sınıflandırma (kanıtsız tür "belirsiz"), açılış+giriş−çıkış=kapanış
+  // mutabakatı, ters bakiye sırası. AI çıktısı ŞEMAYA göre doğrulanır; uydurma
+  // alan/kolon düşürülür; PII maskelenir; AI hatası akışı durdurmaz.
+  'transferStatementAiTest.ts',
+  // 2026-12-05: AKTARIM İŞİ + DEVİR POLİTİKASI. Aynı dosya iki kez aktarılmaz;
+  // önizleme→uygulama arası veri değişirse onay geçersiz; açılış+belge birlikte
+  // ÇİFT SAYIM riski taşır (yöntem zorunlu); yarım iş güvenle sürdürülür.
+  'transferImportJobTest.ts',
   'optionalFieldsContractTest.ts',
   // 2026-10-06: CANLI SESSİZ VERİ KAYBI. `DocumentConversionService` metotları
   // transaction DIŞINDAN çağrıldığında `getNextSequence` bayatlatmasına

@@ -2042,6 +2042,12 @@ export interface DatabaseState {
   payments?: Payment[];
   billingInvoices?: BillingInvoice[];
   usageRecords?: UsageRecord[];
+  /**
+   * 2026-12-05 — VERİ AKTARIM İŞLERİ (idempotency + onay izi).
+   * `services/transfer/importJob.ts` kullanır; mali kayıt DEĞİL, denetim
+   * kaydıdır. Aynı dosyanın iki kez aktarılmasını engeller.
+   */
+  transferImportJobs?: import('./transferTypes').TransferImportJobRecord[];
   dealers?: Dealer[];
   dealerCommissions?: DealerCommission[];
 
