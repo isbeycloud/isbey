@@ -113,8 +113,12 @@ const B = { tenantId: 'tnt-b', userId: 'u-b', identifier: '9876543210' };
     //  • Windows → mode bitleri NTFS ACL'ini yansıtmaz (0666 görünür ve bu
     //    güvenlik açığı DEĞİLDİR). Kanıt: ACL'de geniş grup izni OLMAMASI.
     const erisim = checkFileAccess(dosya);
+    // Etiket BAŞARI ve BAŞARISIZ durumda AYRI olmalı; aynı metni iki dala
+    // yazmak logda "geçti mi kaldı mı" belirsizliği bırakıyordu.
     bekle(
-      erisim.ok ? `O13 erişim kısıtlı (${erisim.platform})` : `O13 erişim kısıtlı (${erisim.platform})`,
+      erisim.ok
+        ? `O13 erişim kısıtlı (${erisim.platform})`
+        : `O13 erişim GEVŞEK (${erisim.platform})`,
       erisim.ok, erisim.detail,
     );
     if (process.platform === 'win32') {
@@ -355,8 +359,8 @@ const B = { tenantId: 'tnt-b', userId: 'u-b', identifier: '9876543210' };
   // ÖZET satırı izin sanılmamalı ("Successfully processed" içinde (F) yok).
   bekle('O13b özet satırı izin sayılmaz', parseIcaclsOutput('Successfully processed 1 files').ok === true);
 
-  // SID ile gelen geniş grup da yakalanmalı.
-  const sid = 'C:\\data\\x.json NT AUTHORITY\\Authenticated Users:(S-1-5-11)'.replace('(S-1-5-11)', ':(R)');
+  // SID ile gelen geniş grup da yakalanmalı. (Gerçek icacls biçimi: "GRUP:(R)")
+  const sid = 'C:\\data\\x.json NT AUTHORITY\\Authenticated Users:(R)';
   bekle('O13b SID/yerelleşmiş geniş grup yakalanır', parseIcaclsOutput(sid).ok === false, parseIcaclsOutput(sid).detail);
 }
 
