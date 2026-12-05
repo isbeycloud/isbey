@@ -547,7 +547,7 @@ export const api = {
     return request<{ success: boolean; customers: Customer[] }>(`/customers${query}`, { signal });
   },
   getCustomer: (id: string) => request<{ success: boolean; customer: Customer }>(`/customers/${id}`),
-  lookupCustomerTaxId: (taxNumber: string, signal?: AbortSignal) =>
+  lookupCustomerTaxId: (taxNumber: string, signal?: AbortSignal, forceRefresh = false) =>
     request<{
       success: true;
       taxpayer: { identifier: string; title?: string; taxOffice?: string; address?: string; city?: string; district?: string } | null;
@@ -555,8 +555,19 @@ export const api = {
       /** Ünvan + en az bir adres bileşeni geldiyse true. */
       complete: boolean;
       errors: Array<{ source: string; kind: string }>;
+      /**
+       * 2026-12-05: Mükellef sorgusu ÜCRETLİ. Bu blok, çağrının sağlayıcıya
+       * çıkıp çıkmadığını ve tahmini kontör maliyetini bildirir.
+       */
+      billing: {
+        calledProvider: boolean;
+        fromCache: boolean;
+        estimatedCredits: number;
+        note: string;
+        cacheAgeHours?: number;
+      };
     }>('/customers/tax-id-lookup', {
-      method: 'POST', body: JSON.stringify({ taxNumber }), signal,
+      method: 'POST', body: JSON.stringify({ taxNumber, forceRefresh }), signal,
     }),
   getCustomerStatement: (id: string, options?: { recent: number; signal?: AbortSignal }) => request<{ success: boolean; customer: Customer; statement: import('../types').CurrentTransaction[]; summary: any }>(`/customers/${encodeURIComponent(id)}/statement${options ? buildQuery({ recent: options.recent }) : ''}`, { signal: options?.signal }),
   createCustomerVoucher: (data: CustomerVoucherInput) => submitFinance<CurrentTransaction, 'transaction'>('/customers/vouchers', 'customer-voucher', 'transaction', data),

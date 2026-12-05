@@ -157,9 +157,24 @@ try {
   const sizanlar = portfoyAlanlari.filter(alan => metinA.includes(alan));
   bekle('K2 yanıt portföy alanı (telefon/e-posta/yetkili/alias) taşımaz', sizanlar.length === 0, sizanlar.join(', '));
 
-  // K3: iki tenant aynı sonucu alır → yanıt OTURUMDAN bağımsız.
+  // K3: iki tenant aynı sonucu alır → VERİ oturumdan bağımsız.
+  //
+  // 2026-12-05: İkinci çağrı ÖNBELLEKTEN döner (mükellef sorgusu ücretlidir;
+  // tekrar sağlayıcıya çıkmak kontör yakar). Bu yüzden yanıtın `billing`
+  // bloğu MEŞRU OLARAK farklıdır (fromCache/estimatedCredits).
+  // Ölçülen sözleşme: MÜKELLEF VERİSİ aynı olmalı ve ikinci çağrı sağlayıcıya
+  // ÇIKMAMALI. İkisi ayrı ayrı iddia edilir — "her şey aynı" demek yerine.
+  const cagriSayisiOnce = cagrilar.filter(c => c.url.includes('/MukellefBilgisiSorgulama')).length;
   const b = await resolveCustomerTaxProfile('1111111111');
-  bekle('K3 aynı VKN için sonuç tenant-bağımsız (aynı yanıt)', JSON.stringify(a) === JSON.stringify(b));
+  const cagriSayisiSonra = cagrilar.filter(c => c.url.includes('/MukellefBilgisiSorgulama')).length;
+  bekle('K3 aynı VKN için MÜKELLEF VERİSİ tenant-bağımsız',
+    JSON.stringify(a.taxpayer) === JSON.stringify(b.taxpayer),
+    `a=${JSON.stringify(a.taxpayer)} b=${JSON.stringify(b.taxpayer)}`);
+  bekle('K3 ikinci çağrı sağlayıcıya ÇIKMADI (önbellek, kontör harcanmadı)',
+    cagriSayisiSonra === cagriSayisiOnce,
+    `önce=${cagriSayisiOnce} sonra=${cagriSayisiSonra}`);
+  bekle('K3 önbellek yanıtı ücret bildirmez', b.billing.fromCache === true && b.billing.estimatedCredits === 0,
+    JSON.stringify(b.billing));
 
   // K4: başka firmanın portföy kaydı bu hattan HİÇ okunamaz.
   cagrilar.length = 0;

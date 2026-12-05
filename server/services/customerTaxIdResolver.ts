@@ -51,6 +51,24 @@ export interface CustomerTaxLookupResult {
   complete: boolean;
   /** Kaynak bazlı hata sınıfları — kimlik bilgisi İÇERMEZ. */
   errors: Array<{ source: string; kind: string }>;
+  /**
+   * 2026-12-05 — ÜCRETLENDİRME.
+   * Mükellef sorgusu ÜCRETLİDİR: sağlayıcının kendi hareket kaydı
+   * "Her Türmob mükellef sorgusu için 1 adet kontör düşümü yapılmıştır."
+   * diyor. Bu yüzden çağıran, sorgunun ücret doğurup doğurmadığını BİLMELİDİR.
+   */
+  billing: {
+    /** Bu çağrı sağlayıcıya çıktı mı? */
+    calledProvider: boolean;
+    /** Önbellekten mi döndü? (true ise kontör HARCANMADI) */
+    fromCache: boolean;
+    /** Tahmini ücret (kontör). Yalnız `calledProvider && !fromCache` ise > 0. */
+    estimatedCredits: number;
+    /** İnsan okur açıklama. */
+    note: string;
+    /** Önbellek yaşı (saat) — yalnız `fromCache` ise dolu. */
+    cacheAgeHours?: number;
+  };
 }
 
 /** Boş/anlamsız değerleri eler; `undefined` döner. */
@@ -71,7 +89,61 @@ export interface CustomerTaxResolverDeps {
     hataSinifi?: string;
   }>;
   GibErrorClass?: new (...args: any[]) => Error;
+  /**
+   * 2026-12-05 — ÖNBELLEK.
+   * Mükellef sorgusu ÜCRETLİ (1 kontör/sorgu). Aynı VKN'yi tekrar tekrar
+   * sorgulamak kontör yakar. Bu yüzden başarılı sonuç önbelleğe alınır.
+   * `deps.cache` verilmezse varsayılan bellek-içi önbellek kullanılır.
+   */
+  cache?: TaxProfileCache;
+  /** Önbelleği atla (operatör "yine de sorgula" derse). */
+  forceRefresh?: boolean;
+  /** Test için saat. */
+  now?: () => number;
 }
+
+/** Önbellek girişi. `key` = VKN/TCKN. */
+export interface TaxProfileCacheEntry {
+  profile: CustomerTaxProfile;
+  source: CustomerTaxLookupResult['source'];
+  fetchedAt: number;
+}
+
+export interface TaxProfileCache {
+  get(key: string): TaxProfileCacheEntry | undefined;
+  set(key: string, entry: TaxProfileCacheEntry): void;
+  /** Testler için: kaç kez sağlayıcıya çıkıldı. */
+  stats?(): { providerCalls: number; cacheHits: number };
+}
+
+/** Varsayılan önbellek ömrü: 30 GÜN. Mükellefiyet nadiren değişir. */
+export const TAX_PROFILE_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * Süreç içi varsayılan önbellek. Üretimde kayıtlar süreç yeniden başlayınca
+ * kaybolur; kalıcı olması isteniyorsa `db.taxpayerCache` tabanlı bir uygulama
+ * enjekte edilmelidir (bkz. `taxpayerService`). Varsayılan burada bilinçli
+ * olarak basit tutuldu: yanlış/eski veri riski YOK, yalnız tekrar sorgu azalır.
+ */
+export function createMemoryTaxProfileCache(saat: () => number = Date.now): TaxProfileCache {
+  const store = new Map<string, TaxProfileCacheEntry>();
+  let providerCalls = 0, cacheHits = 0;
+  return {
+    get(key) {
+      const e = store.get(key);
+      if (!e) return undefined;
+      // ⚠️ TTL, ENJEKTE EDİLEN saatle ölçülür. Sabit `Date.now()` kullanmak
+      // testte sahte saati yok sayar ve süre dolmasını ölçülemez kılar.
+      if (saat() - e.fetchedAt > TAX_PROFILE_CACHE_TTL_MS) { store.delete(key); return undefined; }
+      cacheHits++;
+      return e;
+    },
+    set(key, entry) { store.set(key, entry); },
+    stats: () => ({ providerCalls, cacheHits }),
+  };
+}
+
+const varsayilanOnbellek = createMemoryTaxProfileCache();
 
 /**
  * VKN/TCKN için cari profil bilgisi getirir.
@@ -85,8 +157,34 @@ export async function resolveCustomerTaxProfile(
   // Portföy ucu DEĞİL, mükellef profili ucu (bkz. yukarıdaki kapsam notu).
   const hizliLookup = deps.hizliLookup ?? ((id: string) => HizliBilisimClient.sorgulaMukellefProfili(id));
   const GibHata = deps.GibErrorClass ?? GibUserListError;
+  const onbellek = deps.cache ?? varsayilanOnbellek;
+  const simdi = deps.now ?? Date.now;
   const errors: CustomerTaxLookupResult['errors'] = [];
   let profile: CustomerTaxProfile = { identifier };
+
+  // ── 0. ÖNBELLEK: mükellef sorgusu ÜCRETLİ (1 kontör/sorgu) ─────────────
+  // Sağlayıcı hareketi: "Her Türmob mükellef sorgusu için 1 adet kontör
+  // düşümü yapılmıştır." Aynı VKN'yi tekrar sorgulamak kontör yakar.
+  // Önbellekte taze kayıt varsa SAĞLAYICIYA HİÇ ÇIKILMAZ.
+  const anahtar = identifier.trim();
+  if (!deps.forceRefresh) {
+    const kayitli = onbellek.get(anahtar);
+    if (kayitli) {
+      return {
+        taxpayer: kayitli.profile,
+        source: kayitli.source,
+        complete: Boolean(kayitli.profile.title && (kayitli.profile.address || kayitli.profile.city)),
+        errors: [],
+        billing: {
+          calledProvider: false,
+          fromCache: true,
+          estimatedCredits: 0,
+          note: 'Kayıt önbellekten geldi; sağlayıcıya çıkılmadı, kontör harcanmadı.',
+          cacheAgeHours: Math.max(0, Math.round((simdi() - kayitli.fetchedAt) / 3_600_000)),
+        },
+      };
+    }
+  }
 
   // ── 1. GİB listesi: resmî ünvan ────────────────────────────────────────
   try {
@@ -126,5 +224,27 @@ export async function resolveCustomerTaxProfile(
   const source: CustomerTaxLookupResult['source'] =
     !taxpayer ? 'NONE' : errors.some(e => e.source === 'HIZLI') && !profile.address ? 'GIB_LIST' : 'HIZLI';
 
-  return { taxpayer, source, complete, errors };
+  // `hizliLookup` bu noktaya gelindiğinde HER ZAMAN çağrılmıştır (adres/vergi
+  // dairesi yalnız oradan gelir). Dolayısıyla ücret doğmuş olabilir.
+  const hizliCagrildi = true;
+
+  // Yalnız ANLAMLI sonuç önbelleğe alınır: boş yanıtı 30 gün önbelleğe almak,
+  // sonradan kaydolan mükellefi "yok" göstermeye yol açardı.
+  if (taxpayer && !errors.some(e => e.source === 'HIZLI')) {
+    onbellek.set(anahtar, { profile: taxpayer, source, fetchedAt: simdi() });
+  }
+
+  return {
+    taxpayer, source, complete, errors,
+    billing: {
+      calledProvider: hizliCagrildi,
+      fromCache: false,
+      // Ücret YALNIZ sağlayıcı sonucu döndüyse/denendiyse doğar; hata olsa bile
+      // sağlayıcı sayabilir. Bu yüzden çağrı denendiğinde 1 kontör varsayılır.
+      estimatedCredits: hizliCagrildi ? 1 : 0,
+      note: hizliCagrildi
+        ? 'Mükellef sorgusu ÜCRETLİDİR: sağlayıcı her sorgu için 1 kontör düşer.'
+        : 'Sağlayıcıya çıkılmadı; ücret doğmadı.',
+    },
+  };
 }

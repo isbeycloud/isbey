@@ -62,6 +62,16 @@ export function CustomerTaxIdField({
   const [officialTitle, setOfficialTitle] = useState('');
   /** Sokak adresi ÖNERİSİ — kullanıcı onaylamadan forma yazılmaz. */
   const [suggestedAddress, setSuggestedAddress] = useState('');
+  /**
+   * 2026-12-05 — ÜCRET ONAYI.
+   * Mükellef sorgusu ÜCRETLİ (sağlayıcı: her Türmob sorgusu için 1 kontör).
+   * Kullanıcı ilk kez sorgularken bunu BİLMELİ; "yine de sorgula" demeden
+   * sağlayıcıya çıkılmaz. Önbellekte kayıt varsa ücret DOĞMAZ ve onay
+   * istenmez.
+   */
+  const [onayBekliyor, setOnayBekliyor] = useState(false);
+  const [onaylandi, setOnaylandi] = useState(false);
+  const [billingNotu, setBillingNotu] = useState<string | null>(null);
   const lookup = feedback?.value === value ? feedback : null;
   const message = lookup?.message || error;
   const invalid = lookup?.kind === 'invalid' || Boolean(error && !lookup);
@@ -74,7 +84,24 @@ export function CustomerTaxIdField({
   const titleMismatch = Boolean(officialTitle && trimmedTitle &&
     trimmedTitle.toLocaleLowerCase('tr-TR') !== officialTitle.toLocaleLowerCase('tr-TR'));
 
-  async function handleLookup() {
+  /**
+   * Ücretli sorgu için KULLANICI ONAYI. Onay verilmeden sağlayıcıya çıkılmaz.
+   * Önbellek isabetinde sunucu ücret bildirmez; o durumda onay sorulmaz.
+   */
+  function sorguBaslat() {
+    const taxId = validateCustomerTaxId(value);
+    if (taxId.error || !taxId.value) {
+      setFeedback({ kind: 'invalid', message: taxId.error || 'VKN veya TCKN giriniz.', value });
+      return;
+    }
+    if (!onaylandi) {
+      setOnayBekliyor(true);
+      return;
+    }
+    void handleLookup(false);
+  }
+
+  async function handleLookup(forceRefresh: boolean) {
     const taxId = validateCustomerTaxId(value);
     if (taxId.error || !taxId.value) {
       setFeedback({ kind: 'invalid', message: taxId.error || 'VKN veya TCKN giriniz.', value });
@@ -84,10 +111,20 @@ export function CustomerTaxIdField({
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
+    setOnayBekliyor(false);
+    setOnaylandi(true);
     setFeedback({ kind: 'pending', message: '', value });
     try {
-      const { taxpayer, source } = await api.lookupCustomerTaxId(taxId.value, controller.signal);
+      const { taxpayer, source, billing } = await api.lookupCustomerTaxId(taxId.value, controller.signal, forceRefresh);
       if (controller.signal.aborted) return;
+      // ÜCRET BİLDİRİMİ: önbellekten mi geldi, sağlayıcıya mı çıkıldı?
+      setBillingNotu(
+        billing?.fromCache
+          ? `Önbellekten geldi (${billing.cacheAgeHours ?? 0} saat önce sorgulanmış) — kontör harcanmadı.`
+          : billing?.estimatedCredits
+            ? `Bu sorgu için yaklaşık ${billing.estimatedCredits} kontör harcandı (sağlayıcı ücreti).`
+            : null,
+      );
       if (!taxpayer) {
         const list = source === 'HIZLI' ? 'e-Fatura listesinde' : 'e-Fatura ve e-İrsaliye listelerinde';
         setFeedback({ kind: 'missing', message: `Numara GİB ${list} bulunamadı. Bilgileri elle girin.`, value });
@@ -146,6 +183,9 @@ export function CustomerTaxIdField({
             setFeedback(null);
             setOfficialTitle('');
             setSuggestedAddress('');
+            setOnayBekliyor(false);
+            setOnaylandi(false);
+            setBillingNotu(null);
             onChange(e.target.value);
           }}
         />
@@ -153,11 +193,40 @@ export function CustomerTaxIdField({
           type="button"
           className="btn btn-secondary"
           disabled={disabled || !value.trim() || lookup?.kind === 'pending'}
-          onClick={handleLookup}
+          onClick={sorguBaslat}
         >
           {lookup?.kind === 'pending' ? 'Sorgulanıyor…' : 'Sorgula'}
         </button>
       </div>
+      {/* ── 2026-12-05: ÜCRETLİ SORGU ONAYI ──────────────────────────────
+          Mükellef sorgusu ÜCRETLİDİR (sağlayıcı her Türmob sorgusu için
+          1 kontör düşer). Sağlayıcıya çıkmadan önce kullanıcı bunu görür. */}
+      {onayBekliyor && lookup?.kind !== 'pending' && (
+        <div role="alertdialog" aria-label="Ücretli sorgu onayı"
+          style={{ marginTop: '6px', padding: '8px 10px', borderRadius: '6px',
+            background: 'var(--bg-surface-secondary)', border: '1px solid var(--warning-solid, #d97706)' }}>
+          <p style={{ margin: 0, fontSize: '12px', lineHeight: 1.5 }}>
+            <strong>Bu sorgu ücretlidir.</strong> Hızlı Bilişim her mükellef (VKN/TCKN)
+            sorgusu için <strong>1 kontör</strong> düşer. Daha önce sorgulanmış bir numara
+            önbellekten gelir ve <strong>ücret doğurmaz</strong>.
+          </p>
+          <div style={{ display: 'flex', gap: '6px', marginTop: '6px' }}>
+            <button type="button" className="btn btn-primary btn-sm"
+              onClick={() => void handleLookup(false)}>
+              Sorgula (1 kontör)
+            </button>
+            <button type="button" className="btn btn-secondary btn-sm"
+              onClick={() => setOnayBekliyor(false)}>
+              Vazgeç
+            </button>
+          </div>
+        </div>
+      )}
+      {billingNotu && (
+        <small role="status" style={{ color: 'var(--text-muted)', display: 'block', marginTop: '4px' }}>
+          {billingNotu}
+        </small>
+      )}
       {message && (
         <small
           id={`${id}-feedback`}

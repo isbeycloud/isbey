@@ -37,7 +37,14 @@ customersRouter.post('/tax-id-lookup', requirePermission(PERMISSIONS.CUSTOMERS_C
   // GİB listesi yalnız ünvan verir; adres alanları Hızlı Bilişim'den gelir.
   // Dış servis hatası cari kaydını ENGELLEMEZ: 200 + `complete:false` döner,
   // kullanıcı eksik alanları elle tamamlar.
-  const result = await resolveCustomerTaxProfile(taxId.value);
+  //
+  // 2026-12-05 — ÜCRET: mükellef sorgusu ÜCRETLİ (sağlayıcı: "Her Türmob
+  // mükellef sorgusu için 1 adet kontör düşümü"). Bu yüzden:
+  //   • başarılı sonuç ÖNBELLEKTEN döner (30 gün) → tekrar sorgu kontör yakmaz
+  //   • `forceRefresh: true` yalnız kullanıcı AÇIKÇA isterse gönderilir ve
+  //     o durumda yanıt `billing.estimatedCredits = 1` bildirir.
+  const forceRefresh = req.body?.forceRefresh === true;
+  const result = await resolveCustomerTaxProfile(taxId.value, { forceRefresh });
   return res.json({ success: true, ...result });
 });
 

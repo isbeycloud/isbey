@@ -54,6 +54,12 @@ const suites = [
   // ezmez, mükerrer tüketim engellenir, eşzamanlı yazma kayıpsızdır.
   // Ağa ÇIKMAZ; sağlayıcı yerel taklit (belge gönderimi/kontör harcaması YOK).
   'kontorBakiyeHareketTest.ts',
+  // 2026-12-05: MÜKELLEF SORGUSU ÜCRETLİ. Sağlayıcının kendi hareket kaydı
+  // "Her Türmob mükellef sorgusu için 1 adet kontör düşümü yapılmıştır" diyor.
+  // Bu dosya önbelleğin sağlayıcıya çıkmayı GERÇEKTEN engellediğini (çağrı
+  // sayacıyla), boş/hatalı sonucun önbelleğe YAZILMADIĞINI ve `forceRefresh`
+  // ile bilinçli ücretli sorgunun çalıştığını ölçer. Ağa ÇIKMAZ.
+  'customerTaxIdBillingTest.ts',
   'optionalFieldsContractTest.ts',
   // 2026-10-06: CANLI SESSİZ VERİ KAYBI. `DocumentConversionService` metotları
   // transaction DIŞINDAN çağrıldığında `getNextSequence` bayatlatmasına

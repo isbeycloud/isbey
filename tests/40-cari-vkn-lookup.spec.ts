@@ -47,6 +47,9 @@ test.describe('Cari VKN sorgusu', () => {
 
     await vknAlani(d).fill('1234567890');
     await d.getByRole('button', { name: 'Sorgula' }).click();
+    // 2026-12-05: Mükellef sorgusu ÜCRETLİ. İlk sorguda onay istenir;
+    // testler bu onayı VERİR (aksi hâlde sağlayıcıya hiç çıkılmaz).
+    await d.getByRole('button', { name: 'Sorgula (1 kontör)' }).click();
 
     // Ünvan, vergi dairesi, il, ilçe DOLAR
     await expect(d.getByLabel(/Cari Ünvan \/ Firma Adı/i)).toHaveValue('ACME TEKNOLOJİ A.Ş.');
@@ -72,6 +75,9 @@ test.describe('Cari VKN sorgusu', () => {
 
     await vknAlani(d).fill('1234567890');
     await d.getByRole('button', { name: 'Sorgula' }).click();
+    // 2026-12-05: Mükellef sorgusu ÜCRETLİ. İlk sorguda onay istenir;
+    // testler bu onayı VERİR (aksi hâlde sağlayıcıya hiç çıkılmaz).
+    await d.getByRole('button', { name: 'Sorgula (1 kontör)' }).click();
 
     await expect(d.getByLabel(/Cari Ünvan \/ Firma Adı/i)).toHaveValue('SADE ÜNVAN LTD.');
     await expect(d.getByText(/adres.*elle girin|kaynakta yok/i)).toBeVisible();
@@ -89,6 +95,9 @@ test.describe('Cari VKN sorgusu', () => {
 
     await vknAlani(d).fill('1234567890');
     await d.getByRole('button', { name: 'Sorgula' }).click();
+    // 2026-12-05: Mükellef sorgusu ÜCRETLİ. İlk sorguda onay istenir;
+    // testler bu onayı VERİR (aksi hâlde sağlayıcıya hiç çıkılmaz).
+    await d.getByRole('button', { name: 'Sorgula (1 kontör)' }).click();
 
     const uyari = d.getByRole('alert');
     await expect(uyari).toContainText(/sorgulanamadı/i);
@@ -111,6 +120,9 @@ test.describe('Cari VKN sorgusu', () => {
     await d.getByLabel(/Telefon/i).fill('05551112233');
     await vknAlani(d).fill('1234567890');
     await d.getByRole('button', { name: 'Sorgula' }).click();
+    // 2026-12-05: Mükellef sorgusu ÜCRETLİ. İlk sorguda onay istenir;
+    // testler bu onayı VERİR (aksi hâlde sağlayıcıya hiç çıkılmaz).
+    await d.getByRole('button', { name: 'Sorgula (1 kontör)' }).click();
     await expect(d.getByLabel(/Cari Ünvan \/ Firma Adı/i)).toHaveValue('ACME TEKNOLOJİ A.Ş.');
 
     // Kullanıcı resmî ünvandan FARKLI yazar
@@ -135,6 +147,9 @@ test.describe('Cari VKN sorgusu', () => {
 
     await vknAlani(d).fill('1234567890');
     await d.getByRole('button', { name: 'Sorgula' }).click();
+    // 2026-12-05: Mükellef sorgusu ÜCRETLİ. İlk sorguda onay istenir;
+    // testler bu onayı VERİR (aksi hâlde sağlayıcıya hiç çıkılmaz).
+    await d.getByRole('button', { name: 'Sorgula (1 kontör)' }).click();
     await expect(d.getByRole('group', { name: 'Adres önerisi' })).toBeVisible();
 
     // HİÇBİR alan ezilmedi
@@ -163,6 +178,9 @@ test.describe('Cari VKN sorgusu', () => {
 
     await vknAlani(d).fill('1234567890');
     await d.getByRole('button', { name: 'Sorgula' }).click();
+    // 2026-12-05: Mükellef sorgusu ÜCRETLİ. İlk sorguda onay istenir;
+    // testler bu onayı VERİR (aksi hâlde sağlayıcıya hiç çıkılmaz).
+    await d.getByRole('button', { name: 'Sorgula (1 kontör)' }).click();
 
     // Sorgu sürerken VKN'yi değiştir
     await vknAlani(d).fill('9876543210');

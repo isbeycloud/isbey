@@ -249,6 +249,17 @@ export const KontorBakiyeHareketView: React.FC = () => {
             Toplam: {PARA(uygulamaIci.balance)} · Rezerve: {PARA(uygulamaIci.reserved)}
             {uygulamaIci.bilinmiyor && ' · Kontör cüzdanı henüz oluşmamış'}
           </div>
+          {/*
+            2026-12-05 — GÖNDERİMİ NE ENGELLER?
+            Belge gönderimi UYGULAMA İÇİ bakiyeye bakar (`reserveCredits`).
+            Sağlayıcı bakiyesi gönderimi ENGELLEMEZ; o platformun kendi
+            hesabıdır. Bu ayrım kullanıcıya açıkça yazılır.
+          */}
+          <div style={{ marginTop: 8, fontSize: 10.5, lineHeight: 1.5, color: 'var(--text-muted)' }}>
+            <strong>Belge göndermeyi bu bakiye belirler.</strong> Bu kontör 0 ise
+            e-Fatura/e-Arşiv/e-İrsaliye gönderimi <strong>durdurulur</strong> (402),
+            sağlayıcı bakiyesi yüksek olsa bile.
+          </div>
           <div style={{ marginTop: 10, display: 'flex', gap: 6, alignItems: 'center' }}>
             <label htmlFor="kontor-esik" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>Uyarı eşiği</label>
             <input
@@ -312,6 +323,11 @@ export const KontorBakiyeHareketView: React.FC = () => {
             </div>
             <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>
               Ortam: {saglayici.environment === 'PRODUCTION' ? 'CANLI' : 'TEST'} · Hesap VKN: {saglayici.accountTaxNumber || '—'}
+            </div>
+            <div style={{ marginTop: 8, fontSize: 10.5, lineHeight: 1.5, color: 'var(--text-muted)' }}>
+              <strong>Gönderimi ENGELLEMEZ.</strong> Bu, platform hesabının sağlayıcıdaki
+              kontörüdür; firmanın belge gönderme hakkı değildir. Mükellef (VKN)
+              sorguları bu bakiyeden düşer.
             </div>
             {(guncellenemedi || saglayici.guncellenemedi) && (
               <p role="alert" style={{ margin: '8px 0 0', fontSize: 11, color: 'var(--warning-text, #8a6100)' }}>
