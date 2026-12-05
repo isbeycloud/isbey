@@ -44,6 +44,8 @@
  * Yalnız 127.0.0.1'e (İŞBEY router) HTTP gider.
  */
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 // İZOLASYON: depodaki diğer süitlerle aynı kalıp — yanlış DB'ye yazmayı engeller.
@@ -66,6 +68,21 @@ process.env.HIZLI_BILISIM_ALLOW_PROD = 'false';
 process.env.GIB_USER_LIST_URL = 'http://127.0.0.1:9/';
 
 const { HizliBilisimClient } = await import('../services/hizliBilisim/hizliBilisimClient');
+
+// ── ÖNBELLEK İZOLASYONU (2026-12-05) ────────────────────────────────────────
+// ⚠️ ÖLÇÜLEN KUSUR: Bu süit varsayılan (KALICI) önbelleği kullanıyordu. Aynı
+// VKN daha önce sorgulanmışsa — başka bir koşumdan veya aynı makinedeki canlı
+// dosyadan — `resolveCustomerTaxProfile` ÖNBELLEKTEN dönüyor, sağlayıcıya HİÇ
+// çıkmıyordu. Sonuç: K7 ("platform kimliğiyle gider") "kimlik çağrısı yok" ile
+// düşüyordu. Bu bir ÜRÜN hatası değil, TEST İZOLASYONU hatasıydı.
+//
+// ÇÖZÜM: Bu süite ÖZEL, geçici dizinde, BOŞ bir kalıcı önbellek verilir.
+// Ortak önbellek dosyasına DOKUNULMAZ, canlı veri SİLİNMEZ.
+const izoleOnbellekDizini = fs.mkdtempSync(path.join(os.tmpdir(), 'taxscope-cache-'));
+process.env.TAX_PROFILE_CACHE_PATH = path.join(izoleOnbellekDizini, 'tax-profile-cache.json');
+
+const { createPersistentTaxProfileCache } = await import('../services/taxProfileCacheStore');
+const izoleOnbellek = createPersistentTaxProfileCache();
 
 // ── Sağlayıcı taklidi: İKİ ucu ayrı ayrı ölçebilmek için adaptör düzeyinde ──
 type Cagri = { method: 'GET' | 'POST'; url: string; body?: any };
@@ -139,7 +156,7 @@ try {
   const { resolveCustomerTaxProfile } = await import('../services/customerTaxIdResolver');
 
   cagrilar.length = 0;
-  const a = await resolveCustomerTaxProfile('1111111111');
+  const a = await resolveCustomerTaxProfile('1111111111', { cache: izoleOnbellek });
   // İlk sorgunun tüm çağrıları (kimlik çağrısı burada; token sonra önbellekten gelir).
   const ilkCagrilar = [...cagrilar];
 
@@ -165,7 +182,7 @@ try {
   // Ölçülen sözleşme: MÜKELLEF VERİSİ aynı olmalı ve ikinci çağrı sağlayıcıya
   // ÇIKMAMALI. İkisi ayrı ayrı iddia edilir — "her şey aynı" demek yerine.
   const cagriSayisiOnce = cagrilar.filter(c => c.url.includes('/MukellefBilgisiSorgulama')).length;
-  const b = await resolveCustomerTaxProfile('1111111111');
+  const b = await resolveCustomerTaxProfile('1111111111', { cache: izoleOnbellek });
   const cagriSayisiSonra = cagrilar.filter(c => c.url.includes('/MukellefBilgisiSorgulama')).length;
   bekle('K3 aynı VKN için MÜKELLEF VERİSİ tenant-bağımsız',
     JSON.stringify(a.taxpayer) === JSON.stringify(b.taxpayer),
@@ -178,7 +195,7 @@ try {
 
   // K4: başka firmanın portföy kaydı bu hattan HİÇ okunamaz.
   cagrilar.length = 0;
-  const bKendi = await resolveCustomerTaxProfile('2222222222');
+  const bKendi = await resolveCustomerTaxProfile('2222222222', { cache: izoleOnbellek });
   const bMetin = JSON.stringify(bKendi);
   bekle(
     'K4 B firmasının portföy bilgisi (telefon/e-posta/alias) yanıtta yok',
@@ -193,10 +210,37 @@ try {
   const tumMetin = JSON.stringify([a, b, bKendi]);
   bekle('K6 token/parola/apiKey yanıtta yok', !/SAHTE-TOKEN|hash-pass|apiKey|secretKey|Bearer/i.test(tumMetin));
 
-  // K7: Platform kimliğiyle gidildiği AÇIKÇA görünür (kapsam raporu için).
+  // ── K7: SOĞUK BAŞLANGIÇTA platform kimliği + ÖNBELLEK AYRIMI ────────────
+  //
+  // 2026-12-05: Bu süit eskiden VARSAYILAN (kalıcı) önbelleği kullanıyordu.
+  // Aynı VKN başka bir koşumdan önbellekte kaldıysa ilk sorgu bile sağlayıcıya
+  // ÇIKMIYOR, dolayısıyla kimlik çağrısı (UtilEncrypt) hiç yapılmıyordu ve K7
+  // "kimlik çağrısı yok" ile düşüyordu. Bu ÜRÜN hatası değil, TEST İZOLASYONU
+  // hatasıydı: süit artık kendi BOŞ geçici önbelleğini kullanıyor.
+  //
+  // K7 iki AYRI sözleşmeyi ölçer (biri diğerinin yerine geçmez):
+  //   (a) SOĞUK başlangıçta sağlayıcı PLATFORM kimliğiyle çağrılır
+  //       (UtilEncrypt → Login → MukellefBilgisiSorgulama).
+  //   (b) AYNI VKN ikinci kez sorgulanınca sağlayıcıya HİÇ ÇIKILMAZ
+  //       (önbellek; kontör harcanmaz).
   const loginCagrisi = ilkCagrilar.find(c => c.url.includes('/UtilEncrypt'));
-  bekle('K7 sorgu PLATFORM kimliğiyle gider (firma kimliği kullanılmaz)',
+  bekle('K7a SOĞUK sorguda PLATFORM kimliği kullanılır (UtilEncrypt)',
     Boolean(loginCagrisi), loginCagrisi ? 'UtilEncrypt platform hesabı' : 'kimlik çağrısı yok');
+  const loginGovdesi = loginCagrisi?.body;
+  bekle('K7a kimlik PLATFORM kullanıcısıyla gider (firma kimliği DEĞİL)',
+    loginGovdesi?.username === 'test-platform-user',
+    `username=${loginGovdesi?.username ?? 'yok'}`);
+  bekle('K7a mükellef ucu çağrıldı (soğuk)',
+    ilkCagrilar.some(c => c.url.includes('/MukellefBilgisiSorgulama')));
+
+  // (b) İkinci sorgu: önbellekten, sağlayıcıya çıkış YOK.
+  cagrilar.length = 0;
+  const ikinci = await resolveCustomerTaxProfile('1111111111', { cache: izoleOnbellek });
+  bekle('K7b ikinci sorguda sağlayıcıya ÇIKILMAZ (önbellek)',
+    cagrilar.length === 0, `çağrı=${cagrilar.length}`);
+  bekle('K7b ikinci sorgu ücret bildirmez',
+    ikinci.billing.fromCache === true && ikinci.billing.estimatedCredits === 0,
+    JSON.stringify(ikinci.billing));
 
   // K8: yanıt kaynağı PORTFÖY kaydı olmamalı — "ortak mükellef profili" beklenir.
   bekle(

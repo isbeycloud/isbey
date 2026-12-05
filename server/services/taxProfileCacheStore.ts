@@ -26,6 +26,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { kilidiAl } from './kilit/fileLock';
 import { getDataDirectory } from '../config/environment';
+import { hardenFileAccess } from './fileAccessControl';
 import type { CustomerTaxProfile, CustomerTaxLookupResult, TaxProfileCache, TaxProfileCacheEntry } from './customerTaxIdResolver';
 
 /** Önbellek ömrü: 30 gün. Mükellefiyet nadiren değişir. */
@@ -71,6 +72,11 @@ function writeFileSafe(file: string, data: CacheFile): void {
     fs.closeSync(fd);
   }
   fs.renameSync(gecici, file);
+  // 2026-12-05: ERİŞİM KISITI PLATFORMA GÖRE.
+  // POSIX'te `open(..., 0o600)` zaten doğru izni verir; Windows'ta mode bitleri
+  // NTFS ACL'ini YANSITMAZ, bu yüzden ACL açıkça sıkılaştırılır.
+  // Hata YUTULMAZ: dosya VKN içeriyor, sessiz gevşek izin kabul edilemez.
+  hardenFileAccess(file);
 }
 
 /**

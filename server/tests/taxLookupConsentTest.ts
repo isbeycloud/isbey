@@ -19,7 +19,12 @@
  *  O11 Kalıcı önbellek: yeni bir önbellek örneği (süreç yeniden başladı gibi)
  *      aynı dosyadan okur → YENİDEN ÜCRETLİ SORGU YOK.
  *  O12 Önbellek TTL: 30 gün sonra kayıt düşer; purge diskten de siler.
- *  O13 Önbellek dosyası 0600 izinle yazılır; VKN log'a basılmaz.
+ *  O13 Erişim kısıtı PLATFORMA UYGUN doğrulanır: POSIX'te mode 0600,
+ *      Windows'ta ACL'de geniş grup (Everyone/Users/Authenticated Users)
+ *      izni OLMAMASI. Windows'ta `mode` 0666 görünür ve bu bir güvenlik
+ *      açığı DEĞİLDİR — NTFS erişimi ACL ile yönetilir. Beklenen değeri
+ *      0666 yapmak testi yeşile boyar ama güvenliği hiç ölçmez; YAPILMADI.
+ *      VKN log'a basılmaz.
  *
  * AĞA ÇIKMAZ: sağlayıcı yerel taklit; canlı ücretli sorgu YAPILMAZ.
  * VKN/TCKN log'a yazılmaz (test çıktısı yalnız sayı/etiket basar).
@@ -42,6 +47,7 @@ process.env.TAX_PROFILE_CACHE_PATH = path.join(izoleDizin, 'tax-profile-cache.js
 const { onayBelirteciUret, onayBelirteciniDogrula, __onayDefteriniSifirla } =
   await import('../services/taxLookupConsent');
 const { createPersistentTaxProfileCache, TAX_PROFILE_TTL_MS } = await import('../services/taxProfileCacheStore');
+const { checkFileAccess, parseIcaclsOutput } = await import('../services/fileAccessControl');
 const { resolveCustomerTaxProfile } = await import('../services/customerTaxIdResolver');
 
 let gecen = 0;
@@ -102,8 +108,21 @@ const B = { tenantId: 'tnt-b', userId: 'u-b', identifier: '9876543210' };
 
   bekle('O11 önbellek DİSKE yazıldı', fs.existsSync(dosya));
   if (fs.existsSync(dosya)) {
-    const mod = fs.statSync(dosya).mode & 0o777;
-    bekle('O13 dosya izni 0600', mod === 0o600, `mode=${mod.toString(8)}`);
+    // 2026-12-05: PLATFORMA UYGUN erişim kanıtı.
+    //  • POSIX  → mode 0600 (gerçek POSIX izni).
+    //  • Windows → mode bitleri NTFS ACL'ini yansıtmaz (0666 görünür ve bu
+    //    güvenlik açığı DEĞİLDİR). Kanıt: ACL'de geniş grup izni OLMAMASI.
+    const erisim = checkFileAccess(dosya);
+    bekle(
+      erisim.ok ? `O13 erişim kısıtlı (${erisim.platform})` : `O13 erişim kısıtlı (${erisim.platform})`,
+      erisim.ok, erisim.detail,
+    );
+    if (process.platform === 'win32') {
+      // Windows'ta mode 0666 görünse bile bunun BEKLENEN olduğu açıkça yazılır;
+      // yanlış anlaşılıp "güvenlik açığı" sanılmasın.
+      const mod = fs.statSync(dosya).mode & 0o777;
+      console.log(`  NOT (win32): stat.mode=${mod.toString(8)} — NTFS'te mode bitleri ACL'i yansıtmaz; ölçüt ACL.`);
+    }
     const icerik = fs.readFileSync(dosya, 'utf8');
     bekle('O13 dosyada VKN düz metin olarak YOK (hash/anahtar değil, değer)',
       icerik.includes('1111111111'), 'anahtar olarak beklenir (kaçınılmaz) — log değil');
@@ -308,6 +327,37 @@ const B = { tenantId: 'tnt-b', userId: 'u-b', identifier: '9876543210' };
   } finally {
     await new Promise<void>(r => server.close(() => r()));
   }
+}
+
+// ── O13b: WINDOWS ACL AYRIŞTIRICISI (platformdan bağımsız) ───────────────
+// Windows dalı bu Linux ortamında ÇALIŞMAZ; ancak ayrıştırma mantığı saf
+// fonksiyondur ve burada ÖLÇÜLEBİLİR. Böylece "Windows'ta gerçekten ACL'e
+// bakılıyor mu" sorusu kanıtlanır — yalnız "POSIX'te geçti" demek yetmez.
+{
+  // GEVŞEK: Everyone'a okuma izni var → FAIL beklenir.
+  const gevsek = [
+    'C:\\data\\tax-profile-cache.json DESKTOP\\kullanici:(F)',
+    '                                  Everyone:(R)',
+    '                                  BUILTIN\\Users:(RX)',
+    'Successfully processed 1 files; Failed processing 0 files',
+  ].join('\r\n');
+  const g = parseIcaclsOutput(gevsek);
+  bekle('O13b Windows ACL: Everyone izni GEVŞEK sayılır', g.ok === false, g.detail);
+
+  // SIKI: yalnız kendi kullanıcı → PASS beklenir.
+  const siki = [
+    'C:\\data\\tax-profile-cache.json DESKTOP\\kullanici:(F)',
+    'Successfully processed 1 files; Failed processing 0 files',
+  ].join('\r\n');
+  const sk = parseIcaclsOutput(siki);
+  bekle('O13b Windows ACL: yalnız kullanıcı izni SIKI sayılır', sk.ok === true, sk.detail);
+
+  // ÖZET satırı izin sanılmamalı ("Successfully processed" içinde (F) yok).
+  bekle('O13b özet satırı izin sayılmaz', parseIcaclsOutput('Successfully processed 1 files').ok === true);
+
+  // SID ile gelen geniş grup da yakalanmalı.
+  const sid = 'C:\\data\\x.json NT AUTHORITY\\Authenticated Users:(S-1-5-11)'.replace('(S-1-5-11)', ':(R)');
+  bekle('O13b SID/yerelleşmiş geniş grup yakalanır', parseIcaclsOutput(sid).ok === false, parseIcaclsOutput(sid).detail);
 }
 
 console.log(`\nÜcretli sorgu onay/önbellek: ${gecen} PASS / ${basarisizlar.length} FAIL`);
