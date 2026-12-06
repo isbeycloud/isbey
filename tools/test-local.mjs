@@ -80,6 +80,11 @@ const suites = [
   // önizleme→uygulama arası veri değişirse onay geçersiz; açılış+belge birlikte
   // ÇİFT SAYIM riski taşır (yöntem zorunlu); yarım iş güvenle sürdürülür.
   'transferImportJobTest.ts',
+  // 2026-12-06: FATURA AKTARIMI UÇTAN UCA. Gerçek router + gerçek mali yol
+  // (`createInvoice`): fatura DİSKTE oluşur, stok ve cari hareketi yazılır.
+  // Mükerrer dosya/UUID, bayat revizyon, kullanıcı düzeltmesi, tenant izolasyonu,
+  // kısmi başarı ölçülür. Ağa ÇIKMAZ; e-belge GÖNDERİLMEZ.
+  'transferInvoiceImportTest.ts',
   'optionalFieldsContractTest.ts',
   // 2026-10-06: CANLI SESSİZ VERİ KAYBI. `DocumentConversionService` metotları
   // transaction DIŞINDAN çağrıldığında `getNextSequence` bayatlatmasına

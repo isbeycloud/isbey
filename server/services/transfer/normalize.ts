@@ -288,8 +288,16 @@ export function nameSimilarity(a: unknown, b: unknown): number {
   const x = normalizeName(a), y = normalizeName(b);
   if (!x || !y) return 0;
   if (x === y) return 1;
-  const kume = (s: string) => new Set(s.split(' ').filter(w => w.length > 1));
+  /**
+   * ⚠️ 2026-12-06 ÖLÇÜLEN KUSUR: 1-2 harflik kelimeler kümeden atılınca
+   * "ACME" gibi TEK kelimelik ünvan boş kümeye düşüyor ve benzerlik 0 yerine
+   * anlamsız sonuç veriyordu (Jaccard birleşim 0 → 0 dönmeliydi ama ünvanın
+   * tamamı elenince eşleşme yanlış hesaplanıyordu). Artık 2+ harf yeterli ve
+   * boş küme durumu AÇIKÇA 0 döner.
+   */
+  const kume = (s: string) => new Set(s.split(' ').filter(w => w.length >= 2));
   const A = kume(x), B = kume(y);
+  if (!A.size || !B.size) return 0;
   let kesisim = 0;
   for (const w of A) if (B.has(w)) kesisim++;
   const birlesim = A.size + B.size - kesisim;

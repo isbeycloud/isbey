@@ -66,6 +66,12 @@ export interface CreateInvoiceParams {
    */
   actorRole?: string;
   actorRoleSlugs?: string[];
+  /**
+   * 2026-12-06 — AKTARIM İZİ. Yalnız içe aktarma yolundan verilir; elle
+   * kesilen faturada boş kalır. Mali hesaplamayı ETKİLEMEZ.
+   */
+  importSourceUuid?: string;
+  importJobId?: string;
 }
 
 export class DocumentConversionService {
@@ -312,6 +318,9 @@ export class DocumentConversionService {
       invoiceProfile: params.invoiceProfile,
       recipientTaxNumber: params.recipientTaxNumber,
       recipientAliasGB: params.recipientAliasGB,
+      // 2026-12-06: aktarım izi (mükerrer aktarım kapısı). Mali hesaba girmez.
+      importSourceUuid: params.importSourceUuid,
+      importJobId: params.importJobId,
       // Gerekçe YALNIZ sıfır/negatif toplamlı satışta yazılır; meşru bir
       // gerekçeyle kesilmiş 0 TL belge altı ay sonra "neden" sorusunu yanıtlar.
       zeroTotalReason: !Number.isFinite(grandTotal) || grandTotal <= 0

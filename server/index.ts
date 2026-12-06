@@ -36,6 +36,7 @@ import { companyCardsRouter } from './routes/companyCards';
 import usersRouter from './routes/users';
 import efaturaRouter from './routes/efatura';
 import importRouter from './routes/import';
+import { transferRouter } from './routes/transfer';
 import { searchRouter } from './routes/search';
 import { costCentersRouter } from './routes/cost-centers';
 import { formDesignsRouter } from './routes/form-designs';
@@ -231,6 +232,8 @@ app.use('/api/company-cards', companyCardsRouter);
 app.use('/api/users', usersRouter);
 app.use('/api/efatura', efaturaRouter);
 app.use('/api/import', importRouter);
+// 2026-12-06: Veri aktarımı — fatura önizleme/uygulama (mevcut mali yol üzerinden).
+app.use('/api/transfer', transferRouter);
 app.use('/api/cash', cashRouter);
 app.use('/api/banks', banksRouter);
 app.use('/api/checks', checksRouter);

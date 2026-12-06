@@ -643,6 +643,15 @@ export interface Invoice {
   sourceWaybillNo?: string;
   eInvoiceStatus?: 'DRAFT' | 'QUEUED' | 'SENDING' | 'SENT' | 'DELIVERED' | 'ACCEPTED' | 'REJECTED' | 'CANCELLED' | 'ERROR' | string;
   eInvoiceUUID?: string;
+  /**
+   * 2026-12-06 — AKTARIM İZİ (mali hesap DEĞİL).
+   * İçe aktarılan faturanın KAYNAK sistemdeki belge kimliği. Mükerrer aktarımı
+   * engellemek için saklanır: aynı UUID ikinci kez aktarılırsa fatura YAZILMAZ.
+   * Elle kesilen faturalarda BOŞ kalır.
+   */
+  importSourceUuid?: string;
+  /** Aktarımı yapan iş kimliği (denetim izi). */
+  importJobId?: string;
   gibStatusCode?: number | string;
   gibStatusDescription?: string;
   gibEnvelopeId?: string;

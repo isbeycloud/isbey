@@ -22,6 +22,7 @@ import { DocumentTemplateDesigner } from './DocumentTemplateDesigner';
 import { InvoiceDesignTab } from './InvoiceDesignTab';
 import { InvoiceSeriesSettings } from './InvoiceSeriesSettings';
 import { ProgramMigrationPanel, useMigrationKinds } from './ProgramMigrationPanel';
+import { InvoiceMigrationPanel } from './InvoiceMigrationPanel';
 import { useWorkspacePreference } from '../../../hooks/useWorkspacePreference';
 import type { DocumentType } from '../../../types';
 import { CompanyLogoModal } from '../../common/CompanyLogoModal';
@@ -33,7 +34,7 @@ type SettingTab = typeof settingTabs[number];
 
 export const SettingsView: React.FC<{ initialTab?: 'HIZLI_CONNECT' | 'TEMPLATES' }> = ({ initialTab }) => {
   const { showToast } = useToast();
-  const { canAccessModule, activeTenant } = useAuth();
+  const { canAccessModule, activeTenant, can, user } = useAuth();
   const migrationKinds = useMigrationKinds();
   const visibleSetting = (tab: string) => tab === 'MIGRATION' ? migrationKinds.length > 0 : packageAllowsSetting(tab, canAccessModule);
   const { triggerRefresh, openFormDesigner } = useApp();
@@ -363,6 +364,16 @@ export const SettingsView: React.FC<{ initialTab?: 'HIZLI_CONNECT' | 'TEMPLATES'
 
       {visibleSetting('MIGRATION') && activeTab === 'MIGRATION' &&
         <ProgramMigrationPanel key={`${activeTenant?.id}:${migrationKinds.join(',')}`} kinds={migrationKinds} />}
+
+      {/*
+        2026-12-06 — FATURA AKTARIMI. Aynı "Programdan Geçiş" sekmesinde, cari/stok
+        panelinin ALTINDA. Yalnız fatura kesme yetkisi olan kullanıcıya gösterilir;
+        asıl kapı sunucudadır (`INVOICES_CREATE`). Önizleme → düzeltme → onay akışı.
+        Yalnız CSV/TSV; XLSX henüz YOK (ekranda açıkça yazar).
+      */}
+      {visibleSetting('MIGRATION') && activeTab === 'MIGRATION' && canAccessModule('faturalar')
+        && (user?.permissionCodes?.includes('*') || can('add', 'FATURALAR'))
+        && <InvoiceMigrationPanel key={`inv:${activeTenant?.id}`} />}
 
       {/* 0. KULLANICI YÖNETİMİ */}
 {activeTab === 'USERS' && <UserManagementTab />}

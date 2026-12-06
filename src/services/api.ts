@@ -2329,6 +2329,41 @@ export const api = {
   getKontorUzlastirma: () =>
     request<{ success: boolean; report: KontorUzlastirmaRaporu }>('/v1/kontor/uzlastirma'),
 
+  // ── Fatura Aktarımı (2026-12-06) — mevcut mali yol üzerinden yazar ──────
+  previewInvoiceMigration: (data: {
+    rows: unknown[]; transferDate: string;
+    overrides?: Array<{ line: number; customerId?: string; skip?: boolean }>;
+    includeOpeningBalances?: boolean; openingMethod?: string; hasOpenItems?: boolean;
+  }) =>
+    request<{
+      success: boolean; revision: string;
+      rows: Array<{
+        line: number; documentNo: string | null; date: string | null; operation: string;
+        customerMatched: boolean; matchedCustomerCode?: string;
+        customerCandidates?: Array<{ id: string; code: string; title: string; reason: string }>;
+        itemCount: number; unmatchedProducts: string[]; totalMinor: number | null; currency: string;
+        state: 'ready' | 'needs_review' | 'duplicate' | 'error'; messages: string[];
+      }>;
+      counts: { ready: number; needsReview: number; duplicate: number; error: number };
+      totalsByCurrency: Array<{ currency: string; totalMinor: number; count: number }>;
+      operationCounts: Record<string, number>;
+      transferDate: string;
+      openingPolicy: { method: string | null; explanation: string; warnings: string[] };
+    }>('/transfer/invoices/preview', { method: 'POST', body: JSON.stringify(data) }),
+
+  applyInvoiceMigration: (data: {
+    rows: unknown[]; transferDate: string; revision: string;
+    overrides?: Array<{ line: number; customerId?: string; skip?: boolean }>;
+    warehouseId?: string; fileHash?: string; fileName?: string; mappingVersion?: number;
+  }) =>
+    request<{
+      success: boolean;
+      job: { id: string; status: string; counts: { planned: number; written: number; skipped: number; failed: number } };
+      written: Array<{ line: number; invoiceId: string; invoiceNo: string }>;
+      failed: Array<{ line: number; message: string }>;
+      skipped: { duplicate: number; needsReview: number };
+    }>('/transfer/invoices/apply', { method: 'POST', body: JSON.stringify(data) }),
+
   // Ödemeler ve Faturalandırma
   getPaymentHistory: () =>
     request<{ success: boolean; payments: Payment[]; invoices: BillingInvoice[] }>('/v1/payments/history'),

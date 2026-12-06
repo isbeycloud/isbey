@@ -184,7 +184,7 @@ export function matchCustomer(db: DatabaseState, input: MatchInput): MatchResult
   if (input.title) {
     const skorlu = cards
       .map(c => ({ customer: c, score: nameSimilarity(input.title, c.title), tier: 'NAME_AMOUNT_DATE' as MatchTier }))
-      .filter(x => x.score >= 0.6)
+      .filter(x => x.score >= 0.75)
       .sort((a, b) => b.score - a.score);
 
     if (skorlu.length === 1) {
