@@ -134,17 +134,17 @@ async function post(yol: string, body: unknown, token = tokenA) {
 const SATIRLAR = [
   {
     line: 1, uuid: 'UUID-0001', documentNo: 'FTR-A-001', date: '01.11.2026', documentType: 'SATIŞ',
-    customerTitle: 'ACME MÜŞTERİ A.Ş.', customerTaxId: '1681136628', currency: 'TRY',
+    customerTitle: 'ACME MÜŞTERİ A.Ş.', customerTaxId: '1681136628', currency: 'TRY', status: 'AÇIK',
     items: [{ productCode: 'URN-1', quantity: '2', unitPrice: '100,00', vatRate: '20' }],
   },
   {
     line: 2, uuid: 'UUID-0002', documentNo: 'FTR-A-002', date: '02.11.2026', documentType: 'SATIŞ',
-    customerTitle: 'BİLİNMEYEN CARİ', customerTaxId: '9999999999', currency: 'TRY',
+    customerTitle: 'BİLİNMEYEN CARİ', customerTaxId: '9999999999', currency: 'TRY', status: 'AÇIK',
     items: [{ productCode: 'URN-2', quantity: '1', unitPrice: '200,00', vatRate: '10' }],
   },
   {
     line: 3, uuid: 'UUID-0003', documentNo: 'FTR-A-003', date: '03.11.2026', documentType: 'SATIŞ',
-    customerTitle: 'ACME MÜŞTERİ A.Ş.', customerTaxId: '1681136628', currency: 'TRY',
+    customerTitle: 'ACME MÜŞTERİ A.Ş.', customerTaxId: '1681136628', currency: 'TRY', status: 'AÇIK',
     items: [{ productCode: 'OLMAYAN-URUN', quantity: '1', unitPrice: '50,00', vatRate: '20' }],
   },
 ];
@@ -253,7 +253,7 @@ try {
   // ── I11: tenant izolasyonu ─────────────────────────────────────────────
   {
     const r = await post('/api/transfer/invoices/preview', {
-      rows: [{ line: 1, documentNo: 'FTR-B-1', date: '01.11.2026', documentType: 'SATIŞ',
+      rows: [{ line: 1, documentNo: 'FTR-B-1', date: '01.11.2026', documentType: 'SATIŞ', status: 'AÇIK',
         customerTaxId: '1681136628', items: [{ productCode: 'URN-1', quantity: '1', unitPrice: '10' }] }],
       transferDate: '2026-01-01',
     }, tokenB);
@@ -265,12 +265,12 @@ try {
   // ── I12: kısmi başarı ──────────────────────────────────────────────────
   {
     const satirlar = [
-      { line: 1, uuid: 'UUID-K1', documentNo: 'FTR-K-1', date: '05.12.2026', documentType: 'SATIŞ',
+      { line: 1, uuid: 'UUID-K1', documentNo: 'FTR-K-1', date: '05.12.2026', documentType: 'SATIŞ', status: 'AÇIK',
         customerTaxId: '1681136628', items: [{ productCode: 'URN-1', quantity: '1', unitPrice: '100' }] },
       // Aynı belge no + aynı cari: yazma sırasında DEĞİL, önizlemede yakalanır.
       // Kısmi başarı için ikinci satır havuzda olmayan bir ürünle "ready" olmamalı;
       // bunun yerine ilk satır yazılır, ikinci satır zorla hata üretir (cari yok).
-      { line: 2, uuid: 'UUID-K2', documentNo: 'FTR-K-2', date: '05.12.2026', documentType: 'SATIŞ',
+      { line: 2, uuid: 'UUID-K2', documentNo: 'FTR-K-2', date: '05.12.2026', documentType: 'SATIŞ', status: 'AÇIK',
         customerTaxId: '', customerTitle: '', items: [{ productCode: 'URN-1', quantity: '1', unitPrice: '100' }] },
     ];
     const onizleme = await post('/api/transfer/invoices/preview', { rows: satirlar, transferDate: '2026-03-01' });

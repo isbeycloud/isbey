@@ -85,6 +85,16 @@ const suites = [
   // Mükerrer dosya/UUID, bayat revizyon, kullanıcı düzeltmesi, tenant izolasyonu,
   // kısmi başarı ölçülür. Ağa ÇIKMAZ; e-belge GÖNDERİLMEZ.
   'transferInvoiceImportTest.ts',
+  // 2026-12-07: EŞZAMANLI GÖNDERİM TEK KAYIT. Kullanıcı canlı notu "aynı belge
+  // eşzamanlı gönderilse bile yalnız bir kez kaydedilir" diyor; bu iddia
+  // SIRALI testle kanıtlanmaz. Bu dosya iki isteği AYNI ANDA gönderip fatura +
+  // stok + cari hareketinin TEK kez oluştuğunu ve kaybeden isteğin AÇIK hata
+  // aldığını ölçer. Ayrıca satır bazında eşzamanlı markRow.
+  'transferInvoiceConcurrencyTest.ts',
+  // 2026-12-07: KAPSAM SINIRLARI. "Yalnız açık hesap TL alış/satış" iddiasının
+  // GERÇEKTEN uygulandığını ölçer: USD/iade/ödenmiş/belirsiz durum HAZIR DEĞİL.
+  // Ödeme durumu boşsa VARSAYIM YAPILMAZ (ölçülen ve düzeltilen kusur).
+  'transferInvoiceScopeTest.ts',
   'optionalFieldsContractTest.ts',
   // 2026-10-06: CANLI SESSİZ VERİ KAYBI. `DocumentConversionService` metotları
   // transaction DIŞINDAN çağrıldığında `getNextSequence` bayatlatmasına

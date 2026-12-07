@@ -252,9 +252,23 @@ export function planInvoiceImport(
 
     const currency = normalizeCurrency(row.currency);
     if (currency !== 'TRY') msgs.push('Bu aktarımda yalnız TRY faturalar yazılabilir.');
+    /**
+     * 2026-12-07 ÖLÇÜLEN KUSUR: ödeme durumu BOŞ olan satır sessizce "açık
+     * hesap" VARSAYILIYORDU (`!status || ...`). Bu bir VARSAYIMDIR: kaynak
+     * programda ödenmiş bir fatura, durum kolonu eşlenmediği için "açık" gibi
+     * aktarılır ve cari bakiyeyi şişirir. Kapsam yalnız AÇIK HESAP olduğu için
+     * durum BOŞSA satır hazır sayılmaz; kullanıcı kolonu eşlemeli ya da satırı
+     * elle işaretlemeli.
+     */
     const status = normalizeLabel(row.status);
-    const isOpen = !status || ['OPEN', 'UNPAID', 'ACTIVE', 'ACIK', 'ODENMEDI', 'AKTIF'].includes(status);
-    if (!isOpen) msgs.push('Bu aktarım açık hesap faturaları içindir. Kapalı, ödenmiş veya iptal durumunu kontrol edin.');
+    const ACIK_DURUMLAR = ['OPEN', 'UNPAID', 'ACTIVE', 'ACIK', 'ODENMEDI', 'AKTIF'];
+    const isOpen = !!status && ACIK_DURUMLAR.includes(status);
+    if (!status) {
+      msgs.push('Ödeme durumu belirtilmemiş. Bu aktarım yalnız AÇIK HESAP faturaları içindir; '
+        + 'durum kolonunu eşleyin veya satırı işaretleyin (varsayım yapılmaz).');
+    } else if (!isOpen) {
+      msgs.push('Bu aktarım açık hesap faturaları içindir. Kapalı, ödenmiş veya iptal durumunu kontrol edin.');
+    }
     const toplamHesaplandi = resolved.length > 0 && resolved.every(item => item !== null);
     const amounts = resolved.reduce((totals, item) => {
       if (!item) return totals;
