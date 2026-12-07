@@ -2369,6 +2369,64 @@ export const api = {
       skipped: { duplicate: number; needsReview: number; error: number };
     }>('/transfer/invoices/apply', { method: 'POST', body: JSON.stringify(data) }),
 
+  // ── Banka Ekstresi Aktarımı (2026-12-07) — mevcut defterlere yazar ─────
+  getStatementMigrationOptions: () => request<{
+    success: boolean;
+    bankAccounts: Array<{ id: string; bankName: string; accountName: string; iban: string; currency: string; balance: number }>;
+    customers: Array<{ id: string; code: string; title: string; currency: string }>;
+    canWrite: boolean;
+  }>('/transfer/statement/options'),
+
+  previewStatementMigration: (data: {
+    columns: string[]; rows: string[][];
+    map: Record<string, number | undefined>;
+    bankAccountId: string; transferDate: string; currency?: string;
+    overrides?: Array<{ line: number; customerId?: string; include?: boolean; skip?: boolean }>;
+    writeOpeningBalance?: boolean;
+  }, signal?: AbortSignal) =>
+    request<{
+      success: boolean; revision: string;
+      rows: Array<{
+        line: number; key: string; date: string | null; description: string; reference: string | null;
+        direction: 'IN' | 'OUT' | null; amountMinor: number | null; currency: string;
+        kind: string; kindConfidence: 'kesin' | 'öneri' | 'belirsiz'; kindReason: string;
+        bankType: string | null; invoiceRefs: string[];
+        canLinkCustomer: boolean; customerMatched: boolean; matchedCustomerId?: string; matchedCustomerCode?: string;
+        matchedCustomerTitle?: string; customerReason?: string;
+        customerCandidates?: Array<{ id: string; code: string; title: string; reason: string }>;
+        state: 'ready' | 'needs_review' | 'duplicate' | 'error'; messages: string[];
+      }>;
+      counts: { ready: number; needsReview: number; duplicate: number; error: number };
+      totalsByCurrency: Array<{ currency: string; inMinor: number; outMinor: number; count: number }>;
+      reconciliation: Array<{
+        currency: string; openingMinor: number | null; closingMinor: number | null;
+        inMinor: number; outMinor: number; expectedClosingMinor: number | null;
+        differenceMinor: number | null; ok: boolean; reversedOrder: boolean; warnings: string[];
+      }>;
+      warnings: string[];
+      openingBalance: { minor: number | null; writable: boolean; reason: string };
+      kindCounts: Record<string, number>;
+      transferDate: string;
+      bankAccount: { id: string; bankName: string; accountName: string; currency: string };
+    }>('/transfer/statement/preview', { method: 'POST', body: JSON.stringify(data), signal }),
+
+  applyStatementMigration: (data: {
+    columns: string[]; rows: string[][];
+    map: Record<string, number | undefined>;
+    bankAccountId: string; transferDate: string; revision: string; currency?: string;
+    overrides?: Array<{ line: number; customerId?: string; include?: boolean; skip?: boolean }>;
+    writeOpeningBalance?: boolean; fileName?: string; mappingVersion?: number;
+  }) =>
+    request<{
+      success: boolean;
+      job: { id: string; status: string; counts: { planned: number; written: number; skipped: number; failed: number } };
+      written: Array<{ line: number; bankTransactionId: string; documentNo: string; voucherId?: string; voucherDocumentNo?: string }>;
+      failed: Array<{ line: number; message: string }>;
+      skipped: { duplicate: number; needsReview: number; error: number };
+      opening?: { bankTransactionId: string; minor: number };
+      balanceDifference: Array<{ currency: string; differenceMinor: number | null }>;
+    }>('/transfer/statement/apply', { method: 'POST', body: JSON.stringify(data) }),
+
   // Ödemeler ve Faturalandırma
   getPaymentHistory: () =>
     request<{ success: boolean; payments: Payment[]; invoices: BillingInvoice[] }>('/v1/payments/history'),

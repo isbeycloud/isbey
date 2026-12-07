@@ -41,6 +41,7 @@ export function serviceAllowsPath(menus: string[] | null | undefined, path: stri
   if (menus == null) return true;
   const normalized = path.split('?')[0].replace(/^\/api\/(v1\/)?/, '');
   if (/^transfer\/(invoices\/(options|preview|apply)|jobs\/[^/]+)\/?$/.test(normalized)) return menus.includes('faturalar');
+  if (/^transfer\/statement\/(options|preview|apply)\/?$/.test(normalized)) return menus.includes('banka');
   if (normalized === 'dashboard/summary') return true;
   if (/^financial-operation-status\/[^/]+$/.test(normalized)) return true;
   if (/^platform-notices(\/|$)/.test(normalized)) return true;

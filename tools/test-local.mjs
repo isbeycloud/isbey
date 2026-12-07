@@ -95,6 +95,12 @@ const suites = [
   // GERÇEKTEN uygulandığını ölçer: USD/iade/ödenmiş/belirsiz durum HAZIR DEĞİL.
   // Ödeme durumu boşsa VARSAYIM YAPILMAZ (ölçülen ve düzeltilen kusur).
   'transferInvoiceScopeTest.ts',
+  // 2026-12-07: BANKA EKSTRESİ AKTARIMI UÇTAN UCA. Gerçek router; yazma mevcut
+  // defterlere gider (`bankTransactions` + `currentTransactions`). Bakiye
+  // mutabakatı, kanıtsız türün YAZILMAMASI, mükerrer satır/dosya, bayat
+  // revizyon, hesap kapsamı ve tenant izolasyonu (IDOR), açılış bakiyesi
+  // çift sayım kapısı ve BAKİYE FARKININ aktarımı engellememesi ölçülür.
+  'transferStatementImportTest.ts',
   'optionalFieldsContractTest.ts',
   // 2026-10-06: CANLI SESSİZ VERİ KAYBI. `DocumentConversionService` metotları
   // transaction DIŞINDAN çağrıldığında `getNextSequence` bayatlatmasına

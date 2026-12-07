@@ -12,6 +12,7 @@ import { CheckNotesView } from '../ceksenet/CheckNotesView';
 import { ExpenseListView } from '../gider/ExpenseListView';
 import type { LedgerMovement } from '../../../hooks/useFinancialLedger';
 import { FinanceAccountModal } from './FinanceAccountModal';
+import { BankStatementMigrationPanel } from '../ayarlar/BankStatementMigrationPanel';
 import './CashManagementView.css';
 
 const sections = [
@@ -26,6 +27,8 @@ type GroupData = { rows?: Account[]; error?: string };
 const workflows = [
   { id: 'collections', label: 'Tahsilatlar' },
   { id: 'payments', label: 'Ödemeler' },
+  // 2026-12-07: Banka ekstresi aktarımı — Ayarlar → Programdan Geçiş ile AYNI panel.
+  { id: 'statement', label: 'Ekstre Aktarımı' },
   { id: 'checks', label: 'Çek Portföyü' },
   { id: 'notes', label: 'Senet Portföyü' },
   { id: 'expenses', label: 'Masraflar' },
@@ -104,7 +107,8 @@ function CashManagementWorkspace({ initialSection }: { initialSection: 'overview
   const instruments = canAccessModule('ceksenet');
   const expenses = canAccessModule('gider');
   const visibleWorkflows = workflows.filter(workflow => ({
-    collections: cash || bank, payments: cash || bank, checks: instruments, notes: instruments,
+    collections: cash || bank, payments: cash || bank, statement: bank,
+    checks: instruments, notes: instruments,
     expenses, employees: expenses, projects: expenses,
   })[workflow.id]);
   const canCreate = (permission: 'cash' | 'bank') => user?.role === 'SUPER_ADMIN' ||
@@ -203,6 +207,7 @@ function CashManagementWorkspace({ initialSection }: { initialSection: 'overview
       {workflow && <section className="cash-management-detail" aria-label={workflow.label} key={workflow.id}>
         {(workflow.id === 'collections' || workflow.id === 'payments') && <MovementWorkspace
           filter={workflow.id === 'collections' ? 'COLLECTION' : 'PAYMENT'} cash={cash} bank={bank} />}
+        {workflow.id === 'statement' && <BankStatementMigrationPanel />}
         {(workflow.id === 'checks' || workflow.id === 'notes') && <CheckNotesView portfolio={workflow.id === 'checks' ? 'check' : 'note'} />}
         {workflow.id === 'expenses' && <ExpenseListView />}
         {workflow.id === 'employees' && <ExpenseListView assignment="employee" />}

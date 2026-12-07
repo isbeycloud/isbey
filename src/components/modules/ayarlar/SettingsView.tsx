@@ -23,6 +23,7 @@ import { InvoiceDesignTab } from './InvoiceDesignTab';
 import { InvoiceSeriesSettings } from './InvoiceSeriesSettings';
 import { ProgramMigrationPanel, useMigrationKinds } from './ProgramMigrationPanel';
 import { InvoiceMigrationPanel } from './InvoiceMigrationPanel';
+import { BankStatementMigrationPanel } from './BankStatementMigrationPanel';
 import { useWorkspacePreference } from '../../../hooks/useWorkspacePreference';
 import type { DocumentType } from '../../../types';
 import { CompanyLogoModal } from '../../common/CompanyLogoModal';
@@ -37,8 +38,10 @@ export const SettingsView: React.FC<{ initialTab?: 'HIZLI_CONNECT' | 'TEMPLATES'
   const { canAccessModule, activeTenant, can, user } = useAuth();
   const migrationKinds = useMigrationKinds();
   const canMigrateInvoices = canAccessModule('faturalar') && (user?.permissionCodes?.includes('*') || can('add', 'FATURALAR'));
+  // 2026-12-07: Ekstre aktarımı banka modülüne bağlıdır; yazma yetkisi sunucuda ayrıca aranır.
+  const canMigrateStatement = canAccessModule('banka') && (user?.permissionCodes?.includes('*') || can('add', 'CASH'));
   const visibleSetting = (tab: string) => tab === 'MIGRATION'
-    ? migrationKinds.length > 0 || canMigrateInvoices
+    ? migrationKinds.length > 0 || canMigrateInvoices || canMigrateStatement
     : packageAllowsSetting(tab, canAccessModule);
   const { triggerRefresh, openFormDesigner } = useApp();
 
@@ -376,6 +379,14 @@ export const SettingsView: React.FC<{ initialTab?: 'HIZLI_CONNECT' | 'TEMPLATES'
       */}
       {activeTab === 'MIGRATION' && canMigrateInvoices
         && <InvoiceMigrationPanel key={`inv:${activeTenant?.id}`} />}
+
+      {/*
+        2026-12-07 — BANKA EKSTRESİ AKTARIMI. Aynı "Programdan Geçiş" sekmesinde,
+        fatura panelinin ALTINDA. Aynı bileşen banka modülünde de açılır; asıl
+        yazma kapısı sunucudadır (`BANK_CREATE`).
+      */}
+      {activeTab === 'MIGRATION' && canMigrateStatement
+        && <BankStatementMigrationPanel key={`stm:${activeTenant?.id}`} />}
 
       {/* 0. KULLANICI YÖNETİMİ */}
 {activeTab === 'USERS' && <UserManagementTab />}

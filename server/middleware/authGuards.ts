@@ -221,6 +221,13 @@ export const requireRole = (...allowedRoles: (UserRole | string)[]) => {
 /**
  * 3. Granular Permission Guard (Örn: 'customers.create', 'invoices.delete')
  */
+export function hasRequestPermission(req: Request, permissionCode: string): boolean {
+  if (!req.user) return false;
+  if (req.user.role === 'SUPER_ADMIN' || req.userRole === 'platform_admin') return true;
+  const permissions = req.userPermissions || [];
+  return permissions.includes('*') || permissions.includes(permissionCode) || permissions.includes(`${permissionCode.split('.')[0]}.*`);
+}
+
 export const requirePermission = (permissionCode: string, ...alternativeCodes: string[]) => {
   return (req: Request, res: Response, next: NextFunction) => {
     const user = req.user;
@@ -228,20 +235,7 @@ export const requirePermission = (permissionCode: string, ...alternativeCodes: s
       return res.status(401).json({ success: false, message: 'Oturum açmanız gerekmektedir.', code: 'UNAUTHORIZED' });
     }
 
-    // Platform süper yöneticisi ve Firma Yöneticisi kendi şirketinde tam yetkiye sahiptir
-    if (
-      user.role === 'SUPER_ADMIN' ||
-      req.userRole === 'platform_admin'
-    ) {
-      return next();
-    }
-
-    const userPerms = req.userPermissions || [];
-    const hasPerm = userPerms.includes('*') || [permissionCode, ...alternativeCodes].some(code =>
-      userPerms.includes(code) || userPerms.includes(`${code.split('.')[0]}.*`)
-    );
-
-    if (!hasPerm) {
+    if (![permissionCode, ...alternativeCodes].some(code => hasRequestPermission(req, code))) {
       return res.status(403).json({
         success: false,
         message: alternativeCodes.length
