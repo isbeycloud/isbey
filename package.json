@@ -38,6 +38,7 @@
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
+    "fflate": "0.8.3",
     "headroom-ai": "^0.37.0",
     "html2canvas": "^1.4.1",
     "jsonwebtoken": "^9.0.3",
@@ -50,7 +51,8 @@
     "react": "^19.2.8",
     "react-chartjs-2": "^5.3.1",
     "react-dom": "^19.2.8",
-    "tsx": "^4.23.12"
+    "tsx": "^4.23.12",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
     "@playwright/test": "^1.63.0",

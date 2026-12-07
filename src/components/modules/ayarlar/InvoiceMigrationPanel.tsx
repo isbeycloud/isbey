@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Download, FileUp, Loader2, XCircle } from 'lucide-react';
 import { api } from '../../../services/api';
-import { readMigrationSheet } from '../../../utils/migrationSheet';
+import { migrationHeaderKey, readMigrationSheet } from '../../../utils/migrationSheet';
+import { migrationNumberText, readMigrationWorkbook, type MigrationCell, type MigrationTable, type MigrationWorksheet } from '../../../utils/migrationWorkbook';
 
 /**
  * FATURA AKTARIMI (2026-12-06)
@@ -52,9 +53,6 @@ const ALANLAR: Array<{ key: string; label: string; adlar: string[] }> = [
   { key: 'vatRate', label: 'KDV % (satır)', adlar: ['kdv', 'kdvorani', 'vat'] },
 ];
 
-const norm = (s: string) => s.normalize('NFKD').toLowerCase()
-  .replace(/ı/g, 'i').replace(/[^a-z0-9]/g, '');
-
 const para = (minor: number | null) =>
   minor === null ? '—' : (minor / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -66,9 +64,11 @@ const DURUMLAR: Record<PreviewRow['state'], { label: string; renk: string }> = {
 };
 
 export function InvoiceMigrationPanel() {
-  const [raw, setRaw] = useState('');
-  const [sheet, setSheet] = useState<{ columns: string[]; rows: string[][] }>();
-  const [mapping, setMapping] = useState<Record<string, string>>({});
+  const [sheet, setSheet] = useState<MigrationTable>();
+  const [worksheets, setWorksheets] = useState<MigrationWorksheet[]>([]);
+  const [worksheetIndex, setWorksheetIndex] = useState('');
+  const [reading, setReading] = useState(false);
+  const [mapping, setMapping] = useState<Partial<Record<string, number>>>({});
   const [transferDate, setTransferDate] = useState(() => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Istanbul' }));
   const [preview, setPreview] = useState<Preview>();
   /** satır → seçilen cari kimliği (kullanıcı düzeltmesi) */
@@ -86,7 +86,8 @@ export function InvoiceMigrationPanel() {
   const [error, setError] = useState('');
   const [sonuc, setSonuc] = useState<{ written: number; failed: Array<{ line: number; message: string }>; skipped: { duplicate: number; needsReview: number; error: number } }>();
   const active = useRef<AbortController | undefined>(undefined);
-  useEffect(() => () => active.current?.abort(), []);
+  const fileRead = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => { active.current?.abort(); fileRead.current?.abort(); }, []);
 
   // Depo listesi — aktarım için zorunlu.
   useEffect(() => {
@@ -101,44 +102,66 @@ export function InvoiceMigrationPanel() {
     return () => { mounted = false; };
   }, []);
 
-  /** Kolon eşlemesini dosya başlıklarından otomatik öner (deterministik sözlük). */
-  function eslemeOner(columns: string[]) {
-    const next: Record<string, string> = {};
+  function openTable(table?: MigrationTable) {
+    setSheet(table);
+    setPreview(undefined);
+    setSonuc(undefined);
+    setDuzeltmeler({});
+    const next: Record<string, number> = {};
+    const headers = table?.columns.map(migrationHeaderKey) ?? [];
     for (const alan of ALANLAR) {
-      const hit = columns.find(c => alan.adlar.some(ad => norm(c).includes(ad) || norm(c) === ad));
-      if (hit) next[alan.key] = hit;
+      const hit = headers.findIndex(c => alan.adlar.some(ad => c.includes(ad)));
+      if (hit >= 0) next[alan.key] = hit;
     }
-    setMapping(prev => ({ ...next, ...prev }));
+    setMapping(next);
+  }
+
+  function openWorksheet(available: MigrationWorksheet[], index: string) {
+    setWorksheetIndex(index);
+    const selected = index === '' ? undefined : available[Number(index)];
+    setError(selected && 'error' in selected ? selected.error : '');
+    openTable(selected && 'table' in selected ? selected.table : undefined);
   }
 
   async function dosyaOku(file: File) {
-    setError(''); setSonuc(undefined); setPreview(undefined); setDuzeltmeler({}); setRaw(''); setSheet(undefined);
-    if (file.size > 2_000_000) { setError('En fazla 2 MB dosya seçin.'); return; }
-    if (!/\.(csv|tsv|txt)$/i.test(file.name)) {
-      setError('Bu sürümde yalnız CSV/TSV destekleniyor. Excel (.xlsx) desteği henüz yok — dosyayı CSV olarak kaydedin.');
-      return;
-    }
+    fileRead.current?.abort();
+    const controller = new AbortController();
+    fileRead.current = controller;
+    setWorksheets([]);
+    openWorksheet([], '');
+    setReading(true);
     try {
-      const text = await file.text();
-      const read = readMigrationSheet(text);
-      setRaw(text);
-      setSheet(read);
-      setMapping({});
-      eslemeOner(read.columns);
+      if (file.size > 2_000_000) throw new Error('En fazla 2 MB dosya seçin.');
+      if (/\.xlsx$/i.test(file.name)) {
+        const available = await readMigrationWorkbook(file, controller.signal);
+        if (controller.signal.aborted) return;
+        setWorksheets(available);
+        if (available.length === 1) openWorksheet(available, '0');
+      } else if (/\.(csv|tsv|txt)$/i.test(file.name)) {
+        const text = await file.text();
+        if (!controller.signal.aborted) openTable(readMigrationSheet(text));
+      } else {
+        throw new Error('Bir Excel (.xlsx), CSV veya TSV dosyası seçin.');
+      }
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Dosya okunamadı.');
+      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Dosya okunamadı.');
+    } finally {
+      if (!controller.signal.aborted) setReading(false);
     }
   }
 
   /** Satırları API gövdesine çevir. Satır kalemleri aynı satırdaki kolonlardan gelir. */
   function satirlariOlustur() {
     if (!sheet) return [];
-    const col = (k: string) => (mapping[k] ? sheet.columns.indexOf(mapping[k]) : -1);
-    const idx = Object.fromEntries(ALANLAR.map(a => [a.key, col(a.key)]));
-    const deger = (row: string[], k: string) => (idx[k] >= 0 ? (row[idx[k]] ?? '').trim() : '');
+    const deger = (row: MigrationCell[], k: string) => {
+      const index = mapping[k];
+      const value = index === undefined ? '' : row[index] ?? '';
+      if (typeof value === 'string') return value.trim();
+      return migrationNumberText(value, ['total', 'unitPrice', 'vatRate'].includes(k));
+    };
 
     const satirlar = sheet.rows.map((row, i) => {
-      const kalem = idx.productCode >= 0 || idx.quantity >= 0
+      const kalem = mapping.productCode !== undefined || mapping.quantity !== undefined
         ? [{
           productCode: deger(row, 'productCode') || undefined,
           quantity: deger(row, 'quantity') || undefined,
@@ -203,16 +226,18 @@ export function InvoiceMigrationPanel() {
     } finally { setBusy(false); }
   }
 
-  const eslemeGecerli = !!mapping.documentType && !!mapping.date && (!!mapping.customerTaxId || !!mapping.customerTitle)
-    && (!!mapping.uuid || !!mapping.documentNo) && !!mapping.productCode && !!mapping.quantity && !!mapping.unitPrice
-    && !!mapping.status && !!mapping.currency;
+  const eslemeGecerli = (mapping.uuid !== undefined || mapping.documentNo !== undefined)
+    && (mapping.customerTaxId !== undefined || mapping.customerTitle !== undefined)
+    && ['documentType', 'date', 'productCode', 'quantity', 'unitPrice', 'status', 'currency'].every(key => mapping[key] !== undefined);
+  const mappedColumns = Object.values(mapping).filter(index => index !== undefined);
+  const hasExcelError = sheet?.rows.some(row => mappedColumns.some(index => row[index] === null));
 
   return (
     <section aria-label="Fatura aktarımı" data-testid="invoice-migration-panel" style={{ display: 'grid', gap: 14 }}>
       <div className="card-panel" style={{ padding: 16 }}>
         <h4 style={{ margin: 0, fontSize: 13, fontWeight: 800 }}>Fatura Aktarımı</h4>
         <p style={{ margin: '6px 0', fontSize: 12, color: 'var(--text-muted)' }}>
-          Açık hesap TL alış ve satış faturalarını CSV/TSV ile aktarın. Her fatura için tek satır kullanın ve ödeme durumu ile para birimini belirtin.
+          Açık hesap TL alış ve satış faturalarını XLSX, CSV veya TSV ile aktarın. Her fatura için tek satır kullanın ve ödeme durumu ile para birimini belirtin.
         </p>
         <p style={{ margin: '6px 0 12px', fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.6 }}>
           Başka programdan fatura aktarın. Dosya okunur, kolonlar eşlenir, <strong>önce önizleme</strong> gösterilir;
@@ -235,8 +260,8 @@ export function InvoiceMigrationPanel() {
             </select>
           </label>
           <label className="btn btn-secondary" style={{ cursor: 'pointer', display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-            <FileUp size={14} /> CSV / TSV seç
-            <input type="file" accept=".csv,.tsv,.txt" style={{ display: 'none' }}
+            <FileUp size={14} /> XLSX / CSV / TSV seç
+            <input type="file" accept=".xlsx,.csv,.tsv,.txt" disabled={busy} style={{ display: 'none' }}
               onChange={e => { const f = e.target.files?.[0]; if (f) void dosyaOku(f); e.target.value = ''; }} />
           </label>
           <a className="btn btn-secondary" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}
@@ -246,6 +271,17 @@ export function InvoiceMigrationPanel() {
           </a>
         </div>
 
+        {reading && <p role="status" style={{ fontSize: 12 }}>Dosya okunuyor…</p>}
+        {worksheets.length > 1 && (
+          <label style={{ display: 'inline-grid', gap: 3, marginTop: 10, fontSize: 12 }}>
+            Çalışma sayfası
+            <select className="form-input" value={worksheetIndex} disabled={busy}
+              onChange={e => openWorksheet(worksheets, e.target.value)}>
+              <option value="">Çalışma sayfası seçin</option>
+              {worksheets.map(({ name }, index) => <option key={name} value={index}>{name}</option>)}
+            </select>
+          </label>
+        )}
         {error && <p role="alert" style={{ marginTop: 10, fontSize: 12, color: 'var(--danger-text)' }}>{error}</p>}
       </div>
 
@@ -262,15 +298,18 @@ export function InvoiceMigrationPanel() {
                 {alan.label}
                 <select className="form-input" style={{ display: 'block', marginTop: 3, height: 30 }}
                   value={mapping[alan.key] ?? ''}
-                  onChange={e => { setMapping({ ...mapping, [alan.key]: e.target.value }); setPreview(undefined); }}>
+                  onChange={e => {
+                    setMapping({ ...mapping, [alan.key]: e.target.value === '' ? undefined : Number(e.target.value) });
+                    setPreview(undefined);
+                  }}>
                   <option value="">— yok —</option>
-                  {sheet.columns.map(c => <option key={c} value={c}>{c}</option>)}
+                  {sheet.columns.map((column, i) => <option key={i} value={i}>{column || `Sütun ${i + 1}`}</option>)}
                 </select>
               </label>
             ))}
           </div>
           <div style={{ marginTop: 12, display: 'flex', gap: 8 }}>
-            <button type="button" className="btn btn-primary" disabled={!eslemeGecerli || busy || !transferDate || !depoId} onClick={() => void onizle()}>
+            <button type="button" className="btn btn-primary" disabled={!eslemeGecerli || busy || !transferDate || !depoId || hasExcelError} onClick={() => void onizle()}>
               {busy ? <Loader2 size={14} className="spin" /> : null} Önizle
             </button>
             {!eslemeGecerli && (
@@ -281,6 +320,11 @@ export function InvoiceMigrationPanel() {
             {eslemeGecerli && !depoId && (
               <span role="alert" style={{ fontSize: 11, color: 'var(--danger-text)', alignSelf: 'center' }}>
                 Depo seçin — fatura stok hareketi için zorunludur.
+              </span>
+            )}
+            {hasExcelError && (
+              <span role="alert" style={{ fontSize: 11, color: 'var(--danger-text)', alignSelf: 'center' }}>
+                Eşlenen sütunlarda Excel hücre hatası var. Dosyadaki hataları düzeltip yeniden yükleyin.
               </span>
             )}
           </div>

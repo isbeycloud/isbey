@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { utils as excel, write as writeWorkbook } from 'xlsx';
 import { test, expect } from './fixtures/adminSession';
 import { migrationFields } from '../src/types/programMigration';
 
@@ -253,10 +254,10 @@ test('havuzdan geçen firmanın yetkili kullanıcı adı ve şifre e-postası g�
   await expect(result.getByRole('status')).toHaveText('Şifre oluşturma e-postası gönderim kuyruğunda.');
 });
 
-test('fatura aktarım dosyası onayla fatura servisine yazılır', async ({ page, request, adminSession }) => {
+for (const format of ['csv', 'xlsx'] as const) test(`fatura aktarım dosyası onayla fatura servisine yazılır (${format})`, async ({ page, request, adminSession }) => {
   const headers = { Authorization: 'Bearer ' + adminSession.token };
   const suffix = Date.now().toString().slice(-9);
-  const documentNo = 'CSV-' + suffix;
+  const documentNo = format === 'xlsx' ? '000' + suffix : 'CSV-' + suffix;
   const party = await request.post('/api/customers', { headers, data: {
     title: 'Fatura Aktarım Test Cari ' + suffix, type: 'BOTH', currency: 'TRY', phone: '0000000000',
   } });
@@ -278,13 +279,39 @@ test('fatura aktarım dosyası onayla fatura servisine yazılır', async ({ page
   await page.getByRole('button', { name: 'Programdan Geçiş', exact: true }).click();
   const panel = page.getByTestId('invoice-migration-panel');
   await panel.getByLabel('Depo', { exact: false }).selectOption(warehouses[0].id);
-  const header = 'Belge No;Tarih;Belge Türü;Cari Ünvan;Para Birimi;Ödeme durumu;Ürün Kodu;Miktar;Birim Fiyat;KDV';
+  const header = ['Belge No', 'Tarih', 'Belge Türü', 'Cari Ünvan', 'Para Birimi', 'Ödeme durumu', 'Ürün Kodu', 'Miktar', 'Birim Fiyat', 'KDV'];
   const row = (number: string, currency: string, payment: string) =>
-    [number, '2026-11-01', 'SATIŞ', customer.title, currency, payment, product.code, '2', '100', '20'].join(';');
-  const csv = [header, row(documentNo, 'TL', 'Açık hesap'), row('DURUM-' + suffix, 'TL', ''), row('DOVIZ-' + suffix, '', 'AÇIK')].join('\n');
-  await panel.locator('input[type=file]').setInputFiles({
-    name: 'fatura-aktarim.csv', mimeType: 'text/csv', buffer: Buffer.from(csv),
-  });
+    [number, '2026-11-01', 'SATIŞ', customer.title, currency, payment, product.code, '2', '100', '20'];
+  const rows = [header, row(documentNo, 'TL', 'Açık hesap'), row('DURUM-' + suffix, 'TL', ''), row('DOVIZ-' + suffix, '', 'AÇIK')];
+  const file = panel.locator('input[type=file]');
+  if (format === 'xlsx') {
+    const workbook = excel.book_new();
+    workbook.Workbook = { WBProps: { date1904: true } };
+    excel.book_append_sheet(workbook, excel.aoa_to_sheet([['Bu sayfada fatura yok.']]), 'Açıklama');
+    const invoices = excel.aoa_to_sheet(rows);
+    invoices.A2 = { t: 'n', v: Number(documentNo), z: '000000000000' };
+    invoices.B2 = { t: 'n', v: (Date.UTC(2026, 10, 1) - Date.UTC(1904, 0, 1)) / 86400000, z: 'dd/mm/yyyy' };
+    invoices.I2 = { t: 'n', v: 100.125 };
+    invoices.J2 = { t: 'n', v: 0.2, z: '0%' };
+    const invalid = excel.aoa_to_sheet(rows);
+    invalid.A2 = { t: 'n', f: 'A3' };
+    excel.book_append_sheet(workbook, invalid, 'Formül hatası');
+    excel.book_append_sheet(workbook, invoices, 'Faturalar');
+    await file.setInputFiles({
+      name: 'fatura-aktarim.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer: writeWorkbook(workbook, { type: 'buffer', bookType: 'xlsx', compression: true }),
+    });
+    const worksheet = panel.getByRole('combobox', { name: 'Çalışma sayfası' });
+    await expect(panel.getByRole('button', { name: 'Önizle', exact: true })).toHaveCount(0);
+    await worksheet.selectOption({ label: 'Açıklama' });
+    await expect(panel.getByRole('alert')).toContainText('Başlık satırı ve en az bir veri satırı');
+    await worksheet.selectOption({ label: 'Formül hatası' });
+    await expect(panel.getByRole('alert')).toContainText('Eşlenen sütunlarda Excel hücre hatası var.');
+    await expect(panel.getByRole('button', { name: 'Önizle', exact: true })).toBeDisabled();
+    await worksheet.selectOption({ label: 'Faturalar' });
+  } else {
+    await file.setInputFiles({ name: 'fatura-aktarim.csv', mimeType: 'text/csv', buffer: Buffer.from(rows.map(data => data.join(';')).join('\n')) });
+  }
   const preview = page.waitForResponse(response => response.url().endsWith('/api/transfer/invoices/preview'));
   await panel.getByRole('button', { name: 'Önizle', exact: true }).click();
   const previewResponse = await preview;
@@ -309,6 +336,7 @@ test('fatura aktarım dosyası onayla fatura servisine yazılır', async ({ page
   const invoiceResponse = await request.get('/api/invoices/' + written[0].invoiceId, { headers });
   expect(invoiceResponse.ok()).toBeTruthy();
   expect((await invoiceResponse.json()).invoice).toMatchObject({
-    customerId: customer.id, warehouseId: warehouses[0].id, grandTotal: 240, importSourceDocumentNo: documentNo,
+    customerId: customer.id, warehouseId: warehouses[0].id, date: '2026-11-01',
+    grandTotal: format === 'xlsx' ? 240.31 : 240, importSourceDocumentNo: documentNo,
   });
 });
