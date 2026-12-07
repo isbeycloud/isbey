@@ -278,16 +278,20 @@ test('fatura aktarım dosyası onayla fatura servisine yazılır', async ({ page
   await page.getByRole('button', { name: 'Programdan Geçiş', exact: true }).click();
   const panel = page.getByTestId('invoice-migration-panel');
   await panel.getByLabel('Depo', { exact: false }).selectOption(warehouses[0].id);
-  const header = 'Belge No;Tarih;Belge Türü;Cari Ünvan;Para Birimi;Ürün Kodu;Miktar;Birim Fiyat;KDV';
-  const row = [documentNo, '2026-11-01', 'SATIŞ', customer.title, 'TRY', product.code, '2', '100', '20'].join(';');
+  const header = 'Belge No;Tarih;Belge Türü;Cari Ünvan;Para Birimi;Ödeme durumu;Ürün Kodu;Miktar;Birim Fiyat;KDV';
+  const row = (number: string, currency: string, payment: string) =>
+    [number, '2026-11-01', 'SATIŞ', customer.title, currency, payment, product.code, '2', '100', '20'].join(';');
+  const csv = [header, row(documentNo, 'TL', 'Açık hesap'), row('DURUM-' + suffix, 'TL', ''), row('DOVIZ-' + suffix, '', 'AÇIK')].join('\n');
   await panel.locator('input[type=file]').setInputFiles({
-    name: 'fatura-aktarim.csv', mimeType: 'text/csv', buffer: Buffer.from(header + '\n' + row),
+    name: 'fatura-aktarim.csv', mimeType: 'text/csv', buffer: Buffer.from(csv),
   });
   const preview = page.waitForResponse(response => response.url().endsWith('/api/transfer/invoices/preview'));
   await panel.getByRole('button', { name: 'Önizle', exact: true }).click();
   const previewResponse = await preview;
   expect(previewResponse.ok()).toBeTruthy();
   const previewResult = await previewResponse.json();
+  await expect(panel.getByRole('row').filter({ hasText: 'DURUM-' + suffix })).toContainText('Ödeme durumu belirtilmemiş.');
+  await expect(panel.getByRole('row').filter({ hasText: 'DOVIZ-' + suffix })).toContainText('Para birimi belirtilmemiş.');
   // The deliberately new title is only a candidate, so approve its exact ID through the UI.
   if (!previewResult.counts.ready) {
     const record = panel.getByRole('row').filter({ hasText: documentNo });
@@ -299,7 +303,9 @@ test('fatura aktarım dosyası onayla fatura servisine yazılır', async ({ page
   const response = await applied;
   expect(response.ok(), await response.text()).toBeTruthy();
   await expect(panel.getByRole('status')).toContainText('1 fatura yazıldı');
-  const { written } = await response.json();
+  const { written, skipped } = await response.json();
+  expect(written).toHaveLength(1);
+  expect(skipped.error).toBe(2);
   const invoiceResponse = await request.get('/api/invoices/' + written[0].invoiceId, { headers });
   expect(invoiceResponse.ok()).toBeTruthy();
   expect((await invoiceResponse.json()).invoice).toMatchObject({

@@ -253,7 +253,7 @@ try {
   // ── I11: tenant izolasyonu ─────────────────────────────────────────────
   {
     const r = await post('/api/transfer/invoices/preview', {
-      rows: [{ line: 1, documentNo: 'FTR-B-1', date: '01.11.2026', documentType: 'SATIŞ', status: 'AÇIK',
+      rows: [{ line: 1, documentNo: 'FTR-B-1', date: '01.11.2026', documentType: 'SATIŞ', status: 'AÇIK', currency: 'TRY',
         customerTaxId: '1681136628', items: [{ productCode: 'URN-1', quantity: '1', unitPrice: '10' }] }],
       transferDate: '2026-01-01',
     }, tokenB);
@@ -265,12 +265,12 @@ try {
   // ── I12: kısmi başarı ──────────────────────────────────────────────────
   {
     const satirlar = [
-      { line: 1, uuid: 'UUID-K1', documentNo: 'FTR-K-1', date: '05.12.2026', documentType: 'SATIŞ', status: 'AÇIK',
+      { line: 1, uuid: 'UUID-K1', documentNo: 'FTR-K-1', date: '05.12.2026', documentType: 'SATIŞ', status: 'AÇIK', currency: 'TRY',
         customerTaxId: '1681136628', items: [{ productCode: 'URN-1', quantity: '1', unitPrice: '100' }] },
       // Aynı belge no + aynı cari: yazma sırasında DEĞİL, önizlemede yakalanır.
       // Kısmi başarı için ikinci satır havuzda olmayan bir ürünle "ready" olmamalı;
       // bunun yerine ilk satır yazılır, ikinci satır zorla hata üretir (cari yok).
-      { line: 2, uuid: 'UUID-K2', documentNo: 'FTR-K-2', date: '05.12.2026', documentType: 'SATIŞ', status: 'AÇIK',
+      { line: 2, uuid: 'UUID-K2', documentNo: 'FTR-K-2', date: '05.12.2026', documentType: 'SATIŞ', status: 'AÇIK', currency: 'TRY',
         customerTaxId: '', customerTitle: '', items: [{ productCode: 'URN-1', quantity: '1', unitPrice: '100' }] },
     ];
     const onizleme = await post('/api/transfer/invoices/preview', { rows: satirlar, transferDate: '2026-03-01' });

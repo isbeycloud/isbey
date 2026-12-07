@@ -19,7 +19,6 @@
  */
 import crypto from 'node:crypto';
 import path from 'node:path';
-import bcrypt from 'bcryptjs';
 
 if (process.env.NODE_ENV !== 'test' || path.basename(process.env.DATABASE_PATH || '') !== 'transferInvoiceScopeTest.ts.json') {
   throw new Error('Bu test yalnız NODE_ENV=test ve DATABASE_PATH=<tmp>/transferInvoiceScopeTest.ts.json ile çalıştırılabilir.');
@@ -86,6 +85,9 @@ const plan = (row: any) => planInvoiceImport(storage.getState(), T, [row]);
   bekle('K3 kullanıcıya AÇIK mesaj (sessiz yanlış yazma yok)',
     p.rows[0].messages.some(m => /yalnız TRY/i.test(m)), p.rows[0].messages.join(' | '));
   bekle('K3 USD fatura sayılmaz (ready=0)', p.counts.ready === 0);
+  const eksik = plan(satir({ currency: ' ' }));
+  bekle('K3 boş para birimi TL kabul edilmez ve açıklanır',
+    eksik.rows[0].state === 'error' && eksik.rows[0].messages.some(m => /Para birimi belirtilmemiş/.test(m)));
 }
 // ── K4/K5: açık hesap vs peşin ────────────────────────────────────────────
 {
@@ -99,7 +101,13 @@ const plan = (row: any) => planInvoiceImport(storage.getState(), T, [row]);
 
   const belirsiz = plan(satir({ status: undefined }));
   bekle('K7 ödeme durumu belirsiz → HAZIR DEĞİL (varsayım yok)',
-    belirsiz.rows[0].state !== 'ready', belirsiz.rows[0].state);
+    belirsiz.rows[0].state === 'error' && belirsiz.rows[0].messages.some(m => /Ödeme durumu belirtilmemiş/.test(m)));
+
+  const aktif = plan(satir({ status: 'AKTİF' }));
+  bekle('K7 aktif belge durumu açık hesap kabul edilmez', aktif.rows[0].state === 'error');
+
+  const acikHesap = plan(satir({ status: 'Açık hesap', currency: 'TL' }));
+  bekle('K7 Açık hesap ve TL değerleri kabul edilir', acikHesap.rows[0].state === 'ready');
 }
 // ── K6: iade ──────────────────────────────────────────────────────────────
 {

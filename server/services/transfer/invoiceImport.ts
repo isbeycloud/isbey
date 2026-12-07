@@ -102,6 +102,12 @@ function normalizeLabel(raw?: string) {
   return raw?.trim().normalize('NFKD').replace(/\p{M}/gu, '').toUpperCase().replace(/_/g, ' ') || '';
 }
 
+const OPEN_INVOICE_STATUSES = new Set(['OPEN', 'OPEN ACCOUNT', 'UNPAID', 'ACIK', 'ACIK HESAP', 'ODENMEDI']);
+
+function importCurrency(raw?: string) {
+  return raw?.trim() ? normalizeCurrency(raw) : '';
+}
+
 export function operationFor(raw?: string): { op: TransferOperation; ok: boolean } {
   const k = normalizeLabel(raw);
   return { op: OPERASYON[k] ?? 'UNKNOWN', ok: OPERASYON[k] !== undefined };
@@ -250,22 +256,16 @@ export function planInvoiceImport(
     if (eslesmeyenUrunler.length) msgs.push(`${eslesmeyenUrunler.length} ürün eşleşmedi: ${eslesmeyenUrunler.slice(0, 3).join(', ')}`);
     else if (resolved.some(item => !item)) msgs.push('Ürün miktarı, fiyat, KDV veya iskonto geçersiz.');
 
-    const currency = normalizeCurrency(row.currency);
-    if (currency !== 'TRY') msgs.push('Bu aktarımda yalnız TRY faturalar yazılabilir.');
-    /**
-     * 2026-12-07 ÖLÇÜLEN KUSUR: ödeme durumu BOŞ olan satır sessizce "açık
-     * hesap" VARSAYILIYORDU (`!status || ...`). Bu bir VARSAYIMDIR: kaynak
-     * programda ödenmiş bir fatura, durum kolonu eşlenmediği için "açık" gibi
-     * aktarılır ve cari bakiyeyi şişirir. Kapsam yalnız AÇIK HESAP olduğu için
-     * durum BOŞSA satır hazır sayılmaz; kullanıcı kolonu eşlemeli ya da satırı
-     * elle işaretlemeli.
-     */
+    const currency = importCurrency(row.currency);
+    if (!currency) {
+      msgs.push('Para birimi belirtilmemiş. Para birimi sütununu eşleyin veya dosyadaki eksik değeri tamamlayın.');
+    } else if (currency !== 'TRY') {
+      msgs.push('Bu aktarımda yalnız TRY faturalar yazılabilir.');
+    }
     const status = normalizeLabel(row.status);
-    const ACIK_DURUMLAR = ['OPEN', 'UNPAID', 'ACTIVE', 'ACIK', 'ODENMEDI', 'AKTIF'];
-    const isOpen = !!status && ACIK_DURUMLAR.includes(status);
+    const isOpen = OPEN_INVOICE_STATUSES.has(status);
     if (!status) {
-      msgs.push('Ödeme durumu belirtilmemiş. Bu aktarım yalnız AÇIK HESAP faturaları içindir; '
-        + 'durum kolonunu eşleyin veya satırı işaretleyin (varsayım yapılmaz).');
+      msgs.push('Ödeme durumu belirtilmemiş. Ödeme durumu sütununu eşleyin veya dosyadaki eksik değeri tamamlayın.');
     } else if (!isOpen) {
       msgs.push('Bu aktarım açık hesap faturaları içindir. Kapalı, ödenmiş veya iptal durumunu kontrol edin.');
     }
@@ -358,7 +358,7 @@ export function toCreateInvoiceParams(input: {
   const { row, tenantId, customerId, warehouseId, jobId } = input;
   const operation = operationFor(row.documentType);
   if (!operation.ok || (operation.op !== 'SALES_INVOICE' && operation.op !== 'PURCHASE_INVOICE') ||
-      normalizeCurrency(row.currency) !== 'TRY') return null;
+      importCurrency(row.currency) !== 'TRY' || !OPEN_INVOICE_STATUSES.has(normalizeLabel(row.status))) return null;
   const products = input.products.filter(product => isOwnedBy(product, tenantId));
   const items = (row.items ?? []).map(item => {
     const product = resolveProduct(products, item);

@@ -44,7 +44,7 @@ const ALANLAR: Array<{ key: string; label: string; adlar: string[] }> = [
   { key: 'customerTitle', label: 'Cari Ünvan', adlar: ['cariunvan', 'unvan', 'musteri', 'musteriunvani'] },
   { key: 'customerTaxId', label: 'VKN / TCKN', adlar: ['vkn', 'tckn', 'vergino', 'vergikimlikno'] },
   { key: 'total', label: 'Toplam', adlar: ['toplam', 'geneltoplam', 'tutar', 'total'] },
-  { key: 'status', label: 'Ödeme durumu', adlar: ['odemedurumu', 'belgedurumu', 'status'] },
+  { key: 'status', label: 'Ödeme durumu', adlar: ['odemedurumu', 'paymentstatus'] },
   { key: 'currency', label: 'Para Birimi', adlar: ['parabirimi', 'doviz', 'currency'] },
   { key: 'productCode', label: 'Ürün Kodu (satır)', adlar: ['urunkodu', 'stokkodu', 'malzemedi'] },
   { key: 'quantity', label: 'Miktar (satır)', adlar: ['miktar', 'adet', 'quantity'] },
@@ -204,14 +204,15 @@ export function InvoiceMigrationPanel() {
   }
 
   const eslemeGecerli = !!mapping.documentType && !!mapping.date && (!!mapping.customerTaxId || !!mapping.customerTitle)
-    && (!!mapping.uuid || !!mapping.documentNo) && !!mapping.productCode && !!mapping.quantity && !!mapping.unitPrice;
+    && (!!mapping.uuid || !!mapping.documentNo) && !!mapping.productCode && !!mapping.quantity && !!mapping.unitPrice
+    && !!mapping.status && !!mapping.currency;
 
   return (
     <section aria-label="Fatura aktarımı" data-testid="invoice-migration-panel" style={{ display: 'grid', gap: 14 }}>
       <div className="card-panel" style={{ padding: 16 }}>
         <h4 style={{ margin: 0, fontSize: 13, fontWeight: 800 }}>Fatura Aktarımı</h4>
         <p style={{ margin: '6px 0', fontSize: 12, color: 'var(--text-muted)' }}>
-          Açık hesap, TRY alış ve satış faturalarını CSV/TSV ile aktarın. Dosyada her fatura tek satır olmalıdır.
+          Açık hesap TL alış ve satış faturalarını CSV/TSV ile aktarın. Her fatura için tek satır kullanın ve ödeme durumu ile para birimini belirtin.
         </p>
         <p style={{ margin: '6px 0 12px', fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.6 }}>
           Başka programdan fatura aktarın. Dosya okunur, kolonlar eşlenir, <strong>önce önizleme</strong> gösterilir;
@@ -274,7 +275,7 @@ export function InvoiceMigrationPanel() {
             </button>
             {!eslemeGecerli && (
               <span style={{ fontSize: 11, color: 'var(--text-muted)', alignSelf: 'center' }}>
-                Belge türü, tarih, belge no veya UUID, VKN veya ünvan, ürün kodu, miktar ve birim fiyatı eşleyin.
+                Belge türü, tarih, belge no veya UUID, VKN veya ünvan, ödeme durumu, para birimi, ürün kodu, miktar ve birim fiyatı eşleyin.
               </span>
             )}
             {eslemeGecerli && !depoId && (
@@ -342,9 +343,9 @@ export function InvoiceMigrationPanel() {
                     <td style={{ padding: '6px 8px', textAlign: 'right', fontFamily: 'var(--font-mono)' }}>{para(r.totalMinor)}</td>
                     <td style={{ padding: '6px 8px', color: DURUMLAR[r.state].renk }}>
                       {DURUMLAR[r.state].label}
-                      {r.messages.length > 0 && (
-                        <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>{r.messages[0]}</div>
-                      )}
+                      {r.messages.map(message => (
+                        <div key={message} style={{ fontSize: 10, color: 'var(--text-muted)' }}>{message}</div>
+                      ))}
                     </td>
                   </tr>
                 ))}
