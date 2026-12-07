@@ -79,6 +79,8 @@ Yazma sırasında bulunan ve düzeltilen gerçek kusurlar:
 | **Yerel toplam** | **97/97 süit** | **0 FAIL** |
 | `41-bank-statement-transfer.spec.ts` (yeni) | 5 tarayıcı testi | **PASS** |
 | `09-easier-navigation` · `21-package-navigation` · `35-daily-workflows` | 23 | **PASS** |
+| `24-marketing-seo.spec.ts` | 6 tarayıcı testi | **PASS** |
+| **Tarayıcı toplamı** | **34 test** | **0 FAIL** |
 
 **Yayın kapısı adımları:**
 
@@ -102,14 +104,16 @@ veya kontör hareketi **oluşturulmadı**.
 
 ## 5. DEĞİŞEN DOSYALAR
 
-**Yeni:** `server/services/transfer/statementImport.ts` (590) ·
-`server/services/transfer/statementApply.ts` (186) ·
-`src/components/modules/ayarlar/BankStatementMigrationPanel.tsx` (553) ·
-`server/tests/transferStatementImportTest.ts` (411) ·
+**Yeni:** `server/services/transfer/statementImport.ts` (608) ·
+`server/services/transfer/statementApply.ts` (183) ·
+`src/components/modules/ayarlar/BankStatementMigrationPanel.tsx` (550) ·
+`server/tests/transferStatementImportTest.ts` (457) ·
 `tests/41-bank-statement-transfer.spec.ts` (215)
 
-**Değişen:** `server/routes/transfer.ts` (+243) · `src/services/api.ts` (+57) ·
-`SettingsView.tsx` (+13) · `CashManagementView.tsx` (+7) · `tools/test-local.mjs` (+6)
+**Değişen:** `server/routes/transfer.ts` (+240/−1) · `server/middleware/authGuards.ts` (+8/−14,
+ortak `hasRequestPermission` yardımcı işlevi) · `src/services/api.ts` (+58) · `SettingsView.tsx` (+12/−1) ·
+`CashManagementView.tsx` (+6/−1) · `src/data/erpMenus.ts` (+1) · `src/data/serviceAccess.ts` (+1) ·
+`tools/test-local.mjs` (+6)
 
 ---
 
@@ -132,3 +136,8 @@ veya kontör hareketi **oluşturulmadı**.
 
 `main` dalına gönderim yayın kapısını çalıştırır ve Hostinger dağıtımını başlatır.
 Canlı kabul, yayımlanan istemci paketi ve API sağlık ucu üzerinden doğrulanır.
+
+Canlıda `48baedf` sürümünün `index-xgvxsqkd.js` ve `App-CYGI7tFl.js` paketleri
+doğrulandı. XLSX okuyucusu ve `/api/health` HTTP 200 döndü.
+Kimliksiz aktarım istekleri ortak oturum kontrolünden HTTP 401 alır.
+Aktarım uçları yetkili oturumla izole test veritabanında sınandı.
