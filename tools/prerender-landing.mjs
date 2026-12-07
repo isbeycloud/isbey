@@ -1,20 +1,29 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { createServer } from 'vite';
+import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import react from '@vitejs/plugin-react';
+import { build } from 'vite';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 
 // Render exactly the same public component for everyone. No bot detection,
 // private data, runtime API calls, credentials or paid-service activation.
-// 2026-12-02: cacheDir AÇIKÇA verilebilir; `node_modules/.vite` yazılamayan
-// ortamlarda (EPERM) prerender düşüyordu → SEO testi kırmızı kalıyordu.
-// `watch: null` + boş watcher: `.verify-tmp` altındaki artıklar EIO üretiyordu.
-const server = await createServer({ server: { middlewareMode: true, watch: null, hmr: false },
-  cacheDir: process.env.VITE_CACHE_DIR || undefined,
-  optimizeDeps: { noDiscovery: true, entries: [] }, appType: 'custom' });
+// Bundle the public component without starting a development server or dependency watcher.
+const serverEntry = fileURLToPath(new URL('./prerender-landing-entry.ts', import.meta.url));
+const serverBundle = new URL(`./.landing-prerender-${randomUUID()}.mjs`, import.meta.url);
 try {
-  const { LandingPage } = await server.ssrLoadModule('/src/pages/LandingPage.tsx');
-  const { marketing, marketingFaqs, marketingFeatures } = await server.ssrLoadModule('/src/data/marketingContent.ts');
+  const result = await build({
+    configFile: false,
+    logLevel: 'warn',
+    plugins: [react()],
+    build: { ssr: serverEntry, write: false, rolldownOptions: { output: { codeSplitting: false } } },
+  });
+  const { output } = Array.isArray(result) ? result[0] : result;
+  const chunks = output.filter(item => item.type === 'chunk');
+  if (chunks.length !== 1 || !chunks[0].isEntry) throw new Error('Expected one server bundle for the public landing page.');
+  await fs.writeFile(serverBundle, chunks[0].code);
+  const { LandingPage, marketing, marketingFaqs, marketingFeatures } = await import(serverBundle.href);
   const url = `${marketing.url}/`;
   const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
   const structured = { '@context': 'https://schema.org', '@graph': [
@@ -56,4 +65,4 @@ try {
     if (process.argv.includes('--sync-public')) await fs.writeFile(path.resolve('public', name), content);
   }
   console.info(`Public landing page pre-rendered; canonical ${url}; ${marketingFaqs.length} visible FAQs and matching structured answers.`);
-} finally { await server.close(); }
+} finally { await fs.rm(serverBundle, { force: true }); }
