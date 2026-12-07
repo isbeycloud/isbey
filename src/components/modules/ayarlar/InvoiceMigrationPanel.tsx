@@ -44,6 +44,7 @@ const ALANLAR: Array<{ key: string; label: string; adlar: string[] }> = [
   { key: 'customerTitle', label: 'Cari Ünvan', adlar: ['cariunvan', 'unvan', 'musteri', 'musteriunvani'] },
   { key: 'customerTaxId', label: 'VKN / TCKN', adlar: ['vkn', 'tckn', 'vergino', 'vergikimlikno'] },
   { key: 'total', label: 'Toplam', adlar: ['toplam', 'geneltoplam', 'tutar', 'total'] },
+  { key: 'status', label: 'Ödeme durumu', adlar: ['odemedurumu', 'belgedurumu', 'status'] },
   { key: 'currency', label: 'Para Birimi', adlar: ['parabirimi', 'doviz', 'currency'] },
   { key: 'productCode', label: 'Ürün Kodu (satır)', adlar: ['urunkodu', 'stokkodu', 'malzemedi'] },
   { key: 'quantity', label: 'Miktar (satır)', adlar: ['miktar', 'adet', 'quantity'] },
@@ -83,19 +84,20 @@ export function InvoiceMigrationPanel() {
   const [depoId, setDepoId] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [sonuc, setSonuc] = useState<{ written: number; failed: Array<{ line: number; message: string }>; skipped: { duplicate: number; needsReview: number } }>();
+  const [sonuc, setSonuc] = useState<{ written: number; failed: Array<{ line: number; message: string }>; skipped: { duplicate: number; needsReview: number; error: number } }>();
   const active = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => active.current?.abort(), []);
 
   // Depo listesi — aktarım için zorunlu.
   useEffect(() => {
     let mounted = true;
-    api.getProductMeta().then(res => {
+    api.getInvoiceMigrationOptions().then(res => {
       if (!mounted) return;
-      const list = (res.warehouses || []).map(w => ({ id: w.id, name: w.name }));
+      const list = res.warehouses;
+      setCariler(res.customers);
       setDepolar(list);
       setDepoId(current => list.some(w => w.id === current) ? current : list.length === 1 ? list[0].id : '');
-    }).catch(() => { /* seçim yapılamaz; kullanıcıya aşağıda söylenir */ });
+    }).catch(reason => { if (mounted) setError(reason instanceof Error ? reason.message : 'Aktarım seçenekleri yüklenemedi.'); });
     return () => { mounted = false; };
   }, []);
 
@@ -110,7 +112,7 @@ export function InvoiceMigrationPanel() {
   }
 
   async function dosyaOku(file: File) {
-    setError(''); setSonuc(undefined); setPreview(undefined); setDuzeltmeler({});
+    setError(''); setSonuc(undefined); setPreview(undefined); setDuzeltmeler({}); setRaw(''); setSheet(undefined);
     if (file.size > 2_000_000) { setError('En fazla 2 MB dosya seçin.'); return; }
     if (!/\.(csv|tsv|txt)$/i.test(file.name)) {
       setError('Bu sürümde yalnız CSV/TSV destekleniyor. Excel (.xlsx) desteği henüz yok — dosyayı CSV olarak kaydedin.');
@@ -152,7 +154,8 @@ export function InvoiceMigrationPanel() {
         documentType: deger(row, 'documentType') || undefined,
         customerTitle: deger(row, 'customerTitle') || undefined,
         customerTaxId: deger(row, 'customerTaxId') || undefined,
-        total: kalem ? undefined : deger(row, 'total') || undefined,
+        total: deger(row, 'total') || undefined,
+        status: deger(row, 'status') || undefined,
         currency: deger(row, 'currency') || undefined,
         items: kalem,
       };
@@ -170,7 +173,8 @@ export function InvoiceMigrationPanel() {
     try {
       const res = await api.previewInvoiceMigration({
         rows: satirlariOlustur(), transferDate, overrides, includeOpeningBalances: false,
-      });
+      }, controller.signal);
+      if (controller.signal.aborted) return;
       setPreview(res as unknown as Preview);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Önizleme alınamadı.');
@@ -199,21 +203,16 @@ export function InvoiceMigrationPanel() {
     } finally { setBusy(false); }
   }
 
-  async function carileriYukle() {
-    if (cariler.length) return;
-    try {
-      const res = await api.getCustomers();
-      setCariler((res.customers || []).map(c => ({ id: c.id, code: c.code, title: c.title })));
-    } catch { /* seçim yapılamaz; kullanıcı VKN ile eşler */ }
-  }
-
-  const eslemeGecerli = !!mapping.documentType && (!!mapping.customerTaxId || !!mapping.customerTitle)
-    && (!!mapping.total || !!mapping.productCode);
+  const eslemeGecerli = !!mapping.documentType && !!mapping.date && (!!mapping.customerTaxId || !!mapping.customerTitle)
+    && (!!mapping.uuid || !!mapping.documentNo) && !!mapping.productCode && !!mapping.quantity && !!mapping.unitPrice;
 
   return (
     <section aria-label="Fatura aktarımı" data-testid="invoice-migration-panel" style={{ display: 'grid', gap: 14 }}>
       <div className="card-panel" style={{ padding: 16 }}>
         <h4 style={{ margin: 0, fontSize: 13, fontWeight: 800 }}>Fatura Aktarımı</h4>
+        <p style={{ margin: '6px 0', fontSize: 12, color: 'var(--text-muted)' }}>
+          Açık hesap, TRY alış ve satış faturalarını CSV/TSV ile aktarın. Dosyada her fatura tek satır olmalıdır.
+        </p>
         <p style={{ margin: '6px 0 12px', fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.6 }}>
           Başka programdan fatura aktarın. Dosya okunur, kolonlar eşlenir, <strong>önce önizleme</strong> gösterilir;
           yalnız <strong>onayladığınız</strong> satırlar mevcut fatura servisi üzerinden yazılır.
@@ -275,7 +274,7 @@ export function InvoiceMigrationPanel() {
             </button>
             {!eslemeGecerli && (
               <span style={{ fontSize: 11, color: 'var(--text-muted)', alignSelf: 'center' }}>
-                Belge Türü + (VKN veya Ünvan) + (Toplam veya Ürün Kodu) eşlenmeli.
+                Belge türü, tarih, belge no veya UUID, VKN veya ünvan, ürün kodu, miktar ve birim fiyatı eşleyin.
               </span>
             )}
             {eslemeGecerli && !depoId && (
@@ -328,7 +327,6 @@ export function InvoiceMigrationPanel() {
                       ) : (
                         <select className="form-input" style={{ height: 28, fontSize: 11 }}
                           value={duzeltmeler[r.line] ?? ''}
-                          onFocus={() => void carileriYukle()}
                           onChange={e => {
                             setDuzeltmeler({ ...duzeltmeler, [r.line]: e.target.value });
                             setPreview(undefined); // eşleme değişti → önizleme geçersiz
@@ -377,7 +375,7 @@ export function InvoiceMigrationPanel() {
           </h5>
           <p style={{ margin: 0, fontSize: 12 }}>
             <strong>{sonuc.written}</strong> fatura yazıldı · {sonuc.failed.length} hata ·{' '}
-            {sonuc.skipped.duplicate} mükerrer atlandı · {sonuc.skipped.needsReview} inceleme bekliyor.
+            {sonuc.skipped.duplicate} mükerrer atlandı · {sonuc.skipped.needsReview} inceleme bekliyor · {sonuc.skipped.error} hatalı satır yazılmadı.
           </p>
           {sonuc.failed.length > 0 && (
             <ul style={{ margin: '8px 0 0', paddingLeft: 18, fontSize: 11.5, color: 'var(--danger-text)' }}>

@@ -71,6 +71,7 @@ export interface CreateInvoiceParams {
    * kesilen faturada boş kalır. Mali hesaplamayı ETKİLEMEZ.
    */
   importSourceUuid?: string;
+  importSourceDocumentNo?: string;
   importJobId?: string;
 }
 
@@ -320,6 +321,7 @@ export class DocumentConversionService {
       recipientAliasGB: params.recipientAliasGB,
       // 2026-12-06: aktarım izi (mükerrer aktarım kapısı). Mali hesaba girmez.
       importSourceUuid: params.importSourceUuid,
+      importSourceDocumentNo: params.importSourceDocumentNo,
       importJobId: params.importJobId,
       // Gerekçe YALNIZ sıfır/negatif toplamlı satışta yazılır; meşru bir
       // gerekçeyle kesilmiş 0 TL belge altı ay sonra "neden" sorusunu yanıtlar.

@@ -19,10 +19,10 @@
  * oluşturur; e-belge gönderimi ayrı ve açık bir eylemdir.
  */
 import { createHash } from 'node:crypto';
-import type { DatabaseState, Invoice } from '../../db/schema';
+import type { DatabaseState, Invoice, Product } from '../../db/schema';
 import { normalizeCurrency } from '../../../src/utils/financeCurrency';
 import { parseAmount, parseDate, normalizeTaxId } from './normalize';
-import { directionFor, matchCustomer, type TransferOperation } from './matching';
+import { matchCustomer, type TransferOperation } from './matching';
 import { isOwnedBy } from '../../security/tenantOwnership';
 
 // ── Satır şekli ────────────────────────────────────────────────────────────
@@ -61,6 +61,7 @@ export interface InvoiceImportPreviewRow {
   operation: TransferOperation;
   customerMatched: boolean;
   matchedCustomerCode?: string;
+  matchedCustomerId?: string;
   customerCandidates?: Array<{ id: string; code: string; title: string; reason: string }>;
   itemCount: number;
   unmatchedProducts: string[];
@@ -91,15 +92,18 @@ export interface InvoiceImportOverride {
 // ── İşlem türü eşlemesi ────────────────────────────────────────────────────
 
 const OPERASYON: Record<string, TransferOperation> = {
-  SATIS: 'SALES_INVOICE', SATIŞ: 'SALES_INVOICE', SALES: 'SALES_INVOICE', 'SATIŞ FATURASI': 'SALES_INVOICE',
-  ALIS: 'PURCHASE_INVOICE', ALIŞ: 'PURCHASE_INVOICE', PURCHASE: 'PURCHASE_INVOICE', 'ALIŞ FATURASI': 'PURCHASE_INVOICE',
-  'SATIS IADE': 'SALES_RETURN', 'SATIŞ İADE': 'SALES_RETURN', SALES_RETURN: 'SALES_RETURN', İADE_SATIS: 'SALES_RETURN',
-  'ALIS IADE': 'PURCHASE_RETURN', 'ALIŞ İADE': 'PURCHASE_RETURN', PURCHASE_RETURN: 'PURCHASE_RETURN', İADE_ALIS: 'PURCHASE_RETURN',
+  SATIS: 'SALES_INVOICE', SALES: 'SALES_INVOICE', 'SATIS FATURASI': 'SALES_INVOICE',
+  ALIS: 'PURCHASE_INVOICE', PURCHASE: 'PURCHASE_INVOICE', 'ALIS FATURASI': 'PURCHASE_INVOICE',
+  'SATIS IADE': 'SALES_RETURN', 'SALES RETURN': 'SALES_RETURN', 'IADE SATIS': 'SALES_RETURN',
+  'ALIS IADE': 'PURCHASE_RETURN', 'PURCHASE RETURN': 'PURCHASE_RETURN', 'IADE ALIS': 'PURCHASE_RETURN',
 };
 
+function normalizeLabel(raw?: string) {
+  return raw?.trim().normalize('NFKD').replace(/\p{M}/gu, '').toUpperCase().replace(/_/g, ' ') || '';
+}
+
 export function operationFor(raw?: string): { op: TransferOperation; ok: boolean } {
-  const k = String(raw ?? '').trim().toLocaleUpperCase('tr-TR');
-  if (!k) return { op: 'SALES_INVOICE', ok: false }; // varsayılan SATIŞ ama "kanıt yok"
+  const k = normalizeLabel(raw);
   return { op: OPERASYON[k] ?? 'UNKNOWN', ok: OPERASYON[k] !== undefined };
 }
 
@@ -110,36 +114,49 @@ export function operationFor(raw?: string): { op: TransferOperation; ok: boolean
  * Sıra: UUID (kesin) → (tür + belge no + karşı VKN) (güçlü).
  * UUID varsa yalnız UUID'ye bakılır; yoksa diğer üçlü kullanılır.
  */
-export function findDuplicateInvoice(
-  db: DatabaseState,
-  tenantId: string,
-  row: { uuid?: string; documentNo?: string; customerTaxId?: string; operation: TransferOperation },
-): Invoice | undefined {
-  const invoiceler = (db.invoices || []).filter(i => i.tenantId === tenantId);
+export function findDuplicateInvoice(db: DatabaseState, tenantId: string, row: InvoiceImportRow, customerId?: string): Invoice | undefined {
+  const uuid = row.uuid?.trim().toLowerCase();
+  const no = row.documentNo?.trim().toLocaleUpperCase('tr-TR');
+  const operation = operationFor(row.documentType).op;
+  const type = operation === 'SALES_INVOICE' ? 'SALES' : 'PURCHASE';
+  const suppliedTax = normalizeTaxId(row.customerTaxId);
+  const customer = db.customers.find(c => c.id === customerId && isOwnedBy(c, tenantId));
+  const taxId = suppliedTax.value || normalizeTaxId(customer?.taxNumber || customer?.nationalId).value;
+  return db.invoices.find(invoice => {
+    if (!isOwnedBy(invoice, tenantId)) return false;
+    if (uuid && [invoice.eInvoiceUUID, invoice.importSourceUuid].some(id => id?.trim().toLowerCase() === uuid)) return true;
+    const partyTax = normalizeTaxId(invoice.recipientTaxNumber).value;
+    return !!no && invoice.type === type &&
+      [invoice.invoiceNo, invoice.importSourceDocumentNo].some(number => number?.trim().toLocaleUpperCase('tr-TR') === no) &&
+      ((!!taxId && taxId === partyTax) || (!!customerId && invoice.customerId === customerId));
+  });
+}
 
-  if (row.uuid) {
-    const uuid = row.uuid.trim().toLowerCase();
-    // Hem e-belge UUID'si hem AKTARIM KAYNAK UUID'si karşılaştırılır: aynı
-    // belge başka kanaldan (aktarım ya da entegratör) gelmiş olabilir.
-    const hit = invoiceler.find(i =>
-      String((i as any).eInvoiceUUID || '').toLowerCase() === uuid
-      || String((i as any).importSourceUuid || '').toLowerCase() === uuid);
-    if (hit) return hit;
-  }
-  if (row.documentNo) {
-    const no = row.documentNo.trim().toLocaleUpperCase('tr-TR');
-    const tip = row.operation === 'SALES_INVOICE' || row.operation === 'SALES_RETURN' ? 'SALES' : 'PURCHASE';
-    const vkn = String(row.customerTaxId || '').replace(/\D/g, '');
-    const hit = invoiceler.find(i =>
-      i.type === tip
-      && String(i.invoiceNo || '').trim().toLocaleUpperCase('tr-TR') === no
-      // Karşı taraf VKN'si eşleşmiyorsa FARKLI müşterinin aynı numaralı belgesi
-      // olabilir → mükerrer sayma. VKN bilinmiyorsa yalnız tür+no yeterli değil.
-      && (!vkn || String(i.recipientTaxNumber || '').replace(/\D/g, '') === vkn),
-    );
-    if (hit) return hit;
-  }
-  return undefined;
+type ImportItem = NonNullable<InvoiceImportRow['items']>[number];
+
+function resolveProduct(products: readonly Product[], item: ImportItem) {
+  const code = item.productCode?.trim();
+  const name = item.productName?.trim();
+  const matches = code ? products.filter(product => product.code === code)
+    : name ? products.filter(product => product.name === name) : [];
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+function resolveItem(item: ImportItem, product: Product) {
+  const rawQuantity = item.quantity?.trim() || '';
+  const quantity = /^\d+(?:[.,]\d{1,4})?$/.test(rawQuantity)
+    ? Number(rawQuantity.replace(',', '.')) : NaN;
+  const unitPrice = parseAmount(item.unitPrice);
+  const vatRate = item.vatRate?.trim() ? parseAmount(item.vatRate) : { ok: true, value: product.vatRate || 20 };
+  const discount1 = parseAmount(item.discount1);
+  const discount2 = parseAmount(item.discount2);
+  if (!Number.isFinite(quantity) || quantity <= 0 || !item.unitPrice?.trim() ||
+      !unitPrice.ok || unitPrice.value === null || unitPrice.value < 0 ||
+      [vatRate, discount1, discount2].some(rate => !rate.ok || rate.value === null || rate.value < 0 || rate.value > 100)) return null;
+  return {
+    productId: product.id, quantity, unitPrice: unitPrice.value,
+    vatRate: vatRate.value!, discount1: discount1.value!, discount2: discount2.value!,
+  };
 }
 
 // ── Önizleme ───────────────────────────────────────────────────────────────
@@ -149,11 +166,27 @@ export function planInvoiceImport(
   tenantId: string,
   rows: readonly InvoiceImportRow[],
   overrides: readonly InvoiceImportOverride[] = [],
+  transferDate?: string,
 ): InvoiceImportPreview {
   const overrideByLine = new Map(overrides.map(o => [o.line, o]));
   const onizleme: InvoiceImportPreviewRow[] = [];
   const paraToplam = new Map<string, { totalMinor: number; count: number }>();
   const opSayac: Record<string, number> = {};
+  const products = db.products.filter(product => isOwnedBy(product, tenantId));
+  const approvedItems = new Map<number, ReturnType<typeof resolveItem>[]>();
+  const documentKeys = new Map<string, number>();
+  const keysByLine = new Map<number, string[]>();
+  for (const row of rows) {
+    if (overrideByLine.get(row.line)?.skip) continue;
+    const uuid = row.uuid?.trim().toLowerCase();
+    const number = row.documentNo?.trim().toLocaleUpperCase('tr-TR');
+    const party = normalizeTaxId(row.customerTaxId).value || row.customerTitle?.trim().toLocaleUpperCase('tr-TR') || '';
+    const keys: string[] = [];
+    if (uuid) keys.push(JSON.stringify(['uuid', uuid]));
+    if (number) keys.push(JSON.stringify(['document', operationFor(row.documentType).op, number, party]));
+    keysByLine.set(row.line, keys);
+    for (const key of keys) documentKeys.set(key, (documentKeys.get(key) || 0) + 1);
+  }
 
   for (const row of rows) {
     const msgs: string[] = [];
@@ -161,12 +194,15 @@ export function planInvoiceImport(
 
     const opRes = operationFor(row.documentType);
     const operation = opRes.op;
-    if (!opRes.ok && operation === 'SALES_INVOICE') msgs.push('Belge türü belirtilmemiş; SATIŞ varsayıldı (kanıt yok).');
-    if (operation === 'UNKNOWN') msgs.push(`Tanınmayan belge türü: ${row.documentType ?? '(boş)'}`);
+    const isInvoice = opRes.ok && (operation === 'SALES_INVOICE' || operation === 'PURCHASE_INVOICE');
+    if (!isInvoice) msgs.push('Belge türü alış veya satış faturası olmalıdır. İade belgeleri bu akışta yazılamaz.');
 
     const tarih = parseDate(row.date);
     if (!tarih.ok) msgs.push(`Tarih: ${tarih.reason}`);
-    if (tarih.value && row.documentNo === undefined) msgs.push('Belge numarası yok.');
+    const hasReference = !!row.documentNo?.trim() || !!row.uuid?.trim();
+    if (!hasReference) msgs.push('Mükerrer kontrolü için kaynak belge numarası veya UUID gerekli.');
+    const hasInFileConflict = (keysByLine.get(row.line) || []).some(key => (documentKeys.get(key) || 0) > 1);
+    if (hasInFileConflict) msgs.push('Aynı kaynak belge dosyada birden fazla satırda. Belge kalemlerini tek kayıtta birleştirin.');
 
     // Cari eşleme — kanıt hiyerarşisi
     const taxId = normalizeTaxId(row.customerTaxId);
@@ -186,7 +222,7 @@ export function planInvoiceImport(
      * doğrudan kullanılır ve `ambiguous` listesi de boşaltılır.
      */
     const duzeltilmisCari = ov?.customerId
-      ? (db.customers || []).find(c => c.id === ov.customerId && c.tenantId === tenantId)
+      ? db.customers.find(c => c.id === ov.customerId && isOwnedBy(c, tenantId))
       : undefined;
     if (ov?.customerId && !duzeltilmisCari) msgs.push('Seçilen cari bulunamadı (bu firmada yok).');
     const match = duzeltilmisCari
@@ -199,74 +235,60 @@ export function planInvoiceImport(
       });
     const musteri = match.matched?.customer ?? null;
 
-    // Stok eşleme — kod VEYA barkod
     const eslesmeyenUrunler: string[] = [];
     const kalemler = row.items ?? [];
-    /**
-     * ⚠️ 2026-12-06 ÖLÇÜLEN KUSUR: ürün sahipliği `p.tenantId === tenantId` ile
-     * KATI karşılaştırılıyordu. Uygulamanın geri kalanı `isOwnedBy` kullanır ve
-     * ESKİ (tenantId alanı boş) kayıtları da kapsar. Katı kontrol yüzünden
-     * listede GÖRÜNEN ürünler "eşleşmedi" sayılıyor, satırlar `needs_review`a
-     * düşüyordu. Artık aynı sahiplik kuralı kullanılır.
-     */
-    for (const it of kalemler) {
-      const kod = String(it.productCode ?? '').trim();
-      const ad = String(it.productName ?? '').trim();
-      const havuz = (db.products || []).filter(p => isOwnedBy(p, tenantId));
-      const urun = kod
-        ? havuz.find(p => p.code === kod)
-        : ad ? havuz.find(p => p.name === ad) : undefined;
-      if (!urun) eslesmeyenUrunler.push(kod || ad || '(boş)');
-    }
-    if (kalemler.length && eslesmeyenUrunler.length) {
-      msgs.push(`${eslesmeyenUrunler.length} ürün eşleşmedi: ${eslesmeyenUrunler.slice(0, 3).join(', ')}`);
-    }
-
-    // Tutar — kalem varsa toplamı, yoksa belge toplamı
-    const currency = normalizeCurrency(row.currency || 'TRY');
-    let toplam = 0;
-    let toplamHesaplandi = false;
-    if (kalemler.length) {
-      for (const it of kalemler) {
-        const q = parseAmount(it.quantity);
-        const up = parseAmount(it.unitPrice);
-        const vat = parseAmount(it.vatRate);
-        if (!q.ok || !up.ok) { msgs.push('Kalem tutarı okunamadı.'); break; }
-        const brut = Math.round((q.minor! * up.minor!) / 100);
-        const ind1 = it.discount1 ? parseAmount(it.discount1) : null;
-        const ind2 = it.discount2 ? parseAmount(it.discount2) : null;
-        let net = brut;
-        if (ind1?.ok && ind1.minor) net -= Math.round((brut * ind1.minor) / 10000);
-        if (ind2?.ok && ind2.minor) net -= Math.round((brut * ind2.minor) / 10000);
-        const kdvOran = vat.ok && vat.minor !== null ? vat.minor / 100 : 0;
-        toplam += net + Math.round((net * kdvOran) / 100);
-        toplamHesaplandi = true;
+    const resolved = kalemler.map(item => {
+      const product = resolveProduct(products, item);
+      if (!product) {
+        eslesmeyenUrunler.push(item.productCode?.trim() || item.productName?.trim() || '(boş)');
+        return null;
       }
-    }
-    if (!toplamHesaplandi && row.total !== undefined) {
-      const t = parseAmount(row.total);
-      if (t.ok && t.minor !== null) { toplam = t.minor; toplamHesaplandi = true; }
-      else msgs.push('Belge toplamı okunamadı.');
-    }
-
-    // Mükerrerlik
-    const mukerrer = findDuplicateInvoice(db, tenantId, {
-      uuid: row.uuid, documentNo: row.documentNo, customerTaxId: taxId.ok ? taxId.value! : undefined, operation,
+      return resolveItem(item, product);
     });
+    approvedItems.set(row.line, resolved);
+    if (!kalemler.length) msgs.push('Fatura yazımı için ürün ve kalem bilgileri gerekli.');
+    if (eslesmeyenUrunler.length) msgs.push(`${eslesmeyenUrunler.length} ürün eşleşmedi: ${eslesmeyenUrunler.slice(0, 3).join(', ')}`);
+    else if (resolved.some(item => !item)) msgs.push('Ürün miktarı, fiyat, KDV veya iskonto geçersiz.');
+
+    const currency = normalizeCurrency(row.currency);
+    if (currency !== 'TRY') msgs.push('Bu aktarımda yalnız TRY faturalar yazılabilir.');
+    const status = normalizeLabel(row.status);
+    const isOpen = !status || ['OPEN', 'UNPAID', 'ACTIVE', 'ACIK', 'ODENMEDI', 'AKTIF'].includes(status);
+    if (!isOpen) msgs.push('Bu aktarım açık hesap faturaları içindir. Kapalı, ödenmiş veya iptal durumunu kontrol edin.');
+    const toplamHesaplandi = resolved.length > 0 && resolved.every(item => item !== null);
+    const amounts = resolved.reduce((totals, item) => {
+      if (!item) return totals;
+      const { quantity, unitPrice, discount1, discount2, vatRate } = item;
+      const gross = quantity * unitPrice;
+      const firstDiscount = gross * (discount1 / 100);
+      const secondDiscount = (gross - firstDiscount) * (discount2 / 100);
+      const net = gross - (firstDiscount + secondDiscount);
+      totals.net += net;
+      totals.vat += net * (vatRate / 100);
+      return totals;
+    }, { net: 0, vat: 0 });
+    const toplam = Math.round((amounts.net + amounts.vat) * 100);
+    const declared = row.total?.trim() ? parseAmount(row.total) : undefined;
+    const amountMismatch = !!declared && (!declared.ok || (toplamHesaplandi && declared.minor !== toplam));
+    if (amountMismatch) msgs.push('Belge toplamı hesaplanan kalem toplamıyla uyuşmuyor.');
+    if (toplamHesaplandi && (!Number.isSafeInteger(toplam) || toplam <= 0)) msgs.push('Fatura toplamı sıfırdan büyük ve geçerli olmalıdır.');
+
+    const mukerrer = findDuplicateInvoice(db, tenantId, row, musteri?.id);
     if (mukerrer) msgs.push(`Bu belge ERP'de zaten kayıtlı (${mukerrer.invoiceNo || mukerrer.id}).`);
 
-    // Durum
     let state: InvoiceImportPreviewRow['state'];
     if (ov?.skip) { state = 'duplicate'; msgs.push('Kullanıcı bu satırı aktarımdan çıkardı.'); }
     else if (mukerrer) state = 'duplicate';
-    // Cari için ADAY varsa bu "hata" değil "inceleme"dir: kullanıcı seçip düzeltebilir.
-    else if (!tarih.ok || operation === 'UNKNOWN' || !toplamHesaplandi) state = 'error';
+    else if (!tarih.ok || !isInvoice || currency !== 'TRY' || !isOpen || !hasReference || hasInFileConflict || !kalemler.length ||
+        amountMismatch || (toplamHesaplandi && (!Number.isSafeInteger(toplam) || toplam <= 0))) state = 'error';
+    else if (ov?.customerId && !duzeltilmisCari) state = 'error';
     else if (!musteri && match.ambiguous.length) state = 'needs_review';
     else if (!musteri) state = 'error';
     else if (eslesmeyenUrunler.length) state = 'needs_review';
+    else if (!toplamHesaplandi) state = 'error';
     else state = 'ready';
 
-    if (musteri && toplamHesaplandi) {
+    if (state === 'ready') {
       const mevcut = paraToplam.get(currency) ?? { totalMinor: 0, count: 0 };
       mevcut.totalMinor += toplam;
       mevcut.count += 1;
@@ -281,6 +303,7 @@ export function planInvoiceImport(
       operation,
       customerMatched: !!musteri,
       matchedCustomerCode: musteri?.code,
+      matchedCustomerId: musteri?.id,
       customerCandidates: match.matched ? undefined : match.ambiguous.map(a => ({ id: a.customer.id, code: a.customer.code, title: a.customer.title, reason: a.reason })),
       itemCount: kalemler.length,
       unmatchedProducts: eslesmeyenUrunler,
@@ -300,7 +323,9 @@ export function planInvoiceImport(
 
   // Revizyon: plan + düzeltmeler. Onay bu hash'e bağlanır.
   const revision = createHash('sha256')
-    .update(JSON.stringify({ tenantId, rows, overrides, onizleme: onizleme.map(r => [r.line, r.state, r.matchedCustomerCode, r.totalMinor]) }))
+    .update(JSON.stringify({ tenantId, transferDate, rows, overrides,
+      onizleme: onizleme.map(r => [r.line, r.state, r.matchedCustomerId, r.totalMinor, approvedItems.get(r.line)]),
+    }))
     .digest('hex');
 
   return {
@@ -312,69 +337,30 @@ export function planInvoiceImport(
   };
 }
 
-/**
- * Onaylanan satırları `createInvoice` parametrelerine çevirir.
- *
- * `createInvoice`'a YALNIZ kendi alanları verilir; sahiplik (`tenantId`,
- * `userId`) çağıran route'tan gelir. Fatura tipi işlem türünden:
- *   SALES_INVOICE / SALES_RETURN → 'SALES'
- *   PURCHASE_INVOICE / PURCHASE_RETURN → 'PURCHASE'
- * (İade belgeleri de aynı tipte yazılır; iade niteliği açıklama ve yönde
- * taşınır — `createInvoice` şemasında ayrı "iade" tipi YOK, uydurulmaz.)
- */
 export function toCreateInvoiceParams(input: {
-  tenantId: string;
-  userId: string;
-  username?: string;
-  row: InvoiceImportRow;
-  customerId: string;
-  productIdByCode: Record<string, string>;
-  warehouseId?: string;
-  jobId?: string;
-}): null | {
-  type: 'SALES' | 'PURCHASE';
-  customerId: string;
-  date?: string;
-  items: Array<{ productId: string; quantity: number; unitPrice: number; vatRate?: number; discount1?: number; discount2?: number }>;
-  notes?: string;
-  warehouseId?: string;
-  importSourceUuid?: string;
-  importJobId?: string;
-} {
-  const op = operationFor(input.row.documentType).op;
-  const direction = directionFor(op);
-  if (!direction) return null; // yön üretmeyen tür aktarılmaz
-  const type: 'SALES' | 'PURCHASE' =
-    op === 'SALES_INVOICE' || op === 'SALES_RETURN' ? 'SALES' : 'PURCHASE';
-
-  const items = (input.row.items ?? []).map(it => {
-    const q = parseAmount(it.quantity);
-    const up = parseAmount(it.unitPrice);
-    const vat = parseAmount(it.vatRate);
-    const d1 = it.discount1 ? parseAmount(it.discount1) : null;
-    const d2 = it.discount2 ? parseAmount(it.discount2) : null;
-    const productId = input.productIdByCode[String(it.productCode ?? '').trim()];
-    if (!productId || !q.ok || !up.ok) return null;
-    return {
-      productId,
-      quantity: q.value!,
-      unitPrice: up.value!,
-      vatRate: vat.ok && vat.value !== null ? vat.value : undefined,
-      discount1: d1?.ok && d1.value !== null ? d1.value : undefined,
-      discount2: d2?.ok && d2.value !== null ? d2.value : undefined,
-    };
+  tenantId: string; row: InvoiceImportRow; customerId: string;
+  products: readonly Product[]; warehouseId: string; jobId: string;
+}) {
+  const { row, tenantId, customerId, warehouseId, jobId } = input;
+  const operation = operationFor(row.documentType);
+  if (!operation.ok || (operation.op !== 'SALES_INVOICE' && operation.op !== 'PURCHASE_INVOICE') ||
+      normalizeCurrency(row.currency) !== 'TRY') return null;
+  const products = input.products.filter(product => isOwnedBy(product, tenantId));
+  const items = (row.items ?? []).map(item => {
+    const product = resolveProduct(products, item);
+    return product ? resolveItem(item, product) : null;
   });
-  if (items.some(i => i === null)) return null;
+  if (!items.length || items.some(item => item === null)) return null;
 
   return {
-    type,
-    customerId: input.customerId,
-    date: parseDate(input.row.date).value ?? undefined,
-    items: items as NonNullable<typeof items[number]>[],
-    notes: `Aktarım: ${input.row.documentNo ?? input.row.uuid ?? ''}`.trim(),
-    warehouseId: input.warehouseId,
-    // Kaynak kimliği faturaya yazılır → aynı belge ikinci kez aktarılamaz.
-    importSourceUuid: input.row.uuid,
-    importJobId: input.jobId,
+    type: operation.op === 'SALES_INVOICE' ? 'SALES' as const : 'PURCHASE' as const,
+    customerId, date: parseDate(row.date).value ?? undefined,
+    items: items.filter(item => item !== null),
+    notes: `Aktarım: ${row.documentNo ?? row.uuid ?? ''}`.trim(),
+    warehouseId,
+    recipientTaxNumber: normalizeTaxId(row.customerTaxId).value ?? undefined,
+    importSourceUuid: row.uuid?.trim() || undefined,
+    importSourceDocumentNo: row.documentNo?.trim() || undefined,
+    importJobId: jobId,
   };
 }

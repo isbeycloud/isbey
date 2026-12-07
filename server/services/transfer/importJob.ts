@@ -111,6 +111,10 @@ export async function approveJob(input: {
   return storage.runTransaction(draft => {
     const job = (draft.transferImportJobs || []).find(j => j.id === input.jobId && j.tenantId === input.tenantId);
     if (!job) return { ok: false as const, code: 'NOT_FOUND' as const, message: 'Aktarım işi bulunamadı.' };
+    const existing = findExistingJob(draft, job);
+    if (existing && existing.id !== job.id) {
+      return { ok: false as const, code: 'ALREADY_APPLIED' as const, message: 'Bu dosya için aktarım zaten başladı.', job: existing };
+    }
     if (job.status === 'APPLIED' || job.status === 'PARTIAL') {
       return { ok: false as const, code: 'ALREADY_APPLIED' as const, message: 'Bu iş zaten uygulanmış.', job };
     }
@@ -144,7 +148,7 @@ export async function markRow(input: {
     if (!job) return { duplicate: false };
     const row = job.rows.find(r => r.key === input.key);
     if (!row) return { duplicate: false };
-    if (row.status === 'WRITTEN' && input.status === 'WRITTEN') return { duplicate: true };
+    if (row.status === 'WRITTEN') return { duplicate: true };
     row.status = input.status;
     row.message = input.message;
     job.updatedAt = new Date().toISOString();

@@ -252,3 +252,57 @@ test('havuzdan geçen firmanın yetkili kullanıcı adı ve şifre e-postası g�
   await expect(result.getByText(/@sule.yildiz.2/)).toBeVisible();
   await expect(result.getByRole('status')).toHaveText('Şifre oluşturma e-postası gönderim kuyruğunda.');
 });
+
+test('fatura aktarım dosyası onayla fatura servisine yazılır', async ({ page, request, adminSession }) => {
+  const headers = { Authorization: 'Bearer ' + adminSession.token };
+  const suffix = Date.now().toString().slice(-9);
+  const documentNo = 'CSV-' + suffix;
+  const party = await request.post('/api/customers', { headers, data: {
+    title: 'Fatura Aktarım Test Cari ' + suffix, type: 'BOTH', currency: 'TRY', phone: '0000000000',
+  } });
+  expect(party.ok()).toBeTruthy();
+  const { customer } = await party.json();
+  const products = await request.get('/api/products', { headers });
+  expect(products.ok()).toBeTruthy();
+  const { products: items } = await products.json();
+  const product = items.find((item: { code?: string }) => item.code && /^[^;\r\n]+$/.test(item.code));
+  expect(product).toBeTruthy();
+  const options = await request.get('/api/transfer/invoices/options', { headers });
+  expect(options.ok()).toBeTruthy();
+  const { warehouses } = await options.json();
+  expect(warehouses[0]?.id).toBeTruthy();
+
+  await page.addInitScript(token => localStorage.setItem('isbey_token', token), adminSession.token);
+  await page.goto('/');
+  await page.getByRole('navigation', { name: 'Üst menü' }).getByRole('button', { name: 'Ayarlar', exact: true }).click();
+  await page.getByRole('button', { name: 'Programdan Geçiş', exact: true }).click();
+  const panel = page.getByTestId('invoice-migration-panel');
+  await panel.getByLabel('Depo', { exact: false }).selectOption(warehouses[0].id);
+  const header = 'Belge No;Tarih;Belge Türü;Cari Ünvan;Para Birimi;Ürün Kodu;Miktar;Birim Fiyat;KDV';
+  const row = [documentNo, '2026-11-01', 'SATIŞ', customer.title, 'TRY', product.code, '2', '100', '20'].join(';');
+  await panel.locator('input[type=file]').setInputFiles({
+    name: 'fatura-aktarim.csv', mimeType: 'text/csv', buffer: Buffer.from(header + '\n' + row),
+  });
+  const preview = page.waitForResponse(response => response.url().endsWith('/api/transfer/invoices/preview'));
+  await panel.getByRole('button', { name: 'Önizle', exact: true }).click();
+  const previewResponse = await preview;
+  expect(previewResponse.ok()).toBeTruthy();
+  const previewResult = await previewResponse.json();
+  // The deliberately new title is only a candidate, so approve its exact ID through the UI.
+  if (!previewResult.counts.ready) {
+    const record = panel.getByRole('row').filter({ hasText: documentNo });
+    await record.getByRole('combobox').selectOption(customer.id);
+    await panel.getByRole('button', { name: 'Önizle', exact: true }).click();
+  }
+  const applied = page.waitForResponse(response => response.url().endsWith('/api/transfer/invoices/apply'));
+  await panel.getByRole('button', { name: '1 Faturayı Onayla ve Aktar', exact: true }).click();
+  const response = await applied;
+  expect(response.ok(), await response.text()).toBeTruthy();
+  await expect(panel.getByRole('status')).toContainText('1 fatura yazıldı');
+  const { written } = await response.json();
+  const invoiceResponse = await request.get('/api/invoices/' + written[0].invoiceId, { headers });
+  expect(invoiceResponse.ok()).toBeTruthy();
+  expect((await invoiceResponse.json()).invoice).toMatchObject({
+    customerId: customer.id, warehouseId: warehouses[0].id, grandTotal: 240, importSourceDocumentNo: documentNo,
+  });
+});

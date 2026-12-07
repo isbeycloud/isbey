@@ -27,6 +27,7 @@ export function menuAllowsView(ids: string[] | null | undefined, view: string): 
 export function menuAllowsPath(ids: string[] | null | undefined, path: string): boolean {
   if (ids == null) return true;
   const normalized = path.split('?')[0].replace(/^\/api\/(v1\/)?/, '');
+  if (/^transfer\/(invoices\/(options|preview|apply)|jobs\/[^/]+)\/?$/.test(normalized)) return ids.includes('faturalar');
   if (/^e-documents\/erp-invoices\/[^/]+\/visual$/.test(normalized)) return ids.includes('faturalar');
   if (/^e-documents\/erp-waybills\/[^/]+\/visual$/.test(normalized)) return ids.includes('irsaliye');
   if (/^document-templates(\/|$)/.test(normalized)) return ['faturalar', 'irsaliye', 'edonusum'].some(id => ids.includes(id));

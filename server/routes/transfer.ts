@@ -21,10 +21,10 @@ import { Router, Request, Response } from 'express';
 import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../middleware/authGuards';
 import { rateLimit } from '../middleware/productionSecurity';
 import { storage } from '../db/storage';
-import { isOwnedBy } from '../security/tenantOwnership';
+import { isOwnedBy, requireOwnedWarehouse, warehouseGateStatus } from '../security/tenantOwnership';
 import { DocumentConversionService } from '../services/documentConversionService';
 import {
-  planInvoiceImport, toCreateInvoiceParams, type InvoiceImportRow, type InvoiceImportOverride,
+  findDuplicateInvoice, planInvoiceImport, toCreateInvoiceParams, type InvoiceImportRow, type InvoiceImportOverride,
 } from '../services/transfer/invoiceImport';
 import {
   approveJob, createPreviewJob, fileHashOf, findExistingJob, finishJob, markRow,
@@ -42,11 +42,13 @@ function parseRows(value: unknown): { rows?: InvoiceImportRow[]; error?: string 
   if (!Array.isArray(value) || !value.length) return { error: 'Aktarılacak fatura satırı bulunamadı.' };
   if (value.length > 2000) return { error: 'Bir seferde en fazla 2.000 fatura aktarılabilir.' };
   const rows: InvoiceImportRow[] = [];
+  const lines = new Set<number>();
   for (const [i, raw] of value.entries()) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: `${i + 1}. satır geçersiz.` };
     const r = raw as Record<string, unknown>;
     const text = (k: string) => (typeof r[k] === 'string' ? (r[k] as string).slice(0, 250) : undefined);
-    const items = Array.isArray(r.items) ? (r.items as any[]).slice(0, 500).map(it => ({
+    if (Array.isArray(r.items) && r.items.length > 500) return { error: `${i + 1}. satırda en fazla 500 kalem olabilir.` };
+    const items = Array.isArray(r.items) ? (r.items as any[]).map(it => ({
       productCode: typeof it?.productCode === 'string' ? it.productCode.slice(0, 80) : undefined,
       productName: typeof it?.productName === 'string' ? it.productName.slice(0, 200) : undefined,
       quantity: typeof it?.quantity === 'string' ? it.quantity.slice(0, 30) : undefined,
@@ -60,8 +62,11 @@ function parseRows(value: unknown): { rows?: InvoiceImportRow[]; error?: string 
     // böylece KULLANICI DÜZELTMELERİ (`overrides`) yanlış satıra düşüyordu.
     // Artık geçerli istemci numarası KORUNUR.
     const istemciSatiri = Number(r.line);
+    const line = Number.isInteger(istemciSatiri) && istemciSatiri > 0 && istemciSatiri <= 100000 ? istemciSatiri : i + 1;
+    if (lines.has(line)) return { error: `Satır numarası birden fazla kullanılmış: ${line}.` };
+    lines.add(line);
     rows.push({
-      line: Number.isInteger(istemciSatiri) && istemciSatiri > 0 && istemciSatiri <= 100000 ? istemciSatiri : i + 1,
+      line,
       uuid: text('uuid'), documentNo: text('documentNo'), date: text('date'),
       documentType: text('documentType'), customerTitle: text('customerTitle'),
       customerTaxId: text('customerTaxId'), total: text('total'), currency: text('currency'),
@@ -83,6 +88,17 @@ function parseOverrides(value: unknown): InvoiceImportOverride[] {
     .filter(o => Number.isInteger(o.line) && o.line > 0);
 }
 
+transferRouter.get('/invoices/options', requirePermission(PERMISSIONS.INVOICES_CREATE), (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const tenantId = req.tenantId!;
+  const db = storage.getState();
+  const warehouses = db.warehouses.filter(w => requireOwnedWarehouse([w], w.id, tenantId).ok)
+    .map(({ id, name }) => ({ id, name }));
+  const customers = db.customers.filter(customer => isOwnedBy(customer, tenantId))
+    .map(({ id, code, title }) => ({ id, code, title }));
+  return res.json({ warehouses, customers });
+});
+
 // ── Önizleme ───────────────────────────────────────────────────────────────
 
 transferRouter.post('/invoices/preview', requirePermission(PERMISSIONS.INVOICES_CREATE, PERMISSIONS.INVOICES_VIEW), rateLimit({
@@ -102,11 +118,12 @@ transferRouter.post('/invoices/preview', requirePermission(PERMISSIONS.INVOICES_
     hasOpenItems: req.body?.hasOpenItems === true,
     requestedMethod: req.body?.openingMethod ?? undefined,
   });
-  if (!policy.ok) {
-    return res.status(400).json({ success: false, code: 'OPENING_POLICY', message: policy.explanation, warnings: policy.warnings });
+  if (!policy.ok || policy.method !== 'DOCUMENTS_ONLY') {
+    return res.status(400).json({ success: false, code: 'OPENING_POLICY',
+      message: policy.ok ? 'Fatura aktarımı için yalnız belgeler yöntemini seçin.' : policy.explanation, warnings: policy.warnings });
   }
 
-  const preview = planInvoiceImport(storage.getState(), tenantId, parsed.rows, parseOverrides(req.body?.overrides));
+  const preview = planInvoiceImport(storage.getState(), tenantId, parsed.rows, parseOverrides(req.body?.overrides), transferDate.value!);
   return res.json({
     success: true,
     ...preview,
@@ -152,7 +169,11 @@ transferRouter.post('/invoices/apply', requirePermission(PERMISSIONS.INVOICES_CR
     });
   }
 
-  const preview = planInvoiceImport(storage.getState(), tenantId, parsed.rows, overrides);
+  if (req.body?.includeOpeningBalances === true && req.body.openingMethod !== 'DOCUMENTS_ONLY') {
+    return res.status(400).json({ success: false, code: 'OPENING_POLICY', message: 'Fatura aktarımı için yalnız belgeler yöntemini seçin.' });
+  }
+  const approvedState = storage.getState();
+  const preview = planInvoiceImport(approvedState, tenantId, parsed.rows, overrides, transferDate.value!);
   if (preview.revision !== req.body?.revision) {
     return res.status(409).json({
       success: false, code: 'REVISION_STALE',
@@ -164,14 +185,10 @@ transferRouter.post('/invoices/apply', requirePermission(PERMISSIONS.INVOICES_CR
     return res.status(400).json({ success: false, message: 'Aktarılacak hazır fatura yok.' });
   }
 
-  // Stok eşlemesi: kod → ürün kimliği (yalnız bu firmada)
-  // Sahiplik `isOwnedBy` ile (eski tenantId'siz kayıtlar dahil) — önizlemedeki
-  // eşleme kuralıyla AYNI olmalı, yoksa hazır görünen satır yazmada düşer.
-  const productIdByCode: Record<string, string> = {};
-  for (const p of (storage.getState().products || [])) {
-    if (isOwnedBy(p, tenantId)) productIdByCode[p.code] = p.id;
+  const warehouse = requireOwnedWarehouse(approvedState.warehouses, req.body?.warehouseId, tenantId);
+  if (warehouse.ok === false) {
+    return res.status(warehouseGateStatus(warehouse)).json({ success: false, code: warehouse.code, message: warehouse.message });
   }
-  const warehouseId = typeof req.body?.warehouseId === 'string' ? req.body.warehouseId : undefined;
 
   const hazirSatirlar = preview.rows.filter(r => r.state === 'ready');
   const { job, alreadyApplied } = await createPreviewJob({
@@ -196,50 +213,46 @@ transferRouter.post('/invoices/apply', requirePermission(PERMISSIONS.INVOICES_CR
   const failed: Array<{ line: number; message: string }> = [];
   const rowByLine = new Map(parsed.rows.map(r => [r.line, r]));
 
+  let concurrentlySkipped = 0;
   for (const satir of hazirSatirlar) {
     const kaynak = rowByLine.get(satir.line)!;
-    const musteri = (storage.getState().customers || []).find(c => isOwnedBy(c, tenantId) && c.code === satir.matchedCustomerCode);
-    if (!musteri) {
-      await markRow({ tenantId, jobId: job.id, key: `inv:${satir.line}:${satir.documentNo ?? ''}`, status: 'FAILED', message: 'Cari bulunamadı.' });
-      failed.push({ line: satir.line, message: 'Cari bulunamadı.' });
-      continue;
-    }
-    const params = toCreateInvoiceParams({
-      tenantId, userId, username: req.user!.username, row: kaynak, customerId: musteri.id, productIdByCode, warehouseId,
-      jobId: job.id,
-    });
-    if (!params) {
-      await markRow({ tenantId, jobId: job.id, key: `inv:${satir.line}:${satir.documentNo ?? ''}`, status: 'FAILED', message: 'Satır faturaya çevrilemedi.' });
-      failed.push({ line: satir.line, message: 'Satır faturaya çevrilemedi (ürün/tutar eksik).' });
-      continue;
-    }
+    const customerId = satir.matchedCustomerId!;
+    const key = `inv:${satir.line}:${satir.documentNo ?? ''}`;
     try {
-      // MEVCUT MALİ YOL — kendi transaction'ında fatura + stok + cari yazar.
-      const invoice = await DocumentConversionService.createInvoice({
-        ...params,
-        tenantId,
-        userId,
-        username: req.user!.fullName || req.user!.username,
+      const params = toCreateInvoiceParams({
+        tenantId, row: kaynak, customerId, products: approvedState.products,
+        warehouseId: warehouse.warehouse.id, jobId: job.id,
       });
-      const dup = await markRow({ tenantId, jobId: job.id, key: `inv:${satir.line}:${satir.documentNo ?? ''}`, status: 'WRITTEN' });
-      if (dup.duplicate) {
-        failed.push({ line: satir.line, message: 'Satır zaten yazılmış (idempotency).' });
-        continue;
-      }
-      written.push({ line: satir.line, invoiceId: invoice.id, invoiceNo: invoice.invoiceNo });
-    } catch (err: any) {
-      const mesaj = err?.message || 'Fatura yazılamadı.';
-      await markRow({ tenantId, jobId: job.id, key: `inv:${satir.line}:${satir.documentNo ?? ''}`, status: 'FAILED', message: mesaj });
-      failed.push({ line: satir.line, message: mesaj });
+      if (!params) throw new Error('Satır faturaya çevrilemedi.');
+      const invoice = await storage.runTransaction(async draft => {
+        if (findDuplicateInvoice(draft, tenantId, kaynak, customerId)) {
+          await markRow({ tenantId, jobId: job.id, key, status: 'SKIPPED', message: 'Kaynak belge ERP’de zaten kayıtlı.' });
+          return null;
+        }
+        const created = await DocumentConversionService.createInvoice({
+          ...params, tenantId, userId, username: req.user!.fullName || req.user!.username,
+        });
+        await markRow({ tenantId, jobId: job.id, key, status: 'WRITTEN' });
+        return created;
+      });
+      if (invoice) written.push({ line: satir.line, invoiceId: invoice.id, invoiceNo: invoice.invoiceNo });
+      else concurrentlySkipped++;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Fatura yazılamadı.';
+      await markRow({ tenantId, jobId: job.id, key, status: 'FAILED', message });
+      failed.push({ line: satir.line, message });
     }
   }
 
-  const biten = await finishJob({ tenantId, jobId: job.id });
-  storage.addAuditLog({
-    tenantId, userId, username: req.user!.username, action: 'CREATE', module: 'FINANCE',
-    ipAddress: req.ip || '', documentNo: biten?.id,
-    details: `Fatura aktarımı · ${written.length} yazıldı, ${failed.length} hata, `
-      + `${preview.counts.duplicate} mükerrer atlandı · devir ${transferDate.value} · dosya ${fileHash.slice(0, 12)}…`,
+  const biten = await storage.runTransaction(async () => {
+    const finished = await finishJob({ tenantId, jobId: job.id });
+    storage.addAuditLog({
+      tenantId, userId, username: req.user!.username, action: 'CREATE', module: 'FINANCE',
+      ipAddress: req.ip || '', documentNo: finished?.id,
+      details: `Fatura aktarımı · ${written.length} yazıldı, ${failed.length} hata, `
+        + `${preview.counts.duplicate + concurrentlySkipped} mükerrer atlandı · devir ${transferDate.value} · dosya ${fileHash.slice(0, 12)}…`,
+    });
+    return finished;
   });
 
   return res.json({
@@ -247,7 +260,7 @@ transferRouter.post('/invoices/apply', requirePermission(PERMISSIONS.INVOICES_CR
     job: biten,
     written,
     failed,
-    skipped: { duplicate: preview.counts.duplicate, needsReview: preview.counts.needsReview },
+    skipped: { duplicate: preview.counts.duplicate + concurrentlySkipped, needsReview: preview.counts.needsReview, error: preview.counts.error },
   });
 });
 

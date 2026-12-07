@@ -650,6 +650,7 @@ export interface Invoice {
    * Elle kesilen faturalarda BOŞ kalır.
    */
   importSourceUuid?: string;
+  importSourceDocumentNo?: string;
   /** Aktarımı yapan iş kimliği (denetim izi). */
   importJobId?: string;
   gibStatusCode?: number | string;

@@ -36,7 +36,10 @@ export const SettingsView: React.FC<{ initialTab?: 'HIZLI_CONNECT' | 'TEMPLATES'
   const { showToast } = useToast();
   const { canAccessModule, activeTenant, can, user } = useAuth();
   const migrationKinds = useMigrationKinds();
-  const visibleSetting = (tab: string) => tab === 'MIGRATION' ? migrationKinds.length > 0 : packageAllowsSetting(tab, canAccessModule);
+  const canMigrateInvoices = canAccessModule('faturalar') && (user?.permissionCodes?.includes('*') || can('add', 'FATURALAR'));
+  const visibleSetting = (tab: string) => tab === 'MIGRATION'
+    ? migrationKinds.length > 0 || canMigrateInvoices
+    : packageAllowsSetting(tab, canAccessModule);
   const { triggerRefresh, openFormDesigner } = useApp();
 
   const [savedTab, saveTab] = useWorkspacePreference('settings', settingTabs.filter(visibleSetting), 'COMPANY');
@@ -362,7 +365,7 @@ export const SettingsView: React.FC<{ initialTab?: 'HIZLI_CONNECT' | 'TEMPLATES'
         </button>
       </div>
 
-      {visibleSetting('MIGRATION') && activeTab === 'MIGRATION' &&
+      {activeTab === 'MIGRATION' && migrationKinds.length > 0 &&
         <ProgramMigrationPanel key={`${activeTenant?.id}:${migrationKinds.join(',')}`} kinds={migrationKinds} />}
 
       {/*
@@ -371,8 +374,7 @@ export const SettingsView: React.FC<{ initialTab?: 'HIZLI_CONNECT' | 'TEMPLATES'
         asıl kapı sunucudadır (`INVOICES_CREATE`). Önizleme → düzeltme → onay akışı.
         Yalnız CSV/TSV; XLSX henüz YOK (ekranda açıkça yazar).
       */}
-      {visibleSetting('MIGRATION') && activeTab === 'MIGRATION' && canAccessModule('faturalar')
-        && (user?.permissionCodes?.includes('*') || can('add', 'FATURALAR'))
+      {activeTab === 'MIGRATION' && canMigrateInvoices
         && <InvoiceMigrationPanel key={`inv:${activeTenant?.id}`} />}
 
       {/* 0. KULLANICI YÖNETİMİ */}

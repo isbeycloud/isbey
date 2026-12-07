@@ -40,6 +40,7 @@ export function serviceAllowsView(menus: string[] | null | undefined, view: stri
 export function serviceAllowsPath(menus: string[] | null | undefined, path: string): boolean {
   if (menus == null) return true;
   const normalized = path.split('?')[0].replace(/^\/api\/(v1\/)?/, '');
+  if (/^transfer\/(invoices\/(options|preview|apply)|jobs\/[^/]+)\/?$/.test(normalized)) return menus.includes('faturalar');
   if (normalized === 'dashboard/summary') return true;
   if (/^financial-operation-status\/[^/]+$/.test(normalized)) return true;
   if (/^platform-notices(\/|$)/.test(normalized)) return true;

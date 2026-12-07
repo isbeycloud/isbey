@@ -2330,11 +2330,16 @@ export const api = {
     request<{ success: boolean; report: KontorUzlastirmaRaporu }>('/v1/kontor/uzlastirma'),
 
   // ── Fatura Aktarımı (2026-12-06) — mevcut mali yol üzerinden yazar ──────
+  getInvoiceMigrationOptions: () => request<{
+    warehouses: Array<{ id: string; name: string }>;
+    customers: Array<{ id: string; code: string; title: string }>;
+  }>('/transfer/invoices/options'),
+
   previewInvoiceMigration: (data: {
     rows: unknown[]; transferDate: string;
     overrides?: Array<{ line: number; customerId?: string; skip?: boolean }>;
     includeOpeningBalances?: boolean; openingMethod?: string; hasOpenItems?: boolean;
-  }) =>
+  }, signal?: AbortSignal) =>
     request<{
       success: boolean; revision: string;
       rows: Array<{
@@ -2349,7 +2354,7 @@ export const api = {
       operationCounts: Record<string, number>;
       transferDate: string;
       openingPolicy: { method: string | null; explanation: string; warnings: string[] };
-    }>('/transfer/invoices/preview', { method: 'POST', body: JSON.stringify(data) }),
+    }>('/transfer/invoices/preview', { method: 'POST', body: JSON.stringify(data), signal }),
 
   applyInvoiceMigration: (data: {
     rows: unknown[]; transferDate: string; revision: string;
@@ -2361,7 +2366,7 @@ export const api = {
       job: { id: string; status: string; counts: { planned: number; written: number; skipped: number; failed: number } };
       written: Array<{ line: number; invoiceId: string; invoiceNo: string }>;
       failed: Array<{ line: number; message: string }>;
-      skipped: { duplicate: number; needsReview: number };
+      skipped: { duplicate: number; needsReview: number; error: number };
     }>('/transfer/invoices/apply', { method: 'POST', body: JSON.stringify(data) }),
 
   // Ödemeler ve Faturalandırma

@@ -283,6 +283,38 @@ try {
     bekle('I12 iş PARTIAL değil APPLIED (hata önizlemede yakalandı)',
       uygula.j.job?.status === 'APPLIED', String(uygula.j.job?.status));
   }
+  {
+    const source = { ...SATIRLAR[0], uuid: undefined, documentNo: 'FTR-SAFETY', items: [{ productCode: 'URN-1', quantity: '0,125', unitPrice: '400', vatRate: '20' }] };
+    const rows = [
+      { ...source, line: 1, documentNo: 'FTR-DOVIZ', currency: 'EUR' },
+      { ...source, line: 2, documentNo: 'FTR-IADE', documentType: 'SATIS_IADE' },
+      { ...source, line: 3, documentNo: 'FTR-ODEME', status: 'PAID' },
+      { ...source, line: 4, documentNo: 'FTR-TOPLAM', total: '55' },
+      { ...source, line: 5, documentNo: 'FTR-TEKRAR' },
+      { ...source, line: 6, documentNo: 'FTR-TEKRAR' },
+      { ...source, line: 7 },
+    ];
+    const sent = await post('/api/transfer/invoices/preview', { rows, transferDate: '2026-04-01' });
+    bekle('I13 döviz, iade, kapalı belge, tutar farkı ve dosya içi tekrar yazılmaz', sent.status === 200 &&
+      sent.j.counts.error === 6 && sent.j.counts.ready === 1, JSON.stringify(sent.j.counts));
+    bekle('I13 0,125 birim × 400 + KDV = 60 TL', sent.j.rows[6]?.totalMinor === 6000);
+    const duplicateLines = await post('/api/transfer/invoices/preview', {
+      rows: [source, { ...source }], transferDate: '2026-04-01',
+    });
+    bekle('I13 aynı kaynak satır numarası reddedilir', duplicateLines.status === 400);
+
+    const before = storage.getState().invoices.filter(invoice => invoice.tenantId === A).length;
+    const approvals = await Promise.all(['2026-04-01', '2026-04-02'].map(async transferDate => {
+      const preview = await post('/api/transfer/invoices/preview', { rows: [source], transferDate });
+      return { rows: [source], transferDate, revision: preview.j.revision, warehouseId: 'w-a' };
+    }));
+    const raced = await Promise.all(approvals.map(body => post('/api/transfer/invoices/apply', body)));
+    bekle('I14 eşzamanlı dosyalarda belge bir kez yazılır',
+      raced.reduce((sum, result) => sum + (result.j.written?.length || 0), 0) === 1 &&
+      storage.getState().invoices.filter(invoice => invoice.tenantId === A).length === before + 1);
+    const retry = await post('/api/transfer/invoices/preview', { rows: [source], transferDate: '2026-04-03' });
+    bekle('I14 UUID olmadan kaynak belge numarası mükerrerliği korur', retry.j.rows[0]?.state === 'duplicate');
+  }
 } finally {
   await new Promise<void>(r => server.close(() => r()));
 }
