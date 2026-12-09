@@ -104,6 +104,8 @@ veya kontör hareketi **oluşturulmadı**.
 
 ## 5. DEĞİŞEN DOSYALAR
 
+Bu liste banka ekstresi aktarımının `6bde99a` commit’indeki değişiklikleri gösterir.
+
 **Yeni:** `server/services/transfer/statementImport.ts` (608) ·
 `server/services/transfer/statementApply.ts` (183) ·
 `src/components/modules/ayarlar/BankStatementMigrationPanel.tsx` (550) ·
@@ -111,7 +113,7 @@ veya kontör hareketi **oluşturulmadı**.
 `tests/41-bank-statement-transfer.spec.ts` (215)
 
 **Değişen:** `server/routes/transfer.ts` (+240/−1) · `server/middleware/authGuards.ts` (+8/−14,
-ortak `hasRequestPermission` yardımcı işlevi) · `src/services/api.ts` (+58) · `SettingsView.tsx` (+12/−1) ·
+eklenen `hasRequestPermission` yardımcı işlevi) · `src/services/api.ts` (+58) · `SettingsView.tsx` (+12/−1) ·
 `CashManagementView.tsx` (+6/−1) · `src/data/erpMenus.ts` (+1) · `src/data/serviceAccess.ts` (+1) ·
 `tools/test-local.mjs` (+6)
 

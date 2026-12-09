@@ -75,7 +75,20 @@ test('Hızlı Bilişim appears in the e-document group before Settings', async (
 });
 
 test('upper menu opens each e-document direction and the e-invoice XSLT editor', async ({ page, adminSession }) => {
+  const portalUsername = 'menu-test-firma-ws';
+  const hizliIntegration = {
+    companyId: 'tnt-isbey', poolMatched: true, environment: 'TEST', apiKeySource: 'server',
+    secretKeyConfigured: true, webServiceConfigured: false, webServiceUsername: portalUsername,
+  };
   await page.addInitScript(token => localStorage.setItem('isbey_token', token), adminSession.token);
+  await page.route('**/api/v1/e-invoice/settings', route => route.fulfill({ json: {
+    configured: true,
+    settings: { providerId: 'HIZLI_TEKNOLOJI', environment: 'TEST', username: portalUsername },
+    hizliConnection: hizliIntegration,
+  } }));
+  await page.route('**/api/v1/e-invoice/settings/hizli-connection', route => route.fulfill({ json: {
+    success: true, hizliIntegration,
+  } }));
   await page.route('**/api/v1/e-documents/provider-list/**', route => {
     const url = new URL(route.request().url());
     expect(url.searchParams.get('startDate')).toMatch(/^\d{4}-\d{2}-\d{2}$/);
@@ -101,19 +114,9 @@ test('upper menu opens each e-document direction and the e-invoice XSLT editor',
   }
   await links.getByRole('button', { name: 'Hızlı Bilişim Ayarları' }).click();
   await expect(page.getByRole('heading', { name: 'Hızlı Bilişim Firma Ayarları' })).toBeVisible();
-  /**
-   * ⚠️ 2026-12-03: Web servis formu (`HizliTenantConnectionSettings`) verisini
-   * `/api/v1/e-invoice/settings/hizli-connection` ucundan okur; bu test yalnız
-   * `/settings` ucunu taklit ediyordu, form sonsuza kadar "yükleniyor…" kalıyordu.
-   * Eksik uç taklit edilir (test altyapısı; üretim kodu değişmez).
-   */
-  await page.route('**/api/v1/e-invoice/settings/hizli-connection', route => route.fulfill({ json: {
-    success: true,
-    hizliIntegration: { companyId: 'tnt-isbey', poolMatched: true, environment: 'TEST', apiKeySource: 'server',
-      secretKeyConfigured: true, webServiceConfigured: false, webServiceUsername: '1234567890' },
-  } }));
-  await page.getByRole('navigation', { name: 'Hızlı Bilişim belge ve ayar menüsü' }).getByRole('button', { name: 'Hızlı Bilişim Ayarları' }).click();
-  await expect(page.getByLabel('Hızlı Bilişim portal kullanıcı adı')).toBeVisible({ timeout: 15000 });
+  const portalUsernameInput = page.getByLabel('Hızlı Bilişim portal kullanıcı adı');
+  await expect(portalUsernameInput).toBeVisible({ timeout: 15000 });
+  await expect(portalUsernameInput).toHaveValue(portalUsername);
   await links.getByRole('button', { name: 'e-Fatura XSLT Yükle ve Düzenle' }).click();
   await page.locator('main').getByRole('button', { name: /Standart Modern e-Fatura XSLT Yükle ve Düzenle/ }).click();
   await expect(page.getByRole('button', { name: 'Kodu Düzenle', exact: true })).toBeVisible();
