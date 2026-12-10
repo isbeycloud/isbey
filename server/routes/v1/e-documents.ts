@@ -1,7 +1,7 @@
 import { transferIncomingItem } from '../../services/invoiceTransferOperations';
 import { Router, Request, Response } from 'express';
 import { storage } from '../../db/storage';
-import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../../middleware/authGuards';
+import { hasRequestPermission, PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../../middleware/authGuards';
 import { ElectronicDocumentService } from '../../services/electronicDocumentService';
 import { IncomingInvoiceService } from '../../services/incomingInvoiceService';
 import { IncomingDespatchService } from '../../services/incomingDespatchService';
@@ -26,6 +26,7 @@ import { menuAllowsPath } from '../../../src/data/erpMenus';
 import { allowsElectronicService, serviceAllowsPath } from '../../../src/data/serviceAccess';
 import { electronicDocumentSections, type ElectronicDocumentSection, type ElectronicRegistryRow } from '../../../src/data/hizliBilisimNavigation';
 import { getHizliProviderDocumentVisual, HizliDirectoryConfigurationError, listHizliProviderDocuments } from '../../services/hizliDocumentDirectory';
+import { HizliWsCredentialError } from '../../services/hizliTenantCredentialRegistry';
 import { historyDates } from '../../services/outgoingTransferOperations';
 import { canQueueTransfer } from '../../services/transferQueueWorker';
 
@@ -72,8 +73,16 @@ v1EDocumentsRouter.get('/provider-list/:section', requirePermission(PERMISSIONS.
       : electronicDocumentSections[section].direction === 'INCOMING' ? 'incoming' : 'outgoing';
     return res.json({ success: true, ...await listHizliProviderDocuments(req.tenantId!, section, startDate, endDate, canQueueTransfer(req.user, direction)) });
   } catch (error) {
-    if (error instanceof HizliDirectoryConfigurationError) {
-      return res.status(409).json({ success: false, message: error.message });
+    if (error instanceof HizliDirectoryConfigurationError || error instanceof HizliWsCredentialError) {
+      if (!error.code) return res.status(409).json({ success: false, message: error.message });
+      const settingsPath = '/api/v1/e-invoice/settings/hizli-connection';
+      const canConfigure = hasRequestPermission(req, PERMISSIONS.COMPANY_UPDATE) &&
+        serviceAllowsPath(req.user!.serviceMenuIds, settingsPath) && menuAllowsPath(req.user!.allowedMenuIds, settingsPath);
+      return res.status(409).json({
+        success: false,
+        code: canConfigure ? error.code : 'HIZLI_WS_ADMIN_REQUIRED',
+        message: canConfigure ? error.message : 'Hızlı Bilişim portal bağlantısını güncellemesi için firma yöneticinize başvurun.',
+      });
     }
     return res.status(502).json({ success: false, message: 'Hızlı Bilişim belge listesi alınamadı. Firma bağlantısını kontrol edip tekrar deneyin.' });
   }

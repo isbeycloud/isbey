@@ -173,13 +173,13 @@ test('customer operations, company switcher and service application form', async
   await page.locator('aside').getByRole('button', { name: 'Müşteri & Firmalar', exact: true }).click();
   await page.getByRole('navigation', { name: 'Müşteri yönetimi bölümleri' }).getByRole('button', { name: /Müşteri Havuzu/ }).click();
   await expect(page.getByRole('heading', { name: 'Müşteri Havuzu', exact: true })).toBeVisible();
-  await page.route('**/api/admin/hizli-bilisim/customers/dealer-portfolio?*', route => route.fulfill({ json: { success: true, total: 1273, filtered: 1273, customers: [{ externalId: 'test-provider', taxNumber: '1234567890', companyName: 'Bayi Portföy Firması', city: 'Adana', dealerName: 'Test bayi', isActive: true, existing: false }] } }));
+  await page.route('**/api/admin/hizli-bilisim/customers/dealer-portfolio?*', route => route.fulfill({ json: { success: true, total: 1273, filtered: 1273, customers: [{ externalId: 'test-provider', taxNumber: '1234567890', companyName: 'Bayi Portföy Firması', city: 'Adana', dealerName: 'Test bayi', isActive: true, existing: true }] } }));
   await page.route('**/api/admin/hizli-bilisim/portal/connect', route => route.fulfill({ json: { success: true, verificationRequired: true } }));
   await page.route('**/api/admin/hizli-bilisim/portal/verify', route => route.fulfill({ json: { success: true, verificationRequired: false } }));
   const dealerImported: string[] = [];
   await page.route('**/api/admin/hizli-bilisim/customers/dealer-import', route => {
     dealerImported.push(...route.request().postDataJSON().taxIds);
-    return route.fulfill({ json: { success: true, results: [{ taxId: '1234567890', success: true, message: 'Bayi müşterisi portföye eklendi.' }] } });
+    return route.fulfill({ json: { success: true, results: [{ taxId: '1234567890', success: true, message: 'Müşteri zaten havuzda kayıtlı. Firma Hızlı Bilişim kaydıyla eşleştirildi.' }] } });
   });
   await page.route('**/api/admin/hizli-bilisim/customers/portfolio-preview', route => route.fulfill({ json: { success: true, results: [
     { taxId: '1234567890', success: true, durum: 'BULUNDU', message: 'Müşteri bulundu.', musteri: { companyName: 'Seçilecek Firma' } },
@@ -200,8 +200,8 @@ test('customer operations, company switcher and service application form', async
   await page.getByRole('button', { name: 'Kodu doğrula', exact: true }).click();
   await expect(page.getByText('Bayi Portföy Firması', { exact: true })).toBeVisible();
   await page.getByRole('checkbox', { name: '1234567890 müşterisini seç' }).check();
-  await page.getByRole('button', { name: 'Seçilenleri portföye ekle (1)' }).click();
-  await expect(page.getByRole('status')).toContainText('Bayi müşterisi portföye eklendi.');
+  await page.getByRole('button', { name: 'Havuza aktar ve eşleştir (1)' }).click();
+  await expect(page.getByRole('status')).toContainText('Firma Hızlı Bilişim kaydıyla eşleştirildi.');
   expect(dealerImported).toEqual(['1234567890']);
   await page.getByRole('button', { name: 'VKN listesiyle sorgula', exact: true }).click();
   await page.getByLabel('VKN/TCKN listesi (en fazla 50)').fill('1234567890\n1234567891');

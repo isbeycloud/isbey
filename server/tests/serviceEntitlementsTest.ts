@@ -25,6 +25,8 @@ const { retryQueuedMails } = await import('../services/emailOutboxService');
 const { decryptSecret } = await import('../security/credentialVault');
 const { HizliBilisimSyncService } = await import('../services/hizliBilisim/hizliBilisimSyncService');
 const { HizliDealerPortal } = await import('../services/hizliBilisim/hizliDealerPortal');
+const { HizliBilisimClient } = await import('../services/hizliBilisim/hizliBilisimClient');
+const { v1EDocumentsRouter } = await import('../routes/v1/e-documents');
 const { serviceAllowsView } = await import('../../src/data/serviceAccess');
 const actingPassword = 'Test-Platform-Password-123';
 storage.update(db => {
@@ -54,6 +56,7 @@ app.use('/api/dashboard', dashboardRouter);
 app.use('/api/account-password-reset', accountPasswordResetRouter);
 app.use('/api/user-accounts', userAccountsRouter);
 for (const resource of ['customers', 'products', 'banks', 'search', 'v1/customers', 'v1/products', 'edefter', 'v1/e-documents/incoming-despatches/list']) app.all(`/api/${resource}`, requireAuth, (_req, res) => res.json({ success: true }));
+app.use('/api/v1/e-documents', v1EDocumentsRouter);
 const server = app.listen(0, '127.0.0.1'); await new Promise<void>(resolve => server.once('listening', resolve));
 const base = `http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}`;
 let checks = 0;
@@ -140,21 +143,104 @@ try {
   assert.equal(r.results.length, 2); assert.equal(queries, 2); assert.equal(JSON.stringify(storage.getState()), before);
   HizliBilisimSyncService.sorgula = original;
   const originalList = HizliDealerPortal.prototype.list;
-  HizliDealerPortal.prototype.list = async (_start, _length, _search, taxId) => ({ total: 1, filtered: 1, customers: taxId === '7777777777' ? [] : [{ externalId: '999', taxNumber: '6666666666', companyName: 'Provider Firma', city: '', dealerName: 'Bayi', isActive: true, contactName: '', email: '', phone: '' }] });
-  const listUrl = '/api/admin/hizli-bilisim/customers/dealer-portfolio';
-  await call(listUrl, 'a', 'GET', undefined, 403);
-  const dealerRows = await call(listUrl, 'admin'); assert.equal(dealerRows.total, 1);
-  const importUrl = '/api/admin/hizli-bilisim/customers/dealer-import';
-  await call(importUrl, 'a', 'POST', { taxIds: ['6666666666'] }, 403);
-  await call(importUrl, 'admin', 'POST', { taxIds: ['invalid'] }, 400);
-  const tenantCount = storage.getState().tenants.length;
-  const imported = await call(importUrl, 'admin', 'POST', { taxIds: ['6666666666', '7777777777'], companyName: 'Untrusted name' });
-  assert.deepEqual(imported.results.map((r: any) => r.success), [true, false]);
-  assert.equal(storage.getState().externalCustomers?.find(c => c.taxNumber === '6666666666')?.companyName, 'Provider Firma');
-  await call(importUrl, 'admin', 'POST', { taxIds: ['6666666666'] });
-  assert.equal(storage.getState().externalCustomers?.filter(c => c.taxNumber === '6666666666').length, 1);
-  assert.equal(storage.getState().tenants.length, tenantCount);
-  HizliDealerPortal.prototype.list = originalList;
+  const originalAliases = HizliBilisimClient.readPortfolioAliases;
+  const aliasRequests: string[] = [];
+  HizliDealerPortal.prototype.list = async (_start, _length, _search, taxId = '6666666666') => {
+    const row = { externalId: `dealer-${taxId}`, taxNumber: taxId, companyName: 'Provider Firma', city: '', dealerName: 'Bayi',
+      isActive: taxId !== '5555555555', contactName: '', email: '', phone: '' };
+    const customers = taxId === '7777777777' ? [] : taxId === '44444444444' ? [row, { ...row, externalId: 'dealer-duplicate' }] : [row];
+    return { total: customers.length, filtered: customers.length, customers };
+  };
+  HizliBilisimClient.readPortfolioAliases = async (taxId, environment) => {
+    assert.equal(environment, 'TEST');
+    aliasRequests.push(taxId);
+    return { state: 'read', gb: 'urn:mail:gb@example.test', pk: 'urn:mail:pk@example.test' };
+  };
+  const hizliTestEnv = ['HIZLI_BILISIM_API_URL', 'HIZLI_BILISIM_API_KEY', 'HIZLI_BILISIM_SECRET_KEY'] as const;
+  const previousHizliEnv = hizliTestEnv.map(name => process.env[name]);
+  Object.assign(process.env, { HIZLI_BILISIM_API_URL: '', HIZLI_BILISIM_API_KEY: 'test-key', HIZLI_BILISIM_SECRET_KEY: 'test-secret' });
+  try {
+    const listUrl = '/api/admin/hizli-bilisim/customers/dealer-portfolio';
+    await call(listUrl, 'a', 'GET', undefined, 403);
+    const dealerRows = await call(listUrl, 'admin'); assert.equal(dealerRows.total, 1);
+    const importUrl = '/api/admin/hizli-bilisim/customers/dealer-import';
+    await call(importUrl, 'a', 'POST', { taxIds: ['6666666666'] }, 403);
+    await call(importUrl, 'admin', 'POST', { taxIds: ['invalid'] }, 400);
+    const tenantCount = storage.getState().tenants.length;
+    const imported = await call(importUrl, 'admin', 'POST', { taxIds: ['6666666666', '7777777777'], companyName: 'Untrusted name' });
+    assert.deepEqual(imported.results.map((row: { success: boolean }) => row.success), [true, false]);
+    assert.match(imported.results[0].message, /kayıtlı İŞBEY firması bulunamadı/);
+    const importedCustomer = storage.getState().externalCustomers!.find(c => c.taxNumber === '6666666666')!;
+    assert.equal(importedCustomer.companyName, 'Provider Firma');
+    assert.equal(importedCustomer.isbeyCompanyId, undefined);
+    assert.equal(storage.getState().tenants.length, tenantCount);
+
+    storage.update(db => {
+      const template = db.tenants.find(tenant => tenant.id === 'b')!;
+      db.tenants.push({ ...template, id: 'dealer-company', taxNumber: '232.323.2323', selectedServicePlanIds: ['efatura', 'irsaliye'] },
+        { ...template, id: 'dealer-retry', taxNumber: '6666666666' },
+        { ...template, id: 'dealer-duplicate-a', taxNumber: '8888888888' }, { ...template, id: 'dealer-duplicate-b', taxNumber: '8888888888' },
+        { ...template, id: 'dealer-legacy', taxNumber: '9999999999', externalCustomerId: 'HB-9999999999' },
+        { ...template, id: 'dealer-claimed', taxNumber: '1414141414', externalCustomerId: 'dealer-9999999999' });
+      db.externalCustomers!.push({ ...importedCustomer, id: 'dealer-legacy-row', taxNumber: '9999999999', externalId: 'HB-9999999999' });
+      const manager = db.users.find(user => user.id === 'b')!;
+      db.users.push({ ...manager, id: 'dealer-manager', username: 'dealer-manager', email: 'dealer-manager@example.test',
+        companyId: 'dealer-company', allowedCompanyIds: ['dealer-company'] });
+      migrateMemberships(db);
+    });
+    tokens['dealer-manager'] = generateToken(storage.getState().users.find(user => user.id === 'dealer-manager')!, 'dealer-company');
+    const matched = await call(importUrl, 'admin', 'POST', { taxIds: ['2323232323', '6666666666', '8888888888', '44444444444', '5555555555', '9999999999'] });
+    assert.match(matched.results[0].message, /eşleştirildi.*portal şifresiyle/);
+    assert.match(matched.results[1].message, /zaten havuzda kayıtlı.*eşleştirildi/);
+    assert.match(matched.results[2].message, /birden fazla İŞBEY firmasında/);
+    assert.equal(matched.results[3].success, false);
+    assert.match(matched.results[4].message, /kayıt pasif/);
+    assert.match(matched.results[5].message, /eşleştirme tamamlanamadı/);
+    assert.deepEqual(aliasRequests, ['2323232323', '6666666666']);
+    const db = storage.getState();
+    assert.equal(db.tenants.find(tenant => tenant.id === 'dealer-company')?.externalCustomerId, 'dealer-2323232323');
+    assert.equal(db.externalCustomers?.find(customer => customer.taxNumber === '2323232323')?.isbeyCompanyId, 'dealer-company');
+    assert.equal(db.externalCustomers?.filter(customer => customer.taxNumber === '6666666666').length, 1);
+    assert.equal(db.externalCustomers?.find(customer => customer.taxNumber === '6666666666')?.isbeyCompanyId, 'dealer-retry');
+    assert.equal(db.externalCustomers?.find(customer => customer.taxNumber === '8888888888')?.isbeyCompanyId, undefined);
+    assert.equal(db.externalCustomers?.find(customer => customer.taxNumber === '5555555555')?.isbeyCompanyId, undefined);
+    assert.equal(db.externalCustomers?.find(customer => customer.taxNumber === '9999999999')?.isbeyCompanyId, undefined);
+    assert.equal(db.tenants.find(tenant => tenant.id === 'dealer-claimed')?.externalCustomerId, 'dealer-9999999999');
+    const settings = db.tenantEinvoiceSettings!.find(row => row.tenantId === 'dealer-company')!;
+    assert.equal(settings.providerId, 'HIZLI_TEKNOLOJI');
+    assert.equal(settings.senderIdentifier, '2323232323');
+    assert.equal(settings.username, '2323232323');
+    assert.equal(settings.senderAliasGB, 'urn:mail:gb@example.test');
+    assert.equal(settings.senderAliasPK, 'urn:mail:pk@example.test');
+    assert.equal(settings.encryptedPassword, undefined);
+    for (const section of ['incoming-invoice', 'outgoing-invoice', 'incoming-archive', 'outgoing-archive', 'incoming-despatch', 'outgoing-despatch']) {
+      const list = await call(`/api/v1/e-documents/provider-list/${section}?startDate=2026-11-01&endDate=2026-11-30`, 'dealer-manager', 'GET', undefined, 409);
+      assert.equal(list.code, 'HIZLI_WS_CREDENTIALS_REQUIRED');
+    }
+
+    storage.update(draft => {
+      draft.tenants.find(tenant => tenant.id === 'dealer-claimed')!.externalCustomerId = undefined;
+      const saved = draft.tenantEinvoiceSettings!.find(row => row.tenantId === 'dealer-company')!;
+      saved.username = 'saved-customer-user';
+      saved.encryptedPassword = 'saved-customer-password-fixture';
+      saved.senderAliasGB = 'urn:mail:saved-gb@example.test';
+    });
+    const retry = await call(importUrl, 'admin', 'POST', { taxIds: ['2323232323', '9999999999'] });
+    assert.match(retry.results[0].message, /Firma Hızlı Bilişim kaydıyla eşleşmiş/);
+    assert.match(retry.results[1].message, /eşleştirildi/);
+    const saved = storage.getState().tenantEinvoiceSettings!.find(row => row.tenantId === 'dealer-company')!;
+    assert.equal(saved.username, 'saved-customer-user');
+    assert.equal(saved.encryptedPassword, 'saved-customer-password-fixture');
+    assert.equal(saved.senderAliasGB, 'urn:mail:saved-gb@example.test');
+    assert.equal(storage.getState().externalCustomers!.find(customer => customer.id === 'dealer-legacy-row')?.isbeyCompanyId, 'dealer-legacy');
+  } finally {
+    HizliDealerPortal.prototype.list = originalList;
+    HizliBilisimClient.readPortfolioAliases = originalAliases;
+    hizliTestEnv.forEach((name, index) => {
+      if (previousHizliEnv[index] === undefined) delete process.env[name];
+      else process.env[name] = previousHizliEnv[index];
+    });
+  }
   const convert = '/api/admin/hizli-bilisim/create-company';
   await call(convert, 'admin', 'POST', { customerId: 'ext', planIds: ['missing'] }, 400);
   const delivered: { to: string; subject: string; text: string; html: string }[] = [];

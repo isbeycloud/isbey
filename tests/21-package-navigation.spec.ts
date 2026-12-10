@@ -1,4 +1,6 @@
 import { test, expect } from './fixtures/adminSession';
+import type { AdminSession } from './fixtures/adminSession';
+import type { Page } from '@playwright/test';
 import { menusForModules } from '../src/data/serviceAccess';
 import { electronicDocumentSections } from '../src/data/hizliBilisimNavigation';
 
@@ -133,6 +135,83 @@ test('upper menu opens each e-document direction and the e-invoice XSLT editor',
   await ribbon.getByRole('button', { name: 'Ayarlar', exact: true }).click();
   await expect(links).toHaveCount(0);
   await expect(ribbon.getByRole('button', { name: 'Ayarlar', exact: true })).toHaveAttribute('aria-current', 'page');
+});
+
+async function openPortalRecoveryScenario(page: Page, adminSession: AdminSession, code: string, retrySucceeds: boolean) {
+  const listQueries: string[] = [];
+  let saved = false;
+  const hizliIntegration = { companyId: adminSession.activeTenant.id, poolMatched: true, environment: 'TEST',
+    apiKeySource: 'server', secretKeyConfigured: true, webServiceConfigured: false, webServiceUsername: 'recovery-test-user' };
+  await page.addInitScript(token => localStorage.setItem('isbey_token', token), adminSession.token);
+  await page.route('**/api/v1/e-invoice/settings/hizli-connection', async route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { success: true, hizliIntegration } });
+    expect(route.request().method()).toBe('POST');
+    const { username, password, environment } = route.request().postDataJSON();
+    expect([username, environment]).toEqual([hizliIntegration.webServiceUsername, 'TEST']);
+    if (password === 'wrong-fixture-password') {
+      return route.fulfill({ status: 422, json: { success: false, message: 'Portal hesabı reddedildi.' } });
+    }
+    expect(password).toBe('correct-fixture-password');
+    saved = true;
+    return route.fulfill({ json: { success: true, message: 'Bağlantı kaydedildi.',
+      hizliIntegration: { ...hizliIntegration, webServiceConfigured: true } } });
+  });
+  await page.route('**/api/v1/e-documents/provider-list/incoming-invoice?*', route => {
+    expect(route.request().method()).toBe('GET');
+    listQueries.push(new URL(route.request().url()).search);
+    if (!saved || !retrySucceeds) {
+      return route.fulfill({ status: 409, json: { success: false, code, message: 'Portal bağlantısını doğrulayın.' } });
+    }
+    return route.fulfill({ json: { success: true, environment: 'TEST', documents: [
+      { uuid: '059c1070-b092-4e12-923c-7f578f2d3bdd', number: 'HIZLI-RECOVERY-1',
+        date: '2026-11-10', counterparty: 'Test carisi', status: 'RECEIVED' },
+    ] } });
+  });
+  await page.goto('/');
+  await page.getByRole('navigation', { name: 'Üst menü' }).getByRole('button', { name: 'Hızlı Bilişim', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Hızlı Bilişim belge ve ayar menüsü' })
+    .getByRole('button', { name: 'Gelen e-Faturalar', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Hızlı Bilişim portal bağlantısı', exact: true });
+  await expect(dialog.getByLabel('Hızlı Bilişim portal kullanıcı adı')).toHaveValue(hizliIntegration.webServiceUsername);
+  return { dialog, listQueries };
+}
+
+test('eksik Hızlı Bilişim kimliği doğrulandıktan sonra aynı tarih aralığı bir kez sorgulanır', async ({ page, adminSession }) => {
+  const { dialog, listQueries } = await openPortalRecoveryScenario(page, adminSession, 'HIZLI_WS_CREDENTIALS_REQUIRED', true);
+  await dialog.getByRole('button', { name: 'Kapat' }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.getByLabel('Başlangıç tarihi').fill('2026-11-01');
+  await page.getByLabel('Bitiş tarihi').fill('2026-11-20');
+  await page.getByRole('button', { name: 'Entegratörden Sorgula' }).click();
+
+  const password = dialog.getByLabel('Hızlı Bilişim portal şifresi');
+  const submit = dialog.getByRole('button', { name: 'Bağlantıyı Doğrula ve Kaydet' });
+  await password.fill('wrong-fixture-password');
+  await submit.click();
+  await expect(dialog.getByRole('alert')).toHaveText('Portal hesabı reddedildi.');
+  expect(listQueries).toHaveLength(2);
+  await password.fill('correct-fixture-password');
+  await submit.click();
+
+  await expect(page.getByText('HIZLI-RECOVERY-1', { exact: true })).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  expect(listQueries).toHaveLength(3);
+  expect(listQueries[2]).toBe(listQueries[1]);
+  expect(new URLSearchParams(listQueries[2]).get('startDate')).toBe('2026-11-01');
+  expect(new URLSearchParams(listQueries[2]).get('endDate')).toBe('2026-11-20');
+});
+
+test('Hızlı Bilişim listesi yeniden reddedilirse doğrulama penceresi kendi kendine açılmaz', async ({ page, adminSession }) => {
+  const { dialog, listQueries } = await openPortalRecoveryScenario(page, adminSession, 'HIZLI_WS_CREDENTIALS_REJECTED', false);
+  await dialog.getByLabel('Hızlı Bilişim portal şifresi').fill('correct-fixture-password');
+  await dialog.getByRole('button', { name: 'Bağlantıyı Doğrula ve Kaydet' }).click();
+  await expect(page.getByRole('button', { name: 'Portal bağlantısını doğrula' })).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  expect(listQueries).toHaveLength(2);
+  expect(listQueries[1]).toBe(listQueries[0]);
+  await page.getByRole('button', { name: 'Portal bağlantısını doğrula' }).click();
+  await dialog.getByRole('button', { name: 'Hızlı Bilişim Ayarlarına Git' }).click();
+  await expect(page.getByRole('heading', { name: 'Hızlı Bilişim Firma Ayarları' })).toBeVisible();
 });
 
 test('havuzdan eşleşen Hızlı Bilişim firması etiketleri günceller ve sunucu anahtarı durumunu gösterir', async ({ page, adminSession }) => {

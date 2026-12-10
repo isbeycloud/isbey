@@ -48,7 +48,7 @@ hizliBilisimRouter.get('/customers/dealer-portfolio', requireAuth, requireRole('
   try {
     const result = await dealerPortal.list(Number(req.query.start || 0), Number(req.query.length || 50), String(req.query.search || ''));
     const existing = storage.getState().externalCustomers || [];
-    return res.json({ success: true, ...result, customers: result.customers.map(c => ({ ...c, existing: existing.some(e => e.taxNumber === c.taxNumber) })) });
+    return res.json({ success: true, ...result, customers: result.customers.map(c => ({ ...c, existing: existing.some(e => normalizeTaxIdentifier(e.taxNumber) === c.taxNumber) })) });
   } catch (e) { return res.status(502).json({ success: false, code: (e as Error).message === 'PORTAL_VERIFICATION_REQUIRED' ? 'PORTAL_VERIFICATION_REQUIRED' : 'PORTAL_ERROR', message: (e as Error).message === 'PORTAL_VERIFICATION_REQUIRED' ? 'Bayi portalına bağlanıp doğrulama kodunu girin.' : (e as Error).message }); }
 });
 
@@ -57,22 +57,58 @@ hizliBilisimRouter.post('/customers/dealer-import', requireAuth, requireRole('SU
   if (!Array.isArray(ids) || !ids.length || ids.length > 25 || ids.some(id => typeof id !== 'string' || !/^\d{10,11}$/.test(id))) return res.status(400).json({ success: false, message: 'En fazla 25 müşteri seçin.' });
   const results = [];
   const connection = dealerPortal;
+  const actor = { userId: req.user.id, username: req.user.username, ipAddress: req.ip || '' };
   for (const taxId of new Set<string>(ids)) {
     try {
       const page = await connection.list(0, 2, '', taxId);
-      const remote = page.customers.find(c => c.taxNumber === taxId);
-      if (!remote) throw new Error('Müşteri bayi portföyünüzde bulunamadı.');
-      const outcome = await storage.runTransaction(db => {
-        db.externalCustomers ||= [];
-        const existing = db.externalCustomers.find(c => c.taxNumber === taxId || c.externalId === remote.externalId);
-        if (existing) {
-          if (existing.taxNumber !== taxId) throw new Error('Sağlayıcı müşteri kimliği farklı VKN/TCKN ile kayıtlı.');
-          return 'Müşteri zaten portföyde kayıtlı.';
+      const matches = page.customers.filter(c => c.taxNumber === taxId);
+      if (matches.length > 1 || (page.customers.length > 0 && page.filtered > page.customers.length)) {
+        throw new Error('Bayi portföyünde bu VKN/TCKN için tekil müşteri kaydı doğrulanamadı.');
+      }
+      const [remote] = matches;
+      if (!remote?.externalId) throw new Error('Müşteri bayi portföyünüzde bulunamadı.');
+      const pool = await storage.runTransaction(db => {
+        const records = db.externalCustomers ??= [];
+        const customerId = `hbc-${taxId}`;
+        const lookupId = `HB-${taxId}`;
+        const existing = records.filter(c => normalizeTaxIdentifier(c.taxNumber) === taxId ||
+          c.externalId === remote.externalId || c.externalId === lookupId || c.id === customerId);
+        if (existing.length) {
+          const [customer] = existing;
+          if (existing.length !== 1 || customer.provider !== 'HIZLI_BILISIM' || normalizeTaxIdentifier(customer.taxNumber) !== taxId ||
+            (customer.externalId !== remote.externalId && customer.externalId !== lookupId)) {
+            return { message: 'Müşteri havuzunda çakışan VKN/TCKN veya sağlayıcı kimliği var. Kayıtları kontrol edin.' };
+          }
+          return { customerId: customer.id, message: 'Müşteri zaten havuzda kayıtlı.' };
         }
-        db.externalCustomers.push({ id: `hbc-${taxId}`, provider: 'HIZLI_BILISIM', externalId: remote.externalId, companyName: remote.companyName, title: remote.companyName, taxNumber: taxId, taxOffice: '', contactName: remote.contactName, phone: remote.phone, email: remote.email, city: remote.city, status: 'NEW', registeredAt: new Date().toISOString(), syncedAt: new Date().toISOString() });
-        return 'Müşteri portföye eklendi.';
+        const now = new Date().toISOString();
+        records.push({ id: customerId, provider: 'HIZLI_BILISIM', externalId: remote.externalId, companyName: remote.companyName,
+          title: remote.companyName, taxNumber: taxId, taxOffice: '', contactName: remote.contactName, phone: remote.phone,
+          email: remote.email, city: remote.city, status: 'NEW', registeredAt: now, syncedAt: now });
+        return { customerId, message: 'Müşteri havuza eklendi.' };
       });
-      results.push({ taxId, success: true, message: outcome });
+      if (!pool.customerId) {
+        results.push({ taxId, success: false, message: pool.message });
+        continue;
+      }
+
+      let matchMessage: string;
+      const companies = storage.getState().tenants.filter(company => !company.isArchived && normalizeTaxIdentifier(company.taxNumber) === taxId);
+      if (!remote.isActive) {
+        matchMessage = 'Bayi portföyündeki kayıt pasif. Firma bağlantısını inceleyin.';
+      } else if (companies.length !== 1) {
+        matchMessage = companies.length ? 'Bu VKN/TCKN birden fazla İŞBEY firmasında kayıtlı. Firma bağlantısını inceleyin.'
+          : 'Bu VKN/TCKN ile kayıtlı İŞBEY firması bulunamadı.';
+      } else {
+        try {
+          const match = await matchAndSyncCompanyHizliPortfolio(companies[0].id, actor, pool.customerId, remote.externalId);
+          matchMessage = match.matched ? match.message : `Firma Hızlı Bilişim kaydıyla eşleşmiş. ${match.message}`;
+        } catch (error) {
+          matchMessage = error instanceof HizliCompanyMatchError ? error.message
+            : 'Otomatik eşleştirme tamamlanamadı. Müşteri Havuzu ve firma ayarlarından bağlantıyı kontrol edin.';
+        }
+      }
+      results.push({ taxId, success: true, message: `${pool.message} ${matchMessage}` });
     } catch (e) { results.push({ taxId, success: false, message: (e as Error).message === 'PORTAL_VERIFICATION_REQUIRED' ? 'Bayi oturumu doğrulanmalı.' : (e as Error).message }); }
   }
   return res.json({ success: true, results });

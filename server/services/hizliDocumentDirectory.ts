@@ -9,30 +9,47 @@ import { textOf, findFirst, parseUblTree } from './ubl/ublTree';
 import { prepareDocumentVisual, DocumentVisualError } from './documentVisualService';
 import { despatchTransferState } from './despatchArchiveService';
 import { DocumentStorageService } from './documentStorageService';
+import { hizliConnectionSummary } from './hizliBilisim/hizliPortfolioSettings';
+import { normalizeTaxIdentifier } from '../../src/utils/taxIdentifiers';
 
-export class HizliDirectoryConfigurationError extends Error {}
+export class HizliDirectoryConfigurationError extends Error {
+  constructor(message: string, readonly code?: 'HIZLI_WS_CREDENTIALS_REQUIRED') { super(message); }
+}
 
 export function readHizliDirectorySettings(tenantId: string): TenantEinvoiceSettings {
   const db = storage.getState();
   const tenant = db.tenants.find(row => row.id === tenantId && !row.isArchived);
-  const identifier = tenant?.taxNumber?.trim() || '';
-  if (!/^\d{10,11}$/.test(identifier)) {
+  const identifier = normalizeTaxIdentifier(tenant?.taxNumber);
+  if (!identifier) {
     throw new HizliDirectoryConfigurationError('Entegratör listesi için firma VKN/TCKN bilgisini kaydedin.');
   }
   const ownSettings = db.tenantEinvoiceSettings?.find(row => row.tenantId === tenantId);
   const webServiceOwner = process.env.HIZLI_BILISIM_TENANT_ID?.trim() || 'tnt-isbey';
   const ownsSharedAccount = tenantId === webServiceOwner && process.env.HIZLI_BILISIM_VKN?.trim() === identifier;
+  const hasSharedCredentials = ownsSharedAccount && !!(process.env.HIZLI_BILISIM_WS_USERNAME && process.env.HIZLI_BILISIM_WS_PASSWORD &&
+    process.env.HIZLI_BILISIM_API_KEY?.trim() && process.env.HIZLI_BILISIM_SECRET_KEY?.trim());
+  const requestPortalCredentials = () => {
+    if (ownSettings?.environment === 'PRODUCTION' && process.env.HIZLI_BILISIM_ALLOW_PROD !== 'true') {
+      return new HizliDirectoryConfigurationError('Hızlı Bilişim canlı ortamı sunucuda kapalı. Platform yöneticinize bildirin.');
+    }
+    const connection = hizliConnectionSummary(db, tenantId, ownSettings);
+    if (!connection.secretKeyConfigured || connection.apiKeySource === 'missing') {
+      return new HizliDirectoryConfigurationError('Hızlı Bilişim sunucu entegrasyon anahtarları eksik. Platform yöneticinize bildirin.');
+    }
+    return new HizliDirectoryConfigurationError('Firmanın Hızlı Bilişim portal bağlantısını tamamlayın.', 'HIZLI_WS_CREDENTIALS_REQUIRED');
+  };
   if (ownSettings) {
     if (!['HIZLI', 'HIZLI_TEKNOLOJI'].includes(ownSettings.providerId) || ownSettings.status !== 'ACTIVE' ||
         ownSettings.senderIdentifier?.trim() !== identifier) {
       throw new HizliDirectoryConfigurationError('Seçili firmaya ait Hızlı Bilişim bağlantısını firma ayarlarından doğrulayın.');
     }
-    if (!ownsSharedAccount && (!ownSettings.username?.trim() || !ownSettings.encryptedPassword)) {
-      throw new HizliDirectoryConfigurationError('Hızlı Bilişim Ayarları bölümüne seçili firmanın web servis kullanıcı adı ve şifresini kaydedin.');
+    if (!hasSharedCredentials && (!ownSettings.username?.trim() || !ownSettings.encryptedPassword)) {
+      throw requestPortalCredentials();
     }
     return ownSettings;
   }
   if (!ownsSharedAccount) {
+    if (hizliConnectionSummary(db, tenantId).poolMatched) throw requestPortalCredentials();
     throw new HizliDirectoryConfigurationError('Hızlı Bilişim Ayarları bölümünden seçili firmanın web servis bağlantısını kaydedin.');
   }
   const revision = tenant?.updatedAt || tenant?.createdAt || '';
@@ -105,7 +122,8 @@ export function selectProviderDocumentRows(section: ElectronicDocumentSection, r
   }).sort((a, b) => b.date.localeCompare(a.date) || a.number.localeCompare(b.number));
 }
 
-export async function fetchHizliDirectory(settings: TenantEinvoiceSettings, section: ElectronicDocumentSection, startDate: string, endDate: string) {
+export async function fetchHizliDirectory(settings: TenantEinvoiceSettings, section: ElectronicDocumentSection, startDate: string, endDate: string,
+  retryUnauthorized = false) {
   const tenantId = settings.tenantId;
   const isTest = settings.environment !== 'PRODUCTION';
   try {
@@ -117,15 +135,24 @@ export async function fetchHizliDirectory(settings: TenantEinvoiceSettings, sect
   } catch {
     throw new HizliDirectoryConfigurationError('Hızlı Bilişim bağlantı ayarlarını ve seçili ortamı kontrol edin.');
   }
-  const { token } = await ensureTenantToken(settings, isTest, { verifySender: true, syncGlobal: false });
+  const session = () => ensureTenantToken(settings, isTest, { verifySender: true, syncGlobal: false });
   const first = `${startDate}T00:00:00`;
   const last = `${endDate}T23:59:59`;
   const received = electronicDocumentSections[section].direction === 'INCOMING';
-  const result = received
-    ? await HizliConnectService.getDocumentReceiverAllList({ dateType: 'CreateDate', startDate: first, endDate: last }, token, isTest)
-    : await HizliConnectService.getDocumentList({ appType: outgoingTypes[section as keyof typeof outgoingTypes], dateType: 'IssueDate',
+  const load = (token: string) => received
+    ? HizliConnectService.getDocumentReceiverAllList({ dateType: 'CreateDate', startDate: first, endDate: last }, token, isTest)
+    : HizliConnectService.getDocumentList({ appType: outgoingTypes[section as keyof typeof outgoingTypes], dateType: 'IssueDate',
         startDate: first, endDate: last, isNew: false, isDraft: false }, token, isTest);
-  if ('error' in result && Number(result.error) === 401) invalidateTenantToken(tenantId, isTest);
+  let { token } = await session();
+  let result = await load(token);
+  if (Number(result.error) === 401) {
+    invalidateTenantToken(tenantId, isTest, token);
+    if (retryUnauthorized) {
+      ({ token } = await session());
+      result = await load(token);
+      if (Number(result.error) === 401) invalidateTenantToken(tenantId, isTest, token);
+    }
+  }
   const rows = 'documents' in result ? result.documents : result.data?.documents ?? result.data;
   if (!result.success || !Array.isArray(rows)) throw new Error('Entegratör belge listesi alınamadı.');
   return { token, isTest, rows };
@@ -133,7 +160,7 @@ export async function fetchHizliDirectory(settings: TenantEinvoiceSettings, sect
 
 export async function listHizliProviderDocuments(tenantId: string, section: ElectronicDocumentSection, startDate: string, endDate: string, includeErp: boolean): Promise<HizliProviderDocumentList> {
   const settings = readHizliDirectorySettings(tenantId);
-  const { isTest, rows } = await fetchHizliDirectory(settings, section, startDate, endDate);
+  const { isTest, rows } = await fetchHizliDirectory(settings, section, startDate, endDate, true);
   const despatch = section === 'incoming-despatch' || section === 'outgoing-despatch';
   const transferEnabled = includeErp && !isTest && (section === 'incoming-invoice' ||
     (section === 'outgoing-invoice' && settings.integrationEnabled === true) || (despatch && settings.integrationEnabled !== false));

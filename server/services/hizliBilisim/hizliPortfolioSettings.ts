@@ -3,7 +3,7 @@ import type { CompanyHizliIntegration } from '../../../src/types';
 import { normalizeTaxIdentifier } from '../../../src/utils/taxIdentifiers';
 import { storage } from '../../db/storage';
 import { encryptSecret } from '../../security/credentialVault';
-import { invalidateTenant, verifyTenantWsConnection } from '../hizliTenantCredentialRegistry';
+import { verifyTenantWsConnection } from '../hizliTenantCredentialRegistry';
 import { validateProviderMatch } from '../../security/providerMatching';
 import { HizliBilisimClient, isHizliAlias } from './hizliBilisimClient';
 import { uzaktanHavuza } from './hizliBilisimSyncService';
@@ -55,7 +55,7 @@ function companyMatchCandidate(db: DatabaseState, companyId: string) {
   return { identifier, environment, customer: candidates[0] };
 }
 
-export async function matchAndSyncCompanyHizliPortfolio(companyId: string, actor: SyncActor, expectedCustomerId?: string) {
+export async function matchAndSyncCompanyHizliPortfolio(companyId: string, actor: SyncActor, expectedCustomerId?: string, verifiedDealerId?: string) {
   const db = storage.getState();
   const { identifier, environment, customer } = companyMatchCandidate(db, companyId);
   if (expectedCustomerId && customer?.id !== expectedCustomerId) {
@@ -64,7 +64,7 @@ export async function matchAndSyncCompanyHizliPortfolio(companyId: string, actor
   let imported: ExternalCustomer | undefined;
   let aliases: AliasLookup;
   if (customer) {
-    ({ aliases } = await readHizliPortfolioSettings(db, customer.id, companyId));
+    ({ aliases } = await readHizliPortfolioSettings(db, customer.id, companyId, verifiedDealerId));
   } else {
     const result = await HizliBilisimClient.readPortfolioCustomer(identifier, environment);
     if (result.state === 'environment') throw new HizliCompanyMatchError('Firma ortamı ile Hızlı Bilişim sorgu ortamı uyuşmuyor. Bağlantı ayarlarını kontrol edin.', 409);
@@ -83,7 +83,7 @@ export async function matchAndSyncCompanyHizliPortfolio(companyId: string, actor
     const selected = current.customer || imported;
     if (!selected) throw new Error('Havuz kaydı değişti. İşlemi yeniden deneyin.');
     if (!current.customer) (draft.externalCustomers ??= []).push(selected);
-    const { external, tenant } = validateProviderMatch(draft, selected.id, companyId);
+    const { external, tenant } = validateProviderMatch(draft, selected.id, companyId, verifiedDealerId);
     const setup = applyHizliPortfolioSettings(draft, external.id, companyId, { identifier, environment, aliases });
     const matched = linkHizliPortfolioCustomer(external, tenant);
     if (setup.changed || matched) storage.addAuditLog({ ...actor, companyId, action: 'EINVOICE_SETTINGS_UPDATED', module: 'SETTINGS',
@@ -98,8 +98,8 @@ export async function readNewHizliPortfolioSettings(taxNumber: string, environme
   return { identifier, environment, aliases };
 }
 
-export async function readHizliPortfolioSettings(db: DatabaseState, customerId: string, tenantId: string) {
-  const { external } = validateProviderMatch(db, customerId, tenantId);
+export async function readHizliPortfolioSettings(db: DatabaseState, customerId: string, tenantId: string, verifiedDealerId?: string) {
+  const { external } = validateProviderMatch(db, customerId, tenantId, verifiedDealerId);
   const settings = db.tenantEinvoiceSettings?.find(row => row.tenantId === tenantId);
   const identifier = normalizeTaxIdentifier(external.taxNumber);
   const environment = settings?.environment ?? HizliBilisimClient.portfolioEnvironment() ?? 'TEST';
@@ -206,8 +206,9 @@ export async function configureHizliWsConnection(companyId: string, body: unknow
     id: `set-${companyId}`, tenantId: companyId, providerId: 'HIZLI_TEKNOLOJI', status: 'ACTIVE', createdAt: updatedAt,
     ...existing, username: username.trim(), encryptedPassword: encryptSecret(password), senderIdentifier: identifier, environment, updatedAt,
   };
+  let activateVerifiedSession: () => void;
   try {
-    await verifyTenantWsConnection(proposal);
+    activateVerifiedSession = await verifyTenantWsConnection(proposal);
   } catch (error) {
     throw new HizliCompanyMatchError((error as Error).message || 'Hızlı Bilişim bağlantısı doğrulanamadı.', 422);
   }
@@ -238,6 +239,7 @@ export async function configureHizliWsConnection(companyId: string, body: unknow
       details: 'Firma Hızlı Bilişim web servis bağlantısı doğrulandı ve kaydedildi.' });
     return getCompanyHizliIntegration(draft, companyId);
   });
-  invalidateTenant(companyId);
+  const saved = storage.getState().tenantEinvoiceSettings?.find(row => row.tenantId === companyId);
+  if (saved?.encryptedPassword === proposal.encryptedPassword && saved.updatedAt === proposal.updatedAt) activateVerifiedSession();
   return { hizliIntegration, message: 'Hızlı Bilişim portal hesabı doğrulandı ve firma bağlantısı kaydedildi.' };
 }

@@ -14,6 +14,7 @@ const { generateToken } = await import('../routes/auth');
 const { requireAuth } = await import('../middleware/authGuards');
 const { settingsRouter } = await import('../routes/settings');
 const { v1EinvoiceSettingsRouter } = await import('../routes/v1/e-invoice-settings');
+const { v1EDocumentsRouter } = await import('../routes/v1/e-documents');
 const { v1InvoicesRouter } = await import('../routes/v1/invoices');
 const { companiesRouter } = await import('../routes/companies');
 const { hizliBilisimRouter } = await import('../routes/hizli-bilisim');
@@ -36,6 +37,7 @@ const token = (id: string, sessionTenant = id === 'admin' ? 'a' : id) => generat
 const app = express(); app.use(express.json());
 app.use('/settings', settingsRouter); app.use('/companies', companiesRouter); app.use('/hizli', hizliBilisimRouter);
 app.use('/einvoice', v1EinvoiceSettingsRouter);
+app.use('/api/v1/e-documents', v1EDocumentsRouter);
 app.use('/invoices', v1InvoicesRouter);
 app.post('/sequence', requireAuth, async (_req, res) => {
   const value = await storage.runTransaction(async draft => {
@@ -162,6 +164,27 @@ try {
   await call(adminWs, 'admin', 'POST', { ...credentials, environment: 'PRODUCTION' }, 403);
   await call(adminWs, 'admin', 'POST', { ...credentials, password: '  ' }, 400);
 
+  storage.update(db => {
+    db.tenants.find(tenant => tenant.id === 'a')!.taxNumber = '1234567890';
+    db.users.push({ ...db.users.find(user => user.id === 'a')!, id: 'a-reader', username: 'a-reader' });
+    migrateMemberships(db);
+    db.roles.push({ id: 'a-document-reader', tenantId: 'a', slug: 'document_reader', permissions: ['einvoice.view'], isSystem: false } as any);
+    db.tenantUsers.find(membership => membership.userId === 'a-reader')!.roleIds = ['a-document-reader'];
+  });
+  const documentList = '/api/v1/e-documents/provider-list/incoming-invoice?startDate=2026-11-01&endDate=2026-11-30';
+  assert.equal((await call(documentList, 'a', 'GET', undefined, 409)).code, 'HIZLI_WS_CREDENTIALS_REQUIRED');
+  assert.equal((await call(documentList, 'a-reader', 'GET', undefined, 409, 'a')).code, 'HIZLI_WS_ADMIN_REQUIRED');
+  await call(ownWs, 'a-reader', 'POST', credentials, 403, 'a');
+  const integrationKey = process.env.HIZLI_BILISIM_SECRET_KEY;
+  delete process.env.HIZLI_BILISIM_SECRET_KEY;
+  try {
+    const missingKey = await call(documentList, 'a', 'GET', undefined, 409);
+    assert.equal(missingKey.code, undefined);
+    assert.match(missingKey.message, /entegrasyon anahtarları eksik/);
+  } finally {
+    process.env.HIZLI_BILISIM_SECRET_KEY = integrationKey;
+  }
+
   // ── TENANT İZOLASYONU: /:id/hizli-portfolio-sync ─────────────────────────
   // 2026-12-02: Bu uç nokta `companiesRouter.param('id')` kapısından geçiyor
   // ama bu davranış HİÇBİR TESTTE doğrulanmıyordu (docs/117 §3). Aşağıdaki
@@ -205,6 +228,8 @@ try {
 
   const originalEncrypt = HizliConnectService.utilEncrypt;
   const originalLogin = HizliConnectService.login;
+  const originalReceiverList = HizliConnectService.getDocumentReceiverAllList;
+  const loginHttpPost = axios.post;
   try {
     HizliConnectService.utilEncrypt = async () => ({ success: false, message: 'Hatalı secretKey!' });
     const rejected = await call(adminWs, 'admin', 'POST', credentials, 422);
@@ -222,10 +247,34 @@ try {
     await call(ownWs, 'a', 'POST', credentials, 422);
     assert.equal(storage.getState().tenantEinvoiceSettings?.find(s => s.tenantId === 'a')?.encryptedPassword, undefined);
 
-    HizliConnectService.login = async apiKey => {
-      assert.equal(apiKey, process.env.HIZLI_BILISIM_API_KEY);
-      return { success: true, message: 'ok', token: 'fixture-ws-token', vkn: '1234567890' };
+    let loginResult: 'credentials' | 'ok' | 'key' | 'outage' = 'credentials';
+    let logins = 0;
+    let providerUnauthorised = 0;
+    let listCalls = 0;
+    HizliConnectService.login = originalLogin;
+    axios.post = (async (url: string, input: { apiKey: string }) => {
+      assert.match(url, /\/RestApi\/Login$/);
+      assert.equal(input.apiKey, process.env.HIZLI_BILISIM_API_KEY);
+      logins++;
+      if (loginResult === 'outage') throw new Error('Fixture network unavailable');
+      if (loginResult === 'key') throw { response: { status: 401, data: [{ Message: 'Hatalı apiKey!' }] } };
+      return { data: loginResult === 'credentials'
+        ? [{ IsSucceeded: false, Message: 'Kullanıcı adı veya şifre hatalı.' }]
+        : [{ IsSucceeded: true, Token: 'fixture-ws-token', VknTckn: '1234567890' }] };
+    }) as typeof axios.post;
+    HizliConnectService.getDocumentReceiverAllList = async query => {
+      listCalls++;
+      assert.deepEqual([query.startDate, query.endDate], ['2026-11-01T00:00:00', '2026-11-30T23:59:59']);
+      if (providerUnauthorised > 0) {
+        providerUnauthorised--;
+        return { success: false, error: 401, message: 'Fixture provider session expired' };
+      }
+      return { success: true, data: [] };
     };
+    const wrongPassword = await call(ownWs, 'a', 'POST', credentials, 422);
+    assert.match(wrongPassword.message, /portal hesabını reddetti/);
+    assert.equal(storage.getState().tenantEinvoiceSettings?.find(s => s.tenantId === 'a')?.encryptedPassword, undefined);
+    loginResult = 'ok';
     const savedWs = await call(ownWs, 'a', 'POST', credentials);
     assert.equal(savedWs.hizliIntegration.webServiceUsername, credentials.username);
     assert.equal(savedWs.hizliIntegration.webServiceConfigured, true);
@@ -236,11 +285,32 @@ try {
     assert.equal(settingsAfter.senderAliasGB, gb);
     assert.equal(settingsAfter.senderAliasPK, pk);
     assert.equal((await ensureTenantToken(settingsAfter, true, { verifySender: true })).token, 'fixture-ws-token');
+    const loginsAfterSave = logins;
+    await call(documentList, 'a');
+    await call(documentList, 'a');
+    assert.equal(logins, loginsAfterSave, 'Kaydedilen doğrulanmış oturum ilk liste sorgusunda yeniden açılmamalı');
+    assert.equal(listCalls, 2);
+    providerUnauthorised = 1;
+    await call(documentList, 'a');
+    assert.equal(logins, loginsAfterSave + 1);
+    assert.equal(listCalls, 4, 'Sağlayıcı 401 yanıtından sonra liste bir defa tekrar edilmeli');
+    providerUnauthorised = 1;
+    loginResult = 'credentials';
+    assert.equal((await call(documentList, 'a', 'GET', undefined, 409)).code, 'HIZLI_WS_CREDENTIALS_REJECTED');
+    assert.equal(listCalls, 5);
+    assert.equal(storage.getState().tenantEinvoiceSettings!.find(s => s.tenantId === 'a')!.encryptedPassword, settingsAfter.encryptedPassword);
+    loginResult = 'key';
+    assert.equal((await call(documentList, 'a', 'GET', undefined, 502)).code, undefined);
+    loginResult = 'outage';
+    assert.equal((await call(documentList, 'a', 'GET', undefined, 502)).code, undefined);
+    loginResult = 'ok';
     assert.equal((await call(adminWs, 'admin', 'POST', credentials)).hizliIntegration.companyId, 'a');
     assert.equal(storage.getState().tenantEinvoiceSettings?.some(s => s.tenantId === 'b'), false);
   } finally {
     HizliConnectService.utilEncrypt = originalEncrypt;
     HizliConnectService.login = originalLogin;
+    HizliConnectService.getDocumentReceiverAllList = originalReceiverList;
+    axios.post = loginHttpPost;
   }
 
   await call('/einvoice/settings/portfolio-sync', 'b', 'POST', { tenantId: 'a' }, 404);

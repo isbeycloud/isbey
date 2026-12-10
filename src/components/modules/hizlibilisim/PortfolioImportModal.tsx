@@ -25,7 +25,7 @@ export function PortfolioImportModal({ onClose, onSuccess }: { onClose: () => vo
     setBusy(true); setError('');
     try {
       const r = await api.getHizliDealerPortfolio(offset, query); setStart(offset); setTotal(r.filtered); setConnect(false);
-      setRows(r.customers.map(c => ({ taxId: c.taxNumber, success: true, durum: 'BULUNDU', message: c.existing ? 'Portföyünüzde kayıtlı.' : `${c.city} · ${c.dealerName}`, musteri: { companyName: c.companyName } as ExternalCustomer, mevcutKayit: c.existing })));
+      setRows(r.customers.map(c => ({ taxId: c.taxNumber, success: true, durum: 'BULUNDU', message: c.existing ? 'Havuzda kayıtlı. Eşleştirme için seçebilirsiniz.' : `${c.city} · ${c.dealerName}`, musteri: { companyName: c.companyName } as ExternalCustomer, mevcutKayit: c.existing })));
     } catch (e) { setError((e as Error).message); setConnect(true); }
     finally { setBusy(false); }
   }, []);
@@ -36,7 +36,7 @@ export function PortfolioImportModal({ onClose, onSuccess }: { onClose: () => vo
       <button className="btn btn-secondary" disabled={busy} onClick={() => { setSource('vkn'); setRows([]); setSelected([]); setError(''); }}>VKN listesiyle sorgula</button>
     </div>
     {source === 'dealer' ? <>
-      <p>Bayi hesabınızın müşteri listesini çekin ve İŞBEY’e aktarılacak müşterileri seçin. Listeyi görmek üyelik oluşturmaz.</p>
+      <p>Bayi portföyünden müşterileri seçin. VKN/TCKN bilgisi doğrulanan mevcut İŞBEY firmaları otomatik eşleştirilir.</p>
       <button className="btn btn-secondary" disabled={busy} onClick={() => setConnect(true)}>Bayi portalına bağlan</button>
       {connect && <form onSubmit={async e => {
         e.preventDefault(); setBusy(true); setError('');
@@ -70,7 +70,7 @@ export function PortfolioImportModal({ onClose, onSuccess }: { onClose: () => vo
       catch (e) { setError((e as Error).message); } finally { setBusy(false); }
     }}>{busy ? 'İşlem sürüyor…' : 'Hızlı Bilişim’den sorgula'}</button>}
     {!!rows.length && <table className="data-table"><thead><tr><th>Seç</th><th>VKN/TCKN</th><th>Firma</th><th>Sonuç</th></tr></thead><tbody>
-      {rows.map(r => <tr key={r.taxId}><td><input type="checkbox" aria-label={`${r.taxId} müşterisini seç`} disabled={busy || !r.success || r.mevcutKayit || (selected.length >= 25 && !selected.includes(r.taxId))} checked={selected.includes(r.taxId)} onChange={e => setSelected(ids => e.target.checked ? [...ids, r.taxId] : ids.filter(id => id !== r.taxId))} /></td><td>{r.taxId}</td><td>{r.musteri?.companyName || '—'}</td><td>{r.message}</td></tr>)}
+      {rows.map(r => <tr key={r.taxId}><td><input type="checkbox" aria-label={`${r.taxId} müşterisini seç`} disabled={busy || !r.success || (source === 'vkn' && r.mevcutKayit) || (selected.length >= 25 && !selected.includes(r.taxId))} checked={selected.includes(r.taxId)} onChange={e => setSelected(ids => e.target.checked ? [...ids, r.taxId] : ids.filter(id => id !== r.taxId))} /></td><td>{r.taxId}</td><td>{r.musteri?.companyName || '—'}</td><td>{r.message}</td></tr>)}
     </tbody></table>}
     {!!rows.length && <button className="btn btn-primary" disabled={busy || !selected.length} onClick={async () => {
       setBusy(true); setError(''); const messages: string[] = []; const added: string[] = [];
@@ -83,9 +83,9 @@ export function PortfolioImportModal({ onClose, onSuccess }: { onClose: () => vo
           catch (e) { messages.push(`${taxId}: ${(e as Error).message}`); }
         }
       }
-      setRows(prev => prev.map(r => added.includes(r.taxId) ? { ...r, mevcutKayit: true, message: 'Portföyünüzde kayıtlı.' } : r));
+      setRows(prev => prev.map(r => added.includes(r.taxId) ? { ...r, mevcutKayit: true, message: 'Havuzda kayıtlı.' } : r));
       setSelected(prev => prev.filter(id => !added.includes(id))); setOutcomes(messages); setBusy(false); onSuccess();
-    }}>Seçilenleri portföye ekle ({selected.length})</button>}
+    }}>{source === 'dealer' ? 'Havuza aktar ve eşleştir' : 'Seçilenleri portföye ekle'} ({selected.length})</button>}
     {!!outcomes.length && <div role="status"><ul>{outcomes.map(m => <li key={m}>{m}</li>)}</ul><p>Üyelik için listeden müşterilerinizi seçip “İŞBEY’e Aktar” düğmesini kullanın. Paket ve yetkili bilgileri her müşteri için seçilir.</p></div>}
   </Modal>;
 }

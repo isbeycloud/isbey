@@ -43,6 +43,12 @@ export interface TenantWsCredentials {
   source: 'tenant-settings' | 'env-default-firm';
 }
 
+export class HizliWsCredentialError extends Error {
+  constructor(readonly code: 'HIZLI_WS_CREDENTIALS_REQUIRED' | 'HIZLI_WS_CREDENTIALS_REJECTED', message: string) {
+    super(message);
+  }
+}
+
 interface TenantCredEntry {
   hashedUsername: string;
   hashedPassword: string;
@@ -135,37 +141,52 @@ export function resolveTenantWsCredentials(settings: TenantEinvoiceSettings): Te
 
   if (envUser && envPass && envApiKey && envSecret) {
     const ownerVkn = (process.env.HIZLI_BILISIM_VKN || '').trim();
-    if (!/^\d{10,11}$/.test(ownerVkn) || settings.senderIdentifier?.trim() !== ownerVkn) throw new Error('Ortak web servis hesabı bu firmaya ait değil. Firma bazlı bağlantı tanımlayın.');
+    if (!/^\d{10,11}$/.test(ownerVkn) || settings.senderIdentifier?.trim() !== ownerVkn) {
+      throw new HizliWsCredentialError('HIZLI_WS_CREDENTIALS_REQUIRED', 'Ortak web servis hesabı bu firmaya ait değil. Firma bazlı bağlantı tanımlayın.');
+    }
     return { apiKey: envApiKey, secretKey: envSecret, username: envUser, password: envPass, source: 'env-default-firm' };
   }
 
-  throw new Error(
-    `[${settings.tenantId}] Hızlı Teknoloji WS kimliği çözümlenemedi: firma ayarlarında ` +
-    `username/encryptedPassword yok ve HIZLI_BILISIM_* env credential'ları eksik. ` +
-    `(Kaynak kodda credential saklanamaz — .env veya e-Fatura Ayarları doldurulmalı.)`
-  );
+  throw new HizliWsCredentialError('HIZLI_WS_CREDENTIALS_REQUIRED', 'Firmanın Hızlı Bilişim portal bağlantısını tamamlayın.');
 }
 
 /**
  * Verifies the proposed tenant credentials without modifying the active session.
- * Caller persists settings only after provider login returns the expected VKN/TCKN.
+ * The caller activates the verified session after persisting the new settings.
  */
 export async function verifyTenantWsConnection(settings: TenantEinvoiceSettings) {
   const isTest = settings.environment !== 'PRODUCTION';
   HizliConnectService.getBaseUrl(isTest);
-  const { apiKey, secretKey, username, password } = resolveTenantWsCredentials(settings);
-  const enc = await HizliConnectService.utilEncrypt(secretKey, username, password, isTest);
+  const credentials = resolveTenantWsCredentials(settings);
+  const enc = await HizliConnectService.utilEncrypt(credentials.secretKey, credentials.username, credentials.password, isTest);
   if (!enc.success || !enc.hashedUsername || !enc.hashedPassword) {
     throw new Error(encryptFailure(enc.message, isTest));
   }
-  const login = await HizliConnectService.login(apiKey, enc.hashedUsername, enc.hashedPassword, isTest);
+  const login = await HizliConnectService.login(credentials.apiKey, enc.hashedUsername, enc.hashedPassword, isTest);
   if (!login.success || !login.token) {
-    throw new Error('Hızlı Bilişim giriş doğrulanamadı. Firma web servis kullanıcı adını, portal şifresini ve bağlantı ortamını kontrol edin.');
+    if (login.rejection === 'credentials') {
+      throw new Error('Hızlı Bilişim portal hesabını reddetti. Kullanıcı adını, portal şifresini ve bağlantı ortamını kontrol edin.');
+    }
+    if (login.rejection === 'integration-key') {
+      throw new Error('Hızlı Bilişim entegrasyon anahtarını kabul etmedi. Platform yöneticinize bildirin.');
+    }
+    throw new Error('Hızlı Bilişim giriş servisi bağlantıyı doğrulayamadı. Daha sonra tekrar deneyin.');
   }
   const senderIdentifier = normalizeTaxIdentifier(login.vkn);
   if (!senderIdentifier || senderIdentifier !== normalizeTaxIdentifier(settings.senderIdentifier)) {
     throw new Error('Doğrulanan Hızlı Bilişim hesabının VKN/TCKN bilgisi seçili firmayla eşleşmiyor.');
   }
+
+  const verifiedCredentials = { hashedUsername: enc.hashedUsername, hashedPassword: enc.hashedPassword,
+    credFingerprint: credFingerprint(credentials, isTest), isTestMode: isTest };
+  const verifiedToken = { token: login.token, expireDate: login.expireDate || new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+    isTestMode: isTest, senderIdentifier };
+  return () => {
+    invalidateTenant(settings.tenantId);
+    const key = cacheKey(settings.tenantId, isTest);
+    tenantCredCache.set(key, verifiedCredentials);
+    tenantTokenCache.set(key, verifiedToken);
+  };
 }
 
 // ─── Ana giriş: firma bazlı token garantisi ─────────────────────────────────
@@ -229,11 +250,17 @@ export async function ensureTenantToken(
   if (!login.success || !login.token) {
     // Başarısız login'de bayat token cache'te KALMAZ (tekrar denemede temiz akış)
     tenantTokenCache.delete(key);
+    if (login.rejection === 'credentials' && creds.source === 'tenant-settings') {
+      throw new HizliWsCredentialError('HIZLI_WS_CREDENTIALS_REJECTED', 'Hızlı Bilişim kayıtlı portal hesabını reddetti. Firma bağlantısını yeniden doğrulayın.');
+    }
     throw new Error(`[${settings.tenantId}] Hızlı Teknoloji Login başarısız: ${login.message}`);
   }
   const senderIdentifier = normalizeTaxIdentifier(login.vkn);
   if (options?.verifySender && (!senderIdentifier || senderIdentifier !== expectedSender)) {
     tenantTokenCache.delete(key);
+    if (creds.source === 'tenant-settings' && senderIdentifier && expectedSender) {
+      throw new HizliWsCredentialError('HIZLI_WS_CREDENTIALS_REJECTED', 'Kayıtlı Hızlı Bilişim portal hesabı seçili firmayla eşleşmiyor.');
+    }
     throw new Error('Web servis hesabı seçili firmanın VKN/TCKN bilgisiyle eşleşmiyor.');
   }
 
@@ -270,8 +297,9 @@ export async function ensureTenantToken(
  * edilirse (şifre değişikliği, oturum düşmesi) 20 saate kadar her çağrı 401
  * döner ve asla yeniden Login yapılmazdı.
  */
-export function invalidateTenantToken(tenantId: string, isTest: boolean): void {
-  tenantTokenCache.delete(cacheKey(tenantId, isTest));
+export function invalidateTenantToken(tenantId: string, isTest: boolean, rejectedToken?: string): void {
+  const key = cacheKey(tenantId, isTest);
+  if (rejectedToken === undefined || tenantTokenCache.get(key)?.token === rejectedToken) tenantTokenCache.delete(key);
 }
 
 /**

@@ -3,7 +3,7 @@ import { ArrowDownToLine, Eye, RefreshCw, Search, SlidersHorizontal } from 'luci
 import { electronicDocumentSections, type DespatchSection, type ElectronicDocumentSection, type HizliProviderDocumentList, type HizliProviderDocumentRow, type ProviderTransferState } from '../../../data/hizliBilisimNavigation';
 import { useApp } from '../../../context/AppContext';
 import { useAuth } from '../../../context/AuthContext';
-import { api } from '../../../services/api';
+import { api, ApiError } from '../../../services/api';
 import type { Invoice, ParsedUblDocument } from '../../../types';
 import { invoiceDateWindows, recentInvoiceDates } from '../../../utils/invoiceDateRanges';
 import type { IncomingTransferPreview } from '../../../types/invoiceTransfer';
@@ -13,6 +13,7 @@ import { allowsElectronicService } from '../../../data/serviceAccess';
 import { Modal } from '../../common/Modal';
 import { TransferQueuePanel } from '../ai/TransferQueuePanel';
 import { OperationsAssistant } from '../ai/OperationsAssistant';
+import { HizliTenantConnectionSettings } from '../ayarlar/HizliTenantConnectionSettings';
 import { InvoiceHistory } from './InvoiceHistory';
 import { InvoiceTransferMatchModal, type OpenInvoiceMatching } from './InvoiceTransferMatches';
 import { ProviderDocumentViewer } from './ProviderDocumentViewer';
@@ -147,7 +148,7 @@ function InvoiceTransferSession({ draftKey, tenantId }: { draftKey: string; tena
 function ElectronicDocumentList({ section, inWorkspace, onClose, openMatching, matchingOpen = false }: {
   section: ElectronicDocumentSection; inWorkspace: boolean; onClose?: () => void; openMatching?: OpenInvoiceMatching; matchingOpen?: boolean;
 }) {
-  const { activeTenantId: tenantId, refreshKey, triggerRefresh, openIncomingDocuments } = useApp();
+  const { activeTenantId: tenantId, refreshKey, triggerRefresh, openIncomingDocuments, openHizliSection } = useApp();
   const { canAccessModule } = useAuth();
   const item = electronicDocumentSections[section];
   const direction = item.direction === 'INCOMING' ? 'incoming' : 'outgoing';
@@ -157,11 +158,13 @@ function ElectronicDocumentList({ section, inWorkspace, onClose, openMatching, m
   const [result, setResult] = useState<HizliProviderDocumentList & { dates: { startDate: string; endDate: string } }>();
   const [page, setPage] = useState(1);
   const [dates, setDates] = useState(() => recentInvoiceDates(30));
-  const [requestedDates, setRequestedDates] = useState(dates);
+  const [listRequest, setListRequest] = useState<{ dates: typeof dates; connectionRetryFor?: number }>({ dates });
+  const requestedDates = listRequest.dates;
   const [search, setSearch] = useState('');
   const [providerFilter, setProviderFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [connectionPrompt, setConnectionPrompt] = useState<{ open: boolean }>();
   const [preview, setPreview] = useState<{ tenantId?: string; row: HizliProviderDocumentRow }>();
   const [documentDetails, setDocumentDetails] = useState<Record<string, Pick<HizliProviderDocumentRow, 'lineCount' | 'payment'>>>({});
   const showDocumentDetails = useCallback((document: ParsedUblDocument) => {
@@ -188,12 +191,20 @@ function ElectronicDocumentList({ section, inWorkspace, onClose, openMatching, m
     const controller = new AbortController();
     setLoading(true);
     setError('');
-    api.getHizliProviderDocuments(section, requestedDates, controller.signal)
-      .then(response => { if (!controller.signal.aborted) setResult({ ...response, dates: requestedDates }); })
-      .catch(reason => { if (!controller.signal.aborted) setError(reason.message || 'Belgeler yüklenemedi.'); })
+    setConnectionPrompt(undefined);
+    api.getHizliProviderDocuments(section, listRequest.dates, controller.signal)
+      .then(response => { if (!controller.signal.aborted) setResult({ ...response, dates: listRequest.dates }); })
+      .catch(reason => {
+        if (controller.signal.aborted) return;
+        setError(reason instanceof Error ? reason.message : 'Belgeler yüklenemedi.');
+        if (reason instanceof ApiError && reason.status === 409 &&
+            (reason.code === 'HIZLI_WS_CREDENTIALS_REQUIRED' || reason.code === 'HIZLI_WS_CREDENTIALS_REJECTED')) {
+          setConnectionPrompt({ open: listRequest.connectionRetryFor !== refreshKey });
+        }
+      })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [tenantId, section, requestedDates, refreshKey]);
+  }, [tenantId, section, listRequest, refreshKey]);
 
   const current = result?.dates === requestedDates ? result : undefined;
   const transferEnabled = !!current?.transferEnabled;
@@ -233,7 +244,7 @@ function ElectronicDocumentList({ section, inWorkspace, onClose, openMatching, m
   const selectedIds = new Set(selectedRows.map(row => row.uuid));
   const availableOnPage = visibleRows.filter(row => row.transfer?.state === 'ready' && !selectedIds.has(row.uuid));
   const atLimit = selectedRows.length >= TRANSFER_SELECTION_LIMIT;
-  const busy = loading || !!operation || !!confirmation || matchingOpen;
+  const busy = loading || !!operation || !!confirmation || matchingOpen || !!connectionPrompt?.open;
 
   const run = async (kind: NonNullable<typeof operation>, work: (signal: AbortSignal) => Promise<void>) => {
     if (action.current) return;
@@ -341,7 +352,7 @@ function ElectronicDocumentList({ section, inWorkspace, onClose, openMatching, m
         setReview({});
         setProviderFilter('');
         setPage(1);
-        setRequestedDates({ ...dates });
+        setListRequest({ dates: { ...dates } });
       }}>
         <label>Başlangıç tarihi
           <input type="date" className="form-input" required disabled={busy} max={dates.endDate} value={dates.startDate}
@@ -423,7 +434,12 @@ function ElectronicDocumentList({ section, inWorkspace, onClose, openMatching, m
       {transferEnabled && (showQueue || job) && <div className="provider-queue" hidden={!showQueue}>
         <TransferQueuePanel key={job?.id ?? 'queue'} initial={job} onJobs={setJobs} refresh={triggerRefresh} />
       </div>}
-      {error ? <p role="alert">{error}</p> : loading ? <p role="status">Belgeler Hızlı Bilişim’den alınıyor…</p> : !rows.length
+      {error ? (!connectionPrompt?.open && <div>
+        <p role="alert">{error}</p>
+        {connectionPrompt && <button type="button" className="btn btn-secondary" onClick={() => setConnectionPrompt({ open: true })}>
+          Portal bağlantısını doğrula
+        </button>}
+      </div>) : loading ? <p role="status">Belgeler Hızlı Bilişim’den alınıyor…</p> : !rows.length
         ? <p role="status" className="provider-empty">{query || filter || providerFilter ? 'Aramaya ve seçili filtrelere uygun belge bulunamadı.' : 'Seçili tarihlerde entegratörden bu türde belge dönmedi.'}</p>
         : (
           <>
@@ -505,7 +521,19 @@ function ElectronicDocumentList({ section, inWorkspace, onClose, openMatching, m
   );
   return <>
       {onClose ? <Modal isOpen size="large" title="Giden e-Faturaları İçe Aktar"
-        onClose={() => { if (!preview && !confirmation && !matchingOpen && !erpInvoice && !erpWaybill && operation !== 'queue') onClose(); }}>{list}</Modal> : list}
+        onClose={() => { if (!connectionPrompt?.open && !preview && !confirmation && !matchingOpen && !erpInvoice && !erpWaybill && operation !== 'queue') onClose(); }}>{list}</Modal> : list}
+      {connectionPrompt?.open && <Modal isOpen title="Hızlı Bilişim portal bağlantısı"
+        onClose={() => setConnectionPrompt({ open: false })}
+        footer={canAccessModule('ayarlar') && <button type="button" className="btn btn-secondary" onClick={() => {
+          onClose?.();
+          openHizliSection('settings');
+        }}>Hızlı Bilişim Ayarlarına Git</button>}>
+        <p>{error}</p>
+        <HizliTenantConnectionSettings onSaved={() => {
+          setConnectionPrompt(undefined);
+          setListRequest({ dates: requestedDates, connectionRetryFor: refreshKey });
+        }} />
+      </Modal>}
       {preview && preview.tenantId === tenantId && <ProviderDocumentViewer key={`${tenantId}:${preview.row.uuid}`} section={section} row={preview.row}
         onClose={() => setPreview(undefined)} onDocumentLoad={useInvoiceCards ? showDocumentDetails : undefined} />}
       {erpWaybill && <WaybillViewerModal waybill={erpWaybill} onClose={() => setErpWaybill(null)} />}

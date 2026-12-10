@@ -214,6 +214,14 @@ export function tcbmKurCoz(veri: unknown): {
   };
 }
 
+function loginRejection(message: unknown, status?: number): 'credentials' | 'integration-key' | undefined {
+  const detail = typeof message === 'string'
+    ? message.normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '').replaceAll('ı', 'i') : '';
+  if (/(?:api|secret)[\s_-]*key|(?:api|gizli) anahtar/.test(detail)) return 'integration-key';
+  if (status === 401 || (/kullanici adi|sifre|password|username|kimlik bilgi|credentials/.test(detail) &&
+      /hatali|yanlis|gecersiz|uyusmuyor|bulunamadi|invalid|wrong|incorrect|not found/.test(detail))) return 'credentials';
+}
+
 export class HizliConnectService {
   public static getBaseUrl(isTest: boolean): string {
     if (!isTest && process.env.HIZLI_BILISIM_ALLOW_PROD !== 'true') throw new Error('Hızlı Bilişim canlı ortam kilidi kapalı.');
@@ -283,7 +291,8 @@ export class HizliConnectService {
     hashedUsername: string,
     hashedPassword: string,
     isTest: boolean = true
-  ): Promise<{ success: boolean; token?: string; expireDate?: string; message: string; firmaAdi?: string; vkn?: string }> {
+  ): Promise<{ success: boolean; token?: string; expireDate?: string; message: string; firmaAdi?: string; vkn?: string;
+    rejection?: 'credentials' | 'integration-key' }> {
     const baseUrl = this.getBaseUrl(isTest);
     try {
       const response = await axios.post(
@@ -326,22 +335,28 @@ export class HizliConnectService {
         };
       }
 
-      const apiMsg = d?.Message || d?.message || 'Login başarısız. Kimlik bilgilerini kontrol edin.';
+      const detail = d?.Message || d?.message;
+      const apiMsg = detail || 'Login başarısız. Kimlik bilgilerini kontrol edin.';
       // 2026-09-13 (log hijyeni): Önceden burada `JSON.stringify(d)` ile HAM yanıt
       // log'a dökülüyordu. Başarısız görünen bir yanıt gövdesi yine de `Token`
       // alanı taşıyabilir (kısmi/bozuk yanıt) — bu, JWT'nin log dosyasına
       // sızması demektir. Artık yalnız iş mesajı ve varlık boolean'ları yazılır;
       // yanıt gövdesi ve token ASLA log'lanmaz.
       console.warn('[HIZLI_CONNECT] Login isteği sağlayıcı tarafından reddedildi.');
-      return { success: false, message: apiMsg };
+      return { success: false, message: apiMsg, rejection: loginRejection(detail) };
     } catch (err: any) {
       // FAZ 12: Simüle token ÜRETİLMEZ — gerçek hata döndürülür
       // 2026-09-13: `err.response.data`'nın TAMAMI log'lanmaz (token sızma yolu);
       // yalnız API'nin iş mesajı yazılır.
       console.warn('[HIZLI_CONNECT] Login bağlantısı tamamlanamadı.');
+      const status = err?.response?.status;
+      const body = err?.response?.data;
+      const rejection = Array.isArray(body) ? body[0] : body;
+      const detail = rejection?.Message || rejection?.message;
       return {
         success: false,
-        message: `Login başarısız: ${err?.response?.data?.Message || err.message}`,
+        message: `Login başarısız: ${detail || err.message}`,
+        rejection: [400, 401, 403, 422].includes(status) ? loginRejection(detail, status) : undefined,
       };
     }
   }
@@ -888,7 +903,8 @@ export class HizliConnectService {
       if (isSeviyesiSonucuOku(res.data) === 'basarisiz') {
         const msg = isSeviyesiMesaji(res.data) || 'Entegratör belge listesini iş hatasıyla reddetti.';
         console.warn('[HIZLI_CONNECT] GetDocumentList iş hatası:', msg);
-        return { success: false, documents: [], message: `Belge listesi alınamadı: ${msg}` };
+        return { success: false, documents: [], error: /geçersiz token/i.test(msg) ? 401 : undefined,
+          message: `Belge listesi alınamadı: ${msg}` };
       }
 
       return { success: true, documents: res.data?.documents || res.data || [] };
@@ -1643,7 +1659,8 @@ export class HizliConnectService {
       if (isSeviyesiSonucuOku(res.data) === 'basarisiz') {
         const msg = isSeviyesiMesaji(res.data) || 'Entegratör gelen belge listesini iş hatasıyla reddetti.';
         console.warn('[HIZLI_CONNECT] GetDocumentReceiverAllList iş hatası:', msg);
-        return { success: false, message: `Gelen belgeler alınamadı: ${msg}` };
+        return { success: false, error: /geçersiz token/i.test(msg) ? 401 : undefined,
+          message: `Gelen belgeler alınamadı: ${msg}` };
       }
 
       return { success: true, data: res.data };
