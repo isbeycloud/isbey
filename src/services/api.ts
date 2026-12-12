@@ -884,7 +884,7 @@ export const api = {
   }>('/v1/e-invoice/settings', { signal }),
   syncTenantHizliPortfolio: () => request<{ success: boolean; changed: boolean; message: string }>('/v1/e-invoice/settings/portfolio-sync', { method: 'POST' }),
   saveTenantHizliSettings: (settings: {
-    environment: 'TEST' | 'PRODUCTION'; apiKey: string;
+    environment: 'TEST' | 'PRODUCTION';
     senderAliasGB: string; senderAliasPK: string; senderIdentifier?: string; senderTitle?: string;
   }) => request<{ success: boolean; message: string }>('/v1/e-invoice/settings', {
     method: 'PUT', body: JSON.stringify({ ...settings, providerId: 'HIZLI_TEKNOLOJI' }),

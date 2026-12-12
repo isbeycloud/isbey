@@ -791,12 +791,8 @@ hizliBilisimRouter.get('/portal-mapping-matrix', requireAuth, requireRole('SUPER
           // 2026-09-15: Burada `apiKey` düz metin dönüyordu (mevcut anahtar ya
           // da env'deki canlı anahtar). Frontend bu değeri kullanmıyor; artık
           // yalnızca "ayarlı mı" bilgisi döner.
-          apiKey: maskSecretField(t.edonusumConfig?.apiKey || db.hizliBilisimSettings?.apiKey || process.env.HIZLI_BILISIM_API_KEY),
-          hasApiKey: !!(
-            t.edonusumConfig?.apiKey ||
-            db.hizliBilisimSettings?.apiKey ||
-            process.env.HIZLI_BILISIM_API_KEY
-          ),
+          apiKey: maskSecretField(process.env.HIZLI_BILISIM_API_KEY),
+          hasApiKey: !!process.env.HIZLI_BILISIM_API_KEY?.trim(),
           gbUrn,
           pkUrn,
           isTestMode: t.edonusumConfig?.isTestMode ?? db.hizliBilisimSettings?.isTestMode ?? true,
@@ -881,6 +877,9 @@ hizliBilisimRouter.post('/map-company-portal', requireAuth, requireRole('SUPER_A
       services,
     } = req.body;
 
+    if (apiKey && apiKey !== MASKED_SECRET) {
+      return res.status(400).json({ success: false, message: 'API anahtarı tüm firmalar için sunucudan kullanılır; firma bazında değiştirilemez.' });
+    }
     if (!companyId) {
       return res.status(400).json({ success: false, message: 'Firma ID zorunludur.' });
     }
@@ -895,13 +894,8 @@ hizliBilisimRouter.post('/map-company-portal', requireAuth, requireRole('SUPER_A
       const targetTenant = draft.tenants.find(t => t.id === companyId);
       if (targetTenant) {
         targetTenant.edonusumConfig = {
-          // 2026-09-15: `apiKey` artık sentinel'e duyarlı çözülür. GET maskeli
-          // ('****') döndürdüğü için, maskeyi gerçek değer sanıp yazmak anahtarı
-          // bozardı; resolveSecretField bu durumda mevcut değeri korur.
-          apiKey: resolveSecretField(
-            apiKey,
-            targetTenant.edonusumConfig?.apiKey || db.hizliBilisimSettings?.apiKey || process.env.HIZLI_BILISIM_API_KEY,
-          ) || '',
+          // Preserve legacy data without copying the shared server secret into company records.
+          apiKey: targetTenant.edonusumConfig?.apiKey || '',
           username: username || targetTenant.edonusumConfig?.username,
           // 2026-09-12 (uydurma temizliği): Kullanıcı URN girmemişse sabit
           // `defaultgb@hizlibilisimteknolojileri.net` yazılıyordu; bu, firmanın

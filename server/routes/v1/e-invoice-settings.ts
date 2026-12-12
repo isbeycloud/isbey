@@ -175,6 +175,12 @@ v1EinvoiceSettingsRouter.put('/settings', requirePermission(PERMISSIONS.COMPANY_
   }
   const requestedEnvironment = rawEnvironment as 'TEST' | 'PRODUCTION';
 
+  if (['HIZLI_TEKNOLOJI', 'HIZLI'].includes(requestedProvider) &&
+      [apiKey, apiSecret].some(value => value !== undefined && value !== '' && value !== '************')) {
+    return res.status(400).json({ success: false,
+      message: 'Hızlı Bilişim API ve SecretKey anahtarları tüm firmalar için sunucudan kullanılır. Yalnız firma portal giriş bilgilerini kaydedin.' });
+  }
+
   const now = new Date().toISOString();
 
   if (!settings) {

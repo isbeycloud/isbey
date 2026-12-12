@@ -95,7 +95,6 @@ export const HizliBilisimPortalIntegrationTab: React.FC = () => {
 
   // Edit Mapping Modal
   const [editingItem, setEditingItem] = useState<MappingItem | null>(null);
-  const [editApiKey, setEditApiKey] = useState('');
   const [editGbUrn, setEditGbUrn] = useState('');
   const [editPkUrn, setEditPkUrn] = useState('');
   const [editDefaultProfile, setEditDefaultProfile] = useState('TEMELFATURA');
@@ -171,7 +170,6 @@ export const HizliBilisimPortalIntegrationTab: React.FC = () => {
   // 3. Firma Portal Eşleme Modalı Aç
   const handleOpenEdit = (item: MappingItem) => {
     setEditingItem(item);
-    setEditApiKey(item.portalConfig.apiKey || '');
     // 2026-09-12 (uydurma temizliği): Kayıtlı URN yoksa sabit
     // `defaultgb@hizlibilisimteknolojileri.net` atanıyordu. Kullanıcı hiçbir şey
     // değiştirmeden kaydettiğinde bu sabit URN firmaya YAZILIYOR ve firma "posta
@@ -193,7 +191,6 @@ export const HizliBilisimPortalIntegrationTab: React.FC = () => {
     try {
       const res = await api.mapCompanyPortal({
         companyId: editingItem.companyId,
-        apiKey: editApiKey,
         gbUrn: editGbUrn,
         pkUrn: editPkUrn,
         defaultProfile: editDefaultProfile,
@@ -628,15 +625,8 @@ export const HizliBilisimPortalIntegrationTab: React.FC = () => {
               <label className="form-label" style={{ fontSize: '11.5px', fontWeight: 700 }}>
                 Hızlı Bilişim API Anahtarı (ApiKey)
               </label>
-              <input
-                type="text"
-                className="form-control"
-                value={editApiKey}
-                onChange={e => setEditApiKey(e.target.value)}
-                placeholder="API Key"
-              />
               <span style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
-                Firma için atanmış özel ApiKey veya genel entegratör anahtarı.
+                API ve SecretKey anahtarları tüm firmalar için ortak sunucu ayarlarından kullanılır.
               </span>
             </div>
 

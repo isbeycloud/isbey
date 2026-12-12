@@ -156,8 +156,7 @@ export function hizliConnectionSummary(db: DatabaseState, tenantId: string, sett
   const customer = linkedCustomer(db, tenantId);
   return {
     poolMatched: !!customer && customer.provider === 'HIZLI_BILISIM' && !!identifier && normalizeTaxIdentifier(customer.taxNumber) === identifier,
-    apiKeySource: settings && isHizli(settings.providerId) && settings.apiKeyEncrypted ? 'company' as const
-      : process.env.HIZLI_BILISIM_API_KEY?.trim() ? 'server' as const : 'missing' as const,
+    apiKeySource: process.env.HIZLI_BILISIM_API_KEY?.trim() ? 'server' as const : 'missing' as const,
     secretKeyConfigured: !!process.env.HIZLI_BILISIM_SECRET_KEY?.trim(),
     webServiceConfigured: !!(settings && isHizli(settings.providerId) && settings.username?.trim() && settings.encryptedPassword),
   };

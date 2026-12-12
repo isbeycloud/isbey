@@ -122,10 +122,11 @@ export function resolveTenantWsCredentials(settings: TenantEinvoiceSettings): Te
   const tenantPass = decodeB64(settings.encryptedPassword);
 
   if (tenantUser && tenantPass) {
-    const apiKey = decodeB64(settings.apiKeyEncrypted).trim() || process.env.HIZLI_BILISIM_API_KEY?.trim() || '';
+    // Shared platform keys; only WS username/password belong to an individual company.
+    const apiKey = process.env.HIZLI_BILISIM_API_KEY?.trim() || '';
     const secretKey = process.env.HIZLI_BILISIM_SECRET_KEY?.trim() || '';
     if (!apiKey) {
-      throw new Error(`[${settings.tenantId}] Firma bazlı ApiKey çözümlenemedi (settings.apiKeyEncrypted boş, HIZLI_BILISIM_API_KEY tanımsız).`);
+      throw new Error('Ortak Hızlı Bilişim API anahtarı sunucuda tanımlanmamış. Platform yöneticinize bildirin.');
     }
     if (!secretKey) {
       throw new Error(`[${settings.tenantId}] HIZLI_BILISIM_SECRET_KEY tanımsız — UtilEncrypt yapılamaz.`);

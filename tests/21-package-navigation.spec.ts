@@ -244,8 +244,8 @@ test('havuzdan eşleşen Hızlı Bilişim firması etiketleri günceller ve sunu
   const pk = page.getByLabel('Gelen posta kutusu etiketi (PK)');
   const apiKey = page.getByLabel('API anahtarı', { exact: true });
   const pass = page.getByLabel('Hızlı Bilişim portal şifresi', { exact: true });
-  await expect(apiKey).toHaveAttribute('placeholder', 'Sunucu anahtarı kullanılıyor');
-  await expect(apiKey).toHaveValue('');
+  await expect(apiKey).toHaveCount(0);
+  await expect(page.getByText('API anahtarı · Ortak sunucu anahtarı kullanılıyor', { exact: true })).toBeVisible();
   // 2026-12-03: ürün metni güncellendi ("Kayıtlı" → "Yeni veya güncel portal şifresi").
   // Testin ANLAMI aynı: şifre KAYITLI olduğunda alan bunu ipucuyla bildirir.
   await expect(pass).toHaveAttribute('placeholder', 'Yeni veya güncel portal şifresi');

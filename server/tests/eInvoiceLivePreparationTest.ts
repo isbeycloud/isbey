@@ -10,6 +10,7 @@ process.env.JWT_SECRET = randomBytes(48).toString('hex');
 process.env.HIZLI_BILISIM_ALLOW_PROD = 'false';
 const { HizliConnectService } = await import('../services/hizliConnectService');
 const { resolveTenantWsCredentials, ensureTenantToken, setTenantTokenForTest } = await import('../services/hizliTenantCredentialRegistry');
+const { encryptSecret } = await import('../security/credentialVault');
 const settings: any = { tenantId: 'firm-a', senderIdentifier: '1234567890' };
 assert.throws(() => HizliConnectService.getBaseUrl(false), /kilidi kapalı/);
 assert.match(HizliConnectService.getBaseUrl(true), /econnecttest/);
@@ -21,6 +22,27 @@ process.env.HIZLI_BILISIM_API_KEY = 'fixture-key';
 process.env.HIZLI_BILISIM_SECRET_KEY = 'fixture-secret';
 process.env.HIZLI_BILISIM_VKN = '1234567891';
 assert.throws(() => resolveTenantWsCredentials(settings), /bu firmaya ait değil/);
+const companyCredentials = {
+  ...settings, username: 'fixture-company-user', encryptedPassword: encryptSecret('fixture-company-pass'),
+  apiKeyEncrypted: encryptSecret('fixture-legacy-company-key'),
+};
+const resolved = resolveTenantWsCredentials(companyCredentials);
+assert.equal(resolved.apiKey, 'fixture-key', 'Eski firma anahtarı ortak sunucu anahtarını geçersiz kılamaz');
+assert.equal(resolved.secretKey, 'fixture-secret');
+assert.equal(resolved.username, 'fixture-company-user');
+assert.equal(resolved.password, 'fixture-company-pass');
+const other = resolveTenantWsCredentials({ ...companyCredentials, tenantId: 'firm-b',
+  username: 'fixture-other-user', encryptedPassword: encryptSecret('fixture-other-pass') });
+assert.equal(other.apiKey, resolved.apiKey);
+assert.equal(other.secretKey, resolved.secretKey);
+assert.equal(other.username, 'fixture-other-user');
+assert.equal(other.password, 'fixture-other-pass');
+delete process.env.HIZLI_BILISIM_SECRET_KEY;
+assert.throws(() => resolveTenantWsCredentials(companyCredentials), /SECRET_KEY tanımsız/);
+process.env.HIZLI_BILISIM_SECRET_KEY = 'fixture-secret';
+delete process.env.HIZLI_BILISIM_API_KEY;
+assert.throws(() => resolveTenantWsCredentials(companyCredentials), /Ortak.*sunucuda tanımlanmamış/);
+process.env.HIZLI_BILISIM_API_KEY = 'fixture-key';
 process.env.HIZLI_BILISIM_VKN = settings.senderIdentifier;
 assert.equal(resolveTenantWsCredentials(settings).source, 'env-default-firm');
 delete process.env.HIZLI_BILISIM_VKN;

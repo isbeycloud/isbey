@@ -5,10 +5,9 @@ import { useAuth } from '../../../context/AuthContext';
 
 const emptyForm = {
   environment: 'TEST' as 'TEST' | 'PRODUCTION',
-  apiKey: '', senderAliasGB: '', senderAliasPK: '',
+  senderAliasGB: '', senderAliasPK: '',
 };
 const fields = [
-  { name: 'apiKey', label: 'API anahtarı', saved: 'apiKeyEncrypted' },
   { name: 'senderAliasGB', label: 'Gönderici birim etiketi (GB)' },
   { name: 'senderAliasPK', label: 'Gelen posta kutusu etiketi (PK)' },
 ] as const;
@@ -47,7 +46,6 @@ export function HizliCompanySettings() {
         ...(saved.configured ? {} : { senderIdentifier: activeTenant?.taxNumber, senderTitle: activeTenant?.name }),
       });
       setMessage({ text: result.message });
-      setForm(current => ({ ...current, apiKey: '' }));
       setSaved(await api.getTenantHizliSettings());
       setConnectionRefresh(current => current + 1);
     } catch (error) {
@@ -101,15 +99,14 @@ export function HizliCompanySettings() {
             </label>
             {fields.map(field => (
               <label key={field.name}>{field.label}
-                <input className="form-input" type={'saved' in field ? 'password' : 'text'}
-                  autoComplete={'saved' in field ? 'new-password' : 'off'}
-                  placeholder={'saved' in field && saved.settings[field.saved] ? 'Kayıtlı'
-                    : field.name === 'apiKey' && saved.hizliConnection?.apiKeySource === 'server' ? 'Sunucu anahtarı kullanılıyor' : undefined}
+                <input className="form-input" type="text" autoComplete="off"
                   value={form[field.name]} onChange={event => setForm({ ...form, [field.name]: event.target.value })} />
               </label>
             ))}
             {saved.hizliConnection && <div>
+              <div>API anahtarı · {saved.hizliConnection.apiKeySource === 'server' ? 'Ortak sunucu anahtarı kullanılıyor' : 'Sunucuda eksik'}</div>
               <div>API gizli anahtarı · {saved.hizliConnection.secretKeyConfigured ? 'Sunucuda tanımlı' : 'Sunucuda eksik'}</div>
+              <p>API ve SecretKey anahtarları ortaktır; yalnız portal kullanıcı adı ve şifresi firmanıza aittir. VKN ve GB/PK etiketleri firma kimliğinize göre eşleştirilir.</p>
               <div>Web servis kimliği · {saved.hizliConnection.webServiceConfigured ? 'Firma hesabı kayıtlı' : 'Firma kullanıcı adı ve şifresi gerekli'}</div>
             </div>}
             {canUpdate && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>

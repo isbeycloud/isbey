@@ -314,7 +314,10 @@ try {
   }
 
   await call('/einvoice/settings/portfolio-sync', 'b', 'POST', { tenantId: 'a' }, 404);
-  await call('/einvoice/settings', 'a', 'PUT', { username: 'firma-web-user', password: 'fixture-company-password', apiKey: 'fixture-company-api-key', senderAliasGB: pk, senderAliasPK: gb });
+  await call('/einvoice/settings', 'a', 'PUT', { apiKey: 'fixture-company-api-key' }, 400);
+  await call('/einvoice/settings', 'a', 'PUT', { apiSecret: 'fixture-company-secret' }, 400);
+  await call('/hizli/map-company-portal', 'admin', 'POST', { companyId: 'a', apiKey: 'fixture-company-api-key' }, 400);
+  await call('/einvoice/settings', 'a', 'PUT', { username: 'firma-web-user', password: 'fixture-company-password', senderAliasGB: pk, senderAliasPK: gb });
   const bSettings = (await call('/einvoice/settings', 'b')).settings;
   const beforeSync = lookups;
   await call(adminSync, 'a', 'POST', {}, 403);
@@ -327,7 +330,7 @@ try {
   assert.ok(storage.getState().auditLogs.some(entry => entry.companyId === 'a' && entry.userId === 'admin' && entry.details.includes('havuz bilgileri')));
   const signedIn = await call('/einvoice/settings', 'a');
   assert.deepEqual([signedIn.settings.senderAliasGB, signedIn.settings.senderAliasPK, signedIn.settings.username], [gb, pk, 'firma-web-user']);
-  assert.equal(signedIn.hizliConnection.apiKeySource, 'company');
+  assert.equal(signedIn.hizliConnection.apiKeySource, 'server');
   assert.equal(signedIn.hizliConnection.webServiceConfigured, true);
   assert.doesNotMatch(JSON.stringify(signedIn), /fixture-company-password|fixture-company-api-key|enc:v1:/);
   const record = () => storage.getState().tenantEinvoiceSettings!.find(row => row.tenantId === 'a')!;
