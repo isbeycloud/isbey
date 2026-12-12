@@ -102,6 +102,7 @@ import { DeveloperPortalView } from './components/modules/developer/DeveloperPor
 import { MarketplaceStoreView } from './components/modules/marketplace/MarketplaceStoreView';
 import { CustomerBillingPortalView } from './components/modules/billing/CustomerBillingPortalView';
 import { WhiteLabelSettingsView } from './components/modules/whitelabel/WhiteLabelSettingsView';
+import { HizliConnectionReminder } from './components/modules/hizlibilisim/HizliConnectionReminder';
 
 // Consolidated Core Hub Views
 import { FaturalarHubView } from './components/modules/faturalar/FaturalarHubView';
@@ -253,6 +254,7 @@ const MainLayout: React.FC = () => {
 
           {!isFormDesigner && <RibbonBar canNavigate={canNavigate} />}
           <FinancialNavigationNotice />
+          {!isFormDesigner && <HizliConnectionReminder />}
 
           {/* Aktif Modül İçeriği */}
           <main style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>

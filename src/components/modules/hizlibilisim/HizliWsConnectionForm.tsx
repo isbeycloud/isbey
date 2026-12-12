@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api } from '../../../services/api';
 import type { CompanyHizliIntegration, HizliWsConnectionInput } from '../../../types';
+import { notifyHizliConnectionSaved } from '../../../utils/hizliConnectionEvents';
 
 interface Props {
   integration: CompanyHizliIntegration;
@@ -33,6 +34,7 @@ export function HizliWsConnectionForm({ integration, taxNumber, management, onSa
       setPassword('');
       setUsername(result.hizliIntegration.webServiceUsername || username);
       setState({ success: result.message });
+      notifyHizliConnectionSaved(result.hizliIntegration.companyId);
       onSaved?.(result.hizliIntegration);
     } catch (error) {
       if (!controller.signal.aborted) setState({ error: error instanceof Error ? error.message : 'Bağlantı doğrulanamadı.' });
