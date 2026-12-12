@@ -1,5 +1,6 @@
 import { storage } from '../../db/storage';
 import { MarketplaceAppItem, TenantIntegrationConnection, DatabaseState } from '../../db/schema';
+import { GarantiBankingUnavailableError, isGarantiBankingApp } from '../payments/garantiBankingAvailability';
 
 export class MarketplaceService {
   /**
@@ -19,7 +20,7 @@ export class MarketplaceService {
    */
   public static getTenantConnections(tenantId: string): TenantIntegrationConnection[] {
     const db = storage.getState();
-    return (db.integrationConnections || []).filter(c => c.tenantId === tenantId && c.isConnected);
+    return (db.integrationConnections || []).filter(c => c.tenantId === tenantId && c.isConnected && !isGarantiBankingApp(c.appSlug));
   }
 
   /**
@@ -31,6 +32,7 @@ export class MarketplaceService {
     credentials?: Record<string, string>;
   }): Promise<TenantIntegrationConnection> {
     const { tenantId, appSlug, credentials = {} } = params;
+    if (isGarantiBankingApp(appSlug)) throw new GarantiBankingUnavailableError();
     const now = new Date().toISOString();
 
     const db = storage.getState();

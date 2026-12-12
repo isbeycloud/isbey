@@ -3,6 +3,7 @@ import { MarketplaceService } from '../../services/faz9/marketplaceService';
 import { GenericMockConnector } from '../../services/faz9/integrationFramework';
 // FAZ 25.2-C: tenantId yalnızca token'dan çözümlenir (query/body/header kaynağı yasak)
 import { resolveRequestTenantId } from '../../security/policies';
+import { GarantiBankingUnavailableError, garantiBankingUnavailableMessage, isGarantiBankingApp } from '../../services/payments/garantiBankingAvailability';
 
 const router = Router();
 
@@ -44,6 +45,7 @@ router.post('/connect', async (req, res) => {
 
     return res.status(201).json({ success: true, message: 'Entegrasyon bağlantısı başarıyla kuruldu.', connection: conn });
   } catch (err: any) {
+    if (err instanceof GarantiBankingUnavailableError) return res.status(503).json({ success: false, code: err.code, message: err.message });
     return res.status(400).json({ success: false, message: err.message });
   }
 });
@@ -71,6 +73,8 @@ router.post('/test-connection', async (req, res) => {
   const { appSlug = 'garanti-bbva' } = req.body;
   // FAZ 25.2-C: tenantId body'den değil token'dan çözümlenir
   const tenantId = resolveRequestTenantId(req);
+  if (isGarantiBankingApp(appSlug)) return res.status(503).json({ success: false, healthy: false,
+    code: 'GARANTI_BANKING_NOT_CONFIGURED', message: garantiBankingUnavailableMessage });
   const connector = new GenericMockConnector(appSlug, tenantId);
   const result = await connector.testConnection();
   return res.json(result);

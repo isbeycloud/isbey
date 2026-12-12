@@ -27,6 +27,7 @@ const suites = [
   'fiscalDevicesTest.ts',
   'posSalePaymentContractTest.ts',
   'garantiPreparationTest.ts',
+  'garantiBankingUnavailableTest.ts',
   'companyPackageManagementTest.ts',
   'documentVisualTest.ts',
   'hizliDocumentFileContractTest.ts',
