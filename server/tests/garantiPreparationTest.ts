@@ -13,6 +13,7 @@ const { storage } = await import('../db/storage');
 const { generateToken } = await import('../routes/auth');
 const { migrateMemberships } = await import('../security/memberships');
 const { packageCheckoutRouter } = await import('../routes/v1/package-checkout');
+const { defaultDeny } = await import('../middleware/securityGate');
 const { v1CheckoutRouter } = await import('../routes/v1/checkout');
 const { subscriptionsRouter } = await import('../routes/v1/subscriptions');
 const { default: billingRouter } = await import('../routes/v1/billing');
@@ -36,6 +37,8 @@ await storage.runTransaction(() => {});
 const tokens = Object.fromEntries(storage.getState().users.map(user => [user.id, generateToken(user, 'a')]));
 const app = express(); app.use(express.json({ strict: false })); app.use(express.urlencoded({ extended: false }));
 app.use('/package-checkout', packageCheckoutRouter); app.use('/checkout', v1CheckoutRouter);
+// Verify the bank callback on its production path through the actual public-route gate.
+app.use('/api/v1/package-checkout', defaultDeny, packageCheckoutRouter);
 app.use('/subscriptions', subscriptionsRouter); app.use('/billing', billingRouter); app.use('/credits', creditsRouter); app.use('/payments', paymentsRouter);
 const server = app.listen(0, '127.0.0.1'); await new Promise<void>(r => server.once('listening', r));
 const base = `http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}`;
@@ -53,6 +56,9 @@ try {
   await call('GET', '/package-checkout/status', 'employee', undefined, 403);
   await call('GET', '/package-checkout/admin/readiness', 'owner', undefined, 403);
   await call('GET', '/package-checkout/admin/readiness', 'admin');
+  await call('GET', '/api/v1/package-checkout/status', '', undefined, 401);
+  await call('GET', '/api/v1/package-checkout/admin/readiness', 'owner', undefined, 403);
+  assert.ok((await call('GET', '/api/v1/package-checkout/documents', '')).documents.length);
   const preview = (await call('POST', '/package-checkout/preview', 'owner', previewBody)).preview;
   assert.equal(preview.tenantId, 'a'); assert.equal(preview.catalogAmount, 123.45); assert.equal(preview.paymentCollected, false);
   assert.equal((await call('POST', '/package-checkout/preview', 'owner', { ...previewBody, billingCycle: 'yearly' })).preview.catalogAmount, 1234.5);
@@ -65,6 +71,12 @@ try {
     GARANTI_STORE_KEY: 'fixture-key', APP_PUBLIC_URL: 'https://example.test' };
   const ready = garantiPreparationStatus(env);
   assert.equal(ready.configurationComplete, true); assert.equal(ready.checkoutAvailable, false);
+  assert.ok(ready.setupChecks.every(check => !check.configured));
+  const completeSetup = garantiPreparationStatus({ ...env, GARANTI_CHECKOUT_TEST_ENABLED: 'true', PACKAGE_CATALOG_TAX_INCLUDED: 'true',
+    PACKAGE_SELLER_TITLE: 'Fixture Seller', PACKAGE_SELLER_REGISTRATION: 'Fixture registration', PACKAGE_SELLER_ADDRESS: 'Fixture address',
+    PACKAGE_SELLER_EMAIL: 'seller@example.test', PACKAGE_SELLER_PHONE: 'Fixture phone' });
+  assert.ok(completeSetup.setupChecks.every(check => check.configured));
+  assert.doesNotMatch(JSON.stringify(completeSetup), /seller@example.test|Fixture address|fixture-password|fixture-key/);
   assert.ok(!JSON.stringify(ready).includes('fixture-password')); assert.ok(!JSON.stringify(ready).includes('fixture-key'));
   for (const key of Object.keys(env)) assert.equal(garantiPreparationStatus({ ...env, [key]: '' }).configurationComplete, false);
   assert.equal(garantiPreparationStatus({ ...env, APP_PUBLIC_URL: 'https://user:pass@example.test' }).configurationComplete, false);
@@ -162,7 +174,7 @@ try {
       <Transaction><Response><Code>00</Code><Message>Approved</Message></Response></Transaction></GVPSResponse>`);
   }) as typeof fetch;
   const callback = async (changes: Record<string, string>) => {
-    const response = await originalFetch(base + '/package-checkout/garanti/callback', {
+    const response = await originalFetch(base + '/api/v1/package-checkout/garanti/callback', {
       method: 'POST', redirect: 'manual', body: new URLSearchParams({ ...approval, ...changes }),
     });
     assert.equal(response.status, 303);

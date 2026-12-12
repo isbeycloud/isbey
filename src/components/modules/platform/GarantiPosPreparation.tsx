@@ -30,6 +30,12 @@ export const GarantiPosPreparation: React.FC = () => {
           <li>Güvenli uygulama adresi: <strong>{state.publicUrlValid ? 'Tanımlandı' : 'Kontrol bekliyor'}</strong></li>
         </ul>
         <p style={{ marginBottom: 0 }}>Bilgilerin tanımlanması banka bağlantısının doğrulandığı anlamına gelmez. Parolalar bu ekranda gösterilmez.</p>
+        {!!state.setupChecks?.length && <>
+          <h3>Ödeme testine başlamadan önce</h3>
+          <ul style={{ paddingLeft: 20, lineHeight: 1.9 }}>
+            {state.setupChecks.map(check => <li key={check.key}>{check.label}: <strong>{check.configured ? 'Tamamlandı' : 'Bekleniyor'}</strong></li>)}
+          </ul>
+        </>}
       </div>
       <div style={{ padding: 16, background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 8 }}>
         <strong>Canlı tahsilat hazırlığı</strong>
@@ -39,6 +45,8 @@ export const GarantiPosPreparation: React.FC = () => {
           <li>Doğrulanmış canlı ödemenin faturalama ve paket aktivasyonuna bağlanması.</li>
           <li>Başarılı, reddedilen, yarım kalan ve zaman aşımına uğrayan ödemelerin banka testleri.</li>
         </ol>
+        <p>Başlangıç kapsamı, İŞBEY paketleri için TL ve tek çekim 3D Secure ortak ödemedir. Hesap ekstresi ve banka havalesi bu bağlantının kapsamında değildir.</p>
+        <a href="https://dev.garantibbva.com.tr/api-katalog" target="_blank" rel="noopener noreferrer">Garanti BBVA resmî API kataloğu</a>
       </div>
     </>}
   </section>;

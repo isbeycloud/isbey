@@ -17,6 +17,9 @@ test('Garanti preparation shows no secrets and package preview cannot collect or
   await expect(preparation.getByRole('heading', { name: 'Garanti BBVA Sanal POS' })).toBeVisible();
   await expect(preparation.getByText('Online tahsilat kapalı.', { exact: false })).toBeVisible();
   await expect(preparation.getByText('Üye işyeri numarası:', { exact: false })).toBeVisible();
+  await expect(preparation.getByRole('heading', { name: 'Ödeme testine başlamadan önce' })).toBeVisible();
+  await expect(preparation.getByText('Vergiler dahil paket fiyatlarının teyidi:', { exact: false })).toBeVisible();
+  await expect(preparation.getByRole('link', { name: 'Garanti BBVA resmî API kataloğu' })).toHaveAttribute('href', 'https://dev.garantibbva.com.tr/api-katalog');
   await expect(preparation.locator('input')).toHaveCount(0);
   await page.screenshot({ path: '.verify-tmp/garanti-readiness-desktop.png', fullPage: true });
   await page.locator('aside').getByRole('button', { name: 'Faturalama', exact: true }).click();

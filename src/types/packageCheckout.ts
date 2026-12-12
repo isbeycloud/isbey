@@ -38,6 +38,7 @@ export interface GarantiReadiness {
   mode: 'TEST' | 'PROD' | null;
   configurationComplete: boolean;
   checks: { key: string; label: string; configured: boolean }[];
+  setupChecks?: { key: string; label: string; configured: boolean }[];
   identifiersValid: boolean;
   publicUrlValid: boolean;
   message: string;

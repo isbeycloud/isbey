@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { DatabaseState } from '../../db/schema';
 import { selectedPlans } from '../serviceEntitlements';
+import { packageSeller } from './packageCheckoutDocuments';
 
 const fields = [
   ['GARANTI_MERCHANT_ID', 'Üye işyeri numarası'],
@@ -27,6 +28,11 @@ export function garantiPreparationStatus(env: NodeJS.ProcessEnv = process.env) {
     stage: 'PREPARATION' as const, checkoutAvailable: false as const, mode,
     configurationComplete: !!mode && checks.every(c => c.configured) && identifiersValid && publicUrlValid,
     checks, identifiersValid, publicUrlValid,
+    setupChecks: [
+      { key: 'GARANTI_CHECKOUT_TEST_ENABLED', label: 'Banka test akışının etkinleştirilmesi', configured: env.GARANTI_CHECKOUT_TEST_ENABLED === 'true' },
+      { key: 'PACKAGE_CATALOG_TAX_INCLUDED', label: 'Vergiler dahil paket fiyatlarının teyidi', configured: env.PACKAGE_CATALOG_TAX_INCLUDED === 'true' },
+      { key: 'PACKAGE_SELLER', label: 'Hizmet sağlayıcının unvan, vergi/tescil ve iletişim bilgileri', configured: packageSeller(env).complete },
+    ],
     message: 'Banka test bilgileri bekleniyor. Online ödeme henüz kullanıma açık değil.',
   };
 }

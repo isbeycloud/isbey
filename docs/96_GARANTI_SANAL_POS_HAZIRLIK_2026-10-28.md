@@ -12,6 +12,10 @@ Başvuru yapıldı. 18 Kasım 2026 itibarıyla paket ödemesi ekranı, belgeler 
 
 ## Banka testini çalıştırma
 
+Dağıtım şablonunda (`deploy/production.env.example`) banka test alanları kapalı ve boş olarak bulunur. Mevcut özel sunucu ortamına yalnız eksik alanları ekleyin; `.env` dosyasını şablonla değiştirmeyin. Yönetim ekranı banka anahtarlarından ayrı olarak test etkinleştirmesi, vergi dahil fiyat teyidi ve hizmet sağlayıcı bilgilerinin eksikliğini gösterir. Bu göstergeler banka bağlantı testi yerine geçmez.
+
+Uygulamanın bu sürümünde gerçek tahsilat kapalıdır: `PROD` seçimi canlı ödeme başlatmaz. Test hesabıyla banka kabulü, canlı terminal yetkileri ve doğrulanmış ödemenin faturalama/paket aktivasyonuna bağlanması tamamlanmadan gerçek para alınmaz. API kataloğundan terminal, parola veya StoreKey otomatik alınamaz; bunları banka üye işyerine tahsis eder.
+
 1. Ayrı bir HTTPS test ortamında `PUBLIC_APP_URL` veya `APP_PUBLIC_URL` değerini kök adrese ayarlayın. Ödeme başlangıcı, dönüş ve sonuç okuma istekleri aynı uygulama örneğine ulaşmalı.
 2. `.env.example` içindeki `GARANTI_*` alanlarına test terminalini ve `PACKAGE_SELLER_*` alanlarına hizmet sağlayıcının bilgilerini girin. CSP'de `form-action` kullanılıyorsa test bankası alan adını izin listesine ekleyin.
 3. Katalogdaki dönem toplamlarını ve vergi dahil fiyatları teyit edin. `GARANTI_MODE=TEST`, `PACKAGE_CATALOG_TAX_INCLUDED=true` ve `GARANTI_CHECKOUT_TEST_ENABLED=true` ile test akışını açın.
