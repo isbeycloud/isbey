@@ -82,8 +82,10 @@ test('account dialog keeps keyboard focus inside while loading and after the for
   expect(await dialog.evaluate(el=>el.contains(document.activeElement))).toBe(true);
   release();
   await expect(dialog.getByLabel('Telefon',{exact:true})).toBeVisible();
+  const lastAction=dialog.getByRole('button',{name:'Etkinleştirme Kodu Gönder',exact:true});
+  await expect(lastAction).toBeVisible();
   await dialog.focus();await page.keyboard.press('Shift+Tab');
-  await expect(dialog.getByRole('button',{name:'Bilgileri Kaydet',exact:true})).toBeFocused();
+  await expect(lastAction).toBeFocused();
   await page.keyboard.press('Tab');await expect(dialog.getByRole('button',{name:'Geri',exact:true})).toBeFocused();
   await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0);
  } finally {release();}

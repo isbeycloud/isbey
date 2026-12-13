@@ -32,6 +32,8 @@ const PUBLIC_ROUTES: PublicRoute[] = [
   { method: 'POST', pattern: '/api/account-password-reset' },
   // P1-P2: Kimlik doğrulama giriş noktaları
   { method: 'POST', pattern: '/api/auth/login' },
+  { method: 'POST', pattern: '/api/auth/two-factor/verify' },
+  { method: 'POST', pattern: '/api/auth/two-factor/resend' },
   // 2026-12-01: `/api/auth/register` PUBLIC LİSTEDEN ÇIKARILDI.
   // NEDEN: bu yol `/register-by-vkn`'nin e-posta doğrulamasını ATLIYORDU
   // (ölçüldü: JWT dönüyordu, `emailVerified` yazılmıyordu). Artık uç yalnız

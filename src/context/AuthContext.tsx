@@ -1,3 +1,4 @@
+import type { LoginResult } from '../types/twoFactorAuth';
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import type { User, Tenant } from '../types';
 import { api } from '../services/api';
@@ -15,7 +16,8 @@ interface AuthContextType {
   isLoading: boolean;
   showOnboardingWizard: boolean;
   setShowOnboardingWizard: (show: boolean) => void;
-  login: (credentials: { username?: string; email?: string; password: string }) => Promise<{ success: boolean; message?: string; trialDecisionRequired?: boolean }>;
+  login: (credentials: { username?: string; email?: string; password: string }) => Promise<LoginResult>;
+  verifyTwoFactorCode: (data: { challengeId: string; code: string }) => Promise<LoginResult>;
   register: (data: {
     fullName: string;
     email: string;
@@ -111,15 +113,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     checkAuth();
   }, []);
 
-  const login = async (credentials: { username?: string; email?: string; password: string }): Promise<{ success: boolean; message?: string; trialDecisionRequired?: boolean }> => {
+  const performLogin = async (operation: () => ReturnType<typeof api.login>): Promise<LoginResult> => {
     const generation = ++sessionGeneration.current;
     try {
-      const res = await api.login(credentials);
+      const res = await operation();
       if (generation !== sessionGeneration.current) return { success: false, message: 'Oturum işlemi geçerliliğini yitirdi. Yeniden giriş yapın.' };
-      if (res.success && res.user) {
-        if (res.token) {
-          localStorage.setItem('isbey_token', res.token);
-        }
+      if (res.twoFactorRequired && res.challengeId) {
+        return { success: false, twoFactorRequired: true, challenge: { challengeId: res.challengeId, email: res.email || '',
+          expiresInSeconds: res.expiresInSeconds || 300, retryAfterSeconds: res.retryAfterSeconds || 60 }, message: res.message };
+      }
+      if (res.success && res.user && res.token) {
+        localStorage.setItem('isbey_token', res.token);
         setUser(res.user);
         if (res.activeTenant) setActiveTenant(res.activeTenant);
         // 2026-10-16: giriş engellenmez; süresi dolmuş deneme + verilmemiş karar
@@ -134,6 +138,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: false, message: err.message || 'Giriş yapılamadı.' };
     }
   };
+
+  const login = (credentials: { username?: string; email?: string; password: string }) => performLogin(() => api.login(credentials));
+  const verifyTwoFactorCode = (data: { challengeId: string; code: string }) => performLogin(() => api.verifyTwoFactor(data));
 
   const registerByVkn = async (data: {
     vknTckn: string;
@@ -297,6 +304,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         showOnboardingWizard,
         setShowOnboardingWizard,
         login,
+        verifyTwoFactorCode,
         register,
         registerByVkn,
     verifyEmailCode,

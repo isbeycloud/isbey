@@ -8,6 +8,7 @@ import { FirmMembershipEditor } from './FirmMembershipEditor';
 import { RolesPermissionsView } from '../modules/RolesPermissionsView';
 import type { UserAccountProfile, UserAccountReadiness } from '../../types/userAccounts';
 import './UserAccountsPanel.css';
+import { TwoFactorSettings } from './TwoFactorSettings';
 
 type Mode = 'PROFILE' | 'PASSWORD' | 'EMAIL';
 const mailLabels = { PENDING: 'Gönderim işleniyor', SENT: 'E-posta sunucusu kabul etti', FAILED: 'Gönderim başarısız', UNKNOWN: 'Gönderim doğrulanamadı' };
@@ -70,6 +71,7 @@ export function UserAccountEditor({ initial, readiness, initialMode = 'PROFILE',
     {mode === 'EMAIL' && account.lastMail && <p className="account-note">Son gönderim: {mailLabels[account.lastMail.status]} · {new Date(account.lastMail.updatedAt).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' })}</p>}
     <div className="account-form-actions"><button type="button" className="btn btn-secondary" disabled={busy} onClick={onClose}>Vazgeç</button><button type="submit" className="btn btn-primary" disabled={busy || !allowed}>{busy ? 'İşleniyor…' : mode === 'PROFILE' ? 'Bilgileri Kaydet' : mode === 'PASSWORD' ? 'Yeni Şifreyi Kaydet' : 'Şifre Bağlantısını E-postala'}</button></div>
    </form>
+   {!emailOnly && actor?.id === account.id && <TwoFactorSettings onBusyChange={onBusyChange} />}
    {!emailOnly && actor?.id !== account.id && <div className="account-membership"><button className="btn btn-secondary" onClick={() => setShowMembership(!showMembership)}>{showMembership ? 'Firma Yetkilerini Gizle' : 'Firma Yetkilerini Aç'}</button>{showMembership && <FirmMembershipEditor userId={account.id} initialTenantId={companyId} />}</div>}
   </>}
  </section>;

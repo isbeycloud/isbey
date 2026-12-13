@@ -29,6 +29,7 @@ const suites = [
   'garantiPreparationTest.ts',
   'garantiBankingUnavailableTest.ts',
   'publicSurfaceSecurityTest.ts',
+  'twoFactorAuthTest.ts',
   'companyPackageManagementTest.ts',
   'documentVisualTest.ts',
   'hizliDocumentFileContractTest.ts',

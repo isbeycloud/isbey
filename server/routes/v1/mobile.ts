@@ -10,6 +10,7 @@ import { requireAuth } from '../../middleware/authGuards';
 // FAZ 25.4: mobil login brute-force rate limit
 import { mobileLoginRateLimit } from '../../middleware/productionSecurity';
 import { userAccounts } from '../../services/userAccounts';
+import { twoFactorPolicy, startTwoFactor, TwoFactorError } from '../../services/twoFactorAuth';
 import { writableWarehouses } from '../../security/tenantOwnership';
 import { productsInWarehouses } from '../../services/warehouseStock';
 
@@ -73,6 +74,17 @@ router.post('/auth/login', mobileLoginRateLimit, async (req, res) => {
 
   const tenantId = [user.companyId, ...db.tenants.map(t => t.id)].find(id => id && canEnterCompany(db, user, id));
   if (!tenantId) return res.status(403).json({ success: false, message: 'Aktif firma üyeliği bulunamadı.' });
+  try {
+    if (twoFactorPolicy(user.id).enabled) {
+      const challenge = await startTwoFactor(user.id, 'LOGIN', tenantId);
+      return res.status(202).json({ success: true, twoFactorRequired: true, ...challenge,
+        verifyEndpoint: '/api/auth/two-factor/verify', message: 'E-posta kodunu doğrulayın; doğrulanmadan cihaz oturumu açılmaz.' });
+    }
+  } catch (error) {
+    return res.status(error instanceof TwoFactorError ? error.status : 503).json({ success: false,
+      code: error instanceof TwoFactorError ? error.code : 'TWO_FACTOR_UNAVAILABLE',
+      message: error instanceof TwoFactorError ? error.message : 'İki aşamalı doğrulama başlatılamadı. Lütfen tekrar deneyin.' });
+  }
   const now = new Date().toISOString();
 
   // Cihaz kaydı (transaction içinde — atomicity)

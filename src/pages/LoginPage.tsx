@@ -1,6 +1,8 @@
 import { BrandLogo } from '../components/common/BrandLogo';
 import { ProductPreview } from '../components/common/ProductPreview';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { api } from '../services/api';
+import type { TwoFactorChallenge } from '../types/twoFactorAuth';
 import { Lock, User, ArrowRight, Eye, EyeOff, CheckCircle2, ShieldCheck, ArrowLeft } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -11,7 +13,12 @@ interface LoginPageProps {
 }
 
 export const LoginPage: React.FC<LoginPageProps> = ({ onRegisterClick, onLandingClick, onSuccessLogin }) => {
-  const { login } = useAuth();
+  const { login, verifyTwoFactorCode } = useAuth();
+  const [challenge, setChallenge] = useState<TwoFactorChallenge | null>(null);
+  const [code, setCode] = useState('');
+  const [resendAt, setResendAt] = useState(0);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { if (!challenge) return; const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, [challenge]);
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -30,7 +37,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onRegisterClick, onLanding
 
     try {
       const res = await login({ username: identifier, password });
-      if (res.success) {
+      if (res.twoFactorRequired && res.challenge) {
+        setChallenge(res.challenge); setPassword(''); setCode(''); setResendAt(Date.now() + res.challenge.retryAfterSeconds * 1000); setNow(Date.now());
+      } else if (res.success) {
         onSuccessLogin();
       } else {
         setErrorMessage(res.message || 'Geçersiz kullanıcı adı veya şifre.');
@@ -40,6 +49,24 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onRegisterClick, onLanding
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const verifyLogin = async (e: React.FormEvent) => {
+    e.preventDefault(); if (!challenge) return;
+    setIsLoading(true); setErrorMessage('');
+    try {
+      const result = await verifyTwoFactorCode({ challengeId: challenge.challengeId, code });
+      if (result.success) { setCode(''); setChallenge(null); onSuccessLogin(); }
+      else setErrorMessage(result.message || 'Kod doğrulanamadı.');
+    } finally { setIsLoading(false); }
+  };
+  const resend = async () => {
+    if (!challenge) return; setIsLoading(true); setErrorMessage('');
+    try {
+      const result = await api.resendTwoFactor(challenge.challengeId);
+      setChallenge(result); setCode(''); setResendAt(Date.now() + result.retryAfterSeconds * 1000); setNow(Date.now());
+    } catch (error) { setErrorMessage(error instanceof Error ? error.message : 'Kod gönderilemedi.'); }
+    finally { setIsLoading(false); }
   };
 
   return (
@@ -109,6 +136,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onRegisterClick, onLanding
 
           {errorMessage && (
             <div
+              role="alert"
               style={{
                 background: 'var(--danger-bg)',
                 border: '1px solid var(--danger-border)',
@@ -124,7 +152,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onRegisterClick, onLanding
             </div>
           )}
 
-          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          {challenge ? <form onSubmit={verifyLogin} style={{ display: 'grid', gap: 16 }} aria-label="İki aşamalı giriş doğrulaması">
+            <h2 style={{ fontSize: 20, margin: 0 }}>İki aşamalı doğrulama</h2>
+            <p role="status">{challenge.email} adresinize gönderilen 6 haneli kodu girin. Kod 5 dakika geçerlidir; doğrulanmadan oturum açılmaz.</p>
+            <label htmlFor="login-security-code">Giriş doğrulama kodu</label>
+            <input id="login-security-code" className="form-input" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required autoFocus value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} disabled={isLoading} />
+            <button className="btn btn-primary" disabled={isLoading} type="submit">{isLoading ? 'Doğrulanıyor…' : 'Kodu Doğrula ve Giriş Yap'}</button>
+            <button className="btn btn-secondary" type="button" disabled={isLoading || now < resendAt} onClick={resend}>{now < resendAt ? `Yeni kod için ${Math.ceil((resendAt - now) / 1000)} sn` : 'Kodu Yeniden Gönder'}</button>
+            <button className="btn btn-ghost" type="button" disabled={isLoading} onClick={() => { setChallenge(null); setCode(''); setPassword(''); setErrorMessage(''); }}>Giriş bilgilerine dön</button>
+          </form> : <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div>
               <label style={{ display: 'block', fontSize: 'var(--fs-sm, 12px)', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '6px' }}>
                 Kullanıcı Adı veya E-Posta
@@ -262,7 +298,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onRegisterClick, onLanding
                 <span>Test Girişi Doldur (admin / admin123)</span>
               </button>
             </div>}
-          </form>
+          </form>}
 
           {/* Kayıt Ol Yönlendirmesi */}
           <div style={{ textAlign: 'center', marginTop: '20px', fontSize: 'var(--fs-base, 13px)', color: 'var(--text-muted)' }}>

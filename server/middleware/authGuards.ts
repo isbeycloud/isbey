@@ -9,6 +9,7 @@ import { storage } from '../db/storage';
 import { warehouseContext } from '../security/warehouseAccess';
 import { UserRole } from '../db/schema';
 import { userAccounts } from '../services/userAccounts';
+import { twoFactorPolicy } from '../services/twoFactorAuth';
 
 // FAZ 25.3-E (B-3): PERMISSIONS sabitleri security registry'den re-export edilir —
 // route'lar tek import noktasından (authGuards) kanonik kodlara erişir.
@@ -31,6 +32,7 @@ declare global {
       userRole?: string;
       userPermissions?: string[];
       authCredentialVersion?: string;
+      authMfaVersion?: string;
     }
   }
 }
@@ -90,6 +92,7 @@ export const requireAuth = (req: Request, res: Response, next: NextFunction) => 
           return res.status(401).json({ success: false, code: 'CREDENTIALS_CHANGED', message: 'Hesap güvenlik bilgileri değişti. Lütfen tekrar giriş yapın.' });
         }
         req.authCredentialVersion = decoded.credentialVersion || '';
+        req.authMfaVersion = typeof decoded.mfaVersion === 'string' ? decoded.mfaVersion : undefined;
         if (decoded.tenantId) {
           resolvedTenantId = decoded.tenantId;
         }
@@ -118,6 +121,15 @@ export const requireAuth = (req: Request, res: Response, next: NextFunction) => 
       message: 'Kullanıcı hesabınız pasife alınmıştır. Sistem yöneticinizle iletişime geçiniz.',
       code: 'USER_INACTIVE',
     });
+  }
+
+  try {
+    const policy = twoFactorPolicy(resolvedUser.id);
+    if (policy.enabled && req.authMfaVersion !== policy.version) {
+      return res.status(401).json({ success: false, code: 'TWO_FACTOR_REQUIRED', message: 'İki aşamalı doğrulama ile yeniden giriş yapın.' });
+    }
+  } catch {
+    return res.status(503).json({ success: false, code: 'TWO_FACTOR_UNAVAILABLE', message: 'Hesap güvenliği doğrulanamadı. Tekrar deneyin.' });
   }
 
   // ── 2026-12-01: E-POSTA DOĞRULAMA KAPISI (yalnız ÖZEL uçlarda) ──────────
@@ -171,7 +183,8 @@ export const requireAuth = (req: Request, res: Response, next: NextFunction) => 
   // Identity maintenance does not post accounting data; it retains route-level
   // membership, permission and current-password checks during read-only periods.
   const identityOperation = (req.method === 'PUT' && /^\/api\/user-accounts\/[^/]+\/profile$/.test(path))
-    || (req.method === 'POST' && /^\/api\/user-accounts\/[^/]+\/(password|password-email)$/.test(path));
+    || (req.method === 'POST' && /^\/api\/user-accounts\/[^/]+\/(password|password-email)$/.test(path))
+    || (req.method === 'POST' && /^\/api\/auth\/two-factor\/settings\/(start|confirm)$/.test(path));
   const supportOperation = req.method === 'POST' && (/^\/api\/support\/tickets(\/[^/]+\/responses)?$/.test(path)
     || /^\/api\/platform-notices\/(?:read-all|[^/]+\/read)\/?$/.test(path));
   const renewalRequest = req.method === 'POST' && /^\/api\/e-services\/plan-requests\/?$/.test(path);

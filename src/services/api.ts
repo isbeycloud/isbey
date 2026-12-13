@@ -1,3 +1,4 @@
+import type { AuthenticationResponse, TwoFactorChallenge } from '../types/twoFactorAuth';
 import type { GarantiReadiness, PackageCheckoutPreview, PackageCheckoutResult } from '../types/packageCheckout';
 import type { ManagementReportsResponse, ManagementReportFilters } from '../types/managementReports';
 import type { ExpenseReportsResponse, ExpenseReportFilters } from '../types/expenseReports';
@@ -478,10 +479,16 @@ export const api = {
   deleteUserMembership: (id: string, tenantId: string) => request<{ success: boolean; message: string }>(`/users/${id}/memberships/${tenantId}`, { method: 'DELETE' }),
   // Auth
   login: (credentials: { username?: string; email?: string; password: string }) =>
-    request<{ success: boolean; user: any; token: string; activeTenant?: any; message?: string; trial?: { state: string; expiresAt: string; daysRemaining: number; decisionRequired: boolean } }>('/auth/login', {
+    request<AuthenticationResponse>('/auth/login', {
       method: 'POST',
       body: JSON.stringify(credentials),
     }),
+
+  verifyTwoFactor: (data: { challengeId: string; code: string }) => request<AuthenticationResponse>('/auth/two-factor/verify', { method: 'POST', body: JSON.stringify(data) }),
+  resendTwoFactor: (challengeId: string) => request<{ success: boolean } & TwoFactorChallenge>('/auth/two-factor/resend', { method: 'POST', body: JSON.stringify({ challengeId }) }),
+  getTwoFactorSettings: () => request<{ success: boolean; enabled: boolean; email: string; mailReady: boolean }>('/auth/two-factor/settings'),
+  startTwoFactorSettings: (password: string) => request<{ success: boolean; purpose: 'ENABLE' | 'DISABLE' } & TwoFactorChallenge>('/auth/two-factor/settings/start', { method: 'POST', body: JSON.stringify({ password }) }),
+  confirmTwoFactorSettings: (data: { challengeId: string; code: string; purpose: 'ENABLE' | 'DISABLE' }) => request<{ success: boolean; enabled: boolean; token: string; message: string }>('/auth/two-factor/settings/confirm', { method: 'POST', body: JSON.stringify(data) }),
 
   register: (data: {
     fullName: string;

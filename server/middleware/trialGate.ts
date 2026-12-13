@@ -26,6 +26,8 @@ const ALLOWED_WHILE_LOCKED: { method: string; pattern: string | RegExp }[] = [
   { method: 'PUT', pattern: /^\/api\/user-accounts\/[^/]+\/profile$/ },
   { method: 'POST', pattern: /^\/api\/user-accounts\/[^/]+\/(?:password|password-email)$/ },
   { method: 'GET', pattern: '/api/auth/me' },
+  { method: 'GET', pattern: '/api/auth/two-factor/settings' },
+  { method: 'POST', pattern: /^\/api\/auth\/two-factor\/settings\/(start|confirm)$/ },
   // Firma DEĞİŞTİRME (kullanıcı kilitli firmadan diğer firmasına geçebilir —
   // `switchCompany` kendi içinde membership denetler).
   { method: 'POST', pattern: '/api/auth/switch-company' },
