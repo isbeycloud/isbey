@@ -15,7 +15,7 @@ import { registerByVkn, TRIAL_DAYS } from '../services/registrationService';
 // 2026-12-01: Üyelik e-posta doğrulaması — kod doğrulanmadan OTURUM VERİLMEZ.
 import { issueCode, verifyCode, pendingVerification, CODE_TTL_MS, MAX_ATTEMPTS } from '../services/registrationEmailVerification';
 import { registrationVerificationMail, readSmtpConfig } from '../services/mailService';
-import { twoFactorPolicy, startTwoFactor, confirmTwoFactor, resendTwoFactor, TwoFactorError, maskedEmail } from '../services/twoFactorAuth';
+import { twoFactorPolicy, startTwoFactor, confirmTwoFactor, resendTwoFactor, TwoFactorError, maskedEmail, mfaClientIp, rememberedTwoFactor, trustedBrowserCookie, setTrustedBrowserCookie } from '../services/twoFactorAuth';
 import { rateLimit } from '../middleware/productionSecurity';
 import { queueAndSendMail } from '../services/emailOutboxService';
 // 2026-10-15: Deneme süresi dolduğunda e-Dönüşüm kararı zorunludur
@@ -39,7 +39,7 @@ const JWT_EXPIRES_IN = '7d';
 /**
  * Helper: JWT Token üretir
  */
-export function generateToken(user: User, tenantId: string, mfaVersion?: string): string {
+export function generateToken(user: User, tenantId: string, mfaVersion?: string, mfaIpHash?: string): string {
   // A legacy caller cannot upgrade an old password proof to the newest version.
   // Authenticated flows pass their captured version explicitly; unversioned
   // callers remain valid only while the account has no credential override.
@@ -53,7 +53,7 @@ export function generateToken(user: User, tenantId: string, mfaVersion?: string)
     companyId: user.companyId || tenantId,
     allowedCompanyIds: user.allowedCompanyIds || [tenantId],
     credentialVersion,
-    ...(mfaVersion ? { mfaVersion } : {}),
+    ...(mfaVersion ? { mfaVersion, mfaIpHash } : {}),
   };
   return jwt.sign(payload, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
 }
@@ -137,14 +137,21 @@ authRouter.post('/login', loginRateLimit, async (req: Request, res: Response) =>
     if (twoFactorPolicy(user.id).enabled) {
       const tenantId = [user.companyId, ...db.tenants.map(t => t.id)].find(id => id && canEnterCompany(db, user, id));
       if (!tenantId) return res.status(403).json({ success: false, message: 'Aktif firma üyeliği bulunamadı.' });
-      const challenge = await startTwoFactor(user.id, 'LOGIN', tenantId);
+      const ip = mfaClientIp(req), cookie = trustedBrowserCookie(req);
+      const remembered = await rememberedTwoFactor(user.id, cookie, ip);
+      if (remembered) {
+        setTrustedBrowserCookie(res, cookie);
+        return completeLogin(user, req, res, remembered.mfaVersion, remembered.mfaIpHash);
+      }
+      setTrustedBrowserCookie(res);
+      const challenge = await startTwoFactor(user.id, 'LOGIN', tenantId, ip);
       return res.status(202).json({ success: true, twoFactorRequired: true, ...challenge, message: 'E-posta adresinize gönderilen giriş kodunu girin.' });
     }
     return completeLogin(user, req, res);
   } catch (error) { return twoFactorFailure(res, error); }
 });
 
-function completeLogin(user: ReturnType<typeof userAccounts.effectiveUsers>[number], req: Request, res: Response, mfaVersion?: string) {
+function completeLogin(user: ReturnType<typeof userAccounts.effectiveUsers>[number], req: Request, res: Response, mfaVersion?: string, mfaIpHash?: string) {
   const db = storage.getState();
   // Kullanıcının bağlı olduğu tenant / şirket
   const activeTenantId = [user.companyId, ...db.tenants.map(t => t.id)].find(id => id && canEnterCompany(db, user, id));
@@ -178,7 +185,7 @@ function completeLogin(user: ReturnType<typeof userAccounts.effectiveUsers>[numb
     details: `${user.fullName} (${user.role}) sisteme giriş yaptı`,
   });
 
-  const token = generateToken(user, activeTenantId, mfaVersion);
+  const token = generateToken(user, activeTenantId, mfaVersion, mfaIpHash);
   const safeUser = companyIdentity(db, user, activeTenantId);
 
   return res.json({
@@ -210,12 +217,13 @@ function twoFactorFailure(res: Response, error: unknown) {
 const twoFactorLimit = rateLimit({ name: 'two-factor', windowMs: 15 * 60 * 1000, max: 40 });
 authRouter.post('/two-factor/verify', twoFactorLimit, async (req, res) => {
   try {
-    const result = await confirmTwoFactor(req.body?.challengeId, req.body?.code, 'LOGIN');
-    return completeLogin(result.user, req, res, result.mfaVersion);
+    const result = await confirmTwoFactor(req.body?.challengeId, req.body?.code, 'LOGIN', mfaClientIp(req));
+    setTrustedBrowserCookie(res, result.trustToken);
+    return completeLogin(result.user, req, res, result.mfaVersion, result.mfaIpHash);
   } catch (error) { return twoFactorFailure(res, error); }
 });
 authRouter.post('/two-factor/resend', twoFactorLimit, async (req, res) => {
-  try { return res.json({ success: true, ...await resendTwoFactor(req.body?.challengeId) }); }
+  try { return res.json({ success: true, ...await resendTwoFactor(req.body?.challengeId, mfaClientIp(req)) }); }
   catch (error) { return twoFactorFailure(res, error); }
 });
 authRouter.get('/two-factor/settings', requireAuth, (req, res) => {
@@ -229,17 +237,18 @@ authRouter.post('/two-factor/settings/start', requireAuth, twoFactorLimit, async
     const user = userAccounts.effectiveUsers().find(u => u.id === req.user.id)!;
     if (typeof req.body?.password !== 'string' || !verifyPassword(req.body.password, user.passwordHash)) return res.status(401).json({ success: false, message: 'Mevcut şifreniz doğrulanamadı.' });
     const purpose = twoFactorPolicy(user.id).enabled ? 'DISABLE' : 'ENABLE';
-    return res.json({ success: true, purpose, ...await startTwoFactor(user.id, purpose, req.tenantId!) });
+    return res.json({ success: true, purpose, ...await startTwoFactor(user.id, purpose, req.tenantId!, mfaClientIp(req)) });
   } catch (error) { return twoFactorFailure(res, error); }
 });
 authRouter.post('/two-factor/settings/confirm', requireAuth, twoFactorLimit, async (req, res) => {
   try {
     if (!['ENABLE', 'DISABLE'].includes(req.body?.purpose)) throw new TwoFactorError('Geçersiz güvenlik işlemi.');
-    const result = await confirmTwoFactor(req.body?.challengeId, req.body?.code, req.body.purpose, req.user.id);
+    const result = await confirmTwoFactor(req.body?.challengeId, req.body?.code, req.body.purpose, mfaClientIp(req), req.user.id);
     const enabled = twoFactorPolicy(result.user.id).enabled;
+    setTrustedBrowserCookie(res, result.trustToken);
     storage.addAuditLog({ userId: result.user.id, username: result.user.username, companyId: req.tenantId!, module: 'AUTH',
       action: enabled ? 'TWO_FACTOR_ENABLED' : 'TWO_FACTOR_DISABLED', ipAddress: req.ip || '127.0.0.1', details: enabled ? 'E-posta ile iki aşamalı doğrulama açıldı.' : 'E-posta ile iki aşamalı doğrulama kapatıldı.' });
-    return res.json({ success: true, enabled, token: generateToken(result.user, req.tenantId!, enabled ? result.mfaVersion : undefined),
+    return res.json({ success: true, enabled, token: generateToken(result.user, req.tenantId!, enabled ? result.mfaVersion : undefined, enabled ? result.mfaIpHash : undefined),
       message: enabled ? 'İki aşamalı doğrulama etkinleştirildi. Önceki oturumlar yeniden giriş yapmalıdır.' : 'İki aşamalı doğrulama kapatıldı.' });
   } catch (error) { return twoFactorFailure(res, error); }
 });
@@ -672,7 +681,7 @@ export const switchCompany = (req: Request, res: Response) => {
     return res.status(403).json({ success: false, message: 'Bu firmaya geçiş yetkiniz bulunmuyor.' });
   }
   const tenant = db.tenants.find(t => t.id === targetTenantId)!;
-  return res.json({ success: true, message: 'Aktif firma değiştirildi.', token: generateToken({ ...account, credentialVersion: req.authCredentialVersion || '' } as User, targetTenantId, req.authMfaVersion),
+  return res.json({ success: true, message: 'Aktif firma değiştirildi.', token: generateToken({ ...account, credentialVersion: req.authCredentialVersion || '' } as User, targetTenantId, req.authMfaVersion, req.authMfaIpHash),
     user: companyIdentity(db, account, targetTenantId), activeTenant: redactSecretsDeep(tenant), company: redactSecretsDeep(tenant), activeCompanyId: targetTenantId });
 };
 authRouter.post('/switch-company', requireAuth, switchCompany);

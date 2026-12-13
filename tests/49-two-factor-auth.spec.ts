@@ -45,6 +45,16 @@ test('email second factor is enrolled with proof, blocks password-only login and
   await page.getByPlaceholder('admin veya e-posta').fill(username);
   await page.locator('input[type="password"]').fill(password);
   await page.getByRole('button', { name: 'Giriş Yap', exact: true }).click();
+  await expect(page.locator('aside')).toBeVisible();
+  // The enrolled browser at the same IP must not receive another code.
+  const messages = () => (JSON.parse(fs.readFileSync(path.resolve('.verify-tmp/e2e-aktif-4317/e2e-postalar.json'), 'utf8')) as Array<{ to: string }>).filter(m => m.to === email).length;
+  expect(messages()).toBe(1);
+  await page.context().clearCookies();
+  await page.evaluate(() => localStorage.removeItem('isbey_token')); await page.goto('/');
+  await page.getByRole('button', { name: 'Giriş Yap', exact: true }).click();
+  await page.getByPlaceholder('admin veya e-posta').fill(username);
+  await page.locator('input[type="password"]').fill(password);
+  await page.getByRole('button', { name: 'Giriş Yap', exact: true }).click();
   const verification = page.getByRole('form', { name: 'İki aşamalı giriş doğrulaması' });
   await expect(verification).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('two-factor-login.png'), fullPage: true });

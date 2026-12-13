@@ -30,6 +30,7 @@ const suites = [
   'garantiBankingUnavailableTest.ts',
   'publicSurfaceSecurityTest.ts',
   'twoFactorAuthTest.ts',
+  'twoFactorIpTrustTest.ts',
   'companyPackageManagementTest.ts',
   'documentVisualTest.ts',
   'hizliDocumentFileContractTest.ts',

@@ -92,7 +92,7 @@ try {
   const processLogin = await call('/api/auth/login', { username: 'owner', password });
   const processCode = code();
   const child = () => new Promise<string>((resolve, reject) => {
-    const script = `import { confirmTwoFactor } from './server/services/twoFactorAuth.ts'; try { await confirmTwoFactor(process.env.ISBEY_TEST_MFA_ID, process.env.ISBEY_TEST_MFA_CODE, 'LOGIN'); process.stdout.write('accepted'); } catch { process.stdout.write('rejected'); }`;
+    const script = `import { confirmTwoFactor } from './server/services/twoFactorAuth.ts'; try { await confirmTwoFactor(process.env.ISBEY_TEST_MFA_ID, process.env.ISBEY_TEST_MFA_CODE, 'LOGIN', '127.0.0.1'); process.stdout.write('accepted'); } catch { process.stdout.write('rejected'); }`;
     const run = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], {
       cwd: process.cwd(), env: { ...process.env, ISBEY_TEST_MFA_ID: processLogin.data.challengeId, ISBEY_TEST_MFA_CODE: processCode }, stdio: ['ignore', 'pipe', 'pipe'],
     });

@@ -9,7 +9,7 @@ import { storage } from '../db/storage';
 import { warehouseContext } from '../security/warehouseAccess';
 import { UserRole } from '../db/schema';
 import { userAccounts } from '../services/userAccounts';
-import { twoFactorPolicy } from '../services/twoFactorAuth';
+import { twoFactorPolicy, mfaClientIp, mfaIpHash, setTrustedBrowserCookie } from '../services/twoFactorAuth';
 
 // FAZ 25.3-E (B-3): PERMISSIONS sabitleri security registry'den re-export edilir —
 // route'lar tek import noktasından (authGuards) kanonik kodlara erişir.
@@ -33,6 +33,7 @@ declare global {
       userPermissions?: string[];
       authCredentialVersion?: string;
       authMfaVersion?: string;
+      authMfaIpHash?: string;
     }
   }
 }
@@ -93,6 +94,7 @@ export const requireAuth = (req: Request, res: Response, next: NextFunction) => 
         }
         req.authCredentialVersion = decoded.credentialVersion || '';
         req.authMfaVersion = typeof decoded.mfaVersion === 'string' ? decoded.mfaVersion : undefined;
+        req.authMfaIpHash = typeof decoded.mfaIpHash === 'string' ? decoded.mfaIpHash : undefined;
         if (decoded.tenantId) {
           resolvedTenantId = decoded.tenantId;
         }
@@ -127,6 +129,10 @@ export const requireAuth = (req: Request, res: Response, next: NextFunction) => 
     const policy = twoFactorPolicy(resolvedUser.id);
     if (policy.enabled && req.authMfaVersion !== policy.version) {
       return res.status(401).json({ success: false, code: 'TWO_FACTOR_REQUIRED', message: 'İki aşamalı doğrulama ile yeniden giriş yapın.' });
+    }
+    if (policy.enabled && req.authMfaIpHash !== mfaIpHash(mfaClientIp(req))) {
+      setTrustedBrowserCookie(res);
+      return res.status(401).json({ success: false, code: 'TWO_FACTOR_IP_CHANGED', message: 'IP adresiniz değişti. E-posta koduyla yeniden giriş yapın.' });
     }
   } catch {
     return res.status(503).json({ success: false, code: 'TWO_FACTOR_UNAVAILABLE', message: 'Hesap güvenliği doğrulanamadı. Tekrar deneyin.' });

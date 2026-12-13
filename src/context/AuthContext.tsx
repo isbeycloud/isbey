@@ -241,6 +241,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAllowedTenants([]);
   };
 
+  useEffect(() => {
+    const requireNewProof = () => logout();
+    window.addEventListener('isbey:mfa-ip-changed', requireNewProof);
+    return () => window.removeEventListener('isbey:mfa-ip-changed', requireNewProof);
+  }, []);
+
   const switchCompany = async (tenantId: string): Promise<boolean> => {
     const generation = ++sessionGeneration.current;
     const token = localStorage.getItem('isbey_token');

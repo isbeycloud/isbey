@@ -312,6 +312,9 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
       // Sunucu hem `code` hem `message` döner — ikisi de korunur. Mesaj boşsa
       // kullanıcı dostu Türkçe yedeğe düşülür (FAZ 25.3-F kuralı aynen sürer).
       const code = typeof data.code === 'string' && data.code ? data.code : undefined;
+      if (token && localStorage.getItem('isbey_token') === token && ['TWO_FACTOR_IP_CHANGED', 'TWO_FACTOR_REQUIRED'].includes(code || '')) {
+        window.dispatchEvent(new Event('isbey:mfa-ip-changed'));
+      }
       throw new ApiError(humanizeHttpError(res.status, data.message), res.status, code);
     }
     return data;
