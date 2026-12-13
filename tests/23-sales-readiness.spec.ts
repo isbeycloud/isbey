@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 test('platform operator can approve a customer package request after checking bank payment', async ({ page, request, adminSession }) => {
-  const name = 'Paket Onay Test Firması';
   /**
    * ⚠️ 2026-12-03: `/api/auth/register` ARTIK PUBLIC DEĞİL — üyelik e-posta
    * doğrulamasını atlayan arka kapı olduğu için public listeden çıkarıldı
@@ -68,8 +67,15 @@ test('platform operator can approve a customer package request after checking ba
   await page.locator('aside').getByRole('button', { name: 'Hizmetler ve Paketler', exact: true }).click();
   // ⚠️ VKN akışında firma ÜNVANI Hızlı Bilişim'den gelir (elle yazılmaz).
   // Bu yüzden talep listesindeki gerçek ünvan kullanılır.
-  const gercekUnvan = (await (await request.get('/api/e-services/plan-requests',
-    { headers: { Authorization: `Bearer ${adminSession.token}` } })).json()).requests[0].companyName as string;
+  const operatorHeaders = { Authorization: `Bearer ${adminSession.token}` };
+  const requests = (await (await request.get('/api/e-services/plan-requests',
+    { headers: operatorHeaders })).json()).requests as Array<{ id: string; tenantId: string; planId: string; status: string; companyName: string }>;
+  // Full runs contain requests created by earlier tests. Approve this customer's
+  // request, never whichever unrelated request happens to be first in storage.
+  const target = requests.find(item => item.tenantId === tenantId && item.planId === plan.id && item.status === 'REQUESTED');
+  expect(target).toBeTruthy();
+  const unchangedRequests = requests.filter(item => item.id !== target!.id).map(({ id, status }) => ({ id, status }));
+  const gercekUnvan = target!.companyName;
   expect(gercekUnvan).toBeTruthy();
   const entry = page.getByRole('listitem').filter({ hasText: gercekUnvan });
   await expect(entry).toContainText('İncelemede');
@@ -86,4 +92,7 @@ test('platform operator can approve a customer package request after checking ba
   const me = await (await request.get('/api/auth/me', { headers })).json();
   expect(me.activeTenant.selectedServicePlanIds).toEqual([plan.id]);
   expect(me.activeTenant.commercialSubscription.amount).toBe(plan.monthlyPrice);
+  const after = (await (await request.get('/api/e-services/plan-requests', { headers: operatorHeaders })).json()).requests as typeof requests;
+  expect(after.find(item => item.id === target!.id)?.status).toBe('COMPLETED');
+  expect(after.filter(item => item.id !== target!.id).map(({ id, status }) => ({ id, status }))).toEqual(unchangedRequests);
 });
