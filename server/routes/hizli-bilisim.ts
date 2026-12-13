@@ -692,7 +692,7 @@ hizliBilisimRouter.put('/settings', requireAuth, requireRole('SUPER_ADMIN', 'ADM
 
     res.json({
       success: true,
-      settings: storage.getState().hizliBilisimSettings,
+      settings: maskHizliBilisimSettings(storage.getState().hizliBilisimSettings),
       usingEnvCredentials,
       message: 'Hızlı Bilişim entegrasyon ayarları başarıyla güncellendi.',
     });

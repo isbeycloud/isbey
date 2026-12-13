@@ -22,6 +22,10 @@ router.use(requireAuth);
 router.get('/templates/content', async (req: Request, res: Response) => {
   try {
     const { type = 'EFATURA', code = 'general' } = req.query;
+    if (typeof type !== 'string' || !['EFATURA', 'EARSIV', 'E_ARSIV'].includes(type)
+      || typeof code !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(code)) {
+      return res.status(400).json({ success: false, message: 'Geçerli bir belge türü ve şablon kodu seçin.' });
+    }
     const fs = await import('fs');
     const path = await import('path');
     
@@ -31,7 +35,13 @@ router.get('/templates/content', async (req: Request, res: Response) => {
       
     const filePath = path.join(getDataDirectory(), 'templates', fileName);
     if (fs.existsSync(filePath)) {
-      const content = fs.readFileSync(filePath, 'utf-8');
+      const templateRoot = fs.realpathSync(path.join(getDataDirectory(), 'templates'));
+      const resolvedFile = fs.realpathSync(filePath);
+      if (path.dirname(resolvedFile) !== templateRoot) {
+        return res.status(403).json({ success: false, message: 'Bu şablona erişilemiyor.' });
+      }
+      const content = fs.readFileSync(resolvedFile, 'utf-8');
+      res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Content-Type', 'application/xml; charset=utf-8');
       return res.send(content);
     }
