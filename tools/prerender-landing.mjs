@@ -29,6 +29,9 @@ try {
   const structured = { '@context': 'https://schema.org', '@graph': [
     { '@type': 'Organization', '@id': `${url}#organization`, name: marketing.name, url, logo: `${marketing.url}/brand/isbey-cloud-logo.png` },
     { '@type': 'WebSite', '@id': `${url}#website`, name: marketing.name, url, inLanguage: 'tr-TR', publisher: { '@id': `${url}#organization` } },
+    { '@type': 'WebPage', '@id': `${url}#webpage`, url, name: marketing.title, description: marketing.description,
+      inLanguage: 'tr-TR', dateModified: marketing.updated, isPartOf: { '@id': `${url}#website` },
+      about: { '@id': `${url}#software` }, publisher: { '@id': `${url}#organization` } },
     { '@type': 'SoftwareApplication', '@id': `${url}#software`, name: marketing.name, url, description: marketing.description, applicationCategory: 'BusinessApplication', operatingSystem: 'Web browser', inLanguage: 'tr-TR', publisher: { '@id': `${url}#organization` }, featureList: marketingFeatures.map(feature => feature.title) },
     { '@type': 'FAQPage', '@id': `${url}#sss`, inLanguage: 'tr-TR', mainEntity: marketingFaqs.map(faq => ({ '@type': 'Question', name: faq.question, acceptedAnswer: { '@type': 'Answer', text: faq.answer } })) },
   ] };

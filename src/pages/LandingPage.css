@@ -12,3 +12,23 @@ body:has(.landing-page){height:auto!important;overflow:auto!important}html:has(.
 @media(max-width:760px){.lp-nav{height:74px}.lp-nav>a svg{width:170px!important}.lp-links{display:none}.lp-menu-toggle{display:flex}.lp-links-open{display:flex;position:absolute;top:74px;inset-inline:0;background:#fff;padding:22px 24px;border-bottom:1px solid var(--lp-line);flex-direction:column}.lp-hero{grid-template-columns:1fr;gap:30px;padding-top:48px}.lp-hero-copy{max-width:580px}.landing-page h1{font-size:clamp(37px,7vw,52px)}.lp-hero-visual{max-width:540px;width:100%;margin-inline:auto;padding-block:0}.lp-preview{transform:none}.lp-lead{font-size:15px}.lp-assurances{font-size:10px;gap:10px 14px}.lp-section{padding-block:60px}.lp-section-heading{align-items:start;flex-direction:column;gap:19px;margin-bottom:30px}.lp-section-heading>p{max-width:560px}.lp-features{grid-template-columns:repeat(2,minmax(0,1fr))}.lp-fit-strip .lp-container{align-items:start;flex-direction:column;gap:12px}.lp-workflow-grid{grid-template-columns:1fr;gap:24px}.lp-workflow{padding-block:55px}.lp-workflow-grid>div>p:not(.lp-eyebrow){max-width:520px}.lp-solutions{grid-template-columns:1fr}.lp-solutions article{padding:27px}.lp-solutions p{min-height:0}.lp-solutions h3{margin-top:16px}.lp-solutions ul{margin:20px 0}.lp-faq-grid{grid-template-columns:1fr;gap:30px}.lp-faq-section{padding-block:55px}.lp-faq-grid>div>p:not(.lp-eyebrow){max-width:100%}.lp-final{align-items:start;flex-direction:column;padding-block:55px}.lp-footer>.lp-container{align-items:start;flex-wrap:wrap}.lp-footer nav{gap:16px}.lp-footer small{width:100%}}
 @media(max-width:420px){.lp-container{width:calc(100% - 36px)}.lp-nav{gap:9px}.lp-nav>a svg{width:148px!important}.lp-login{padding:8px 10px;font-size:11px!important}.lp-nav-actions{gap:5px}.lp-menu-toggle{padding:5px}.landing-page h1{font-size:36px;letter-spacing:-1.7px}.lp-hero-actions{gap:18px}.lp-hero-actions .lp-text-link{font-size:11px!important}.lp-hero-actions .lp-button{padding:12px 15px;gap:10px}.lp-assurances{gap:9px}.lp-preview-content{padding:16px}.lp-preview-numbers strong{font-size:23px}.lp-preview-tabs button{padding:7px 10px;font-size:10px!important}.lp-preview-tabs{gap:0;padding:8px}.lp-visual-label{font-size:7px;letter-spacing:1px}.lp-visual-foot{font-size:9px;align-items:start}.lp-fit-strip .lp-container>div{gap:10px;font-size:10px}.lp-features{grid-template-columns:1fr}.lp-features article{margin-right:0;padding:25px 0}.lp-features small{font-size:11px}.lp-faqs summary{font-size:13px}.lp-final h2{font-size:34px}.landing-page h2{font-size:30px;letter-spacing:-1px}.lp-steps li{gap:17px}}
 @media(prefers-reduced-motion:reduce){.landing-page *{scroll-behavior:auto!important;transition:none!important}}
+
+/* Lead with the product and its action, rather than a full-screen image. */
+.lp-hero-shell{background:radial-gradient(ellipse at 12% 5%,#fcf0f1 0,transparent 48%),linear-gradient(135deg,#fff 45%,#f1f6f2);border-bottom:1px solid var(--lp-line)}
+.lp-hero-shell .lp-hero{min-height:590px;padding-block:64px;gap:56px}
+.lp-hero-shell h1{font-size:clamp(38px,4vw,57px);line-height:1.15;letter-spacing:-2px;margin:20px 0}
+.lp-hero-shell .lp-lead{font-size:17px;line-height:1.8}
+.lp-hero-shell .lp-assurances{font-size:12px;gap:12px 18px}
+.lp-button,.lp-login,.lp-menu-toggle{min-height:44px}
+.lp-links a{padding-block:12px}
+.lp-features p,.lp-solutions p,.lp-steps p,.lp-faqs details p{font-size:14px}
+.lp-features small,.lp-package-note,.lp-footer p,.lp-footer nav,.lp-footer small{font-size:12px}
+.lp-footer a{display:inline-flex;align-items:center;min-height:44px}
+.lp-import{padding-bottom:72px}
+.lp-import-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.lp-import-grid article{padding:28px;border:1px solid var(--lp-line);border-radius:12px;background:#f8faf8}
+.lp-import-grid svg{color:var(--lp-accent);margin-bottom:16px}
+.lp-import-grid p{font-size:14px;color:var(--lp-muted);line-height:1.8;margin-top:12px}
+@media(max-width:1000px){.lp-hero-shell .lp-hero{gap:30px}.lp-hero-shell h1{font-size:43px}.lp-import-grid article{padding:22px}}
+@media(max-width:760px){.lp-hero-shell .lp-hero{min-height:0;padding-block:40px;gap:32px}.lp-hero-shell h1{font-size:clamp(35px,7vw,48px);letter-spacing:-1.6px}.lp-hero-shell .lp-lead{font-size:16px}.lp-import-grid{grid-template-columns:1fr}.lp-import{padding-bottom:48px}.lp-nav-actions{gap:8px}}
+@media(max-width:420px){.lp-hero-shell h1{font-size:35px}.lp-hero-shell .lp-assurances{font-size:11px}.lp-hero-shell .lp-hero-actions{gap:14px}.lp-import-grid article{padding:22px}}

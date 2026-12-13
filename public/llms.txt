@@ -1,6 +1,6 @@
 # İŞBEY CLOUD
 
-> Cari hesap, stok, alış ve satış faturaları ile kasa ve banka takibini İŞBEY CLOUD ile yönetin. Paketinizi seçin, ön muhasebeyi 14 gün ücretsiz deneyin.
+> Cari hesap, stok, fatura, kasa ve banka işlemlerini tek yerde takip edin. Hızlı Bilişim bağlantısıyla e-Fatura ve e-Arşiv kullanın. 14 gün ücretsiz deneyin.
 
 ## Resmî kaynak
 
@@ -23,6 +23,14 @@
 Deneme kayıt tarihinde başlayan 14 günlük ön muhasebe denemesidir. İlk açılışta paket seçilir. İlk seçim ödeme veya otomatik tahsilat başlatmaz. e-Dönüşüm başvurusu, hizmet etkinleştirmesi ve firma entegratör bağlantısı ayrı süreçlerdir. Güncel satış fiyatları ve limitler hesaptaki Hizmetler ve Paketler ekranındadır; bu dosya fiyat teklifi değildir. İş menüleri etkin paket ve kullanıcı yetkileriyle sınırlanır.
 
 ## Sık sorulan sorular
+
+### Başka bir programdan İŞBEY CLOUD’a geçebilir miyim?
+
+Desteklenen dosya ve kayıt türlerini aktarım ekranında önizleyebilir, kolon ve cari eşlemelerini kontrol ederek onaylayabilirsiniz. Desteklenen kapsam aktarım türüne göre değişir; eksik veya uyumsuz kayıtlar uygulanmadan önce incelenmelidir.
+
+### Banka ekstresi aktarımı otomatik banka bağlantısı mıdır?
+
+Hayır. Banka ekstresi aktarımı, desteklenen dosyadaki hareketlerin önizlenmesi ve kontrol edilerek işlenmesidir. Banka hesabına doğrudan API bağlantısı ayrı bir hizmet ve yetkilendirme gerektirir.
 
 ### İŞBEY CLOUD nedir?
 
@@ -52,4 +60,4 @@ Deneme kayıt tarihinde başlar. İlk açılışta paketinizi seçersiniz ve den
 
 Satışa açık paketlerin güncel ücretleri, kullanıcı ve belge sınırları hesabınızdaki Hizmetler ve Paketler ekranında gösterilir. Bu tanıtım sayfasındaki çözüm grupları sabit fiyatlı bir satış teklifi değildir.
 
-Son içerik güncellemesi: 2026-10-30
+Son içerik güncellemesi: 2026-12-13

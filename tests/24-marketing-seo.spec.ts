@@ -44,6 +44,10 @@ test('search crawlers receive real page content and matching structured data bef
   const rawSchema = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)?.[1];
   expect(rawSchema).toBeTruthy();
   const graph = JSON.parse(rawSchema!)['@graph'];
+  const webpage = graph.find((item: any) => item['@type'] === 'WebPage');
+  expect(webpage.url).toBe(`${marketing.url}/`);
+  expect(webpage.dateModified).toBe(marketing.updated);
+  expect(webpage.inLanguage).toBe('tr-TR');
   const faq = graph.find((item: any) => item['@type'] === 'FAQPage');
   expect(faq.mainEntity.map((item: any) => [item.name, item.acceptedAnswer.text])).toEqual(marketingFaqs.map(item => [item.question, item.answer]));
   const context = await browser.newContext({ javaScriptEnabled: false });
@@ -71,6 +75,8 @@ test('canonical, sitemap, crawler controls and AI summary use the approved domai
   expect(social.headers()['content-type']).toContain('image/png');
   const summary = await (await request.get('/llms.txt')).text();
   expect(summary).toContain(marketing.url);
+  expect(summary).toContain(marketing.updated);
+  expect(sitemap).toContain(`<lastmod>${marketing.updated}</lastmod>`);
   expect(summary).not.toMatch(/isbey\.cloud|bey360\.com|ISO 27001|0850|Trendyol|₺349/);
   for (const path of ['/accept-invite', '/reset-password', '/pay/example', '/share/example']) expect((await request.get(path)).headers()['x-robots-tag']).toBe('noindex, nofollow');
 });
@@ -109,4 +115,31 @@ test('free-trial action opens the real registration flow', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Ücretsiz Dene', exact: true }).click();
   await expect(page.getByRole('button', { name: '14 Günlük Ücretsiz Denemeyi Başlat', exact: true })).toBeVisible();
+});
+
+test('product headline and trial action lead the first screen, with keyboard-accessible mobile navigation', async ({ page }) => {
+  for (const viewport of [{width:1440,height:900},{width:390,height:844},{width:320,height:740}]) {
+    await page.setViewportSize(viewport);
+    await page.goto('/');
+    const title = await page.getByRole('heading', {level:1}).boundingBox();
+    const action = await page.getByRole('button', {name:'Ücretsiz Dene',exact:true}).boundingBox();
+    expect(title).not.toBeNull(); expect(action).not.toBeNull();
+    expect(title!.y).toBeLessThan(viewport.height / 2);
+    expect(action!.y + action!.height).toBeLessThan(viewport.height);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    await expect(page.getByRole('heading', {name:'Başka programdan geçişte kontrol sizde olsun.'})).toBeVisible();
+    const sliderImage = page.getByRole('region', {name:'Tanıtım slaytları'}).getByRole('img');
+    await expect(sliderImage).toHaveAttribute('loading','lazy');
+    if (viewport.width < 760) {
+      const toggle=page.locator('button[aria-controls="landing-navigation"]');
+      await expect(toggle).toHaveAccessibleName('Menüyü aç');
+      await toggle.click();
+      await expect(toggle).toHaveAccessibleName('Menüyü kapat');
+      await expect(toggle).toHaveAttribute('aria-controls','landing-navigation');
+      await page.getByRole('navigation',{name:'Tanıtım menüsü'}).getByRole('link').first().focus();
+      await page.keyboard.press('Escape');
+      await expect(toggle).toHaveAttribute('aria-expanded','false');
+      await expect(toggle).toBeFocused();
+    }
+  }
 });

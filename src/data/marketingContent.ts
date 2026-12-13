@@ -2,9 +2,9 @@
 export const marketing = {
   name: 'İŞBEY CLOUD',
   url: 'https://isbey.com.tr',
-  title: 'İŞBEY CLOUD | Bulut Ön Muhasebe ve e-Fatura Programı',
-  description: 'Cari hesap, stok, alış ve satış faturaları ile kasa ve banka takibini İŞBEY CLOUD ile yönetin. Paketinizi seçin, ön muhasebeyi 14 gün ücretsiz deneyin.',
-  updated: '2026-10-30',
+  title: 'İŞBEY CLOUD | Bulut Ön Muhasebe, e-Fatura ve Stok',
+  description: 'Cari hesap, stok, fatura, kasa ve banka işlemlerini tek yerde takip edin. Hızlı Bilişim bağlantısıyla e-Fatura ve e-Arşiv kullanın. 14 gün ücretsiz deneyin.',
+  updated: '2026-12-13',
 };
 
 export const marketingFeatures = [
@@ -17,6 +17,8 @@ export const marketingFeatures = [
 ];
 
 export const marketingFaqs = [
+  { question: 'Başka bir programdan İŞBEY CLOUD’a geçebilir miyim?', answer: 'Desteklenen dosya ve kayıt türlerini aktarım ekranında önizleyebilir, kolon ve cari eşlemelerini kontrol ederek onaylayabilirsiniz. Desteklenen kapsam aktarım türüne göre değişir; eksik veya uyumsuz kayıtlar uygulanmadan önce incelenmelidir.' },
+  { question: 'Banka ekstresi aktarımı otomatik banka bağlantısı mıdır?', answer: 'Hayır. Banka ekstresi aktarımı, desteklenen dosyadaki hareketlerin önizlenmesi ve kontrol edilerek işlenmesidir. Banka hesabına doğrudan API bağlantısı ayrı bir hizmet ve yetkilendirme gerektirir.' },
   { question: 'İŞBEY CLOUD nedir?', answer: 'İŞBEY CLOUD, işletmelerin cari hesap, stok, fatura, kasa ve banka kayıtlarını tarayıcı üzerinden yönetmesine yardımcı olan bulut ön muhasebe ve ERP yazılımıdır. e-belge hizmetleri ilgili paket ve entegratör bağlantısıyla kullanılır.' },
   { question: 'Kimler kullanabilir?', answer: 'Müşteri ve tedarikçi hesaplarını, ürünlerini ve günlük ticari işlemlerini takip etmek isteyen küçük ve orta ölçekli işletmeler kullanabilir. Firma yöneticileri kullanıcıların görevlerine uygun erişim yetkileri belirleyebilir.' },
   { question: '14 günlük ücretsiz deneme nasıl çalışır?', answer: 'Deneme kayıt tarihinde başlar. İlk açılışta paketinizi seçersiniz ve deneme süresince paket kapsamındaki ön muhasebe hizmetlerini kullanabilirsiniz. İlk paket seçiminde ödeme alınmaz ve deneme bitiminde otomatik tahsilat yapılmaz. e-Dönüşüm başvurusu ve etkinleştirmesi ayrı bir süreçtir.' },

@@ -35,7 +35,7 @@ export function LandingPromoSlider({ onRegisterClick }: { onRegisterClick: () =>
     onKeyDown={event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); select(active + (event.key === 'ArrowLeft' ? -1 : 1)); } }}>
     <div className="lp-promo-stage" aria-live={paused ? 'polite' : 'off'}>
       {slides.map((slide, index) => <div key={slide.image} className="lp-promo-slide" hidden={index !== active} role="group" aria-roledescription="slayt" aria-label={`${index + 1} / ${slides.length}: ${slide.title}`}>
-        <img src={slide.image} alt={slide.alt} width="1899" height="829" fetchPriority={index === 0 ? 'high' : 'auto'} decoding="async" />
+        <img src={slide.image} alt={slide.alt} width="1899" height="829" loading="lazy" fetchPriority="low" decoding="async" />
         <div className="lp-promo-caption"><div><strong>{slide.title}</strong><p>{slide.description}</p></div>
           {index === 0 ? <button type="button" onClick={onRegisterClick}>Ücretsiz deneyin <ArrowRight size={17} /></button> : <a href="tel:+905375127810"><Phone size={17} />0537 512 78 10</a>}
         </div>
