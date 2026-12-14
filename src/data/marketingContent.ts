@@ -3,8 +3,9 @@ export const marketing = {
   name: 'İŞBEY CLOUD',
   url: 'https://isbey.com.tr',
   title: 'İŞBEY CLOUD | Bulut Ön Muhasebe, e-Fatura ve Stok',
-  description: 'Cari hesap, stok, fatura, kasa ve banka işlemlerini tek yerde takip edin. Hızlı Bilişim bağlantısıyla e-Fatura ve e-Arşiv kullanın. 14 gün ücretsiz deneyin.',
-  updated: '2026-12-13',
+  description: 'Bulut ön muhasebe programıyla cari hesap, stok, fatura, kasa ve banka takibi yapın. Hızlı Bilişim ile e-Fatura ve e-Arşiv kullanın. 14 gün ücretsiz deneyin.',
+  updated: '2026-12-14',
+  primaryImage: '/brand/isbey-tanitim.png',
 };
 
 export const marketingFeatures = [
@@ -17,6 +18,7 @@ export const marketingFeatures = [
 ];
 
 export const marketingFaqs = [
+  { question: 'Hesabımı iki aşamalı doğrulama ile koruyabilir miyim?', answer: 'Hesabım ve Şifrem ekranından e-posta koduyla iki aşamalı doğrulamayı açabilirsiniz. İlk doğrulamadan sonra aynı tarayıcı ve IP adresinde giriş kodu yeniden istenmez. IP değiştiğinde, tarayıcı çerezi silindiğinde veya hesap güvenlik bilgileri değiştiğinde yeniden doğrulama gerekir. Özelliği açma ve kapatma işlemleri mevcut şifre ve yeni e-posta koduyla onaylanır.' },
   { question: 'Başka bir programdan İŞBEY CLOUD’a geçebilir miyim?', answer: 'Desteklenen dosya ve kayıt türlerini aktarım ekranında önizleyebilir, kolon ve cari eşlemelerini kontrol ederek onaylayabilirsiniz. Desteklenen kapsam aktarım türüne göre değişir; eksik veya uyumsuz kayıtlar uygulanmadan önce incelenmelidir.' },
   { question: 'Banka ekstresi aktarımı otomatik banka bağlantısı mıdır?', answer: 'Hayır. Banka ekstresi aktarımı, desteklenen dosyadaki hareketlerin önizlenmesi ve kontrol edilerek işlenmesidir. Banka hesabına doğrudan API bağlantısı ayrı bir hizmet ve yetkilendirme gerektirir.' },
   { question: 'İŞBEY CLOUD nedir?', answer: 'İŞBEY CLOUD, işletmelerin cari hesap, stok, fatura, kasa ve banka kayıtlarını tarayıcı üzerinden yönetmesine yardımcı olan bulut ön muhasebe ve ERP yazılımıdır. e-belge hizmetleri ilgili paket ve entegratör bağlantısıyla kullanılır.' },

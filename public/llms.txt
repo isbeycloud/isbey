@@ -1,6 +1,6 @@
 # İŞBEY CLOUD
 
-> Cari hesap, stok, fatura, kasa ve banka işlemlerini tek yerde takip edin. Hızlı Bilişim bağlantısıyla e-Fatura ve e-Arşiv kullanın. 14 gün ücretsiz deneyin.
+> Bulut ön muhasebe programıyla cari hesap, stok, fatura, kasa ve banka takibi yapın. Hızlı Bilişim ile e-Fatura ve e-Arşiv kullanın. 14 gün ücretsiz deneyin.
 
 ## Resmî kaynak
 
@@ -23,6 +23,10 @@
 Deneme kayıt tarihinde başlayan 14 günlük ön muhasebe denemesidir. İlk açılışta paket seçilir. İlk seçim ödeme veya otomatik tahsilat başlatmaz. e-Dönüşüm başvurusu, hizmet etkinleştirmesi ve firma entegratör bağlantısı ayrı süreçlerdir. Güncel satış fiyatları ve limitler hesaptaki Hizmetler ve Paketler ekranındadır; bu dosya fiyat teklifi değildir. İş menüleri etkin paket ve kullanıcı yetkileriyle sınırlanır.
 
 ## Sık sorulan sorular
+
+### Hesabımı iki aşamalı doğrulama ile koruyabilir miyim?
+
+Hesabım ve Şifrem ekranından e-posta koduyla iki aşamalı doğrulamayı açabilirsiniz. İlk doğrulamadan sonra aynı tarayıcı ve IP adresinde giriş kodu yeniden istenmez. IP değiştiğinde, tarayıcı çerezi silindiğinde veya hesap güvenlik bilgileri değiştiğinde yeniden doğrulama gerekir. Özelliği açma ve kapatma işlemleri mevcut şifre ve yeni e-posta koduyla onaylanır.
 
 ### Başka bir programdan İŞBEY CLOUD’a geçebilir miyim?
 
@@ -60,4 +64,4 @@ Deneme kayıt tarihinde başlar. İlk açılışta paketinizi seçersiniz ve den
 
 Satışa açık paketlerin güncel ücretleri, kullanıcı ve belge sınırları hesabınızdaki Hizmetler ve Paketler ekranında gösterilir. Bu tanıtım sayfasındaki çözüm grupları sabit fiyatlı bir satış teklifi değildir.
 
-Son içerik güncellemesi: 2026-12-13
+Son içerik güncellemesi: 2026-12-14

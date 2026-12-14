@@ -48,6 +48,10 @@ test('search crawlers receive real page content and matching structured data bef
   expect(webpage.url).toBe(`${marketing.url}/`);
   expect(webpage.dateModified).toBe(marketing.updated);
   expect(webpage.inLanguage).toBe('tr-TR');
+  const image = graph.find((item: any) => item['@type'] === 'ImageObject');
+  expect(webpage.primaryImageOfPage['@id']).toBe(image['@id']);
+  expect(image.url).toBe(`${marketing.url}${marketing.primaryImage}`);
+  expect(html).toContain(`rel="sitemap" type="application/xml" href="${marketing.url}/sitemap.xml"`);
   const faq = graph.find((item: any) => item['@type'] === 'FAQPage');
   expect(faq.mainEntity.map((item: any) => [item.name, item.acceptedAnswer.text])).toEqual(marketingFaqs.map(item => [item.question, item.answer]));
   const context = await browser.newContext({ javaScriptEnabled: false });
@@ -70,6 +74,11 @@ test('canonical, sitemap, crawler controls and AI summary use the approved domai
   expect(sitemap).toContain(`<loc>${marketing.url}/</loc>`);
   expect(sitemap.match(/<loc>/g)).toHaveLength(1);
   expect(sitemap).not.toContain('#');
+  expect(sitemap).toContain('xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"');
+  expect(sitemap).toContain(`<image:loc>${marketing.url}${marketing.primaryImage}</image:loc>`);
+  const image = await request.get(marketing.primaryImage);
+  expect(image.status()).toBe(200);
+  expect(image.headers()['content-type']).toContain('image/png');
   const social = await request.get('/brand/isbey-social.png');
   expect(social.status()).toBe(200);
   expect(social.headers()['content-type']).toContain('image/png');

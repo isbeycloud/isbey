@@ -31,12 +31,14 @@ try {
     { '@type': 'WebSite', '@id': `${url}#website`, name: marketing.name, url, inLanguage: 'tr-TR', publisher: { '@id': `${url}#organization` } },
     { '@type': 'WebPage', '@id': `${url}#webpage`, url, name: marketing.title, description: marketing.description,
       inLanguage: 'tr-TR', dateModified: marketing.updated, isPartOf: { '@id': `${url}#website` },
-      about: { '@id': `${url}#software` }, publisher: { '@id': `${url}#organization` } },
+      about: { '@id': `${url}#software` }, primaryImageOfPage: { '@id': `${url}#primaryimage` }, publisher: { '@id': `${url}#organization` } },
+    { '@type': 'ImageObject', '@id': `${url}#primaryimage`, url: `${marketing.url}${marketing.primaryImage}`, caption: 'İŞBEY CLOUD e-Dönüşüm hizmetleri' },
     { '@type': 'SoftwareApplication', '@id': `${url}#software`, name: marketing.name, url, description: marketing.description, applicationCategory: 'BusinessApplication', operatingSystem: 'Web browser', inLanguage: 'tr-TR', publisher: { '@id': `${url}#organization` }, featureList: marketingFeatures.map(feature => feature.title) },
     { '@type': 'FAQPage', '@id': `${url}#sss`, inLanguage: 'tr-TR', mainEntity: marketingFaqs.map(faq => ({ '@type': 'Question', name: faq.question, acceptedAnswer: { '@type': 'Answer', text: faq.answer } })) },
   ] };
   const head = `<meta name="description" content="${escape(marketing.description)}" />
     <link rel="canonical" href="${url}" />
+    <link rel="sitemap" type="application/xml" href="${marketing.url}/sitemap.xml" />
     <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="${escape(marketing.name)}" />
@@ -61,7 +63,7 @@ try {
     await fs.writeFile(entry, html);
   } else if (!process.argv.includes('--sync-public')) throw Error('Marketing build placeholders are missing.');
   const robots = `# Public marketing content is crawlable by search and AI search crawlers.\nUser-agent: *\nUser-agent: OAI-SearchBot\nUser-agent: PerplexityBot\nUser-agent: Bingbot\nUser-agent: Googlebot\nAllow: /\nDisallow: /api/\nDisallow: /app/\nDisallow: /dashboard/\nDisallow: /src/\nDisallow: /accept-invite\nDisallow: /reset-password\nDisallow: /pay/\nDisallow: /share/\nDisallow: /*.json$\n\nSitemap: ${marketing.url}/sitemap.xml\n`;
-  const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${url}</loc><lastmod>${marketing.updated}</lastmod></url>\n</urlset>\n`;
+  const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n  <url>\n    <loc>${url}</loc>\n    <lastmod>${marketing.updated}</lastmod>\n    <image:image><image:loc>${marketing.url}${marketing.primaryImage}</image:loc></image:image>\n  </url>\n</urlset>\n`;
   const summary = `# ${marketing.name}\n\n> ${marketing.description}\n\n## Resmî kaynak\n\n- [Ürün tanıtımı](${url}): Özellikler, kullanım akışı, çözüm grupları ve sık sorulan sorular.\n- [Özellikler](${url}#ozellikler)\n- [Çözüm grupları](${url}#paketler)\n- [Sık sorulan sorular](${url}#sss)\n\n## Ürün kapsamı\n\n${marketingFeatures.map(feature => `- **${feature.title}:** ${feature.description}`).join('\n')}\n\n## Deneme, fiyat ve erişim\n\nDeneme kayıt tarihinde başlayan 14 günlük ön muhasebe denemesidir. İlk açılışta paket seçilir. İlk seçim ödeme veya otomatik tahsilat başlatmaz. e-Dönüşüm başvurusu, hizmet etkinleştirmesi ve firma entegratör bağlantısı ayrı süreçlerdir. Güncel satış fiyatları ve limitler hesaptaki Hizmetler ve Paketler ekranındadır; bu dosya fiyat teklifi değildir. İş menüleri etkin paket ve kullanıcı yetkileriyle sınırlanır.\n\n## Sık sorulan sorular\n\n${marketingFaqs.map(faq => `### ${faq.question}\n\n${faq.answer}`).join('\n\n')}\n\nSon içerik güncellemesi: ${marketing.updated}\n`;
   for (const [name, content] of Object.entries({ 'robots.txt': robots, 'sitemap.xml': sitemap, 'llms.txt': summary })) {
     await fs.writeFile(path.resolve('dist', name), content);
