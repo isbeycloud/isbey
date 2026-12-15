@@ -1,3 +1,4 @@
+import { ensureCentralWarehouse } from '../services/defaultWarehouse';
 import { validateProviderMatch } from '../security/providerMatching';
 import { normalizeTaxIdentifier } from '../../src/utils/taxIdentifiers';
 import { migrateMemberships } from '../security/memberships';
@@ -1403,6 +1404,7 @@ hizliBilisimRouter.post('/dealers', requireAuth, requireRole('SUPER_ADMIN', 'ADM
         storage.update((draft) => {
           if (!draft.tenants) draft.tenants = [];
           draft.tenants.push(newTenant);
+          ensureCentralWarehouse(draft,newTenant);
         });
       }
     }

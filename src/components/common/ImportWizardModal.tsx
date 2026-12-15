@@ -1,3 +1,4 @@
+import { defaultWarehouseId } from '../../utils/defaultWarehouse';
 import React, { useState, useEffect } from 'react';
 import { Modal } from './Modal';
 import { api } from '../../services/api';
@@ -39,7 +40,7 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
         .then(res => {
           if (res.success) {
             setWarehouses(res.warehouses || []);
-            if (res.warehouses?.length === 1) setWarehouseId(res.warehouses[0].id);
+            setWarehouseId(defaultWarehouseId(res.warehouses || []));
           }
         })
         .catch(() => setWarehouses([]));

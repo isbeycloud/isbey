@@ -1,3 +1,4 @@
+import { defaultWarehouseId } from '../../utils/defaultWarehouse';
 import React, { useState, useEffect } from 'react';
 import { Modal } from './Modal';
 import type { Product, ProductGroup, Warehouse } from '../../types';
@@ -64,7 +65,7 @@ export const QuickProductCreateModal: React.FC<QuickProductCreateModalProps> = (
         setGroups(res.groups);
         setWarehouses(res.warehouses);
         if (res.groups.length > 0) setGroupId(res.groups[0].id);
-        if (res.warehouses.length > 0) setWarehouseId(res.warehouses[0].id);
+        setWarehouseId(defaultWarehouseId(res.warehouses));
       }
     } catch (err) {
       console.error('Error loading product meta:', err);

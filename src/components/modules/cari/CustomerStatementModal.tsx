@@ -72,6 +72,7 @@ export const CustomerStatementModal: React.FC<CustomerStatementModalProps> = ({ 
       }
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        {summary?.balancesByCurrency?.length > 0 && <div role="status">{summary.balancesByCurrency.map((row:any)=><span key={row.currency} style={{marginRight:20}}>{formatFinanceAmount(row.balance,row.currency)}</span>)}</div>}
         {/* Customer Mini Info Bar */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px', background: 'var(--bg-surface-secondary)', padding: '14px 16px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
           <div>
@@ -134,13 +135,13 @@ export const CustomerStatementModal: React.FC<CustomerStatementModalProps> = ({ 
                     <td>{isCustomerVoucherType(row.documentType) ? customerVoucherLabels[row.documentType] : row.documentType}</td>
                     <td>{row.description}</td>
                     <td style={{ textAlign: 'right', fontWeight: 600, color: row.debit > 0 ? 'var(--info-text)' : 'inherit' }}>
-                      {row.debit > 0 ? row.debit.toLocaleString('tr-TR', { minimumFractionDigits: 2 }) : '-'}
+                      {row.debit > 0 ? formatFinanceAmount(row.debit,row.currency || customer.currency) : '-'}
                     </td>
                     <td style={{ textAlign: 'right', fontWeight: 600, color: row.credit > 0 ? 'var(--success-text)' : 'inherit' }}>
-                      {row.credit > 0 ? row.credit.toLocaleString('tr-TR', { minimumFractionDigits: 2 }) : '-'}
+                      {row.credit > 0 ? formatFinanceAmount(row.credit,row.currency || customer.currency) : '-'}
                     </td>
                     <td style={{ textAlign: 'right', fontWeight: 700 }}>
-                      {formatFinanceAmount(row.runningBalance ?? row.balance, customer.currency)}
+                      {formatFinanceAmount(row.runningBalance ?? row.balance, row.currency || customer.currency)}
                     </td>
                   </tr>
                 ))

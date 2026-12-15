@@ -1,3 +1,4 @@
+import { formatFinanceAmount, financeCurrencyLabel } from '../../../utils/financeCurrency';
 import React, { useState, useEffect } from 'react';
 import { useWorkspacePreference } from '../../../hooks/useWorkspacePreference';
 import { DataGrid } from '../../common/DataGrid';
@@ -406,14 +407,14 @@ export const InvoiceListView: React.FC = () => {
       title: 'Ara Toplam',
       numeric: true,
       width: '110px',
-      render: inv => <span>{(inv.subTotal || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺</span>,
+      render: inv => <span>{formatFinanceAmount(inv.subTotal || 0,inv.currency)}</span>,
     },
     {
       key: 'totalVat',
       title: 'KDV',
       numeric: true,
       width: '90px',
-      render: inv => <span>{(inv.totalVat || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺</span>,
+      render: inv => <span>{formatFinanceAmount(inv.totalVat || 0,inv.currency)}</span>,
     },
     {
       key: 'grandTotal',
@@ -422,7 +423,7 @@ export const InvoiceListView: React.FC = () => {
       width: '130px',
       render: inv => (
         <span style={{ fontWeight: 800, color: 'var(--primary)', fontSize: '13px' }}>
-          {(inv.grandTotal || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
+          {formatFinanceAmount(inv.grandTotal || 0,inv.currency)}
         </span>
       ),
     },
@@ -646,7 +647,8 @@ export const InvoiceListView: React.FC = () => {
         loading={loading}
         searchPlaceholder="Fatura no, müşteri adı veya VKN ile ara..."
         onRowClick={inv => handleOpenViewer(inv)}
-        showTotals={true}
+        showTotals={new Set(filteredInvoices.map(i=>i.currency || 'TRY')).size <= 1}
+        totalCurrencyLabel={financeCurrencyLabel(filteredInvoices[0]?.currency)}
         totalColumns={['subTotal', 'totalVat', 'grandTotal']}
       />
 

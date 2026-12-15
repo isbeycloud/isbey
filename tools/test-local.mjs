@@ -36,6 +36,7 @@ const suites = [
   'hizliDocumentFileContractTest.ts',
   'hizliCodeListTest.ts',
   'invoiceRecipientContractTest.ts',
+  'productPricingCurrencyTest.ts',
   'customerSearchTest.ts',
   'customerTaxIdLookupTest.ts',
   // 2026-12-04: CARİ VKN SORGUSU — VERİ KAPSAMI + İKİ TENANT SINIRI.

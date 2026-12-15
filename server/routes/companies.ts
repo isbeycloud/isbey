@@ -1,3 +1,4 @@
+import { ensureCentralWarehouse } from '../services/defaultWarehouse';
 import { validSubscriptionDates } from '../security/erpSubscription';
 import { manageCompanyPackage, managedMonthlyRevenue, PackageManagementError } from '../services/companyPackageManagement';
 import { rateLimit } from '../middleware/productionSecurity';
@@ -19,7 +20,6 @@ import type {
   TenantStatus,
   CompanyService,
   CompanyBranch,
-  Warehouse,
   CashRegister,
   BankAccount,
 } from '../db/schema';
@@ -377,15 +377,7 @@ companiesRouter.post('/', requireAuth, requireRole('SUPER_ADMIN', 'ADMIN'), asyn
       // 4. Default Warehouse
       // 2026-10-17: AÇIK sahiplik (`ownedFields`). Kimlik `wh-<Date.now()>`
       // tenant taşımadığı için sahiplik yalnız alandan okunabilir.
-      const newWh: Warehouse = {
-        id: `wh-${Date.now()}`,
-        ...ownedFields(companyId),
-        name: `${name.trim()} Ana Depo`,
-        code: 'DEP-01',
-        isDefault: true,
-        address: address || 'Merkez Depo Alanı',
-      };
-      draft.warehouses.push(newWh);
+      ensureCentralWarehouse(draft, newTenant);
 
       // 5. Default Cash Register
       const newCash: CashRegister = {

@@ -1,3 +1,4 @@
+import { normalizeCurrency } from '../../src/utils/financeCurrency';
 import { runFinancialWrite } from '../services/financialWrite';
 import { Router } from 'express';
 import { storage } from '../db/storage';
@@ -117,6 +118,7 @@ banksRouter.post('/transaction', async (req, res) => {
             credit: isOut ? 0 : amt,
             balance: 0,
             description: `${bank.bankName} (${bank.accountName}) üzerinden Banka ${isOut ? 'Ödemesi' : 'Tahsilatı'}: ${description || ''}`,
+            currency: normalizeCurrency(bank.currency),
             paymentMethod: 'BANK_TRANSFER',
             userId: 'admin',
             createdAt: new Date().toISOString(),

@@ -1,3 +1,4 @@
+import type { ProductPriceDefinition } from './productPricing';
 export const APP_VERSION = '2.0.0';
 
 export type UserRole = 'SUPER_ADMIN' | 'ADMIN' | 'COMPANY_ADMIN' | 'MUHASEBE' | 'SATIS' | 'KASA' | 'DEPO' | 'PERSONEL' | 'SAHA' | 'RAPOR';
@@ -337,6 +338,7 @@ export interface Company {
 export type CustomerType = 'CUSTOMER' | 'SUPPLIER' | 'BOTH';
 
 export interface Customer {
+  balancesByCurrency?: { currency: string; totalDebit: number; totalCredit: number; balance: number }[];
   tenantId?: string;
   currency?: string;
   mobilePhone?: string;
@@ -457,6 +459,8 @@ export interface ProductVariant {
 }
 
 export interface Product {
+  currency?: string;
+  priceDefinitions?: ProductPriceDefinition[];
   partialVariantStock?: boolean;
   id: string;
   barcode: string;
@@ -513,6 +517,7 @@ export type InvoiceProfile = 'TICARIFATURA' | 'TEMELFATURA' | 'EARSIVFATURA' | '
 export type InvoiceCategory = 'SATIS' | 'IADE' | 'TEVKIFAT' | 'ISTISNA' | 'OZELMATRAH' | 'IHRACKAYITLI' | 'KONAKLAMA' | 'SGK';
 
 export interface InvoiceItem {
+  priceOrigin?: import('./productPricing').PriceOrigin;
   sourceOrderLine?: number;
   id?: string;
   invoiceId?: string;
@@ -550,6 +555,7 @@ export interface InvoiceItem {
 }
 
 export interface Invoice {
+  fiscalCurrency?: 'TRY';
   id: string;
   invoiceNo: string;
   invoiceSeriesId?: string;
@@ -623,6 +629,8 @@ export interface TaxpayerInfo {
 }
 
 export interface CurrentTransaction {
+  currency?: string;
+  exchangeRate?: number;
   id: string;
   customerId: string;
   customerCode: string;

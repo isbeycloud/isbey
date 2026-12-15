@@ -1,3 +1,4 @@
+import { fiscalInvoice } from '../fiscalInvoice';
 import { Invoice, Tenant, Customer } from '../../db/schema';
 import { taxTotalsXml } from './invoiceTaxXml';
 import { resolveHizliUnitCode } from '../../../src/utils/unitDisplay';
@@ -18,7 +19,8 @@ export class UblInvoiceBuilder {
    * GİB Standart UBL-TR 2.1 e-Fatura / e-Arşiv XML Oluşturucu
    */
   public static buildXml(params: UblInvoiceBuildParams): string {
-    const { invoice, tenant, customer, uuid, profile = 'TEMELFATURA', xsltIdentifier, xsltContent } = params;
+    const { tenant, customer, uuid, profile = 'TEMELFATURA', xsltIdentifier, xsltContent } = params;
+    const invoice = fiscalInvoice(params.invoice);
 
     const issueDate = invoice.date || new Date().toISOString().slice(0, 10);
     const issueTime = new Date().toTimeString().slice(0, 8);
@@ -67,7 +69,7 @@ export class UblInvoiceBuilder {
       </cac:SellersItemIdentification>
     </cac:Item>
     <cac:Price>
-      <cbc:PriceAmount currencyID="${currency}">${unitPrice.toFixed(2)}</cbc:PriceAmount>
+      <cbc:PriceAmount currencyID="${currency}">${params.invoice.fiscalCurrency === 'TRY' ? unitPrice.toFixed(6) : unitPrice.toFixed(2)}</cbc:PriceAmount>
     </cac:Price>
   </cac:InvoiceLine>`;
     });
@@ -106,7 +108,7 @@ ${xsltPi}<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
   <cbc:IssueDate>${issueDate}</cbc:IssueDate>
   <cbc:IssueTime>${issueTime}</cbc:IssueTime>
   <cbc:InvoiceTypeCode>${invoiceType}</cbc:InvoiceTypeCode>
-  <cbc:DocumentCurrencyCode>${currency}</cbc:DocumentCurrencyCode>
+  <cbc:DocumentCurrencyCode>${currency}</cbc:DocumentCurrencyCode>${params.invoice.fiscalCurrency === 'TRY' && params.invoice.currency !== 'TRY' ? `<cbc:Note>Muhasebe kaydı ${params.invoice.currency}; 1 ${params.invoice.currency} = ${Number(params.invoice.exchangeRate)} TRY.</cbc:Note>` : ''}
   <cbc:LineCountNumeric>${(invoice.items || []).length}</cbc:LineCountNumeric>${xsltAttachment}
   
   <!-- Gönderici (Satıcı) Bilgileri -->

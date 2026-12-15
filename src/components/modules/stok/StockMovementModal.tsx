@@ -1,3 +1,4 @@
+import { defaultWarehouseId } from '../../../utils/defaultWarehouse';
 import React, { useState, useEffect } from 'react';
 import { Modal } from '../../common/Modal';
 import type { Product, Warehouse } from '../../../types';
@@ -48,8 +49,7 @@ export const StockMovementModal: React.FC<StockMovementModalProps> = ({ isOpen, 
       if (pRes.success) setProducts(pRes.products);
       if (mRes.success) {
         setWarehouses(mRes.warehouses);
-        setWarehouseId(mRes.warehouses.find(w => w.id === product?.warehouseId)?.id
-          || (mRes.warehouses.length === 1 ? mRes.warehouses[0].id : ''));
+        setWarehouseId(defaultWarehouseId(mRes.warehouses, product?.warehouseId));
       }
     } catch (err) {
       console.error(err);

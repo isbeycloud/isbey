@@ -1,5 +1,7 @@
 import 'dotenv/config'; // .env dosyasını yükle — import hoisting'den önce çalışması için side-effect import
 import './config/productionGuard';
+import { storage } from './db/storage';
+import { backfillCentralWarehouses } from './services/defaultWarehouse';
 import path from 'node:path';
 
 import express from 'express';
@@ -366,6 +368,7 @@ app.get('/api/health', (req, res) => {
     status: 'healthy',
     system: 'İŞBEY Ön Muhasebe & ERP',
     version: '2.0.0',
+    capabilities: ['ledger-native-fiscal-try-v1', 'central-warehouse-v1', 'customer-transfer-currency-v1'],
     timestamp: new Date().toISOString(),
   });
 });
@@ -421,7 +424,7 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
   });
 });
 
-app.listen(Number(PORT), process.env.HOST || '127.0.0.1', () => {
+const startListening = () => app.listen(Number(PORT), process.env.HOST || '127.0.0.1', () => {
   startTransferWorker();
   if (getEnvironment() !== 'test') startEmailOutboxWorker();
   console.log(`====================================================`);
@@ -474,4 +477,10 @@ app.listen(Number(PORT), process.env.HOST || '127.0.0.1', () => {
       console.warn('[HIZLI_CONNECT] Periyodik token yenileme hatası:', e);
     }
   }, TOKEN_REFRESH_INTERVAL_MS);
+});
+
+// Apply existing-company backfill atomically before accepting requests.
+storage.runTransaction(draft => backfillCentralWarehouses(draft,getDatabasePath())).then(startListening).catch(error => {
+  console.error('[WAREHOUSE_DEFAULT] Varsayılan depo hazırlığı başarısız:', error);
+  process.exitCode = 1;
 });

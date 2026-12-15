@@ -1,3 +1,6 @@
+import { customerCurrencyTotals, transactionCurrency } from '../services/customerCurrency';
+import { normalizeCurrency } from '../../src/utils/financeCurrency';
+import { ensureCentralWarehouse } from '../services/defaultWarehouse';
 import { scopedState, tenantContext } from './tenantConfiguration';
 import { requestAuditContext } from './auditContext';
 import { verifyWarehouseChanges } from '../security/warehouseAccess';
@@ -17,7 +20,7 @@ import { PERMISSION_CATALOG, ROLE_DEFINITIONS, ROLE_PERMISSIONS } from '../secur
 import { getDatabasePath, getDataDirectory, isProduction } from '../config/environment';
 import { replaceFileWithRetry } from './atomicWrite';
 // 2026-10-17: Yeni kayıtlar AÇIK sahiplikle yazılır (bkz. security/tenantOwnership.ts).
-import { ownedFields } from '../security/tenantOwnership';
+import { ownedFields, isOwnedBy } from '../security/tenantOwnership';
 
 const initialDatabaseState = isProduction() ? createProductionDefaults() : developmentSeed;
 const DATA_DIR = getDataDirectory();
@@ -1747,16 +1750,18 @@ class StorageManager {
     for (const cust of state.customers) {
       if (scope && !scope.customers.has(cust.id)) continue;
       const txs = (customerGroups.get(cust.id) || [])
+        .filter(row => isOwnedBy(row,cust.tenantId || 'tnt-isbey'))
         .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
-      let debit = 0, credit = 0;
+      const balances = new Map<string,number>();
       for (const t of txs) {
-        debit += Number(t.debit || 0);
-        credit += Number(t.credit || 0);
-        t.balance = Math.round((debit - credit) * 100) / 100;
+        const currency=transactionCurrency(state,cust,t);
+        const balance=(balances.get(currency)||0)+Math.round(Number(t.debit||0)*100)-Math.round(Number(t.credit||0)*100);
+        balances.set(currency,balance);t.balance=balance/100;
       }
-      cust.totalDebit = Math.round(debit * 100) / 100;
-      cust.totalCredit = Math.round(credit * 100) / 100;
-      cust.balance = Math.round((cust.totalDebit - cust.totalCredit) * 100) / 100;
+      const totals=customerCurrencyTotals(state,cust,txs);
+      cust.balancesByCurrency=totals;
+      const native=totals.find(total=>total.currency===normalizeCurrency(cust.currency));
+      cust.totalDebit=native?.totalDebit||0;cust.totalCredit=native?.totalCredit||0;cust.balance=native?.balance||0;
     }
 
     for (const prod of state.products) {
@@ -1986,14 +1991,7 @@ class StorageManager {
     // NOT: `Warehouse` şemasında `tenantId` alanı VARDIR (bkz. schema.ts) ama
     // depo sahipliği ayrı bir iştir; burada yalnız alan doldurulur, okuma
     // filtreleri bu değişiklikle DEĞİŞTİRİLMEZ.
-    target.warehouses.push({
-      id: `wh-${tenant.id}-default`,
-      ...ownedFields(tenant.id),
-      name: `${tenant.name} Ana Merkez Depo`,
-      code: 'DEP-01',
-      isDefault: true,
-      address: tenant.address || `${tenant.city || 'Merkez'} Depo`,
-    });
+    ensureCentralWarehouse(target, tenant);
 
     // 5. 100 Ücretsiz e-Dönüşüm / e-Fatura Kontörü Tanımla
     target.creditTransactions.push({

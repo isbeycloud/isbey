@@ -1,3 +1,4 @@
+import { fiscalInvoice } from './fiscalInvoice';
 import crypto from 'crypto';
 import { storage } from '../db/storage';
 import {
@@ -73,6 +74,7 @@ export class ElectronicDocumentService {
     // edilmez, belge kuyruğa yazılmaz, ERP faturası işaretlenmez. Önceki akışta
     // fabrika sessizce MOCK'a düşüyordu ve belge "gönderildi" sayılıp kontör
     // düşülüyordu. Kullanıcıya açık hata döner.
+    const official = fiscalInvoice(invoice);
     const { provider } = ProviderFactory.getProviderForTenant(tenantId);
 
     const customer = (db.customers || []).find(c => c.id === invoice.customerId && c.tenantId === tenantId);
@@ -106,9 +108,9 @@ export class ElectronicDocumentService {
       senderTitle: db.company?.name || 'İŞBEY',
       receiverIdentifier: receiverTaxNumber,
       receiverTitle: customer?.title || invoice.customerTitle,
-      currency: invoice.currency || 'TRY',
-      totalAmount: invoice.subTotal,
-      payableAmount: invoice.grandTotal,
+      currency: official.currency || 'TRY',
+      totalAmount: official.subTotal,
+      payableAmount: official.grandTotal,
       status: 'QUEUED',
       providerId: provider.providerId,
       // Kontör kararının kendisi kayda yazılır (türetme değil — bkz. schema.ts)

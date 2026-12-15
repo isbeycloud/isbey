@@ -10,14 +10,15 @@ import { Modal } from '../../common/Modal';
 const voucherTypes = Object.keys(customerVoucherLabels) as CustomerVoucherType[];
 const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Istanbul' });
 
-export function CustomerVoucherModal({ customer, onClose, onSaved }: {
+export function CustomerVoucherModal({ customer, onClose, onSaved, transferOnly = false }: {
   customer: Customer;
+  transferOnly?: boolean;
   onClose: () => void;
   onSaved: (message: string) => void;
 }) {
   const formId = useId();
-  const currency = normalizeCurrency(customer.currency);
-  const defaultType = 'DEBIT_VOUCHER';
+  const [currency,setCurrency] = useState(normalizeCurrency(customer.currency));
+  const defaultType: CustomerVoucherType = transferOnly ? 'TRANSFER' : 'DEBIT_VOUCHER';
   const [type, setType] = useState<CustomerVoucherType>(defaultType);
   const [side, setSide] = useState<CustomerVoucherSide>('DEBIT');
   const [date, setDate] = useState(today);
@@ -35,12 +36,14 @@ export function CustomerVoucherModal({ customer, onClose, onSaved }: {
   const transfer = type === 'TRANSFER';
   const postingSide = type === 'DEBIT_VOUCHER' ? 'DEBIT' : type === 'CREDIT_VOUCHER' ? 'CREDIT' : side;
   const hasDraft = type !== defaultType || date !== today() || amount !== '' || !!description || !!counterpartId || side !== 'DEBIT';
-  const draft = useWorkspaceDraft(`customer-voucher-${customer.id}`, true, { type, side, date, amount, counterpartId, description }, hasDraft);
+  const draft = useWorkspaceDraft(`${transferOnly?'cash-transfer':'customer-voucher'}-${customer.id}`, true, { type, side, date, amount, counterpartId, description, currency }, hasDraft);
 
   useEffect(() => {
     draft.start(saved => {
+      if(transferOnly && (saved.type!=='TRANSFER' || saved.side!=='DEBIT'))return;
       if (!voucherTypes.includes(saved.type) || !['DEBIT', 'CREDIT'].includes(saved.side) ||
           [saved.date, saved.amount, saved.counterpartId, saved.description].some(value => typeof value !== 'string')) return;
+      if(transferOnly && ['TRY','USD','EUR','GBP'].includes(saved.currency))setCurrency(saved.currency);
       setType(saved.type);
       setSide(saved.side);
       setDate(saved.date);
@@ -56,7 +59,7 @@ export function CustomerVoucherModal({ customer, onClose, onSaved }: {
     setLookupError('');
     api.getCustomers(undefined, controller.signal).then(result => {
       if (!controller.signal.aborted) setCustomers(result.customers.filter(row => row.id !== customer.id && row.active !== false &&
-        row.status !== 'PASSIVE' && !row.deletedAt && normalizeCurrency(row.currency) === currency));
+        row.status !== 'PASSIVE' && !row.deletedAt && (transferOnly || normalizeCurrency(row.currency) === currency)));
     }).catch(reason => { if (!controller.signal.aborted) setLookupError(reason.message || 'Cari hesaplar yüklenemedi.'); });
     return () => controller.abort();
   }, [transfer, customer.id, currency, retryLookup]);
@@ -77,7 +80,7 @@ export function CustomerVoucherModal({ customer, onClose, onSaved }: {
     draft.clear();
     try {
       const result = await api.createCustomerVoucher({ customerId: customer.id, type, side: postingSide, date, amount: numericAmount,
-        description, ...(transfer ? { counterpartId } : {}) });
+        description, ...(transferOnly ? {currency:currency as 'TRY'|'USD'|'EUR'|'GBP'} : {}), ...(transfer ? { counterpartId } : {}) });
       finish(result.message);
     } catch (reason) {
       draft.keepIfRejected(reason);
@@ -90,7 +93,7 @@ export function CustomerVoucherModal({ customer, onClose, onSaved }: {
   };
 
   const close = () => { if (!savingRef.current) onClose(); };
-  return <Modal isOpen title="Cari Fişi" size="medium" onClose={close} footer={<>
+  return <Modal isOpen title={transferOnly ? "Müşteriler Arası Virman" : "Cari Fişi"} size="medium" onClose={close} footer={<>
     {recovery && <FinancialRecoveryButton pending={recovery} confirmed={() => finish('Cari fiş kaydı doğrulandı.')} />}
     <button type="button" className="btn btn-secondary" disabled={saving} onClick={close}>
       {hasDraft && draft.canKeep ? 'Taslağı sakla ve kapat' : 'Kapat'}
@@ -102,15 +105,16 @@ export function CustomerVoucherModal({ customer, onClose, onSaved }: {
   </>}>
     <p><strong>{customer.title}</strong> · {customer.code}</p>
     {draft.restored && <p role="status">Cari fiş taslağı geri yüklendi.</p>}
+    {transferOnly && <p>Kayıtlı ödeme/alacak etkisi ilk müşteriden diğerine aktarılır. İlk müşteri borç, karşı müşteri alacak yönünde işlenir; kasa bakiyesi değişmez.</p>}
     {error && <p role="alert">{error}</p>}
     <form id={formId} onSubmit={save}>
       <fieldset disabled={saving || !!recovery} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
         <label className="form-group"><span className="form-label">Fiş Türü</span>
-          <select className="form-input" value={type} onChange={event => setType(event.target.value as CustomerVoucherType)}>
+          <select aria-label="Fiş Türü" disabled={transferOnly} className="form-input" value={type} onChange={event => setType(event.target.value as CustomerVoucherType)}>
             {voucherTypes.map(value => <option key={value} value={value}>{customerVoucherLabels[value]}</option>)}
           </select>
         </label>
-        {(transfer || isOpeningVoucher(type)) && <label className="form-group"><span className="form-label">Bu Caride İşlenecek Yön</span>
+        {!transferOnly && (transfer || isOpeningVoucher(type)) && <label className="form-group"><span className="form-label">Bu Caride İşlenecek Yön</span>
           <select className="form-input" value={side} onChange={event => setSide(event.target.value as CustomerVoucherSide)}>
             <option value="DEBIT">Borç (alacağımız artar)</option><option value="CREDIT">Alacak (borcumuz artar)</option>
           </select>
@@ -121,7 +125,7 @@ export function CustomerVoucherModal({ customer, onClose, onSaved }: {
             <input className="form-input" type="search" value={query} onChange={event => setQuery(event.target.value)} />
           </label>
           <label className="form-group"><span className="form-label">Karşı Cari Hesap</span>
-            <select className="form-input" value={counterpartId} required onChange={event => setCounterpartId(event.target.value)}>
+            <select aria-label="Karşı Cari Hesap" className="form-input" value={counterpartId} required onChange={event => setCounterpartId(event.target.value)}>
               <option value="">{customers ? 'Cari hesap seçin' : 'Cari hesaplar yükleniyor…'}</option>
               {choices.map(row => <option key={row.id} value={row.id}>{row.code} · {row.title}</option>)}
             </select>
@@ -130,6 +134,7 @@ export function CustomerVoucherModal({ customer, onClose, onSaved }: {
           {customers && !choices.length && <p role="status">Bu para biriminde aramanıza uyan başka aktif cari hesap bulunamadı.</p>}
           {counterpart && <p>{customer.title} carisine <strong>{postingSide === 'DEBIT' ? 'borç' : 'alacak'}</strong>, {counterpart.title} carisine <strong>{postingSide === 'DEBIT' ? 'alacak' : 'borç'}</strong> işlenecek.</p>}
         </>}
+        {transferOnly && <label className="form-group"><span className="form-label">Virman para birimi</span><select aria-label="Virman para birimi" className="form-select" value={currency} onChange={e=>setCurrency(e.target.value)}>{['TRY','USD','EUR','GBP'].map(code=><option key={code} value={code}>{code}</option>)}</select></label>}
         <div className="form-grid-2">
           <label className="form-group"><span className="form-label">Fiş Tarihi</span>
             <input type="date" className="form-input" required value={date} onChange={event => setDate(event.target.value)} />

@@ -1,3 +1,7 @@
+import { CustomerSelectorModal } from '../../common/CustomerSelectorModal';
+import { CustomerVoucherModal } from '../cari/CustomerVoucherModal';
+import type { Customer } from '../../../types';
+import { useToast } from '../../../context/ToastContext';
 import React, { useState, useEffect } from 'react';
 import { DataGrid } from '../../common/DataGrid';
 import type { Column } from '../../common/DataGrid';
@@ -18,7 +22,10 @@ export function CashRegisterView({ accountId = 'ALL', filter }: { accountId?: st
 }
 
 const CashRegisterLedger: React.FC<{ accountId: string; filter?: LedgerMovement }> = ({ accountId, filter }) => {
-  const { refreshKey } = useApp();
+  const { refreshKey, triggerRefresh } = useApp();
+  const {showToast}=useToast();
+  const [chooseTransferCustomer,setChooseTransferCustomer]=useState(false);
+  const [transferCustomer,setTransferCustomer]=useState<Customer|null>(null);
   const { canAccessModule, user } = useAuth();
   const canWrite = user?.role === 'SUPER_ADMIN' || !!user?.permissionCodes?.some(code => ['*', 'cash.*', 'cash.create'].includes(code));
 
@@ -107,8 +114,10 @@ const CashRegisterLedger: React.FC<{ accountId: string; filter?: LedgerMovement 
           </select>
           {selectedAccount && <small>Bakiye {formatFinanceAmount(selectedAccount.balance, selectedAccount.currency)}</small>}
         </label>
-        {canWrite && selectedForeignAccount && <span>Hızlı tahsilat, ödeme ve virman TL hesaplarıyla yapılır.</span>}
+        {canWrite && !filter && canAccessModule('cari') && (user?.role === 'SUPER_ADMIN' || user?.permissionCodes?.some(code => ['*','customers.*','customers.update'].includes(code))) && <button className="btn btn-secondary" onClick={()=>setChooseTransferCustomer(true)}>Müşteriler Arası Virman</button>}
+        {canWrite && selectedForeignAccount && <span>Hızlı kasa giriş/çıkışı ve kasadan bankaya virman TL hesaplarıyla yapılır. Cari virman için para birimi ayrıca seçilebilir.</span>}
         {canWrite && !selectedForeignAccount && <div className="cash-management-actions">
+
           {!filter && canAccessModule('banka') && <button className="btn btn-secondary" onClick={() => setIsTransferOpen(true)}>
             <Landmark size={15} />
             <span>Kasadan Bankaya Virman</span>
@@ -144,6 +153,8 @@ const CashRegisterLedger: React.FC<{ accountId: string; filter?: LedgerMovement 
         totalColumns={['amount']}
       />
 
+      <CustomerSelectorModal isOpen={chooseTransferCustomer} title="Ödemenin bulunduğu müşteriyi seçin" onClose={()=>setChooseTransferCustomer(false)} onSelect={customer=>{setTransferCustomer(customer);setChooseTransferCustomer(false);}} />
+      {transferCustomer && <CustomerVoucherModal transferOnly customer={transferCustomer} onClose={()=>setTransferCustomer(null)} onSaved={message=>{setTransferCustomer(null);triggerRefresh();showToast(message,'success');}} />}
       <CashTransferModal
         isOpen={isTransferOpen}
         onClose={() => setIsTransferOpen(false)}

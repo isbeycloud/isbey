@@ -1,3 +1,4 @@
+import type { ProductPriceDefinition } from '../../src/types/productPricing';
 import type { PackageCheckoutResult } from '../../src/types/packageCheckout';
 import type { PosPaymentAccount } from '../../src/types/posPaymentAccounts';
 
@@ -181,6 +182,7 @@ export interface Company {
 export type CustomerType = 'CUSTOMER' | 'SUPPLIER' | 'BOTH';
 
 export interface Customer {
+  balancesByCurrency?: { currency: string; totalDebit: number; totalCredit: number; balance: number }[];
   id: string;
   tenantId?: string;
   code: string;
@@ -414,6 +416,7 @@ export interface ProductVariant {
 }
 
 export interface Product {
+  priceDefinitions?: ProductPriceDefinition[];
   id: string;
   tenantId?: string;
   barcode?: string;
@@ -538,6 +541,7 @@ export type InvoiceProfile = 'TICARIFATURA' | 'TEMELFATURA' | 'EARSIVFATURA' | '
 export type InvoiceCategory = 'SATIS' | 'IADE' | 'TEVKIFAT' | 'ISTISNA' | 'OZELMATRAH' | 'IHRACKAYITLI' | 'KONAKLAMA' | 'SGK';
 
 export interface InvoiceItem {
+  priceOrigin?: import('../../src/types/productPricing').PriceOrigin;
   sourceOrderLine?: number;
   id: string;
   invoiceId: string;
@@ -579,6 +583,7 @@ export interface InvoiceItem {
 }
 
 export interface Invoice {
+  fiscalCurrency?: 'TRY';
   id: string;
   tenantId?: string;
   companyId?: string;
@@ -681,6 +686,8 @@ export type CurrentTransactionType =
   | 'EXPENSE';
 
 export interface CurrentTransaction {
+  currency?: string;
+  exchangeRate?: number;
   id: string;
   tenantId?: string;
   companyId?: string;

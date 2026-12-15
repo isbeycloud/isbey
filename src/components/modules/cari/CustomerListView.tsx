@@ -128,6 +128,7 @@ function CustomerWorkspace() {
       numeric: true,
       width: '150px',
       render: c => {
+        if (c.balancesByCurrency?.some(row => row.currency !== (c.currency || 'TRY') && row.balance !== 0)) return <div>{c.balancesByCurrency.map(row => <div key={row.currency}>{formatFinanceAmount(row.balance,row.currency)}</div>)}</div>;
         const isDebt = c.balance > 0;
         const isCredit = c.balance < 0;
         return (

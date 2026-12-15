@@ -12,6 +12,7 @@ export class CustomerVoucherError extends Error {
 export function parseCustomerVoucher(value: unknown): CustomerVoucherInput {
   const input = value as Partial<CustomerVoucherInput> | undefined;
   const id = (candidate: unknown): candidate is string => typeof candidate === 'string' && candidate.trim().length > 0 && candidate.length <= 120;
+  if(input?.currency !== undefined && !['TRY','USD','EUR','GBP'].includes(input.currency)) throw new CustomerVoucherError(400,'Geçerli para birimi seçin.');
   const date = input?.date;
   const amount = input?.amount;
   const minor = typeof amount === 'number' ? Math.round(amount * 100) : 0;
@@ -27,7 +28,7 @@ export function parseCustomerVoucher(value: unknown): CustomerVoucherInput {
       (input.type === 'DEBIT_VOUCHER' && input.side !== 'DEBIT') || (input.type === 'CREDIT_VOUCHER' && input.side !== 'CREDIT')) {
     throw new CustomerVoucherError(400, 'Fişin borç/alacak yönünü ve virman için farklı bir karşı cari hesabı seçin.');
   }
-  return { customerId: input.customerId, counterpartId: input.counterpartId, type: input.type, side: input.side,
+  return { currency: input.currency, customerId: input.customerId, counterpartId: input.counterpartId, type: input.type, side: input.side,
     date, amount, description: input.description.trim() };
 }
 
@@ -40,7 +41,7 @@ export function recordCustomerVoucher(db: DatabaseState, tenantId: string, userI
   };
   const customer = findCard(input.customerId);
   const counterpart = input.counterpartId ? findCard(input.counterpartId) : undefined;
-  if (counterpart && normalizeCurrency(customer.currency) !== normalizeCurrency(counterpart.currency)) {
+  if (counterpart && !input.currency && normalizeCurrency(customer.currency) !== normalizeCurrency(counterpart.currency)) {
     throw new CustomerVoucherError(409, 'Virman için iki cari hesabın para birimi aynı olmalı.');
   }
 
@@ -71,6 +72,7 @@ export function recordCustomerVoucher(db: DatabaseState, tenantId: string, userI
     const description = [customerVoucherLabels[input.type], other && `${other.code} · ${other.title}`, input.description].filter(Boolean).join(' · ');
     const movement: CurrentTransaction = { ...owned, id: randomUUID(), documentNo, documentType: input.type, date: input.date,
       customerId: card.id, customerCode: card.code, customerTitle: card.title, debit: side === 'DEBIT' ? input.amount : 0,
+      currency: input.currency || normalizeCurrency(card.currency),
       credit: side === 'CREDIT' ? input.amount : 0, description, balance: 0, userId, createdAt: now };
     db.currentTransactions.push(movement);
     return movement;

@@ -1,3 +1,4 @@
+import { defaultWarehouseId } from '../../../utils/defaultWarehouse';
 import React, { useState, useEffect } from 'react';
 import { Modal } from '../../common/Modal';
 import type { Product, Warehouse } from '../../../types';
@@ -46,7 +47,7 @@ export const WarehouseTransferModal: React.FC<WarehouseTransferModalProps> = ({ 
       }
       if (mRes.success && mRes.warehouses.length >= 2) {
         setWarehouses(mRes.warehouses);
-        setFromWarehouseId(mRes.warehouses[0].id);
+        setFromWarehouseId(defaultWarehouseId(mRes.warehouses));
         setToWarehouseId(mRes.warehouses[1].id);
       }
     } catch (err) {

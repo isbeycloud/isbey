@@ -1,3 +1,4 @@
+import { normalizeCurrency } from '../../src/utils/financeCurrency';
 import { runFinancialWrite } from '../services/financialWrite';
 import { Router } from 'express';
 import { storage } from '../db/storage';
@@ -115,6 +116,7 @@ cashRouter.post('/transaction', async (req, res) => {
             credit: type === 'COLLECTION' ? amt : 0, // Müşteriden aldık -> müşterinin borcu azaldı
             balance: 0,
             description: `${cash.name} üzerinden ${type === 'COLLECTION' ? 'Nakit Tahsilat' : 'Nakit Ödeme'}: ${description || ''}`,
+            currency: normalizeCurrency(cash.currency),
             paymentMethod: 'CASH',
             userId: 'admin',
             createdAt: new Date().toISOString(),

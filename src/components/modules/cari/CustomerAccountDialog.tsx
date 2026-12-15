@@ -52,7 +52,7 @@ export function CustomerAccountDialog({ customer, close, onAction, refreshKey }:
 
   const currency = customer.currency || 'TRY';
   return <Modal isOpen onClose={close} title={`Cari Kart · ${customer.title}`} size="large">
-    <p>{customer.code} · <strong>{amount(Math.abs(customer.balance), currency)}</strong> {customer.balance > 0 ? 'alacağımız' : customer.balance < 0 ? 'borcumuz' : 'bakiye'}</p>
+    {customer.balancesByCurrency?.length ? <p>{customer.code} · {customer.balancesByCurrency.map(row=><strong key={row.currency} style={{marginRight:12}}>{amount(row.balance,row.currency)}</strong>)}</p> : <p>{customer.code} · <strong>{amount(Math.abs(customer.balance), currency)}</strong> {customer.balance > 0 ? 'alacağımız' : customer.balance < 0 ? 'borcumuz' : 'bakiye'}</p>}
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBlock: '12px 20px' }}>
       {actions.filter(action => action.available).map(action =>
         <button key={action.id} type="button" className={`btn ${action.id === 'sale' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => onAction(action.id)}>{action.label}</button>)}
@@ -64,7 +64,7 @@ export function CustomerAccountDialog({ customer, close, onAction, refreshKey }:
         <div style={{ overflowX: 'auto' }}><table className="data-table">
           <thead><tr><th scope="col">Tarih</th><th scope="col">Belge / işlem</th><th scope="col">Borç</th><th scope="col">Alacak</th></tr></thead>
           <tbody>{movements.map(row => <tr key={row.id}><td>{row.date.slice(0, 10)}</td><td>{[row.documentNo, row.description].filter(Boolean).join(' · ')}</td>
-            <td>{row.debit ? amount(row.debit, currency) : '—'}</td><td>{row.credit ? amount(row.credit, currency) : '—'}</td></tr>)}</tbody>
+            <td>{row.debit ? amount(row.debit, row.currency || currency) : '—'}</td><td>{row.credit ? amount(row.credit, row.currency || currency) : '—'}</td></tr>)}</tbody>
         </table></div>}
     </section>
     {(due || dueError) && <section aria-label="Açık vadeler">

@@ -18,6 +18,8 @@ interface ProductSelectorModalProps {
   onSelect: (product: Product, variant?: ProductVariant) => void;
   onSelectMany?: (selection: ProductSelection[]) => void;
   priceType?: 'SALE' | 'PURCHASE';
+  priceCurrency?: string;
+  pricingDate?: string;
   title?: string;
 }
 
@@ -27,6 +29,8 @@ export const ProductSelectorModal: React.FC<ProductSelectorModalProps> = ({
   onSelect,
   onSelectMany,
   priceType = 'SALE',
+  priceCurrency='TRY',
+  pricingDate=new Date().toISOString().slice(0,10),
   title = 'Ürün & Stok Kartı Seçimi',
 }) => {
   const { showToast } = useToast();
@@ -382,7 +386,10 @@ export const ProductSelectorModal: React.FC<ProductSelectorModalProps> = ({
                     const critical = p.criticalStock || 5;
                     const isOut = stock <= 0;
                     const isCritical = stock > 0 && stock <= critical;
-                    const price = priceType === 'PURCHASE' ? p.purchasePrice : p.salePrice;
+                    const definitions=(p.priceDefinitions||[]).filter(row=>row.kind===(priceType==='PURCHASE'?'PURCHASE':'SALE') && row.validFrom<=pricingDate).sort((a,b)=>b.validFrom.localeCompare(a.validFrom));
+                    const definition=definitions.find(row=>row.currency===priceCurrency) || (!(priceType==='PURCHASE'?p.purchasePrice:p.salePrice)?definitions[0]:undefined);
+                    const price = definition?.amount ?? (priceType === 'PURCHASE' ? p.purchasePrice : p.salePrice);
+                    const priceLabel=definition?.currency || p.currency || 'TRY';
 
                     return (
                       <tr
@@ -441,7 +448,7 @@ export const ProductSelectorModal: React.FC<ProductSelectorModalProps> = ({
                           </span>
                         </td>
                         <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 700 }}>
-                            {Number.isFinite(price) ? `${price.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺` : 'Fiyat tanımlı değil'}
+                            {Number.isFinite(price) ? `${price.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ${priceLabel==='TRY'?'₺':priceLabel}` : 'Fiyat tanımlı değil'}
                         </td>
                         <td style={{ padding: '8px 10px', textAlign: 'center' }}>
                           %{p.vatRate}

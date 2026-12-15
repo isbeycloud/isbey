@@ -1,3 +1,4 @@
+import { ensureCentralWarehouse } from '../services/defaultWarehouse';
 import { switchCompany } from './auth';
 import { Router } from 'express';
 import { storage } from '../db/storage';
@@ -188,6 +189,7 @@ tenantsRouter.post('/', async (req, res) => {
       };
 
       draft.tenants.push(tenant);
+      ensureCentralWarehouse(draft,tenant);
       return tenant;
     });
 

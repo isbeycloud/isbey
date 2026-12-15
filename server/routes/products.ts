@@ -1,3 +1,6 @@
+import { resolveProductPrice } from '../services/productPricing';
+import { priceBases, priceCurrencies, type PriceBasis, type PriceCurrency } from '../../src/types/productPricing';
+import { validatePriceDefinitions } from '../../src/types/productPricing';
 import { Router } from 'express';
 import { storage } from '../db/storage';
 import { Product, ProductPriceEntry, StockMovement } from '../db/schema';
@@ -202,6 +205,25 @@ function sanitizeProductPrices(input: unknown): ProductPriceEntry[] {
   return [...byList.values()];
 }
 
+// Read-only price quotes are always tenant/warehouse scoped.
+productsRouter.post('/:id/price-quote', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req, res) => {
+  const db = storage.getState();
+  const product = productsInWarehouses(db, req.tenantId!).find(p => p.id === req.params.id);
+  if (!product) return res.status(404).json({ success: false, message: 'Ürün bulunamadı.' });
+  const { basis, currency, date, exchangeRate, quantity, warehouseId, variantId, periodStart, purchase } = req.body;
+  if (!priceBases.some(p => p[0] === basis) || !priceCurrencies.includes(currency) || typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)
+    || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0,10)!==date
+    || !Number.isFinite(Number(exchangeRate)) || Number(exchangeRate) <= 0 || (quantity !== undefined && (!Number.isFinite(Number(quantity)) || !(Number(quantity)>0)))) {
+    return res.status(400).json({ success:false, message:'Fiyat kaynağı, para birimi, tarih ve kur bilgilerini kontrol edin.' });
+  }
+  try {
+    if(variantId && !product.variants?.some(v=>v.id===variantId && v.active!==false))return res.status(404).json({success:false,message:'Varyant bulunamadı.'});
+    if(warehouseId) assertOwnedWarehouse(db.warehouses, warehouseId, req.tenantId!);
+    const quote=resolveProductPrice(db,req.tenantId!,product,{basis:basis as PriceBasis,currency:currency as PriceCurrency,date,exchangeRate:Number(exchangeRate),quantity:Number(quantity)||1,warehouseId,variantId,periodStart,purchase:purchase===true});
+    return res.json({success:true,...quote});
+  } catch(error:any){return res.status(error.statusCode||422).json({success:false,message:error.message});}
+});
+
 // Create Product
 productsRouter.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async (req, res) => {
   const { barcode, code, name, groupId, unit, purchasePrice, salePrice, salePrices, variantOptionIds, variants, vatRate, criticalStock, warehouseId, description, imageUrl, initialStock } = req.body;
@@ -213,7 +235,10 @@ productsRouter.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async (
   // Zorunluluk şimdi "iki fiyat kanalından en az biri dolu" biçimindedir.
   const hasBasePrice = salePrice !== undefined && salePrice !== null && salePrice !== '' && Number.isFinite(Number(salePrice));
   const prices = sanitizeProductPrices(salePrices);
-  if (!name || (!hasBasePrice && prices.length === 0)) {
+  let priceDefinitions;
+  try { priceDefinitions = req.body.priceDefinitions === undefined ? undefined : validatePriceDefinitions(req.body.priceDefinitions); }
+  catch (error) { return res.status(400).json({ success: false, message: (error as Error).message }); }
+  if (!name || (!hasBasePrice && prices.length === 0 && !priceDefinitions?.some(p => p.kind === 'SALE'))) {
     return res.status(400).json({ success: false, message: 'Ürün adı ve en az bir satış fiyatı (taban veya fiyat listesi) zorunludur.' });
   }
 
@@ -250,6 +275,7 @@ productsRouter.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async (
         groupId: groupId || draft.productGroups[0]?.id || 'grp-1',
         groupName: group?.name || 'Genel',
         unit: unit || 'Adet',
+        priceDefinitions,
         purchasePrice: Number(purchasePrice) || 0,
         // 2026-10-12: Taban satış fiyatı verilmediyse liste fiyatlarının EN
         // DÜŞÜĞÜ taban kabul edilir. `salePrice`'ı hâlâ doğrudan okuyan yerler
@@ -257,7 +283,7 @@ productsRouter.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async (
         // doğar; bu yüzden 0 bırakmak yerine güvenli bir taban türetilir.
         salePrice: hasBasePrice
           ? Number(salePrice)
-          : (prices.length > 0 ? Math.min(...prices.map(p => p.salePrice)) : 0),
+          : (prices.length > 0 ? (prices.length ? Math.min(...prices.map(p => p.salePrice)) : 0) : 0),
         salePrices: prices.length > 0 ? prices : undefined,
         // 2026-10-12: Varyantlı üründe açılış stoğu VARYANT satırlarından gelir;
         // ürün `initialStock` alanı varyant varsa YOK SAYILIR (çift sayım olmaz).
@@ -441,6 +467,7 @@ productsRouter.put('/:id', requirePermission(PERMISSIONS.PRODUCTS_UPDATE), async
         warehouseId: warehouse ? warehouse.id : product.warehouseId,
         groupName: group ? group.name : product.groupName,
         warehouseName: warehouse ? warehouse.name : product.warehouseName,
+        priceDefinitions: updateData.priceDefinitions === undefined ? product.priceDefinitions : validatePriceDefinitions(updateData.priceDefinitions),
         purchasePrice: Number(updateData.purchasePrice ?? product.purchasePrice),
         salePrice: Number(updateData.salePrice ?? product.salePrice),
         salePrices: sanitizedPrices !== undefined

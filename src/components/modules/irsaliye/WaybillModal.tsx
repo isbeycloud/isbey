@@ -1,3 +1,4 @@
+import { defaultWarehouseId } from '../../../utils/defaultWarehouse';
 import React, { useState, useEffect, useRef } from 'react';
 import { Modal } from '../../common/Modal';
 import type { Customer, Product, Warehouse, WaybillItem, WaybillType } from '../../../types';
@@ -108,7 +109,7 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
       if (active() && mRes.success) {
         const list = mRes.warehouses || [];
         setWarehouses(list);
-        setWarehouseId(current => current || (list.length === 1 ? list[0].id : ''));
+        setWarehouseId(current => defaultWarehouseId(list, current));
       }
     } catch (err) {
       console.warn('Depo listesi alinamadi:', err);

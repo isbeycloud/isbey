@@ -1,3 +1,4 @@
+import { defaultWarehouseId } from '../../../utils/defaultWarehouse';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Download, FileUp } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
@@ -53,7 +54,7 @@ export function ProgramMigrationPanel({ kinds }: { kinds: MigrationKind[] }) {
     api.getProductMeta().then(result => {
       if (mounted) {
         setWarehouses(result.warehouses);
-        setWarehouseId(current => result.warehouses.some(row => row.id === current) ? current : result.warehouses.length === 1 ? result.warehouses[0].id : '');
+        setWarehouseId(current => defaultWarehouseId(result.warehouses, current));
       }
     }).catch(() => { if (mounted) setWarehouseError('Depolar alınamadı.'); });
     return () => { mounted = false; };

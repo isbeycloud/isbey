@@ -1,3 +1,4 @@
+import { fiscalInvoice } from '../services/fiscalInvoice';
 import { Router, Request, Response } from 'express';
 import { storage } from '../db/storage';
 import { HizliConnectService, tokenStore } from '../services/hizliConnectService';
@@ -57,7 +58,8 @@ router.get('/:invoiceId/xml', (req: Request, res: Response) => {
   try {
     const db = storage.getState();
     const tenantId = req.tenantId || 'tnt-isbey';
-    const invoice = db.invoices.find(i => i.id === req.params.invoiceId && (i.tenantId === tenantId || (!i.tenantId && tenantId === 'tnt-isbey')));
+    const storedInvoice = db.invoices.find(i => i.id === req.params.invoiceId && (i.tenantId === tenantId || (!i.tenantId && tenantId === 'tnt-isbey')));
+    const invoice = storedInvoice ? fiscalInvoice(storedInvoice) : undefined;
     if (!invoice) {
       return res.status(404).json({ success: false, message: 'Fatura bulunamadı.' });
     }
@@ -251,7 +253,7 @@ router.get('/:invoiceId/xml', (req: Request, res: Response) => {
       </cac:SellersItemIdentification>
     </cac:Item>
     <cac:Price>
-      <cbc:PriceAmount currencyID="${currency}">${(item.unitPrice || 0).toFixed(2)}</cbc:PriceAmount>
+      <cbc:PriceAmount currencyID="${currency}">${(item.unitPrice || 0).toFixed(invoice.fiscalCurrency === 'TRY' ? 6 : 2)}</cbc:PriceAmount>
     </cac:Price>
   </cac:InvoiceLine>`).join('')}
 </Invoice>`;
@@ -356,7 +358,8 @@ router.get('/taxpayer-check/:vkn', async (req: Request, res: Response) => {
 router.get('/:invoiceId/html', (req: Request, res: Response) => {
   try {
     const db = storage.getState();
-    const invoice = db.invoices.find(i => i.id === req.params.invoiceId);
+    const storedInvoice = db.invoices.find(i => i.id === req.params.invoiceId);
+    const invoice = storedInvoice ? fiscalInvoice(storedInvoice) : undefined;
     if (!invoice) {
       return res.status(404).send('<h2>Fatura bulunamadı.</h2>');
     }
@@ -2041,6 +2044,9 @@ router.post('/hizli/create-model-invoice', resolveTenant, requirePermission(PERM
     const taxError = validateHizliInvoiceTaxes(model.invoiceheader.InvoiceTypeCode, model.invoiceLines);
     if (taxError) return res.status(400).json({ success: false, message: taxError });
 
+    if (model.invoiceheader.DocumentCurrencyCode && model.invoiceheader.DocumentCurrencyCode !== 'TRY' && (!(Number(model.invoiceheader.CalculationRate)>0) || !Number.isFinite(Number(model.invoiceheader.CalculationRate)))) {
+      return res.status(400).json({success:false,message:'Dövizli kayıt için geçerli TL dönüşüm kuru gereklidir.'});
+    }
     const vatIncluded = model.invoiceheader.Kdv_Statu === true;
     const lines = model.invoiceLines.map(line => calculateHizliLine(line, vatIncluded));
     const { header, taxSummaries, totalTevkifat } = calculateHizliInvoiceTotals(model.invoiceheader, lines, vatIncluded);
@@ -2058,6 +2064,7 @@ router.post('/hizli/create-model-invoice', resolveTenant, requirePermission(PERM
     // aynı VKN'ye sahip başka kiracının carisi eşleşip bu faturaya
     // bağlanabiliyordu (kiracılar arası veri karışması).
     const requestTenantId = req.tenantId;
+    const selectedWarehouseId = req.body.warehouseId ? assertOwnedWarehouse(db.warehouses, req.body.warehouseId, requestTenantId).id : undefined;
 
     let matchedCustomer = db.customers.find(
       c => c.tenantId === requestTenantId && c.taxNumber?.replace(/\D/g, '') === recipient.identifier
@@ -2134,6 +2141,7 @@ router.post('/hizli/create-model-invoice', resolveTenant, requirePermission(PERM
       customerCode: cust.IdentificationID || '',
       invoiceProfile: recipient.profile,
       invoiceCategory: header.InvoiceTypeCode,
+      fiscalCurrency: header.DocumentCurrencyCode && header.DocumentCurrencyCode !== 'TRY' ? 'TRY' : undefined,
       currency: header.DocumentCurrencyCode || 'TRY',
       exchangeRate: Number(header.CalculationRate) || 1,
       recipientTaxNumber: recipient.identifier,
@@ -2157,10 +2165,12 @@ router.post('/hizli/create-model-invoice', resolveTenant, requirePermission(PERM
       notes: header.Note || `Hızlı Bilişim ${header.ProfileID} - ${header.InvoiceTypeCode}`,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
+      warehouseId: selectedWarehouseId,
       hizliModel: model,
     };
 
     await storage.runTransaction(draft => {
+      fiscalInvoice(newInvoice);
       draft.invoices.unshift(newInvoice);
 
       // Cari bakiye güncelleme

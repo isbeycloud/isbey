@@ -1,3 +1,6 @@
+import { defaultWarehouseId } from '../../../utils/defaultWarehouse';
+import { ProductPriceDefinitions } from '../../common/ProductPriceDefinitions';
+import { validatePriceDefinitions, type ProductPriceDefinition } from '../../../types/productPricing';
 import React, { useState, useEffect, useRef } from 'react';
 import { Modal } from '../../common/Modal';
 import { QuantityInput } from '../../common/QuantityInput';
@@ -21,6 +24,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
   const { showToast } = useToast();
   const { triggerRefresh } = useApp();
 
+  const [priceDefinitions, setPriceDefinitions] = useState<ProductPriceDefinition[]>([]);
   const [groups, setGroups] = useState<ProductGroup[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   // 2026-10-12: Tenant'ın fiyat listeleri (Perakende, Toptan, Bayi…).
@@ -69,6 +73,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
   useEffect(() => {
     if (isOpen) {
       loadMeta();
+      setPriceDefinitions(productToEdit?.priceDefinitions || []);
       if (productToEdit) {
         setFormData({
           code: productToEdit.code,
@@ -121,8 +126,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
           setFormData(prev => ({
             ...prev,
             groupId: metaRes.groups[0]?.id || '',
-            warehouseId: metaRes.warehouses.find(w => w.id === preferredWarehouseId)?.id
-              || (metaRes.warehouses.length === 1 ? metaRes.warehouses[0].id : ''),
+            warehouseId: defaultWarehouseId(metaRes.warehouses, preferredWarehouseId),
           }));
         }
       }
@@ -335,13 +339,17 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
     // 2026-10-12: Yalnız fiyat listesi fiyatı girilmişse taban fiyat zorunlu
     // değildir; sunucu bu durumda tabanı liste fiyatının en düşüğüne çeker.
     const salePrices = buildSalePrices();
-    if (!Number(formData.salePrice) && salePrices.length === 0) {
+    if (!Number(formData.salePrice) && salePrices.length === 0 && !priceDefinitions.some(p => p.kind === 'SALE')) {
       showToast('En az bir satış fiyatı girin (taban fiyat veya bir fiyat listesi).', 'warning');
       return;
     }
 
+    let validatedDefinitions;
+    try { validatedDefinitions = validatePriceDefinitions(priceDefinitions); }
+    catch (error) { showToast((error as Error).message, 'warning'); return; }
     const payload = {
       ...formData,
+      priceDefinitions: validatedDefinitions,
       salePrices,
       // 2026-10-12: Varyantlar. Özellik seçilmediyse alanlar gönderilmez —
       // sunucu ürünü varyantsız kabul eder (mevcut davranış korunur).
@@ -511,6 +519,8 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
             </select>
           </div>
         </div>
+
+        <ProductPriceDefinitions value={priceDefinitions} onChange={setPriceDefinitions} />
 
         {/* 2026-10-12: FİYAT LİSTESİ FİYATLARI
             Yalnız tenant'ın tanımlı listeleri gösterilir. Boş bırakılan liste

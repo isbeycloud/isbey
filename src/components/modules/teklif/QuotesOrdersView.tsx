@@ -1,3 +1,4 @@
+import { defaultWarehouseId } from '../../../utils/defaultWarehouse';
 import React, { useState, useEffect } from 'react';
 import { DataGrid } from '../../common/DataGrid';
 import type { Column } from '../../common/DataGrid';
@@ -67,7 +68,7 @@ export const QuotesOrdersView: React.FC = () => {
       .then(res => {
         if (res.success) {
           setWarehouses(res.warehouses || []);
-          if (res.warehouses?.length === 1) setWarehouseId(res.warehouses[0].id);
+          setWarehouseId(defaultWarehouseId(res.warehouses || []));
         }
       })
       .catch(() => setWarehouses([]));

@@ -1,3 +1,4 @@
+import { defaultWarehouseId } from '../../../utils/defaultWarehouse';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Barcode,
@@ -150,7 +151,7 @@ export const POSSalesView: React.FC = () => {
       setCustomers(catalog.customers);
       setSelectedCustomerId(current => current || catalog.customers[0]?.id || '');
       setWarehouses(catalog.warehouses);
-      if (catalog.warehouses.length === 1) setWarehouseId(current => current || catalog.warehouses[0].id);
+      setWarehouseId(current => defaultWarehouseId(catalog.warehouses, current));
     } catch (err) {
       console.error(err);
     }

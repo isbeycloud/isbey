@@ -1,3 +1,4 @@
+import { fiscalHizliModel } from './fiscalInvoice';
 import axios from 'axios';
 import { validateHizliSendResponse } from './hizliSendContract';
 import { validateHizliInvoiceTaxes } from '../../src/utils/hizliBilisimCalculator';
@@ -1897,7 +1898,7 @@ export class HizliConnectService {
       const prefix = settings.defaultInvoicePrefix;
       if (!/^[A-Z][A-Z0-9]{2}$/.test(prefix || '')) throw new Error('Firmanın fatura serisi seçilmemiş.');
       if (model.invoiceheader.Prefix && model.invoiceheader.Prefix !== prefix) throw new Error('Taslak serisi firma serisinden farklı; taslağı kontrol edin.');
-      const payload = structuredClone(model);
+      const payload = fiscalHizliModel(invoice, model);
       payload.invoiceheader.Prefix = prefix;
       payload.invoiceheader.SourceUrn = settings.senderAliasGB;
       const isTest = settings.environment !== 'PRODUCTION';

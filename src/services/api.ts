@@ -606,6 +606,7 @@ export const api = {
   createWarehouse: (data: { name: string; code: string; address: string }) =>
     request<{ success: boolean; warehouse: Warehouse }>('/v1/warehouses', { method: 'POST', body: JSON.stringify(data) }),
   getProductDetail: (id: string) => request<{ success: boolean; product: Product; movements: any[] }>(`/products/${id}`),
+  getProductPrice: (id: string, data: { basis: import('../types/productPricing').PriceBasis; currency: string; date: string; exchangeRate: number; quantity?: number; warehouseId?: string; variantId?: string; purchase?: boolean }) => request<{success:boolean;unitPrice:number;origin:import('../types/productPricing').PriceOrigin}>(`/products/${encodeURIComponent(id)}/price-quote`, {method:'POST',body:JSON.stringify(data)}),
   createProduct: (data: any) => request<{ success: boolean; product: Product; message: string }>('/products', { method: 'POST', body: JSON.stringify(data) }),
   updateProduct: (id: string, data: any) => request<{ success: boolean; product: Product; message: string }>(`/products/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   adjustStock: (data: any) => request<{ success: boolean; movement: any; message: string }>('/products/adjust', { method: 'POST', body: JSON.stringify(data) }),
@@ -1953,7 +1954,7 @@ export const api = {
   // 2026-09-12: `sendToGib` parametresi kaldırıldı. Uç HİÇBİR gönderim yapmaz
   // (yalnız taslak kaydeder); `sendToGib: true` göndermek faturayı gönderilmiş
   // gibi varsaydırdığı için yanıltıcıydı. Gönderim için `sendHizliInvoice`.
-  createHizliModelInvoice: (data: { model: any; isDraft?: boolean }) =>
+  createHizliModelInvoice: (data: { model: any; isDraft?: boolean; warehouseId?: string }) =>
     request<{
       success: boolean;
       message: string;

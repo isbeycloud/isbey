@@ -1,3 +1,4 @@
+import { defaultWarehouseId } from '../../../utils/defaultWarehouse';
 import { useEffect, useState } from 'react';
 import type { Order, OrderFulfillment, Warehouse } from '../../../types';
 import { Modal } from '../../common/Modal';
@@ -25,7 +26,7 @@ export function OrderFulfillmentModal({ order, warehouses, preferredWarehouse, c
   const [data, setData] = useState<OrderFulfillment>();
   const [warehouseId, setWarehouseId] = useState(() => {
     const id = preferredWarehouse || order.warehouseId;
-    return warehouses.some(w => w.id === id) ? id : warehouses.length === 1 ? warehouses[0].id : '';
+    return defaultWarehouseId(warehouses, id);
   });
   const [quantities, setQuantities] = useState<Record<number, number | string>>({});
   const [selectedWaybills, setSelectedWaybills] = useState<string[]>([]);

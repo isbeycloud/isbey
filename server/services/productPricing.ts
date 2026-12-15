@@ -1,0 +1,90 @@
+import { normalizeCurrency } from '../../src/utils/financeCurrency';
+import type { DatabaseState, Product } from '../db/schema';
+import type { PriceBasis, PriceCurrency, PriceOrigin } from '../../src/types/productPricing';
+import { isOwnedBy } from '../security/tenantOwnership';
+import { inWarehouseScope } from '../security/warehouseAccess';
+
+export function resolveProductPrice(state: DatabaseState, tenantId: string, product: Product, options: {
+  basis: PriceBasis; currency: PriceCurrency; date: string; exchangeRate: number; quantity?: number; variantId?: string; warehouseId?: string; periodStart?: string; purchase?: boolean;
+}): { unitPrice: number; origin: PriceOrigin } {
+  const { currency, basis, date } = options;
+  const convert = (amount: number, source: string) => {
+    const from=normalizeCurrency(source);
+    if (!Number.isFinite(amount) || amount < 0) throw new Error('Kaynak fiyat geçersiz.');
+    if (from === currency) return amount;
+    if (!(options.exchangeRate > 0) || !Number.isFinite(options.exchangeRate)) throw new Error('Geçerli döviz kuru gereklidir.');
+    if (from === 'TRY') return amount / options.exchangeRate;
+    if (currency === 'TRY') throw new Error('Kaynak döviz için kur seçin; çapraz döviz fiyatı otomatik çevrilmez.');
+    throw new Error('Fiyat ile belge para birimi uyuşmuyor. Uygun dövizde fiyat tanımlayın.');
+  };
+  const done = (amount: number, from: string, definitionId?: string) => ({
+    unitPrice: Math.round(convert(amount, from) * 1e6) / 1e6,
+    origin: { basis, amount, currency: from as PriceCurrency, definitionId },
+  });
+  const definitions = (product.priceDefinitions || []).filter(p => p.validFrom <= date && p.currency === currency)
+    .sort((a,b) => b.validFrom.localeCompare(a.validFrom));
+  if (['AUTO','DEFINED_SALE','DEFINED_PURCHASE','HISTORICAL'].includes(basis)) {
+    const kind = basis === 'DEFINED_PURCHASE' || ((basis === 'AUTO' || basis === 'HISTORICAL') && options.purchase) ? 'PURCHASE' : 'SALE';
+    const ownVariant=product.variants?.find(v=>v.id===options.variantId);
+    const variantValue=kind==='PURCHASE'?ownVariant?.purchasePrice:ownVariant?.salePrice;
+    if(basis==='AUTO' && variantValue!=null)return done(variantValue,product.currency||'TRY');
+    const definition = definitions.find(p => p.kind === kind);
+    if (definition) return done(definition.amount, definition.currency, definition.id);
+    if (basis === 'HISTORICAL') throw new Error('Bu tarih ve para birimi için fiyat tanımı yok.');
+    if (product.priceDefinitions?.some(p=>p.kind===kind && p.validFrom<=date) && !(kind==='SALE'?product.salePrice:product.purchasePrice)) throw new Error('Seçilen para biriminde geçerli fiyat tanımı yok.');
+    const variant = product.variants?.find(v => v.id === options.variantId);
+    return done(kind === 'PURCHASE' ? variant?.purchasePrice ?? product.purchasePrice : variant?.salePrice ?? product.salePrice, product.currency || 'TRY');
+  }
+  if (basis === 'PHYSICAL') { const cost=definitions.find(p=>p.kind==='PHYSICAL'); if(cost)return done(cost.amount,cost.currency,cost.id); throw new Error('Bu tarih ve döviz için ürün kartında fiziksel maliyet tanımı bulunmuyor.'); }
+  const invoices = state.invoices.filter(i => isOwnedBy(i,tenantId) && !i.isDeleted && !['CANCELLED','DRAFT'].includes(i.status)
+    && ['SALES','PURCHASE','RETAIL_POS'].includes(i.type) && i.invoiceCategory !== 'IADE' && i.date.slice(0,10) <= date && (!options.warehouseId || i.warehouseId === options.warehouseId)
+    && inWarehouseScope(tenantId,i.warehouseId));
+  const lines = invoices.flatMap(i => i.items.filter(line => line.productId === product.id && (line.variantId || '') === (options.variantId || ''))
+    .filter(line => line.quantity > 0).map(line => ({ invoice:i, line })))
+    .sort((a,b) => b.invoice.date.localeCompare(a.invoice.date) || b.invoice.createdAt.localeCompare(a.invoice.createdAt));
+  if (basis.startsWith('LAST_') || basis === 'AVERAGE' || basis === 'PERIOD_AVERAGE') {
+    const type = basis.includes('PURCHASE') ? 'PURCHASE' : basis.includes('SALE') ? 'SALES' : undefined;
+    const rows = lines.filter(row => (!type || row.invoice.type === type || (type==='SALES' && row.invoice.type==='RETAIL_POS')) && (basis !== 'PERIOD_AVERAGE' || row.invoice.date >= (options.periodStart || date.slice(0,7)+'-01')));
+    if (!rows.length) throw new Error('Seçilen fiyat kaynağı için kayıtlı fatura hareketi yok.');
+    const unit = (row: typeof rows[number]) => convert(basis.endsWith('_NET') ? row.line.lineTotal/row.line.quantity : row.line.unitPrice/(row.line.vatIncluded ? 1+row.line.vatRate/100 : 1), row.invoice.currency || 'TRY');
+    const amount = basis.startsWith('LAST_') ? unit(rows[0]) : rows.reduce((sum,row)=>sum+unit(row)*row.line.quantity,0)/rows.reduce((sum,row)=>sum+row.line.quantity,0);
+    return done(amount,currency);
+  }
+  const moves = state.stockMovements.filter(m => isOwnedBy(m,tenantId) && m.productId === product.id && (m.variantId||'') === (options.variantId||'')
+    && m.date.slice(0,10) <= date && (!options.warehouseId || m.warehouseId === options.warehouseId) && inWarehouseScope(tenantId,m.warehouseId))
+    .sort((a,b)=>a.date.localeCompare(b.date)||a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id));
+  const layers: { quantity:number; price:number }[] = [];
+  let inQuantity=0,inValue=0,onHand=0,onHandValue=0;
+  for (const movement of moves) {
+    const qty=Number(movement.quantity);
+    if (!(qty > 0)) continue;
+    if (movement.direction === 'IN') {
+      const sourceInvoice=invoices.find(i=>i.id===movement.documentId || i.invoiceNo===movement.documentNo);
+      const candidates=sourceInvoice?.items.filter(line=>line.productId===product.id && (line.variantId||'')===(options.variantId||'') && line.unitPrice===movement.unitPrice) || [];
+      if(candidates.length>1)throw new Error('Maliyet kaynağında birden çok satır var; maliyet kesin eşlenemiyor.');
+      const sourceLine=candidates[0];
+      const cost=sourceLine ? sourceLine.lineTotal/sourceLine.quantity : movement.unitPrice;
+      const value=convert(cost,movement.currency || sourceInvoice?.currency || 'TRY');
+      layers.push({quantity:qty,price:value});inQuantity+=qty;inValue+=qty*value;onHand+=qty;onHandValue+=qty*value;
+    } else {
+      if (onHand+1e-9 < qty) throw new Error('Maliyet için stok geçmişi eksik veya negatif.');
+      onHandValue-=qty*(onHandValue/onHand);onHand-=qty;
+      let remaining=qty;
+      while (remaining>1e-9) {
+        const index=basis==='LIFO'?layers.length-1:0, layer=layers[index];
+        if (!layer) throw new Error('Maliyet katmanı bulunamadı.');
+        const used=Math.min(layer.quantity,remaining);layer.quantity-=used;remaining-=used;
+        if(layer.quantity<1e-9)layers.splice(index,1);
+      }
+    }
+  }
+  if (basis==='IN_AVERAGE' && inQuantity>0) return done(inValue/inQuantity,currency);
+  if (basis==='ON_HAND_AVERAGE' && onHand>0) return done(onHandValue/onHand,currency);
+  if (basis==='FIFO' || basis==='LIFO') {
+    let needed=options.quantity || 1,value=0;const quantity=needed;
+    for(const layer of basis==='LIFO'?[...layers].reverse():layers){const used=Math.min(needed,layer.quantity);value+=used*layer.price;needed-=used;if(needed<1e-9)break;}
+    if(needed>1e-9)throw new Error('Seçilen miktar için yeterli maliyet katmanı yok.');
+    return done(value/quantity,currency);
+  }
+  throw new Error('Seçilen yöntem için yeterli fiyat veya maliyet kaydı yok.');
+}

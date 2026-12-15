@@ -10,6 +10,7 @@ export type CustomerVoucherType = keyof typeof customerVoucherLabels;
 export type CustomerVoucherSide = 'DEBIT' | 'CREDIT';
 
 export interface CustomerVoucherInput {
+  currency?: 'TRY' | 'USD' | 'EUR' | 'GBP';
   customerId: string;
   type: CustomerVoucherType;
   side: CustomerVoucherSide;

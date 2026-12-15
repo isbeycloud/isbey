@@ -1,3 +1,5 @@
+import { defaultWarehouseId } from '../../../utils/defaultWarehouse';
+import type { Warehouse } from '../../../types';
 import React, { useState, useEffect } from 'react';
 import { resolveHizliUnitCode } from '../../../utils/unitDisplay';
 import {
@@ -73,6 +75,9 @@ export const HizliInvoiceCreateModal: React.FC<HizliInvoiceCreateModalProps> = (
   const { showToast: toast } = useToast();
   const { triggerRefresh } = useApp();
 
+  const [warehouses,setWarehouses] = useState<Warehouse[]>([]);
+  const [warehouseId,setWarehouseId] = useState('');
+  useEffect(()=>{if(!isOpen)return;let active=true;api.getProductMeta().then(res=>{if(active){setWarehouses(res.warehouses);setWarehouseId(current=>defaultWarehouseId(res.warehouses,current));}}).catch(error=>toast(error.message,'warning'));return()=>{active=false;};},[isOpen]);
   const [activeTab, setActiveTab] = useState<TabKey>('ALICI');
   const [submitting, setSubmitting] = useState(false);
   const [fetchingRate, setFetchingRate] = useState(false);
@@ -479,7 +484,7 @@ export const HizliInvoiceCreateModal: React.FC<HizliInvoiceCreateModalProps> = (
     setSubmitting(true);
     try {
       // 1. Adım: her iki durumda da faturayı kaydet (gönderimde de kayıt şart).
-      const res = await api.createHizliModelInvoice({ model, isDraft: true });
+      const res = await api.createHizliModelInvoice({ model, isDraft: true, warehouseId: warehouseId || undefined });
 
       if (!res.success) {
         toast(res.message || 'Fatura kaydedilemedi.', 'error');
@@ -566,6 +571,7 @@ export const HizliInvoiceCreateModal: React.FC<HizliInvoiceCreateModalProps> = (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/80 backdrop-blur-sm animate-in fade-in duration-200">
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-7xl max-h-[96vh] flex flex-col overflow-hidden text-slate-800">
         
+        <div className="p-4"><label htmlFor="hizli-invoice-warehouse">Depo</label><select id="hizli-invoice-warehouse" className="form-select" value={warehouseId} onChange={e=>setWarehouseId(e.target.value)}><option value="">Depo seçin</option>{warehouses.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></div>
         {/* MODAL HEADER */}
         <div className="px-6 py-4 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white flex items-center justify-between border-b border-slate-700 shadow-md">
           <div className="flex items-center gap-3">
@@ -760,7 +766,7 @@ export const HizliInvoiceCreateModal: React.FC<HizliInvoiceCreateModalProps> = (
                         invoiceheader: {
                           ...prev.invoiceheader,
                           DocumentCurrencyCode: c,
-                          CalculationRate: c === 'TRY' ? 1 : prev.invoiceheader.CalculationRate,
+                          CalculationRate: c === 'TRY' ? 1 : 0,
                         },
                       }));
                     }}
@@ -783,7 +789,7 @@ export const HizliInvoiceCreateModal: React.FC<HizliInvoiceCreateModalProps> = (
                         ...prev,
                         invoiceheader: {
                           ...prev.invoiceheader,
-                          CalculationRate: Number(e.target.value) || 1,
+                          CalculationRate: Number(e.target.value) || 0,
                         },
                       }))
                     }

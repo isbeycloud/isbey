@@ -1,3 +1,4 @@
+import { customerCurrencyTotals, transactionCurrency } from '../services/customerCurrency';
 import { Router } from 'express';
 import { storage } from '../db/storage';
 import { Customer } from '../db/schema';
@@ -208,11 +209,14 @@ customersRouter.get('/:id/statement', requirePermission(PERMISSIONS.CUSTOMERS_VI
     .filter(t => t.customerId === customer.id && (t.tenantId || t.companyId) === req.tenantId)
     .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
-  let runningBalance = 0;
+  const runningBalances = new Map<string,number>();
   const statementRows = transactions.map(t => {
-    runningBalance += Number(t.debit || 0) - Number(t.credit || 0);
+    const currency=transactionCurrency(db,customer,t);
+    const runningBalance=(runningBalances.get(currency)||0)+Number(t.debit||0)-Number(t.credit||0);
+    runningBalances.set(currency,runningBalance);
     return {
       ...t,
+      currency,
       runningBalance: Math.round(runningBalance * 100) / 100,
     };
   });
@@ -222,6 +226,7 @@ customersRouter.get('/:id/statement', requirePermission(PERMISSIONS.CUSTOMERS_VI
     customer,
     statement: recent === undefined ? statementRows : statementRows.slice(-Number(recent)).reverse(),
     summary: {
+      balancesByCurrency: customerCurrencyTotals(db,customer,transactions),
       totalDebit: customer.totalDebit,
       totalCredit: customer.totalCredit,
       currentBalance: customer.balance,

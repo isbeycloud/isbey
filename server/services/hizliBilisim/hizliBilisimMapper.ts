@@ -155,7 +155,7 @@ export class HizliBilisimMapper {
     const defaultWarehouse: Warehouse = {
       id: `wh-${companyId}`,
       tenantId: companyId,
-      name: `${ext.companyName.trim()} Merkez Depo`,
+      name: 'Merkez Depo',
       code: 'DEP-01',
       isDefault: true,
       address: ext.address || '',

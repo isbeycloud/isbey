@@ -1,3 +1,5 @@
+import { fiscalInvoice } from '../../utils/fiscalInvoice';
+import { formatFinanceAmount } from '../../utils/financeCurrency';
 import { formatUnitLabel } from '../../utils/unitDisplay';
 import React from 'react';
 import type { Company, DocumentTemplateSettings, InvoiceTemplateType } from '../../types';
@@ -30,11 +32,14 @@ interface DocumentTemplateEngineProps {
 
 export const DocumentTemplateEngine: React.FC<DocumentTemplateEngineProps> = ({
   type,
-  payload,
+  payload: rawPayload,
   company,
   settings,
   overrideTemplate,
 }) => {
+  let payload=rawPayload;
+  try { if(type==='A4_INVOICE' && rawPayload?.fiscalCurrency==='TRY')payload=fiscalInvoice(rawPayload); }
+  catch(error){return <p role="alert">{(error as Error).message}</p>;}
   const activeTemplate = overrideTemplate || settings?.invoiceTemplate || 'professional';
 
   // 1. FATURALAR İÇİN 5 FARKLI ŞABLON
@@ -315,7 +320,7 @@ export const DocumentTemplateEngine: React.FC<DocumentTemplateEngineProps> = ({
             <div style={{ marginTop: '4px' }}>
               <strong>Güncel Bakiye: </strong>
               <span style={{ fontWeight: 800, color: (payload.customer?.balance || 0) > 0 ? '#dc2626' : '#16a34a' }}>
-                {(payload.customer?.balance || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
+                {(payload.summary?.balancesByCurrency || payload.customer?.balancesByCurrency)?.length ? (payload.summary?.balancesByCurrency || payload.customer?.balancesByCurrency).map((row:any)=><span key={row.currency} style={{marginRight:12}}>{formatFinanceAmount(row.balance,row.currency)}</span>) : formatFinanceAmount(payload.customer?.balance || 0,payload.customer?.currency)}
               </span>
             </div>
           </div>
@@ -328,9 +333,9 @@ export const DocumentTemplateEngine: React.FC<DocumentTemplateEngineProps> = ({
               <th style={{ padding: '6px 8px' }}>Belge No</th>
               <th style={{ padding: '6px 8px' }}>İşlem Türü</th>
               <th style={{ padding: '6px 8px' }}>Açıklama</th>
-              <th style={{ padding: '6px 8px', textAlign: 'right' }}>Borç (TL)</th>
-              <th style={{ padding: '6px 8px', textAlign: 'right' }}>Alacak (TL)</th>
-              <th style={{ padding: '6px 8px', textAlign: 'right' }}>Bakiye (TL)</th>
+              <th style={{ padding: '6px 8px', textAlign: 'right' }}>Borç</th>
+              <th style={{ padding: '6px 8px', textAlign: 'right' }}>Alacak</th>
+              <th style={{ padding: '6px 8px', textAlign: 'right' }}>Bakiye</th>
             </tr>
           </thead>
           <tbody>
@@ -340,9 +345,9 @@ export const DocumentTemplateEngine: React.FC<DocumentTemplateEngineProps> = ({
                 <td style={{ padding: '6px 8px', fontWeight: 600 }}>{st.documentNo}</td>
                 <td style={{ padding: '6px 8px' }}>{st.documentType}</td>
                 <td style={{ padding: '6px 8px' }}>{st.description}</td>
-                <td style={{ padding: '6px 8px', textAlign: 'right' }}>{st.debit > 0 ? st.debit.toLocaleString('tr-TR', { minimumFractionDigits: 2 }) : '-'}</td>
-                <td style={{ padding: '6px 8px', textAlign: 'right' }}>{st.credit > 0 ? st.credit.toLocaleString('tr-TR', { minimumFractionDigits: 2 }) : '-'}</td>
-                <td style={{ padding: '6px 8px', textAlign: 'right', fontWeight: 700 }}>{(st.balance ?? st.runningBalance ?? 0).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺</td>
+                <td style={{ padding: '6px 8px', textAlign: 'right' }}>{st.debit > 0 ? formatFinanceAmount(st.debit,st.currency||payload.customer?.currency) : '-'}</td>
+                <td style={{ padding: '6px 8px', textAlign: 'right' }}>{st.credit > 0 ? formatFinanceAmount(st.credit,st.currency||payload.customer?.currency) : '-'}</td>
+                <td style={{ padding: '6px 8px', textAlign: 'right', fontWeight: 700 }}>{formatFinanceAmount(st.runningBalance ?? st.balance ?? 0,st.currency||payload.customer?.currency)}</td>
               </tr>
             ))}
           </tbody>

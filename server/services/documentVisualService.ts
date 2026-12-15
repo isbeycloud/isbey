@@ -1,3 +1,4 @@
+import { fiscalInvoice } from './fiscalInvoice';
 import { storage } from '../db/storage';
 import type { Customer, DocumentType, Invoice, Tenant, Waybill } from '../db/schema';
 import { DocumentStorageService } from './documentStorageService';
@@ -116,10 +117,10 @@ function recordedTaxGroups(invoice: Invoice) {
 
 /** Kayıtlı belge alanlarını seri hale getirir; muhasebe verisi/kimlik üretimi yapmaz. */
 function erpPreviewXml(record: Invoice | Waybill, tenant: Tenant, customer: DocumentParty, kind: 'INVOICE' | 'DESPATCH') {
-  const invoice = kind === 'INVOICE' ? record as Invoice : null;
+  const invoice = kind === 'INVOICE' ? fiscalInvoice(record as Invoice) : null;
   const waybill = kind === 'DESPATCH' ? record as Waybill : null;
   const incoming = invoice?.type === 'PURCHASE' || waybill?.type === 'PURCHASE_DESPATCH';
-  const header = savedModel(record)?.invoiceheader;
+  const header = (record as Invoice).fiscalCurrency === 'TRY' ? undefined : savedModel(record)?.invoiceheader;
   const currency = invoice?.currency || textValue(header?.DocumentCurrencyCode) || 'TRY';
   const savedSupplier = savedParty(savedModel(record)?.supplier?.supplierParty);
   const companyParty = savedSupplier.taxNumber && savedSupplier.taxNumber === tenant.taxNumber ? { ...tenant, ...savedSupplier } : tenant;
@@ -154,7 +155,7 @@ function erpPreviewXml(record: Invoice | Waybill, tenant: Tenant, customer: Docu
     ${tag('cbc:ID', invoice?.invoiceNo || waybill?.waybillNo)}${tag('cbc:UUID', verifiedUuid)}
     ${tag('cbc:IssueDate', record.date)}${tag('cbc:IssueTime', textValue(header?.IssueTime))}${tag('cbc:ProfileID', invoice?.invoiceProfile || textValue(header?.ProfileID) || (waybill ? 'TEMELIRSALIYE' : undefined))}
     ${tag('cbc:InvoiceTypeCode', invoice?.invoiceCategory || textValue(header?.InvoiceTypeCode))}${tag('cbc:DocumentCurrencyCode', invoice ? currency : undefined)}
-    ${tag('cbc:Note', 'ERP kaydından oluşturulan önizleme; arşivlenmiş UBL belgesi değildir.')}${tag('cbc:Note', record.notes)}
+    ${tag('cbc:Note', 'ERP kaydından oluşturulan önizleme; arşivlenmiş UBL belgesi değildir.')}${tag('cbc:Note', invoice?.notes || record.notes)}
     ${party(incoming ? customer : companyParty, supplier)}${party(incoming ? companyParty : customer, buyer)}
     ${invoice ? `${hasTaxCodes && groups.length ? taxTotalsXml(invoice.items, currency, invoice.totalVat) :
       `<cac:TaxTotal>${amount('cbc:TaxAmount', invoice.totalVat, currency)}${groups.map(g => `<cac:TaxSubtotal>${amount('cbc:TaxableAmount', g.base, currency)}${amount('cbc:TaxAmount', g.tax, currency)}${tag('cbc:Percent', g.rate)}<cac:TaxCategory><cac:TaxScheme><cbc:Name>KDV</cbc:Name><cbc:TaxTypeCode>0015</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>`).join('')}</cac:TaxTotal>`}
@@ -221,8 +222,8 @@ export function archiveOriginalInvoice(id: string, tenantId: string, xml: unknow
   if (!tree.ok || tree.root?.name !== 'Invoice' || !tenant?.taxNumber || supplierId !== tenant.taxNumber ||
     textOf(tree.root, 'UUID')?.toLowerCase() !== invoice.eInvoiceUUID.toLowerCase() || !textOf(tree.root, 'ID') ||
     textOf(tree.root, 'IssueDate') !== invoice.date.slice(0, 10) || payable === undefined ||
-    !Number.isFinite(Number(payable)) || Math.round(Number(payable) * 100) !== Math.round(invoice.grandTotal * 100) ||
-    textOf(tree.root, 'DocumentCurrencyCode') !== (invoice.currency || 'TRY')) {
+    !Number.isFinite(Number(payable)) || Math.round(Number(payable) * 100) !== Math.round(fiscalInvoice(invoice).grandTotal * 100) ||
+    textOf(tree.root, 'DocumentCurrencyCode') !== (fiscalInvoice(invoice).currency || 'TRY')) {
     throw new DocumentVisualError('XML belgesinin ETTN, satıcı, tarih, para birimi veya toplamı faturayla eşleşmiyor.');
   }
   const profile = textOf(tree.root, 'ProfileID');

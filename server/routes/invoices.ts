@@ -1,3 +1,5 @@
+import { fiscalInvoice } from '../services/fiscalInvoice';
+import { priceBases, priceCurrencies } from '../../src/types/productPricing';
 import { runFinancialWrite } from '../services/financialWrite';
 import { Router, type RequestHandler } from 'express';
 import { storage } from '../db/storage';
@@ -157,6 +159,9 @@ export const createInvoice: RequestHandler = async (req, res) => {
     return res.status(400).json({ success: false, message: 'Müşteri ve en az bir ürün kalemi zorunludur.' });
   }
 
+  if (!['TRY','USD','EUR','GBP'].includes(currency) || (currency !== 'TRY' && (!Number.isFinite(Number(exchangeRate)) || Number(exchangeRate) <= 0))) {
+    return res.status(400).json({success:false,message:'Para birimi ve geçerli döviz kuru gereklidir.'});
+  }
   const invoiceType = type || 'SALES';
   const isPurchase = invoiceType === 'PURCHASE';
   const isRetail = invoiceType === 'RETAIL_POS';
@@ -277,7 +282,8 @@ export const createInvoice: RequestHandler = async (req, res) => {
         const defaultPrice = isPurchase ? product.purchasePrice : product.salePrice;
         const unitPrice = isRetail
           ? (itemInput.unitPrice === undefined ? defaultPrice : parseRetailUnitPrice(itemInput.unitPrice))
-          : Number(itemInput.unitPrice) || defaultPrice;
+          : (itemInput.unitPrice === undefined || itemInput.unitPrice === null || itemInput.unitPrice === '' ? defaultPrice : Number(itemInput.unitPrice));
+        if(!Number.isFinite(unitPrice) || unitPrice<0)throw new Error('Birim fiyat geçersiz.');
         if (isRetail && !validRetailUnitPrice(unitPrice, quantity)) {
           throw new Error(`Geçersiz birim fiyat: ${product.name}`);
         }
@@ -330,6 +336,7 @@ export const createInvoice: RequestHandler = async (req, res) => {
           // Tutar hesabı `unitPrice` üzerinden yapılır; bu alan yalnızca
           // sonradan "hangi listeyle fiyatlandı" sorusunu yanıtlar.
           // Geçersiz/boş değer diske yazılmaz (undefined kalır).
+          priceOrigin: itemInput.priceOrigin && priceBases.some(p=>p[0]===itemInput.priceOrigin.basis) && Number.isFinite(itemInput.priceOrigin.amount) && itemInput.priceOrigin.amount>=0 && priceCurrencies.includes(itemInput.priceOrigin.currency) ? {basis:itemInput.priceOrigin.basis,amount:itemInput.priceOrigin.amount,currency:itemInput.priceOrigin.currency,definitionId:typeof itemInput.priceOrigin.definitionId==='string'?itemInput.priceOrigin.definitionId:undefined} : undefined,
           priceListId: typeof itemInput.priceListId === 'string' && itemInput.priceListId.trim()
             ? itemInput.priceListId.trim()
             : undefined,
@@ -363,6 +370,7 @@ export const createInvoice: RequestHandler = async (req, res) => {
           quantity,
           direction: isPurchase ? 'IN' : 'OUT',
           unitPrice,
+          currency,
           totalAmount: lineGross,
           date: invoiceDate,
           notes: `${invoiceNo} nolu ${isPurchase ? 'Alış' : 'Satış'} Faturası`,
@@ -451,6 +459,7 @@ export const createInvoice: RequestHandler = async (req, res) => {
         // 2026-10-17: Depo, kalemlerin doğrulanmış deposundan gelir.
         // Eski hâlde `warehouseId || 'wh-1'` — canlıda VAR OLMAYAN kimlik.
         warehouseId: invoiceWarehouse ? invoiceWarehouse.id : assertOwnedWarehouse(draft.warehouses, warehouseId, tenantId).id,
+        fiscalCurrency: invoiceType === 'SALES' && currency !== 'TRY' ? 'TRY' : undefined,
         currency,
         exchangeRate: Number(exchangeRate) || 1,
         invoiceProfile: recipient?.profile || invoiceProfile as any,
@@ -481,6 +490,7 @@ export const createInvoice: RequestHandler = async (req, res) => {
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       };
+      fiscalInvoice(invoice); // Validate the legal projection before any ledger commit.
       draft.invoices.push(invoice);
 
       // 6. Create Current Transaction (Cari Hareket)
@@ -503,6 +513,8 @@ export const createInvoice: RequestHandler = async (req, res) => {
         balance: 0, // Recalculated by storage manager
         description: `${invoiceNo} nolu ${isPurchase ? 'Alış' : 'Satış'} Faturası`,
         relatedInvoiceId: invoiceId,
+        currency,
+        exchangeRate: Number(exchangeRate),
         userId: actingUserId,
         createdAt: new Date().toISOString(),
       };
@@ -510,7 +522,7 @@ export const createInvoice: RequestHandler = async (req, res) => {
 
       // 7. If paid at time of invoice (Peşin / Kredi Kartı / Havale)
       if (pPaidAmount > 0) {
-        const accounts = retailPaymentAccounts(draft, tenantId, actingUserId, isRetail ? currency : null);
+        const accounts = retailPaymentAccounts(draft, tenantId, actingUserId, (isRetail || currency !== 'TRY') ? currency : null);
         if (method === 'CASH' || method === 'RETAIL_POS' || !method) {
           const cashReg = cashRegisterId === undefined
             ? accounts.cashRegisters.find(c => c.isDefault) ?? accounts.cashRegisters[0]
