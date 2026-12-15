@@ -5,6 +5,8 @@
 ## Resmî kaynak
 
 - [Ürün tanıtımı](https://isbey.com.tr/): Özellikler, kullanım akışı, çözüm grupları ve sık sorulan sorular.
+- [İhtiyaca göre başlangıç](https://isbey.com.tr/#ihtiyaciniz)
+- [Geçiş hazırlık listesi](https://isbey.com.tr/rehberler/program-gecis-hazirlik.txt): İndirmek için kayıt gerekmez.
 - [Özellikler](https://isbey.com.tr/#ozellikler)
 - [Çözüm grupları](https://isbey.com.tr/#paketler)
 - [Sık sorulan sorular](https://isbey.com.tr/#sss)

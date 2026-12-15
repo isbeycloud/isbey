@@ -182,3 +182,49 @@ test('product headline and trial action lead the first screen, with keyboard-acc
     }
   }
 });
+
+test('needs guide recommends the selected scope without collecting data and keeps brand colors', async ({ page }) => {
+  const apiWrites: string[] = [];
+  page.on('request', req => { if (req.url().includes('/api/') && req.method() !== 'GET') apiWrites.push(req.url()); });
+  await page.goto('/');
+  const guide = page.getByRole('region', { name: 'Önce ihtiyacınızı seçin.', exact: true });
+  const result = guide.getByRole('region', { name: 'İhtiyacınıza uygun başlangıç' });
+  await expect(guide.getByRole('radio', { name: 'Alacak ve borçlarımı görmek' })).toBeChecked();
+  await expect(result.getByRole('link')).toHaveAttribute('href', '#cozum-cari');
+  await guide.getByRole('radio', { name: 'Alacak ve borçlarımı görmek' }).focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(guide.getByRole('radio', { name: 'Stok ve satışlarımı düzenlemek' })).toBeChecked();
+  await expect(result.getByRole('link')).toHaveAttribute('href', '#cozum-stok');
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await guide.getByRole('radio', { name: 'e-Fatura ve e-Arşiv kullanmak' }).check();
+    await expect(result).toContainText('14 günlük deneme ön muhasebe içindir.');
+    await expect(result.getByRole('link')).toHaveAttribute('href', '#cozum-ebelge');
+    await guide.getByRole('radio', { name: 'Başka programdan geçmek' }).check();
+    await expect(result).toContainText('Her program veya dosya biçimi otomatik desteklenmez.');
+    await expect(result.getByRole('link')).toHaveAttribute('href', '#aktarim');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+  }
+  const button = guide.getByRole('button', { name: '14 günlük denemeye başlayın' });
+  await expect(button).toHaveCSS('background-color', 'rgb(196, 33, 58)');
+  expect(apiWrites).toEqual([]);
+  await button.click();
+  await expect(page.getByRole('button', { name: '14 Günlük Ücretsiz Denemeyi Başlat', exact: true })).toBeVisible();
+});
+
+test('migration checklist is freely downloadable and matches the public scope', async ({ page, request }) => {
+  await page.goto('/');
+  const link = page.getByRole('link', { name: 'Geçiş hazırlık listesini indir', exact: true });
+  await expect(link).toHaveAttribute('href', '/rehberler/program-gecis-hazirlik.txt');
+  const response = await request.get('/rehberler/program-gecis-hazirlik.txt');
+  expect(response.status()).toBe(200);
+  expect(response.headers()['content-type']).toContain('text/plain');
+  const body = await response.text();
+  expect(body).toContain('Açılış bakiyesi ile aynı dönemin hareketlerini iki kez hesaba katmayın.');
+  expect(body).toContain('Her biçim otomatik desteklenmez.');
+  expect(body).toContain(marketing.phoneDisplay);
+  const downloadPromise = page.waitForEvent('download');
+  await link.click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe('program-gecis-hazirlik.txt');
+});

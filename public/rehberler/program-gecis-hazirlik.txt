@@ -1,0 +1,34 @@
+İŞBEY CLOUD — Başka programdan geçiş hazırlık listesi
+Resmî ürün sayfası: https://isbey.com.tr/
+
+1. Kapsamı belirleyin
+Taşınacak cari, ürün, desteklenen fatura ve banka ekstresi kayıtlarını listeleyin.
+Mevcut programınızdan dışa aktarılabilen dosya türlerini not edin. Her biçim otomatik desteklenmez.
+
+2. Yedeğinizi saklayın
+Kaynak programın yedeğini alın. Orijinal dışa aktarma dosyalarını değiştirmeden saklayın.
+Şifre, API anahtarı, kart bilgisi veya gereksiz kişisel veri paylaşmayın.
+
+3. Cari ve ürün kayıtlarını hazırlayın
+Kaynak kayıt kimliği, VKN/TCKN, ünvan ve ürün kodlarını kontrol edin.
+Mükerrer kartları ve eksik alanları belirleyin. Ünvan benzerliğini tek başına eşleme kanıtı saymayın.
+
+4. Devir tarihini netleştirin
+Hangi tarihe kadarki kayıtların taşınacağını belirleyin.
+Açılış bakiyesi ile aynı dönemin hareketlerini iki kez hesaba katmayın.
+Borç/alacak yönünü ve döviz cinsini kayıt bazında kontrol edin.
+
+5. Dosyaları önizleyin
+Desteklenen aktarım ekranında kolonları, tutarları ve cari eşlemelerini inceleyin.
+Eksik, hatalı veya birden çok adaya uyan kayıtları uygulamadan önce çözümleyin.
+Hızlı Bilişim belgeleri için ilgili hizmet ve firma bağlantısı gerekir.
+Banka ekstresi dosyası aktarımı, bankaya doğrudan API bağlantısı değildir.
+
+6. Sonuçları karşılaştırın
+Cari ve ürün adetlerini; borç/alacak, kasa/banka ve döviz bazındaki toplamları kaynakla karşılaştırın.
+Aktarımı onaylamadan önce ilgili tarih aralığını ve eşlemeleri doğrulayın.
+
+Kapsam hakkında bilgi: Beyoğlu Teknoloji — 0537 512 78 10
+Hesabınız varsa Destek alanından talep oluşturabilirsiniz.
+14 günlük deneme ön muhasebe içindir. e-Dönüşüm başvurusu ve etkinleştirme ayrıdır.
+Bu liste tüm dosyaların veya programların desteklendiği taahhüdü değildir.

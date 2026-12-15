@@ -5,6 +5,7 @@ import { checkoutDocumentLinks } from '../data/checkoutDocumentLinks';
 import { marketing, marketingFaqs, marketingFeatures, marketingUseCases, marketingTrust } from '../data/marketingContent';
 import { LandingWorkspacePreview } from './LandingWorkspacePreview';
 import { LandingPromoSlider } from './LandingPromoSlider';
+import { LandingNeedsGuide } from './LandingNeedsGuide';
 import './LandingPage.css';
 
 interface LandingPageProps { onLoginClick: () => void; onRegisterClick: () => void }
@@ -56,6 +57,7 @@ export const LandingPage = ({ onLoginClick, onRegisterClick }: LandingPageProps)
         <div className="lp-hero-visual"><div className="lp-visual-label"><span>DAHA AZ KARMAŞA</span><span>DAHA NET BİR BAKIŞ ↘</span></div><LandingWorkspacePreview /><div className="lp-visual-foot"><ShieldCheck size={16} /> Yalnızca paketinize ve yetkilerinize uygun iş menüleri.</div></div>
       </section></div>
       <div className="lp-fit-strip"><div className="lp-container"><p>Günlük ticari işler için tek bir merkez.</p><div><a href="#kullanim-ticaret">Perakende ve toptan ticaret</a><i /><a href="#kullanim-hizmet">Hizmet işletmeleri</a><i /><a href="#kullanim-ekip">Firma yöneticileri</a></div></div></div>
+      <LandingNeedsGuide onRegisterClick={onRegisterClick} />
       <section id="ozellikler" className="lp-container lp-section" aria-labelledby="features-title">
         <div className="lp-section-heading"><div><p className="lp-eyebrow">GÜNLÜK İŞİNİZİN İÇİNDE</p><h2 id="features-title">Birbirinden kopuk kayıtlar yerine,<br />birlikte çalışan süreçler.</h2></div><p>İŞBEY CLOUD; ürün, müşteri ve finans kayıtlarınızı aynı yerde takip etmenize yardımcı olur. Kullanabileceğiniz hizmetler etkin paketinize göre belirlenir.</p></div>
         <div className="lp-features">{marketingFeatures.map((feature, index) => { const Icon = icons[index]; return <article id={`cozum-${feature.id}`} key={feature.id}><div className="lp-feature-top"><Icon size={23} /><span>0{index + 1}</span></div><h3>{feature.title}</h3><p>{feature.description}</p><small>{feature.detail}</small></article>; })}</div>
@@ -84,6 +86,7 @@ export const LandingPage = ({ onLoginClick, onRegisterClick }: LandingPageProps)
           <article><FileText size={24} /><h3>Fatura aktarımı</h3><p>Desteklenen fatura dosyalarını ve Hızlı Bilişim belgelerini, ilgili hizmet ve bağlantı kapsamınızda inceleyin.</p></article>
           <article><Landmark size={24} /><h3>Banka ekstresi</h3><p>Desteklenen ekstre dosyalarındaki hareketleri önizleyin. Tutarları ve cari eşlemelerini uygulamadan önce doğrulayın.</p></article>
         </div>
+        <div className="lp-migration-guide"><div><h3>Geçişe hazırlanırken ne gerekir?</h3><p>Cari ve ürün dosyaları, devir tarihi ve bakiye kontrolü için hazırlık listesini indirin. Form doldurmanız gerekmez.</p></div><a className="lp-button" href="/rehberler/program-gecis-hazirlik.txt" download>Geçiş hazırlık listesini indir <ArrowRight size={16} /></a></div>
       </section>
       <section id="guven" className="lp-container lp-confidence" aria-labelledby="confidence-title">
         <div className="lp-section-heading"><div><p className="lp-eyebrow">KONTROLÜ ELİNİZDE TUTUN</p><h2 id="confidence-title">Kayıtlarınız, erişiminiz ve kararınız.</h2></div><p>Ekibinizin erişimini belirleyin, giriş güvenliğini güçlendirin ve aktarım öncesinde kayıtlarınızı kontrol edin.</p></div>

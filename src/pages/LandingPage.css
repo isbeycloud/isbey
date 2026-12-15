@@ -64,3 +64,27 @@ body:has(.landing-page){height:auto!important;overflow:auto!important}html:has(.
 @media(max-width:1100px){.lp-header-trial{display:none}}
 @media(max-width:1000px){.lp-links{gap:10px;font-size:12px}.lp-audience-grid article{padding:23px}.lp-audience-grid h3{font-size:21px}.lp-contact-grid{gap:35px}}
 @media(max-width:760px){.lp-audiences{padding-block:52px}.lp-audience-grid,.lp-confidence-grid,.lp-contact-grid{grid-template-columns:1fr}.lp-audience-grid article{padding:25px}.lp-confidence{padding-block:20px 48px}.lp-contact{padding-block:50px}.lp-contact-grid{gap:28px}.lp-contact-phone{font-size:24px!important}.lp-fit-strip .lp-container>div{gap:6px 14px}.lp-fit-strip a{font-size:12px}}
+
+/* Intent-led guidance uses the existing brand tokens; no extra campaign palette. */
+.lp-needs{padding-top:64px}
+.lp-needs-grid{display:grid;grid-template-columns:.85fr 1.15fr;gap:32px}
+.lp-needs fieldset{border:0;padding:0;margin:0;min-width:0}
+.lp-needs legend{font-size:14px;font-weight:600;margin-bottom:16px}
+.lp-needs label{display:flex;align-items:center;gap:12px;padding:16px;margin-bottom:10px;min-height:52px;border:1px solid var(--lp-line);border-radius:8px;cursor:pointer;font-size:14px}
+.lp-needs label:has(input:checked){border-color:var(--lp-accent);background:#f8f1f2}
+.lp-needs input{accent-color:var(--lp-accent);width:18px;height:18px;flex-shrink:0}
+.lp-needs input:focus-visible{outline:3px solid var(--lp-accent);outline-offset:4px}
+.lp-needs-result{padding:28px;border:1px solid var(--lp-line);border-radius:12px;background:#fafbf9}
+.lp-needs-result h3{font-size:24px;line-height:1.35;letter-spacing:-.6px}
+.lp-needs-result p,.lp-migration-guide p{font-size:14px;color:var(--lp-muted);line-height:1.8;margin-top:14px}
+.lp-needs-result ul{list-style:none;padding:0;margin:20px 0;display:grid;gap:10px;font-size:14px}
+.lp-needs-result li{display:flex;align-items:center;gap:9px}
+.lp-needs-result li svg{color:var(--lp-accent);flex-shrink:0}
+.lp-needs-result .lp-needs-note{font-size:12px;border-top:1px solid var(--lp-line);padding-top:16px}
+.lp-needs-actions{display:flex;align-items:center;flex-wrap:wrap;gap:14px;margin-top:22px}
+.lp-needs-actions>a{display:inline-flex;align-items:center;gap:8px;min-height:44px;font-size:12px;font-weight:600}
+.lp-migration-guide{display:flex;align-items:center;justify-content:space-between;gap:28px;margin-top:28px;padding:24px;border:1px solid var(--lp-line);border-radius:12px;background:#fafbf9}
+.lp-migration-guide p{max-width:620px}
+.lp-migration-guide>a{flex-shrink:0}
+@media(max-width:1000px){.lp-migration-guide{align-items:start;flex-direction:column}}
+@media(max-width:760px){.lp-needs{padding-top:48px}.lp-needs-grid{grid-template-columns:1fr;gap:18px}.lp-needs-result{padding:23px}.lp-needs-result h3{font-size:22px}.lp-needs-actions{align-items:stretch;flex-direction:column}.lp-needs-actions .lp-button{gap:10px;padding-inline:12px}.lp-migration-guide{padding:22px}.lp-migration-guide>a{width:100%;font-size:12px!important;gap:8px}}
