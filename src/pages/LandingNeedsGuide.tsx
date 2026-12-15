@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowRight, Check } from 'lucide-react';
 
 const needs = [
@@ -10,12 +10,40 @@ const needs = [
 
 export function LandingNeedsGuide({ onRegisterClick }: { onRegisterClick: () => void }) {
   const [selected, setSelected] = useState<string>(needs[0].id);
+  const [shareStatus, setShareStatus] = useState('');
+  useEffect(() => {
+    const readSelection = () => {
+      const match = needs.find(item => window.location.hash === `#ihtiyac-${item.id}`);
+      if (window.location.hash.startsWith('#ihtiyac-')) {
+        setSelected(match?.id ?? needs[0].id);
+        setShareStatus('');
+      }
+    };
+    readSelection();
+    window.addEventListener('hashchange', readSelection);
+    return () => window.removeEventListener('hashchange', readSelection);
+  }, []);
+  const selectNeed = (id: string) => {
+    setSelected(id);
+    setShareStatus('');
+  };
+  const copySelection = async () => {
+    // Only a known category is shared. Incoming query parameters are excluded.
+    const url = `${window.location.origin}/#ihtiyac-${selected}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setShareStatus('Bağlantı kopyalandı.');
+    } catch {
+      setShareStatus('Kopyalanamadı. Seçimin bağlantısını açıp adres çubuğundan kopyalayabilirsiniz.');
+    }
+  };
   const current = needs.find(item => item.id === selected)!;
   return <section id="ihtiyaciniz" className="lp-container lp-needs" aria-labelledby="needs-title">
     <div className="lp-section-heading"><div><p className="lp-eyebrow">NEREDEN BAŞLAMALI?</p><h2 id="needs-title">Önce ihtiyacınızı seçin.</h2></div><p>Önceliğinize uygun özellikleri bulun. Bu seçim paket satın almaz; kişisel bilgi istemez.</p></div>
     <div className="lp-needs-grid">
-      <fieldset><legend>İşletmenizde önceliğiniz nedir?</legend>{needs.map(item => <label key={item.id}><input type="radio" name="marketing-need" value={item.id} checked={selected === item.id} onChange={() => setSelected(item.id)} aria-controls="needs-result" /><span>{item.label}</span></label>)}</fieldset>
-      <div id="needs-result" className="lp-needs-result" role="region" aria-label="İhtiyacınıza uygun başlangıç" aria-live="polite" aria-atomic="true"><h3>{current.title}</h3><p>{current.description}</p><ul>{current.items.map(item => <li key={item}><Check size={15} aria-hidden="true" />{item}</li>)}</ul><p className="lp-needs-note">{current.note}</p><div className="lp-needs-actions"><button className="lp-button lp-button-primary" type="button" onClick={onRegisterClick}>14 günlük denemeye başlayın <ArrowRight size={16} /></button><a href={current.href}>{current.action} <ArrowRight size={15} /></a></div></div>
+      <fieldset><legend>İşletmenizde önceliğiniz nedir?</legend>{needs.map(item => <label key={item.id}><input type="radio" name="marketing-need" id={`ihtiyac-${item.id}`} value={item.id} checked={selected === item.id} onChange={() => selectNeed(item.id)} aria-controls="needs-result" /><span>{item.label}</span></label>)}</fieldset>
+      <div id="needs-result" className="lp-needs-result" role="region" aria-label="İhtiyacınıza uygun başlangıç" aria-live="polite" aria-atomic="true"><h3>{current.title}</h3><p>{current.description}</p><ul>{current.items.map(item => <li key={item}><Check size={15} aria-hidden="true" />{item}</li>)}</ul><p className="lp-needs-note">{current.note}</p><div className="lp-needs-actions"><button className="lp-button lp-button-primary" type="button" onClick={onRegisterClick}>14 günlük denemeye başlayın <ArrowRight size={16} /></button><a href={current.href}>{current.action} <ArrowRight size={15} /></a></div>{selected === 'aktarim' && <a className="lp-needs-download" href="/rehberler/program-gecis-hazirlik.txt" download>Geçiş hazırlık listesini indir <ArrowRight size={15} /></a>}</div>
     </div>
+    <div className="lp-needs-share"><a href={`/#ihtiyac-${selected}`}>Seçimin bağlantısını aç</a><button type="button" onClick={copySelection}>Bağlantıyı kopyala</button><p role="status">{shareStatus}</p></div>
   </section>;
 }

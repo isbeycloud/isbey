@@ -190,19 +190,19 @@ test('needs guide recommends the selected scope without collecting data and keep
   const guide = page.getByRole('region', { name: 'Önce ihtiyacınızı seçin.', exact: true });
   const result = guide.getByRole('region', { name: 'İhtiyacınıza uygun başlangıç' });
   await expect(guide.getByRole('radio', { name: 'Alacak ve borçlarımı görmek' })).toBeChecked();
-  await expect(result.getByRole('link')).toHaveAttribute('href', '#cozum-cari');
+  await expect(result.locator('.lp-needs-actions').getByRole('link')).toHaveAttribute('href', '#cozum-cari');
   await guide.getByRole('radio', { name: 'Alacak ve borçlarımı görmek' }).focus();
   await page.keyboard.press('ArrowDown');
   await expect(guide.getByRole('radio', { name: 'Stok ve satışlarımı düzenlemek' })).toBeChecked();
-  await expect(result.getByRole('link')).toHaveAttribute('href', '#cozum-stok');
+  await expect(result.locator('.lp-needs-actions').getByRole('link')).toHaveAttribute('href', '#cozum-stok');
   for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     await guide.getByRole('radio', { name: 'e-Fatura ve e-Arşiv kullanmak' }).check();
     await expect(result).toContainText('14 günlük deneme ön muhasebe içindir.');
-    await expect(result.getByRole('link')).toHaveAttribute('href', '#cozum-ebelge');
+    await expect(result.locator('.lp-needs-actions').getByRole('link')).toHaveAttribute('href', '#cozum-ebelge');
     await guide.getByRole('radio', { name: 'Başka programdan geçmek' }).check();
     await expect(result).toContainText('Her program veya dosya biçimi otomatik desteklenmez.');
-    await expect(result.getByRole('link')).toHaveAttribute('href', '#aktarim');
+    await expect(result.locator('.lp-needs-actions').getByRole('link')).toHaveAttribute('href', '#aktarim');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
   }
   const button = guide.getByRole('button', { name: '14 günlük denemeye başlayın' });
@@ -214,7 +214,7 @@ test('needs guide recommends the selected scope without collecting data and keep
 
 test('migration checklist is freely downloadable and matches the public scope', async ({ page, request }) => {
   await page.goto('/');
-  const link = page.getByRole('link', { name: 'Geçiş hazırlık listesini indir', exact: true });
+  const link = page.locator('#aktarim').getByRole('link', { name: 'Geçiş hazırlık listesini indir', exact: true });
   await expect(link).toHaveAttribute('href', '/rehberler/program-gecis-hazirlik.txt');
   const response = await request.get('/rehberler/program-gecis-hazirlik.txt');
   expect(response.status()).toBe(200);
@@ -227,4 +227,34 @@ test('migration checklist is freely downloadable and matches the public scope', 
   await link.click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe('program-gecis-hazirlik.txt');
+});
+
+test('campaign fragments select only known needs, survive reload and preserve canonical SEO', async ({ page }) => {
+  for (const [id, name] of [['cari', 'Alacak ve borçlarımı görmek'], ['stok', 'Stok ve satışlarımı düzenlemek'], ['ebelge', 'e-Fatura ve e-Arşiv kullanmak'], ['aktarim', 'Başka programdan geçmek']]) {
+    await page.goto(`/#ihtiyac-${id}`);
+    await expect(page.getByRole('radio', { name, exact: true })).toBeChecked();
+    await page.reload();
+    await expect(page.getByRole('radio', { name, exact: true })).toBeChecked();
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', `${marketing.url}/`);
+  }
+  await expect(page.locator('#needs-result').getByRole('link', { name: 'Geçiş hazırlık listesini indir', exact: true })).toBeVisible();
+  await page.evaluate(() => { location.hash = 'ihtiyac-stok'; });
+  await expect(page.getByRole('radio', { name: 'Stok ve satışlarımı düzenlemek' })).toBeChecked();
+  await page.goto('/#ihtiyac-invalid');
+  await expect(page.getByRole('radio', { name: 'Alacak ve borçlarımı görmek' })).toBeChecked();
+});
+
+test('share links exclude query data and show an accessible fallback when clipboard is unavailable', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (value: string) => { (window as any).__sharedLink = value; } } });
+  });
+  await page.goto('/?utm_source=campaign&email=private-test#ihtiyac-stok');
+  await page.getByRole('button', { name: 'Bağlantıyı kopyala', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('Bağlantı kopyalandı.');
+  const shared = await page.evaluate(() => (window as any).__sharedLink);
+  expect(shared).toBe(`${new URL(page.url()).origin}/#ihtiyac-stok`);
+  await page.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => { throw new Error('denied'); } } }); });
+  await page.getByRole('button', { name: 'Bağlantıyı kopyala', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('Kopyalanamadı.');
+  await expect(page.getByRole('link', { name: 'Seçimin bağlantısını aç', exact: true })).toHaveAttribute('href', '/#ihtiyac-stok');
 });
