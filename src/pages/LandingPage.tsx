@@ -52,7 +52,7 @@ export const LandingPage = ({ onLoginClick, onRegisterClick }: LandingPageProps)
           <h1 id="lp-title">Ön muhasebe ve<br /><em>e-Fatura</em> bir arada.</h1>
           <p className="lp-lead">Alacaklarınızı görün, stoklarınızı takip edin, faturalarınızı yönetin. Cari, kasa ve banka kayıtlarınız aynı çalışma alanında olsun.</p>
           <div className="lp-hero-actions"><button type="button" className="lp-button lp-button-primary" onClick={onRegisterClick}>Ücretsiz Dene <ArrowRight size={18} /></button><a className="lp-text-link" href="#nasil-calisir">Nasıl çalıştığını görün <ChevronDown size={16} /></a></div>
-          <ul className="lp-assurances"><li><Check size={15} />14 gün ücretsiz deneme</li><li><Check size={15} />Kayıtta ödeme alınmaz</li><li><Check size={15} />Tarayıcıdan erişim</li></ul>
+          <ul className="lp-assurances"><li><Check size={15} />14 gün ücretsiz deneme</li><li><Check size={15} />Kayıtta ödeme alınmaz</li><li><Check size={15} />Tarayıcıdan erişim</li></ul><a className="lp-text-link lp-hero-campaign" href="#efatura-kampanyasi">e-Fatura geçiş kampanyası: {marketingCampaign.credits.toLocaleString('tr-TR')} kontör · {marketingCampaign.price.toLocaleString('tr-TR')} TL <ArrowRight size={16} /></a>
         </div>
         <div className="lp-hero-visual"><div className="lp-visual-label"><span>DAHA AZ KARMAŞA</span><span>DAHA NET BİR BAKIŞ ↘</span></div><LandingWorkspacePreview /><div className="lp-visual-foot"><ShieldCheck size={16} /> Yalnızca paketinize ve yetkilerinize uygun iş menüleri.</div></div>
       </section></div>

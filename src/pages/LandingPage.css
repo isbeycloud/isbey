@@ -110,3 +110,5 @@ body:has(.landing-page){height:auto!important;overflow:auto!important}html:has(.
 @media(max-width:1000px){.lp-campaign-card{gap:28px;padding:28px}.lp-campaign-offer{padding:22px}}
 @media(max-width:760px){.lp-campaign{padding-top:32px}.lp-campaign-card{grid-template-columns:1fr;padding:24px;gap:24px}.lp-campaign-offer{padding:20px}.lp-campaign-offer .lp-campaign-price{font-size:49px!important}.lp-campaign-offer .lp-button{width:100%;padding-inline:10px;gap:8px;font-size:12px!important}}
 .lp-campaign .lp-button-primary{color:#fff}
+.lp-hero-campaign{margin-top:16px;min-height:44px;color:var(--lp-accent)!important;font-size:12px!important;max-width:100%;line-height:1.7}
+.lp-hero-campaign svg{flex-shrink:0}
