@@ -33,11 +33,12 @@ storage.update(db => {
   db.invoices = []; db.stockMovements = []; db.currentTransactions = []; db.accountTransactions = []; db.electronicDocuments = []; db.taxpayerCache = [];
 });
 const oldFactory = ProviderFactory.getProviderForTenant, oldGet = axios.get, oldPost = axios.post;
-let registered = true, failing = false, ambiguous = false, queries = 0, sends = 0, sent: any;
+let registered = true, failing = false, ambiguous = false, explicitNonUser = false, queries = 0, sends = 0, sent: any;
 axios.get = (async (url: string) => {
   assert.match(url, /GetGibUserList/); queries++;
   if (failing) return { data: { IsSucceeded: false, Message: 'Sorgu geçici olarak kullanılamıyor.' } };
   const identifier = new URL(url).searchParams.get('Identifier');
+  if (explicitNonUser) throw { response: { status: 400, data: { IsSucceeded: false, Message: `${identifier} Vergi Kimlik Numarası e-Fatura Mükellefi Değil!` } } };
   const pk = url.includes('Type=PK');
   const rows = registered ? [{ Identifier: identifier, Title: 'Test Alıcı', Alias: pk ? 'urn:mail:pk@example.test' : 'urn:mail:gb@example.test' }] : [];
   if (ambiguous && pk) rows.push({ Identifier: identifier, Title: 'Test Alıcı', Alias: 'urn:mail:other@example.test' });
@@ -65,6 +66,12 @@ try {
   assert.equal(r.body.invoice.invoiceProfile, 'EARSIVFATURA'); assert.equal(r.body.invoice.hizliModel.invoiceheader.DestinationUrn, null);
   const inputs = { type: 'SALES', customerId: 'recipient-customer', invoiceProfile: 'TICARIFATURA', paymentType: 'OPEN_ACCOUNT', items: [{ productId: 'recipient-product', quantity: 1, unitPrice: 100, vatRate: 20 }] };
   r = await post('/invoices', inputs); assert.equal(r.status, 200); assert.equal(r.body.invoice.invoiceProfile, 'EARSIVFATURA');
+  explicitNonUser = true;
+  r = await post('/invoices', inputs);
+  assert.equal(r.status, 200); assert.equal(r.body.invoice.invoiceProfile, 'EARSIVFATURA');
+  assert.ok(storage.getState().invoices.some(i => i.id === r.body.invoice.id), 'Sale must persist for a confirmed non-member');
+  assert.equal(sends, 0, 'Saving the sale must not transmit a document');
+  explicitNonUser = false;
   registered = true;
   r = await post('/v1/invoices', { ...inputs, invoiceProfile: 'EARSIVFATURA', tenantId: 'other' }); assert.equal(r.status, 201); assert.equal(r.body.invoice.invoiceProfile, 'TICARIFATURA'); assert.equal(r.body.invoice.tenantId, T);
 

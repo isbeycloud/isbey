@@ -999,12 +999,28 @@ export class HizliConnectService {
       // Provider contract: Type selects the mailbox (PK/GB), Identifier is the VKN.
       // HTTP 200 alone is not proof of a successful registry lookup.
       if (!/^\d{10,11}$/.test(cleanVkn)) throw new Error('Geçerli VKN/TCKN gereklidir.');
+      // A named, identity-bound negative registry result is not a transport failure.
+      // Never infer non-membership from a generic 4xx/5xx or an unrelated message.
+      const confirmedNonUser = (data: any) => {
+        if (typeof data?.Message !== 'string') return false;
+        const match = data.Message.normalize('NFKC').trim().toLocaleLowerCase('tr-TR')
+          .match(/^(\d{10,11})\s+vergi kimlik numarası\s+e-fatura mükellefi değil[!.]?$/u);
+        return match?.[1] === cleanVkn && (data.gibUserLists == null ||
+          (Array.isArray(data.gibUserLists) && data.gibUserLists.length === 0));
+      };
       const lists = await Promise.all(['PK', 'GB'].map(async type => {
-        const response = await axios.get(
-          `${baseUrl}/HizliApi/RestApi/GetGibUserList?AppType=1&Type=${type}&Identifier=${cleanVkn}`,
-          { headers: { 'Authorization': `Bearer ${token}` }, timeout: 15000 }
-        );
-        const data = response.data;
+        let data: any;
+        try {
+          const response = await axios.get(
+            `${baseUrl}/HizliApi/RestApi/GetGibUserList?AppType=1&Type=${type}&Identifier=${cleanVkn}`,
+            { headers: { 'Authorization': `Bearer ${token}` }, timeout: 15000 }
+          );
+          data = response.data;
+        } catch (error: any) {
+          if (![400, 422].includes(error?.response?.status) || !confirmedNonUser(error.response.data)) throw error;
+          data = error.response.data;
+        }
+        if (confirmedNonUser(data)) return { rows: [], nonUser: true };
         if (data?.IsSucceeded !== true || !Array.isArray(data.gibUserLists)) {
           const error = new Error(data?.Message || 'Sağlayıcı mükellef sorgusunu doğrulamadı.');
           if (/geçersiz token/i.test(data?.Message || '')) (error as any).status = 401;
@@ -1015,9 +1031,12 @@ export class HizliConnectService {
           typeof u.Title !== 'string' || !u.Title.trim())) {
           throw new Error('Mükellef yanıtı istenen firma ile eşleşmiyor veya eksik.');
         }
-        return data.gibUserLists;
+        return { rows: data.gibUserLists as any[], nonUser: false };
       }));
-      const [pk, gb] = lists;
+      if (lists.some(list => list.nonUser) && lists.some(list => list.rows.length > 0)) {
+        throw new Error('Mükellef sorgusunda çelişkili posta kutusu yanıtları alındı; tekrar sorgulayın.');
+      }
+      const [pk, gb] = lists.map(list => list.rows);
       const users = [...pk, ...gb];
       if (users.length) {
         const uniqueAlias = (rows: any[]) => {

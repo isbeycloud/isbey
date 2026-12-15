@@ -18,6 +18,25 @@ try {
   assert.equal(calls.length, 2); assert.ok(calls.every(u => u.includes('Identifier=' + vkn) && !u.includes('Type=VKN_TCKN')));
   response = () => ({ IsSucceeded: true, gibUserLists: [] });
   assert.equal((await H.checkGibUser(vkn, '', true)).isEInvoiceUser, false);
+  const negative = { IsSucceeded: false, Message: `${vkn} Vergi Kimlik Numarası e-Fatura Mükellefi Değil!` };
+  response = () => negative;
+  assert.equal((await H.checkGibUser(vkn, '', true)).success, true);
+  assert.equal((await H.checkGibUser(vkn, '', true)).isEInvoiceUser, false);
+  for (const status of [400, 422]) {
+    response = () => { throw { response: { status, data: negative } }; };
+    const checked = await H.checkGibUser(vkn, '', true);
+    assert.equal(checked.success, true); assert.equal(checked.isEInvoiceUser, false);
+  }
+  for (const status of [401, 403, 429, 500, 503]) {
+    response = () => { throw { response: { status, data: negative } }; };
+    assert.equal((await H.checkGibUser(vkn, '', true)).success, false);
+  }
+  response = () => ({ ...negative, Message: '1234567890 Vergi Kimlik Numarası e-Fatura Mükellefi Değil!' });
+  assert.equal((await H.checkGibUser(vkn, '', true)).success, false);
+  response = url => url.includes('Type=PK') ? negative : { IsSucceeded: true, gibUserLists: [user('urn:mail:gb@example.test')] };
+  assert.equal((await H.checkGibUser(vkn, '', true)).success, false);
+  response = () => ({ ...negative, Message: `Token hatası: ${negative.Message}` });
+  assert.equal((await H.checkGibUser(vkn, '', true)).success, false);
   for (const bad of [{ IsSucceeded: false, gibUserLists: [] }, {}, { IsSucceeded: true, gibUserLists: [null] },
     { IsSucceeded: true, gibUserLists: [{ ...user('urn:mail:pk@example.test'), Identifier: '1234567890' }] },
     { IsSucceeded: true, gibUserLists: [user('')] }]) {
