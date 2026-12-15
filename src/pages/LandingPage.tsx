@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, ChevronDown, FileText, Landmark, Menu, Package, ShieldCheck, Users, X, BarChart3, Cloud, Phone } from 'lucide-react';
 import { BrandLogo } from '../components/common/BrandLogo';
 import { checkoutDocumentLinks } from '../data/checkoutDocumentLinks';
-import { marketing, marketingFaqs, marketingFeatures, marketingUseCases, marketingTrust } from '../data/marketingContent';
+import { marketing, marketingCampaign, marketingFaqs, marketingFeatures, marketingUseCases, marketingTrust } from '../data/marketingContent';
 import { LandingWorkspacePreview } from './LandingWorkspacePreview';
 import { LandingPromoSlider } from './LandingPromoSlider';
 import { LandingNeedsGuide } from './LandingNeedsGuide';
@@ -57,6 +57,9 @@ export const LandingPage = ({ onLoginClick, onRegisterClick }: LandingPageProps)
         <div className="lp-hero-visual"><div className="lp-visual-label"><span>DAHA AZ KARMAŞA</span><span>DAHA NET BİR BAKIŞ ↘</span></div><LandingWorkspacePreview /><div className="lp-visual-foot"><ShieldCheck size={16} /> Yalnızca paketinize ve yetkilerinize uygun iş menüleri.</div></div>
       </section></div>
       <div className="lp-fit-strip"><div className="lp-container"><p>Günlük ticari işler için tek bir merkez.</p><div><a href="#kullanim-ticaret">Perakende ve toptan ticaret</a><i /><a href="#kullanim-hizmet">Hizmet işletmeleri</a><i /><a href="#kullanim-ekip">Firma yöneticileri</a></div></div></div>
+      <section id="efatura-kampanyasi" className="lp-container lp-campaign" aria-labelledby="campaign-title">
+        <div className="lp-campaign-card"><div><p className="lp-eyebrow">E-DÖNÜŞÜME ADIM ATIN</p><h2 id="campaign-title">{marketingCampaign.title}</h2><p className="lp-campaign-services">{marketingCampaign.services}</p><p>e-Fatura ve e-Arşiv için <strong>{marketingCampaign.credits.toLocaleString('tr-TR')} kontör</strong> ile başlayın.</p><p className="lp-campaign-note">Başvuru, hizmet etkinleştirme ve firma bağlantısı ayrıca tamamlanır. Kapsam ve başvuru bilgileri için bizimle görüşün.</p></div><div className="lp-campaign-offer"><span>KAMPANYA FİYATI</span><p className="lp-campaign-price">{marketingCampaign.price.toLocaleString('tr-TR')} <span>₺</span></p><p>{marketingCampaign.credits.toLocaleString('tr-TR')} kontör · {marketingCampaign.services}</p><a className="lp-button lp-button-primary" href={`tel:${marketing.phone}`}>Kampanya hakkında bilgi alın <Phone size={17} /></a><small>{marketing.phoneDisplay} · {marketing.contactName}</small></div></div>
+      </section>
       <LandingNeedsGuide onRegisterClick={onRegisterClick} />
       <section id="ozellikler" className="lp-container lp-section" aria-labelledby="features-title">
         <div className="lp-section-heading"><div><p className="lp-eyebrow">GÜNLÜK İŞİNİZİN İÇİNDE</p><h2 id="features-title">Birbirinden kopuk kayıtlar yerine,<br />birlikte çalışan süreçler.</h2></div><p>İŞBEY CLOUD; ürün, müşteri ve finans kayıtlarınızı aynı yerde takip etmenize yardımcı olur. Kullanabileceğiniz hizmetler etkin paketinize göre belirlenir.</p></div>

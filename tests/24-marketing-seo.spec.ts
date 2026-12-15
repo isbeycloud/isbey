@@ -258,3 +258,22 @@ test('share links exclude query data and show an accessible fallback when clipbo
   await expect(page.getByRole('status')).toContainText('Kopyalanamadı.');
   await expect(page.getByRole('link', { name: 'Seçimin bağlantısını aç', exact: true })).toHaveAttribute('href', '/#ihtiyac-stok');
 });
+
+test('e-invoice campaign displays the approved total credits and price with a real contact action', async ({ page, request }) => {
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/#efatura-kampanyasi');
+    const campaign = page.getByRole('region', { name: 'e-Fatura’ya geçiş kampanyası', exact: true });
+    await expect(campaign).toContainText('e-Fatura + e-Arşiv');
+    await expect(campaign.locator('.lp-campaign-price')).toHaveText('6.500 ₺');
+    await expect(campaign).toContainText('1.000 kontör');
+    await expect(campaign).toContainText('Başvuru, hizmet etkinleştirme ve firma bağlantısı ayrıca tamamlanır.');
+    await expect(campaign.getByRole('link', { name: 'Kampanya hakkında bilgi alın', exact: true })).toHaveAttribute('href', `tel:${marketing.phone}`);
+    await expect(campaign.locator('.lp-campaign-price')).toHaveCSS('color', 'rgb(196, 33, 58)');
+    await expect(campaign.getByRole('link', { name: 'Kampanya hakkında bilgi alın', exact: true })).toHaveCSS('color', 'rgb(255, 255, 255)');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    expect(await campaign.innerText()).not.toMatch(/KDV dahil|KDV hariç|son gün|eski fiyat|%\s*\d|sınırsız/i);
+  }
+  const summary = await (await request.get('/llms.txt')).text();
+  expect(summary).toContain('1.000 kontör, 6.500 TL');
+});

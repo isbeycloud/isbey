@@ -20,6 +20,10 @@
 - **e-Fatura ve e-Arşiv:** Hızlı Bilişim entegrasyonu üzerinden e-belge süreçlerinizi yönetin. Kullanım için ilgili hizmetin ve firma bağlantısının etkin olması gerekir.
 - **İşletme raporları:** Yönetici raporları, cari ve stok detayları ile gider işlem dökümlerini inceleyin.
 
+## e-Fatura geçiş kampanyası
+
+e-Fatura + e-Arşiv: 1.000 kontör, 6.500 TL. Başvuru, hizmet etkinleştirme ve firma bağlantısı ayrıca tamamlanır. Kapsam ve başvuru bilgileri için Beyoğlu Teknoloji ile görüşün: 0537 512 78 10.
+
 ## Kullanım senaryoları
 
 - **Perakende ve toptan ticaret:** Ürün, depo ve müşteri kayıtlarınızı günlük satış akışınızla birlikte takip edin.
@@ -38,7 +42,7 @@ Beyoğlu Teknoloji: 0537 512 78 10. Ürün ve geçiş kapsamı hakkında bilgi a
 
 ## Deneme, fiyat ve erişim
 
-Deneme kayıt tarihinde başlayan 14 günlük ön muhasebe denemesidir. İlk açılışta paket seçilir. İlk seçim ödeme veya otomatik tahsilat başlatmaz. e-Dönüşüm başvurusu, hizmet etkinleştirmesi ve firma entegratör bağlantısı ayrı süreçlerdir. Güncel satış fiyatları ve limitler hesaptaki Hizmetler ve Paketler ekranındadır; bu dosya fiyat teklifi değildir. İş menüleri etkin paket ve kullanıcı yetkileriyle sınırlanır.
+Deneme kayıt tarihinde başlayan 14 günlük ön muhasebe denemesidir. İlk açılışta paket seçilir. İlk seçim ödeme veya otomatik tahsilat başlatmaz. e-Dönüşüm başvurusu, hizmet etkinleştirmesi ve firma entegratör bağlantısı ayrı süreçlerdir. Diğer paketlerin güncel satış fiyatları ve limitler hesaptaki Hizmetler ve Paketler ekranındadır. e-Fatura geçiş kampanyasının kapsamı yukarıda belirtilmiştir. İş menüleri etkin paket ve kullanıcı yetkileriyle sınırlanır.
 
 ## Sık sorulan sorular
 
@@ -80,7 +84,7 @@ Hayır. Banka ekstresi aktarımı, desteklenen dosyadaki hareketlerin önizlenme
 
 ### Paket fiyatlarını ve kapsamını nereden görebilirim?
 
-Satışa açık paketlerin güncel ücretleri, kullanıcı ve belge sınırları hesabınızdaki Hizmetler ve Paketler ekranında gösterilir. Bu tanıtım sayfasındaki çözüm grupları sabit fiyatlı bir satış teklifi değildir.
+e-Fatura geçiş kampanyasının fiyatı ve kontör kapsamı bu sayfadaki kampanya bölümünde yer alır. Diğer satışa açık paketlerin güncel ücretleri, kullanıcı ve belge sınırları hesabınızdaki Hizmetler ve Paketler ekranında gösterilir. Çözüm grupları tek başına sabit fiyatlı bir satış teklifi değildir.
 
 ### Seçtiğim paket dışında menüler görünür mü?
 

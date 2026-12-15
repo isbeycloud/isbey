@@ -11,6 +11,14 @@ export const marketing = {
   phoneDisplay: '0537 512 78 10',
 };
 
+export const marketingCampaign = {
+  title: 'e-Fatura’ya geçiş kampanyası',
+  services: 'e-Fatura + e-Arşiv',
+  credits: 1000,
+  price: 6500,
+  currency: 'TRY',
+};
+
 export const marketingFeatures = [
   { id: 'cari', title: 'Cari hesap ve borç alacak takibi', description: 'Müşteriden beklediğiniz tahsilatı ve tedarikçiye yapacağınız ödemeyi aynı yerde görün. Cari hareketleri, bakiyeleri ve takip tarihlerini inceleyin.', detail: 'Cari kartlar · Ekstre · Alacak / borç takibi' },
   { id: 'fatura', title: 'Alış ve satış faturaları', description: 'Alış ve satış faturalarınızı düzenli tutun. Ürünleri topluca ekleyin; satır fiyatlarına, alıcı bilgilerine ve belge durumuna ulaşın.', detail: 'Çoklu ürün seçimi · Varyantlar · Belge görüntüleme' },
@@ -42,7 +50,7 @@ export const marketingFaqs = [
   { question: 'e-Fatura ve e-Arşiv kullanmak için ne gerekir?', answer: 'İlgili e-belge hizmetinin etkin olması, firmanın entegratör bağlantısının tanımlanması ve gerekli başvuru işlemlerinin tamamlanması gerekir. e-Belge işlemleri Hızlı Bilişim entegrasyonu üzerinden yürütülür.' },
   { question: 'Başka bir programdan İŞBEY CLOUD’a geçebilir miyim?', answer: 'Desteklenen dosya ve kayıt türlerini aktarım ekranında önizleyebilir, kolon ve cari eşlemelerini kontrol ederek onaylayabilirsiniz. Desteklenen kapsam aktarım türüne göre değişir; eksik veya uyumsuz kayıtlar uygulanmadan önce incelenmelidir.' },
   { question: 'Banka ekstresi aktarımı otomatik banka bağlantısı mıdır?', answer: 'Hayır. Banka ekstresi aktarımı, desteklenen dosyadaki hareketlerin önizlenmesi ve kontrol edilerek işlenmesidir. Banka hesabına doğrudan API bağlantısı ayrı bir hizmet ve yetkilendirme gerektirir.' },
-  { question: 'Paket fiyatlarını ve kapsamını nereden görebilirim?', answer: 'Satışa açık paketlerin güncel ücretleri, kullanıcı ve belge sınırları hesabınızdaki Hizmetler ve Paketler ekranında gösterilir. Bu tanıtım sayfasındaki çözüm grupları sabit fiyatlı bir satış teklifi değildir.' },
+  { question: 'Paket fiyatlarını ve kapsamını nereden görebilirim?', answer: 'e-Fatura geçiş kampanyasının fiyatı ve kontör kapsamı bu sayfadaki kampanya bölümünde yer alır. Diğer satışa açık paketlerin güncel ücretleri, kullanıcı ve belge sınırları hesabınızdaki Hizmetler ve Paketler ekranında gösterilir. Çözüm grupları tek başına sabit fiyatlı bir satış teklifi değildir.' },
   { question: 'Seçtiğim paket dışında menüler görünür mü?', answer: 'İş menüleri etkin paketiniz ve kullanıcı yetkilerinizle sınırlandırılır. Hesap, destek ve paket yönetimi gibi ortak alanlar ayrıca erişilebilir. Birden fazla etkin paket varsa hizmet kapsamları birlikte kullanılır.' },
   { question: 'Telefondan veya tabletten kullanabilir miyim?', answer: 'İŞBEY CLOUD internet tarayıcısından açılır. Bilgisayar, tablet ve telefondan erişilebilir. Görünüm ekran boyutuna uyum sağlar.' },
   { question: 'Hesabımı iki aşamalı doğrulama ile koruyabilir miyim?', answer: 'Hesabım ve Şifrem ekranından e-posta koduyla iki aşamalı doğrulamayı açabilirsiniz. İlk doğrulamadan sonra aynı tarayıcı ve IP adresinde giriş kodu yeniden istenmez. IP değiştiğinde, tarayıcı çerezi silindiğinde veya hesap güvenlik bilgileri değiştiğinde yeniden doğrulama gerekir. Özelliği açma ve kapatma işlemleri mevcut şifre ve yeni e-posta koduyla onaylanır.' },
