@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { marketing, marketingFaqs } from '../src/data/marketingContent';
+import { marketing, marketingFaqs, marketingUseCases } from '../src/data/marketingContent';
 
 test('promotion slides rotate, pause on interaction and keep working on mobile', async ({ page }) => {
   await page.clock.install();
@@ -53,6 +53,10 @@ test('search crawlers receive real page content and matching structured data bef
   expect(image.url).toBe(`${marketing.url}${marketing.primaryImage}`);
   expect(html).toContain(`rel="sitemap" type="application/xml" href="${marketing.url}/sitemap.xml"`);
   const faq = graph.find((item: any) => item['@type'] === 'FAQPage');
+  const organization = graph.find((item: any) => item['@type'] === 'Organization');
+  expect(organization.contactPoint.telephone).toBe(marketing.phone);
+  const software = graph.find((item: any) => item['@type'] === 'SoftwareApplication');
+  expect(software.audience.map((item: any) => item.audienceType)).toEqual(marketingUseCases.map(item => item.title));
   expect(faq.mainEntity.map((item: any) => [item.name, item.acceptedAnswer.text])).toEqual(marketingFaqs.map(item => [item.question, item.answer]));
   const context = await browser.newContext({ javaScriptEnabled: false });
   const page = await context.newPage();
@@ -63,6 +67,32 @@ test('search crawlers receive real page content and matching structured data bef
     await page.getByText(marketingFaqs[0].question, { exact: true }).click();
     await expect(page.getByText(marketingFaqs[0].answer, { exact: true })).toBeVisible();
   } finally { await context.close(); }
+});
+
+test('use cases reach real product sections and contact actions preserve the actual trial flow', async ({ page }) => {
+  for (const width of [1440, 900, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/');
+    const cases = page.getByRole('region', { name: 'İşletmenize uygun bir başlangıç.', exact: true });
+    await expect(cases.locator('article')).toHaveCount(3);
+    for (const item of marketingUseCases) {
+      const action = cases.getByRole('link', { name: item.action, exact: true });
+      await expect(action).toHaveAttribute('href', item.href);
+      await action.click();
+      expect(await page.evaluate(() => !!document.querySelector(location.hash))).toBe(true);
+    }
+    if (width <= 760) await page.getByRole('button', { name: 'Menüyü aç', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Tanıtım menüsü' }).getByRole('link', { name: 'İletişim', exact: true }).click();
+    const contact = page.getByRole('region', { name: 'İhtiyacınızı birlikte netleştirelim.', exact: true });
+    await expect(contact.getByRole('link', { name: `${marketing.contactName} ile telefonla görüşün`, exact: true })).toHaveAttribute('href', `tel:${marketing.phone}`);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    await contact.getByRole('button', { name: 'Çalışma alanımı oluştur', exact: true }).click();
+    await expect(page.getByRole('button', { name: '14 Günlük Ücretsiz Denemeyi Başlat', exact: true })).toBeVisible();
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Ücretsiz Başla', exact: true }).click();
+  await expect(page.getByRole('button', { name: '14 Günlük Ücretsiz Denemeyi Başlat', exact: true })).toBeVisible();
 });
 
 test('canonical, sitemap, crawler controls and AI summary use the approved domain and safe scope', async ({ request }) => {
