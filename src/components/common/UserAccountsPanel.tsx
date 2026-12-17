@@ -71,7 +71,10 @@ export function UserAccountEditor({ initial, readiness, initialMode = 'PROFILE',
     {mode === 'EMAIL' && account.lastMail && <p className="account-note">Son gönderim: {mailLabels[account.lastMail.status]} · {new Date(account.lastMail.updatedAt).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' })}</p>}
     <div className="account-form-actions"><button type="button" className="btn btn-secondary" disabled={busy} onClick={onClose}>Vazgeç</button><button type="submit" className="btn btn-primary" disabled={busy || !allowed}>{busy ? 'İşleniyor…' : mode === 'PROFILE' ? 'Bilgileri Kaydet' : mode === 'PASSWORD' ? 'Yeni Şifreyi Kaydet' : 'Şifre Bağlantısını E-postala'}</button></div>
    </form>
-   {!emailOnly && actor?.id === account.id && <TwoFactorSettings onBusyChange={onBusyChange} />}
+   {!emailOnly && actor?.id === account.id && <>
+    <RecentLogins />
+    <TwoFactorSettings onBusyChange={onBusyChange} />
+   </>}
    {!emailOnly && actor?.id !== account.id && <div className="account-membership"><button className="btn btn-secondary" onClick={() => setShowMembership(!showMembership)}>{showMembership ? 'Firma Yetkilerini Gizle' : 'Firma Yetkilerini Aç'}</button>{showMembership && <FirmMembershipEditor userId={account.id} initialTenantId={companyId} />}</div>}
   </>}
  </section>;
@@ -151,7 +154,6 @@ function UserAccountDialogContent({ userId, onClose, initialMode, companyId, ema
    <div className="modal-header"><h3>{title}</h3>{!account && <button className="btn btn-secondary" aria-label="Hesap penceresini kapat" onClick={onClose}><X size={18} /></button>}</div>
    <div className="modal-body">
     {error ? <p role="alert" className="account-error">{error}</p> : account ? <UserAccountEditor key={account.id} initial={account} readiness={readiness} initialMode={initialMode} companyId={companyId} emailOnly={emailOnly} onClose={onClose} onChanged={setAccount} onBusyChange={setDialogBusy} /> : <p role="status">Hesap bilgileri yükleniyor…</p>}
-    {!userId && !emailOnly && <RecentLogins />}
    </div>
   </div>
  </div>, document.body);
