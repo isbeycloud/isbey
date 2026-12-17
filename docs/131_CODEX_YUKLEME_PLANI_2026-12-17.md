@@ -1,6 +1,6 @@
 # İŞBEY CLOUD — CODEX YÜKLEME (PUSH / YAYIN) PLANI (2026-12-17)
 
-> **Durum:** PLAN — bu belge dışında hiçbir push/deploy yapılmadı. Uygulama: Codex (§5).
+> **Durum** — `bc54dd7` canlıda doğrulandı. Ölçümler §8’de. Önceki bölümler yayın öncesi planı belgeliyor.
 > **Ölçüm:** 2026-12-17 21:59 İstanbul · `docs/130` §7'nin devamıdır; genel runbook: `docs/86-yayin-runbook.md`.
 
 ---
@@ -124,12 +124,43 @@ Kayıt altına alınacak ölçümler (dağıtım ÖNCESİ taban = 1218fe3 dağı
 
 ---
 
-## 8. KANIT (uygulama sonrası doldurulur)
+## 8. Yayın kanıtları — 17 Aralık 2026
 
-```
-## Codex yükleme — <tarih>
-- Kapı: <7 adımın çıktısı / özeti>
-- Yedek: <dosya adı> sha256 <...>
-- Push: <aralık + yeni HEAD>
-- Canlı: /api/health <...>, bundle <önceki> → <yeni>
-```
+GitHub `main` dalı `1ffde44` sürümünden `bc54dd7ad240c3379ac752684ab6a8e17276def6` sürümüne ilerledi. Plandaki 10 commit’e ek olarak gönderimden sonra panoya kopyalanan e-Mutabakat bağlantısının yolu düzeltildi. Regresyon testi bağlantıyı doğrudan sunucu yanıtından alarak oturum açmadan okuma ve yanıtlama akışını sınadı.
+
+### Yayın öncesi
+
+| Kontrol | Sonuç |
+|---|---|
+| Tip denetimi | Geçti |
+| Kod denetimi | 0 hata, 914 uyarı |
+| Üretim derlemesi | Geçti |
+| Bağımlılık denetimi | 0 bulgu |
+| Yalıtılmış sunucu testleri | 129 grup geçti |
+| Cari tutarlılık ve mali düzeltme | İki kontrol de geçti |
+| Ayrı Playwright çalışması | Seçilen 31 senaryo geçti |
+
+Yedi aşamalı kontrol yedek öncesinde ve Git gönderiminde başarıyla tamamlandı. İzlenmeyen 23 dosya ile veritabanı yedeği gönderime dahil edilmedi.
+
+### Yedek
+
+Canlı uygulama, dağıtımdan önceki paket özeti ve çalışan sürecin veri dizini üzerinden doğrulandı. Özel veri klasöründe `backups/database.prod.json.bak-20261217-195743Z` oluşturuldu. Kaynak, sunucudaki yedek ve erişimi kısıtlı yerel kopya aynı SHA256 özetini verdi.
+
+`13c261bf2261bfffc5473322351ebf0e89547dfc40252bd2c6c4d317939027dd`
+
+### E-posta
+
+Genel gönderim ve şifre bağlantısı için üretilen MIME başlıklarında `"İŞBEY CLOUD" <noreply@isbey.com.tr>` görüldü. SMTP oturum kimliğinin gönderici başlığından bağımsız olduğu doğrulandı. Örnek ayarlardaki `mail.hostinger.com:465` zaman aşımına uğradı. Canlı sunucunun kullandığı `smtp.hostinger.com:465` üzerinde TLS 1.3 bağlantısı kuruldu ve EHLO yanıtı 250 oldu. Testte SMTP oturumu açılmadı ve gerçek alıcıya e-posta gönderilmedi.
+
+### Canlı doğrulama
+
+17 Aralık 2026 saat 23.03’te (İstanbul) `/api/health` 200, `healthy` ve sürüm `2.0.0` döndürdü. Her iki canlı dosyanın SHA256 özeti de yerel üretim derlemesiyle eşleşti.
+
+| Aşama | Dosya | SHA256 |
+|---|---|---|
+| Önce | `index-Cq7ewQ1i.js` | `504a9f90a0ad10074583ca9b9586e346cc57fae9c50b4f6ce63eaa3c0c2f99ea` |
+| Sonra | `index-D-Y-8z-6.js` | `a34a23617862014fe31cee83bd6e8879187c0da864b6cfccc565122e14edaf98` |
+| Önce | `App-Ci4Mo1qP.js` | `a8a5c02b03efac54477c168f0320aa85bd7c2c442c08480373bb123df7c6928f` |
+| Sonra | `App-CYk8sVbC.js` | `bdcd36768c9581632ef5a31f680deafbf553fcc426252483bfb21aee4376eb3f` |
+
+Oturumsuz GET isteklerinde `/api/v1/recipes`, `/api/v1/reconciliation` ve `/api/v1/accounting/period-locks` 401 döndürdü. `/api/v1/reconciliation-public/:token` adresinde geçersiz test değeriyle 404 doğrulandı. Canlı belge gönderilmedi ve kontör kullanılmadı.
