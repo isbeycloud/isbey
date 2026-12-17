@@ -56,7 +56,7 @@ router.get('/:id', (req: Request, res: Response) => {
 
 function createWaybill(fromQuote: boolean) { return async (req: Request, res: Response) => {
   try {
-    const { date = new Date().toISOString().split('T')[0], shipmentDate = date, warehouseId, carrierTitle, plateNumber, driverName, notes } = req.body;
+    const { date = new Date().toISOString().split('T')[0], shipmentDate = date, warehouseId, carrierTitle, plateNumber, driverName, carrierTaxNumber, trailerPlate, driverPhone, notes } = req.body;
     const tenantId = req.tenantId!;
     if (fromQuote && !menuAllowsPath(req.user.allowedMenuIds, 'quotes')) return res.status(403).json({ success: false, message: 'Teklifler menüsü için yetkiniz yok.' });
     // 2026-10-17: Depo ZORUNLU ve sahipliği doğrulanır. Eski hâlde varsayılan
@@ -114,7 +114,7 @@ function createWaybill(fromQuote: boolean) { return async (req: Request, res: Re
       // yoktu / sabitti (`'usr-1'`) → irsaliye sahipsiz doğuyor, denetim izi
       // gerçek kullanıcıyı göstermiyordu.
       const actingUserId = req.user?.id || 'system';
-      const newWaybill: Waybill = { id: waybillId, tenantId, waybillNo, type, customerId, customerCode: customer.code, customerTitle: customer.title, date, shipmentDate, warehouseId: warehouse.id, status: 'PENDING', carrierTitle, plateNumber, driverName, notes, items: processedItems, userId: actingUserId, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+      const newWaybill: Waybill = { id: waybillId, tenantId, waybillNo, type, customerId, customerCode: customer.code, customerTitle: customer.title, date, shipmentDate, warehouseId: warehouse.id, status: 'PENDING', carrierTitle, plateNumber, driverName, ...(typeof carrierTaxNumber === 'string' && carrierTaxNumber.trim() ? { carrierTaxNumber: carrierTaxNumber.trim().slice(0, 20) } : {}), ...(typeof trailerPlate === 'string' && trailerPlate.trim() ? { trailerPlate: trailerPlate.trim().slice(0, 30) } : {}), ...(typeof driverPhone === 'string' && driverPhone.trim() ? { driverPhone: driverPhone.trim().slice(0, 30) } : {}), notes, items: processedItems, userId: actingUserId, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
       if (quote) {
         newWaybill.sourceQuoteId = quote.id;
         newWaybill.sourceQuoteNo = quote.quoteNo;

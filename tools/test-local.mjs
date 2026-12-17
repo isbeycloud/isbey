@@ -365,6 +365,10 @@ const suites = [
   // PENDING; lineGrandTotal öncelikli / yoksa lineTotal+KDV; tür/cari/arama/tarih
   // filtreleri; cari özet; tenant izolasyonu; yetki; geçersiz → 400. Ağa ÇIKMAZ.
   'openWaybillsReportTest.ts',
+  // 2026-12-17: İRSALİYE TAŞIYICI/DORSE/ŞOFÖR ALANLARI (Logo Cloud "Taşıyıcı VKN /
+  // Dorse Bilgileri" uyarlaması). carrierTaxNumber, trailerPlate, driverPhone;
+  // eklemeli/opsiyonel; trim + uzunluk sınırı; GET listesinde; tenant izolasyonu. Ağa ÇIKMAZ.
+  'waybillCarrierFieldsTest.ts',
 ];
 // 2026-12-17: isteğe bağlı süit filtresi — `--filter=anahtar` (virgülle çoklu).
 // Örn: `node tools/test-local.mjs --filter=balance,payment` yalnız eşleşenleri koşar.

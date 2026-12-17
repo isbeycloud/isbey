@@ -46,6 +46,10 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
   const [carrierTitle, setCarrierTitle] = useState('');
   const [plateNumber, setPlateNumber] = useState('');
   const [driverName, setDriverName] = useState('');
+  // 2026-12-17: taşıyıcı VKN / dorse plakası / şoför telefonu (Logo Cloud uyarlaması).
+  const [carrierTaxNumber, setCarrierTaxNumber] = useState('');
+  const [trailerPlate, setTrailerPlate] = useState('');
+  const [driverPhone, setDriverPhone] = useState('');
   const [notes, setNotes] = useState('');
   const [items, setItems] = useState<(WaybillItem & { priceLocked?: boolean })[]>([]);
   // 2026-10-17: Depo seçimi. Eski hâlde irsaliye ekranı `warehouseId`
@@ -58,9 +62,10 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
   const customerId = selectedCustomer?.id ?? resumedCustomerId.current;
   const today = new Date().toISOString().slice(0, 10);
   const hasDraft = !!(customerId || items.length || notes || carrierTitle || plateNumber || driverName ||
+    carrierTaxNumber || trailerPlate || driverPhone ||
     waybillType !== initialType || date !== today || shipmentDate !== today);
   const draft = useWorkspaceDraft(`waybill-${initialType}`, isOpen, {
-    customerId, waybillType, date, shipmentDate, warehouseId, carrierTitle, plateNumber, driverName, notes, items,
+    customerId, waybillType, date, shipmentDate, warehouseId, carrierTitle, plateNumber, driverName, carrierTaxNumber, trailerPlate, driverPhone, notes, items,
   }, hasDraft);
 
   // Modals state
@@ -84,6 +89,9 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
       setCarrierTitle(saved.carrierTitle);
       setPlateNumber(saved.plateNumber);
       setDriverName(saved.driverName);
+      setCarrierTaxNumber(typeof saved.carrierTaxNumber === 'string' ? saved.carrierTaxNumber : '');
+      setTrailerPlate(typeof saved.trailerPlate === 'string' ? saved.trailerPlate : '');
+      setDriverPhone(typeof saved.driverPhone === 'string' ? saved.driverPhone : '');
       setNotes(saved.notes);
       setItems(saved.items);
       if (saved.customerId) {
@@ -207,6 +215,9 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
         carrierTitle,
         plateNumber,
         driverName,
+        carrierTaxNumber: carrierTaxNumber || undefined,
+        trailerPlate: trailerPlate || undefined,
+        driverPhone: driverPhone || undefined,
         notes,
         items: items.map(({ priceLocked: _locked, ...item }) => item),
       });
@@ -354,7 +365,7 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
               </div>
 
               <div className="form-group">
-                <label className="form-label">Araç Plakası / Şoför</label>
+                <label className="form-label">Araç Plakası</label>
                 <input
                   type="text"
                   className="form-input"
@@ -362,6 +373,27 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
                   value={plateNumber}
                   onChange={e => setPlateNumber(e.target.value)}
                 />
+              </div>
+
+              {/* 2026-12-17: Taşıyıcı VKN / dorse / şoför telefonu (opsiyonel). */}
+              <div className="form-group">
+                <label className="form-label">Taşıyıcı VKN</label>
+                <input type="text" className="form-input" placeholder="Örn: 1234567890" value={carrierTaxNumber} onChange={e => setCarrierTaxNumber(e.target.value)} />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Dorse Plakası</label>
+                <input type="text" className="form-input" placeholder="Örn: 34 DRS 456" value={trailerPlate} onChange={e => setTrailerPlate(e.target.value)} />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Şoför Adı Soyadı</label>
+                <input type="text" className="form-input" placeholder="Örn: Ahmet Yılmaz" value={driverName} onChange={e => setDriverName(e.target.value)} />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Şoför Telefonu</label>
+                <input type="tel" className="form-input" placeholder="Örn: 0532 000 00 00" value={driverPhone} onChange={e => setDriverPhone(e.target.value)} />
               </div>
 
               {/* 2026-10-17: Depo seçimi (ZORUNLU). Stok bu depodan düşer/eklenir;

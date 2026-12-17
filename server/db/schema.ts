@@ -1257,6 +1257,13 @@ export interface Waybill {
   carrierTitle?: string;
   plateNumber?: string;
   driverName?: string;
+  /**
+   * 2026-12-17: TAŞIYICI / DORSE / ŞOFÖR ek alanları (Logo Cloud "Taşıyıcı VKN /
+   * Dorse Bilgileri" uyarlaması). OPSİYONEL; boşsa mevcut davranış aynen sürer.
+   */
+  carrierTaxNumber?: string;
+  trailerPlate?: string;
+  driverPhone?: string;
   invoiceId?: string;
   invoiceNo?: string;
   sourceOrderId?: string;
