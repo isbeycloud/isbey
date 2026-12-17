@@ -138,3 +138,48 @@ export function findByToken(db: Pick<DatabaseState, 'reconciliationStatements'>,
   if (!token || typeof token !== 'string') return undefined;
   return (db.reconciliationStatements || []).find(s => s.publicToken === token);
 }
+
+/** Basit e-posta biçim denetimi (gönderim öncesi; boş/geçersiz adres kuyruğa girmez). */
+export function isEmailAddress(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const v = value.trim();
+  return v.length > 3 && v.length <= 254 && /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(v);
+}
+
+/**
+ * 2026-12-18: Bilgilendirme e-postası için SUSTURULMUŞ, KAÇIŞLI, düz metin gövde.
+ * E-posta yalnız KİMLİK DOĞRULANAMAYAN public token bağlantısını taşır; alıcıya
+ * başka kimsenin erişemeyeceği yeni bir bilgi verilmez.
+ */
+export function reconciliationEmailText(input: { customerTitle: string; from: string; to: string; link: string }): string {
+  return [
+    `Sayın ${input.customerTitle},`,
+    '',
+    `Firmamız, ${input.from} – ${input.to} dönemine ait cari hesap mutabakat beyanını onayınıza sunmuştur.`,
+    '',
+    'Beyanı incelemek ve onaylamak veya itiraz etmek için aşağıdaki bağlantıyı kullanabilirsiniz:',
+    input.link,
+    '',
+    'Bu bağlantı yalnız bu beyan içindir; bağlantıyı üçüncü kişilerle paylaşmayınız.',
+    'Bu yazıyı dikkate almıyorsanız görmezden gelebilirsiniz.',
+    '',
+    'İŞBEY CLOUD',
+  ].join('\n');
+}
+
+/**
+ * Karşı tarafın açacağı SPA bağlantısı: `<origin>/mutabakat/<token>`.
+ * Yalnız HTTPS origin kabul edilir; yapılandırma yok/geçersizse bilinen
+ * genel adrese düşülür (SMTP credential'ı gibi bu bir secret değildir).
+ */
+export function reconciliationPublicUrl(
+  token: string,
+  configured = process.env.PUBLIC_APP_URL || process.env.APP_PUBLIC_URL || 'https://isbey.com.tr',
+): string {
+  const suffix = `/mutabakat/${encodeURIComponent(token)}`;
+  try {
+    const url = new URL(String(configured));
+    if (url.protocol === 'https:' && !url.username && !url.password) return `${url.origin}${suffix}`;
+  } catch { /* aşağıdaki varsayılan */ }
+  return `https://isbey.com.tr${suffix}`;
+}

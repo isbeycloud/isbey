@@ -95,6 +95,7 @@ import { SupportKnowledgeCenterView } from './components/modules/support/Support
 import { DeviceSecurityView } from './components/modules/devices/DeviceSecurityView';
 import { ActivityAuditStreamView } from './components/modules/audit/ActivityAuditStreamView';
 import { PublicDocumentSharePage } from './pages/PublicDocumentSharePage';
+import { PublicReconciliationPage } from './pages/PublicReconciliationPage';
 
 // FAZ 9: SaaS Platform + Bayi + Marketplace + API Platformu + White-Label (Consolidated Master Views)
 import { DealerPortalView } from './components/modules/dealer/DealerPortalView';
@@ -349,6 +350,14 @@ const AppContent: React.FC<{ initialAuthScreen?: 'LANDING' | 'LOGIN' | 'REGISTER
     const token = window.location.pathname.replace('/share/', '').trim();
     if (token) {
       return <PublicDocumentSharePage token={token} />;
+    }
+  }
+
+  // 2026-12-18: e-Mutabakat karşı taraf onay sayfası (/mutabakat/:token).
+  if (typeof window !== 'undefined' && window.location.pathname.startsWith('/mutabakat/')) {
+    const token = window.location.pathname.replace('/mutabakat/', '').trim();
+    if (token) {
+      return <PublicReconciliationPage token={token} />;
     }
   }
 

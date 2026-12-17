@@ -3255,6 +3255,11 @@ export const api = {
     request<{ success: boolean; statement: any; publicPath: string; message: string }>(`/v1/reconciliation/${encodeURIComponent(id)}/send`, { method: 'POST', body: '{}' }),
   cancelReconciliationStatement: (id: string) =>
     request<{ success: boolean; statement: any; message: string }>(`/v1/reconciliation/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: '{}' }),
+  // 2026-12-18: karşı taraf public sayfası (oturumsuz; yalnız token bilen erişir).
+  getReconciliationPublic: (token: string) =>
+    request<{ success: boolean; statement: { customerTitle: string; from: string; to: string; balances: Array<{ currency: string; debit: number; credit: number; balance: number }>; movementCount: number; status: string; message?: string; notes?: string; sentAt?: string; respondedAt?: string; responseNote?: string } }>(`/v1/reconciliation-public/${encodeURIComponent(token)}`),
+  respondReconciliationPublic: (token: string, data: { decision: 'CONFIRM' | 'DISPUTE'; name?: string; note?: string }) =>
+    request<{ success: boolean; status: string; message: string }>(`/v1/reconciliation-public/${encodeURIComponent(token)}/respond`, { method: 'POST', body: JSON.stringify(data) }),
   // ─── Ürün Sınıflandırma: Kategori / Grup CRUD (2026-12-16 — Logo Cloud) ──
   getProductCategories: () =>
     request<{ success: boolean; categories: any[] }>('/v1/product-categories'),

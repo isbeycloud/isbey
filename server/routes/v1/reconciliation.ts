@@ -26,7 +26,9 @@ import { isOwnedBy } from '../../security/tenantOwnership';
 import {
   validateReconciliationInput, buildReconciliationSnapshot, canTransitionReconciliation,
   summarizeReconciliations, publicToken, findByToken, ReconciliationError,
+  isEmailAddress, reconciliationEmailText, reconciliationPublicUrl,
 } from '../../services/reconciliation';
+import { queueAndSendMail } from '../../services/emailOutboxService';
 
 export const v1ReconciliationRouter = Router();
 v1ReconciliationRouter.use(requireAuth, resolveTenant);
@@ -90,19 +92,51 @@ v1ReconciliationRouter.post('/:id/send', write, async (req: Request, res: Respon
   const tenantId = resolveRequestTenantId(req);
   const user = req.user!;
   try {
-    const updated = await storage.runTransaction(draft => {
+    const { updated, emailTo } = await storage.runTransaction(draft => {
       const row = ownedRow(draft, paramId(req), tenantId);
       if (!row) throw new ReconciliationError(404, 'NOT_FOUND', 'Mutabakat beyanı bulunamadı.');
       if (!canTransitionReconciliation(row.status, 'SENT')) throw new ReconciliationError(409, 'INVALID_TRANSITION', `Beyan ${row.status} durumundan gönderilemez.`);
+      const customer = (draft.customers || []).find(c => c.id === row.customerId && isOwnedBy(c, tenantId) && !c.deletedAt);
       const now = new Date().toISOString();
       const next: ReconciliationStatement = { ...row, status: 'SENT', sentAt: now, updatedAt: now };
       draft.reconciliationStatements = (draft.reconciliationStatements || []).map(s => s.id === row.id ? next : s);
       storage.addAuditLog({ userId: user.id, username: user.fullName || user.username, companyId: tenantId,
         action: 'UPDATE', module: 'CUSTOMER', documentNo: row.id, ipAddress: req.ip || '127.0.0.1',
         details: `Mutabakat beyanı gönderildi: ${row.customerTitle} (${row.from}–${row.to})` });
-      return next;
+      return { updated: next, emailTo: isEmailAddress(customer?.email) ? customer!.email!.trim().toLowerCase() : undefined };
     });
-    res.json({ success: true, statement: updated, publicPath: `/api/v1/reconciliation-public/${updated.publicToken}`, message: 'Mutabakat beyanı gönderildi.' });
+
+    // 2026-12-18: Cari e-postası VARSA bildirim kuyruğa alınır ve GERÇEK sonuç
+    // beyana yazılır. SMTP eksikse e-posta `QUEUED` kalır — "gönderildi"
+    // DENMEZ (CLAUDE.md md.1: sahte başarı yasak). E-posta yoksa kuyruğa bir
+    // şey girmez, kullanıcı bağlantıyı elle paylaşır.
+    let statement = updated;
+    let mailNote = '';
+    if (emailTo) {
+      const link = reconciliationPublicUrl(updated.publicToken);
+      const outbox = await queueAndSendMail({
+        tenantId,
+        to: emailTo,
+        kind: 'RECONCILIATION',
+        subject: `Cari mutabakat beyanı — ${updated.from} – ${updated.to}`,
+        text: reconciliationEmailText({ customerTitle: updated.customerTitle, from: updated.from, to: updated.to, link }),
+      });
+      statement = await storage.runTransaction(draft => {
+        const current = ownedRow(draft, paramId(req), tenantId) || updated;
+        const next: ReconciliationStatement = { ...current, emailStatus: outbox.status, emailTo,
+          emailMessageId: outbox.id, emailLastError: outbox.lastError,
+          ...(outbox.status === 'SENT' ? { emailSentAt: outbox.sentAt || new Date().toISOString() } : {}) };
+        draft.reconciliationStatements = (draft.reconciliationStatements || []).map(s => s.id === current.id ? next : s);
+        return next;
+      });
+      mailNote = outbox.status === 'SENT'
+        ? ` Tanıtım e-postası ${emailTo} adresine gönderildi.`
+        : outbox.status === 'QUEUED'
+          ? ` E-posta şu an gönderilemedi (kuyrukta bekliyor): ${outbox.lastError || 'SMTP yapılandırması eksik.'}`
+          : ` E-posta gönderilemedi: ${outbox.lastError || 'bilinmeyen hata.'}`;
+    }
+    res.json({ success: true, statement, publicPath: `/api/v1/reconciliation-public/${statement.publicToken}`,
+      message: `Mutabakat beyanı gönderildi.${mailNote}` });
   } catch (err: any) {
     res.status(err instanceof ReconciliationError ? err.statusCode : 400).json({ success: false, code: err?.code, message: err?.message || 'Gönderilemedi.' });
   }

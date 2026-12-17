@@ -67,9 +67,9 @@ export const ReconciliationPanel: React.FC = () => {
   const send = async (id: string) => {
     try {
       const res = await api.sendReconciliationStatement(id);
-      showToast(res.message || 'Gönderildi.', 'success');
-      if (res.publicPath) {
-        const url = `${window.location.origin}${res.publicPath}`;
+      showToast(res.message || 'Gönderildi.', res.statement?.emailStatus === 'FAILED' ? 'warning' : 'success');
+      if (res.statement?.publicToken) {
+        const url = `${window.location.origin}/mutabakat/${res.statement.publicToken}`;
         try { await navigator.clipboard.writeText(url); showToast('Karşı taraf bağlantısı panoya kopyalandı.', 'success'); } catch { /* pano yoksa sessiz */ }
       }
       setTick(t => t + 1); triggerRefresh();
@@ -134,11 +134,18 @@ export const ReconciliationPanel: React.FC = () => {
                   <td style={td}>{s.from} – {s.to}</td>
                   <td style={num}>{((s.balances || []) as any[]).map(b => `${fmt(b.balance)} ${b.currency}`).join(' · ') || '—'}</td>
                   <td style={num}>{s.movementCount}</td>
-                  <td style={{ ...td, fontWeight: 700, color: STATUS_COLOR[s.status as Status] || undefined }}>{STATUS_LABELS[s.status as Status] || s.status}</td>
+                  <td style={{ ...td, fontWeight: 700, color: STATUS_COLOR[s.status as Status] || undefined }}>
+                    {STATUS_LABELS[s.status as Status] || s.status}
+                    {s.emailStatus && (
+                      <div style={{ fontWeight: 400, fontSize: '11px', color: s.emailStatus === 'SENT' ? 'var(--success-text)' : s.emailStatus === 'FAILED' ? 'var(--danger-text)' : 'var(--warning-text)' }} title={s.emailLastError || ''}>
+                        {s.emailStatus === 'SENT' ? `E-posta: gönderildi (${s.emailTo || ''})` : s.emailStatus === 'QUEUED' ? `E-posta: kuyrukta (${s.emailTo || ''})` : 'E-posta: gönderilemedi'}
+                      </div>
+                    )}
+                  </td>
                   <td style={{ ...td, display: 'flex', gap: '6px' }}>
                     {s.status === 'DRAFT' && <button type="button" className="btn btn-primary btn-sm" onClick={() => void send(s.id)}><Send size={12} /> Gönder</button>}
                     {['DRAFT', 'SENT', 'CONFIRMED', 'DISPUTED'].includes(s.status) && <button type="button" className="btn btn-secondary btn-sm" onClick={() => void cancel(s.id)}><XCircle size={12} /> İptal</button>}
-                    {s.status === 'SENT' && <button type="button" className="btn btn-secondary btn-sm" title="Karşı taraf bağlantısını kopyala" onClick={() => { void navigator.clipboard?.writeText(`${window.location.origin}/api/v1/reconciliation-public/${s.publicToken}`).then(() => showToast('Bağlantı kopyalandı.', 'success'), () => showToast('Kopyalanamadı.', 'warning')); }}><Copy size={12} /></button>}
+                    {s.status === 'SENT' && <button type="button" className="btn btn-secondary btn-sm" title="Karşı taraf bağlantısını kopyala" onClick={() => { void navigator.clipboard?.writeText(`${window.location.origin}/mutabakat/${s.publicToken}`).then(() => showToast('Bağlantı kopyalandı.', 'success'), () => showToast('Kopyalanamadı.', 'warning')); }}><Copy size={12} /></button>}
                   </td>
                 </tr>
               ))}

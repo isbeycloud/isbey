@@ -338,6 +338,13 @@ const suites = [
   // "İŞBEY CLOUD" <noreply@isbey.com.tr> ile gider; MAIL_FROM/MAIL_FROM_NAME
   // sabiti ezemez; eksik SMTP davranışı değişmez. Ağa ÇIKMAZ.
   'mailSenderIdentityTest.ts',
+  // 2026-12-18: KALAN İŞLER TURU. e-Mutabakat bildirim e-postası (kuyruk +
+  // GERÇEK durum; SMTP yoksa QUEUED, sahte SENT yok) + public onay sayfası
+  // bağlantısı; onay kapısı PURCHASE_ORDER / kasa / banka COLLECTION-PAYMENT
+  // (409 APPROVAL_REQUIRED, hiçbir şey yazılmaz); faz8 mesaj geçmişi IDOR
+  // (başka firma konuşması 404) ve görev/mesajda gövde kimliği yerine oturum
+  // kimliği. Ağa ÇIKMAZ (test SMTP kancası).
+  'kalanIslerTest.ts',
   // 2026-12-16: ÜRÜN SINIFLANDIRMA (Logo Cloud uyarlaması). Kategori/grup CRUD,
   // hiyerarşi döngü koruması, ürün sayısı, groupName eşitleme, marka/model/SKU +
   // seri/lot bayrakları, tenant izolasyonu ve HTTP yetki. Ağa ÇIKMAZ.

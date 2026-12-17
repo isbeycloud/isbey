@@ -1607,7 +1607,7 @@ export interface EmailOutboxItem {
   text: string;
   html?: string;
   /** İş amacı: kayıt şifresi, davet, hatırlatma... */
-  kind: 'REGISTRATION_PASSWORD' | 'REGISTRATION_VERIFICATION' | 'ACCOUNT_SETUP' | 'TRIAL_EXPIRY' | 'EDONUSUM_CHOICE' | 'OTHER';
+  kind: 'REGISTRATION_PASSWORD' | 'REGISTRATION_VERIFICATION' | 'ACCOUNT_SETUP' | 'TRIAL_EXPIRY' | 'EDONUSUM_CHOICE' | 'RECONCILIATION' | 'OTHER';
   status: 'QUEUED' | 'SENT' | 'FAILED';
   attempts: number;
   nextAttemptAt?: string;
@@ -2669,6 +2669,16 @@ export interface ReconciliationStatement {
   notes?: string;
   message?: string;
   sentAt?: string;
+  /**
+   * 2026-12-18: Beyan gönderilirken cari e-postası varsa kuyruğa alınan
+   * bildirim e-postasının GERÇEK durumu (SENT/QUEUED/FAILED). SMTP eksikse
+   * QUEUED kalır — "e-posta gönderildi" denmez; panel bu alanı dürüst gösterir.
+   */
+  emailStatus?: 'SENT' | 'QUEUED' | 'FAILED';
+  emailTo?: string;
+  emailMessageId?: string;
+  emailSentAt?: string;
+  emailLastError?: string;
   respondedAt?: string;
   responseNote?: string;
   respondedByName?: string;
