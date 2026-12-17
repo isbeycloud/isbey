@@ -18,6 +18,7 @@ import { VariantOptionsTab } from './VariantOptionsTab';
 import { SerialLotReportTab } from './SerialLotReportTab';
 import { ProductTaxonomyTab } from './ProductTaxonomyTab';
 import { CountVarianceSlipsTab } from './CountVarianceSlipsTab';
+import { RecipeTab } from './RecipeTab';
 import {
   Plus,
   ArrowRightLeft,
@@ -56,7 +57,7 @@ const TenantProductList: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [criticalOnly, setCriticalOnly] = useState(false);
   // 2026-10-12: Stok ekranı iki sekmelidir: ürün listesi + varyant özellikleri.
-  const [stockTab, setStockTab] = useWorkspacePreference('stock-tab', ['PRODUCTS', 'VARIANTS', 'SERIAL_LOT', 'TAXONOMY', 'COUNT_VARIANCE'], 'PRODUCTS');
+  const [stockTab, setStockTab] = useWorkspacePreference('stock-tab', ['PRODUCTS', 'VARIANTS', 'SERIAL_LOT', 'TAXONOMY', 'COUNT_VARIANCE', 'RECIPES'], 'PRODUCTS');
   // 2026-10-12: "Fiyat Listeleri" sütununda liste ADLARINI gösterebilmek için
   // liste tanımları gerekir; ürün yalnız `priceListId` taşır.
   const [priceLists, setPriceLists] = useState<PriceList[]>([]);
@@ -311,12 +312,19 @@ const TenantProductList: React.FC = () => {
         >
           <span>Sayım Farkı</span>
         </button>
+        <button
+          className={`btn ${stockTab === 'RECIPES' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
+          onClick={() => setStockTab('RECIPES')}
+        >
+          <span>Reçete (BOM)</span>
+        </button>
       </div>
 
       {stockTab === 'VARIANTS' && <VariantOptionsTab />}
       {stockTab === 'SERIAL_LOT' && <SerialLotReportTab />}
       {stockTab === 'TAXONOMY' && <ProductTaxonomyTab />}
       {stockTab === 'COUNT_VARIANCE' && <CountVarianceSlipsTab />}
+      {stockTab === 'RECIPES' && <RecipeTab />}
 
       {stockTab === 'PRODUCTS' && (
       <>

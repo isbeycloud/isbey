@@ -321,6 +321,10 @@ const suites = [
   // ve gider yazımı 409 PERIOD_LOCKED; başka ay açık; tenant izole; RAPOR 403.
   // Kilit POST/DELETE /api/v1/accounting/period-locks. Ağa ÇIKMAZ.
   'periodLockTest.ts',
+  // 2026-12-17: REÇETE / ÜRÜN AĞACI (BOM) — Logo Cloud "Hızlı Üretim" uyarlaması.
+  // Doğrulama, çok seviyeli patlatma (fire + toplama), döngü koruması,
+  // HTTP CRUD + tenant izolasyonu; YALNIZ HESAPLAYICI (stok/fatura değişmez). Ağa ÇIKMAZ.
+  'recipeTest.ts',
   // 2026-12-16: ÜRÜN SINIFLANDIRMA (Logo Cloud uyarlaması). Kategori/grup CRUD,
   // hiyerarşi döngü koruması, ürün sayısı, groupName eşitleme, marka/model/SKU +
   // seri/lot bayrakları, tenant izolasyonu ve HTTP yetki. Ağa ÇIKMAZ.

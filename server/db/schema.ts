@@ -2430,6 +2430,8 @@ export interface DatabaseState {
   fxDifferenceNotes?: FxDifferenceNote[];
   /** 2026-12-17: kilitli muhasebe dönemleri (ay) — kilitli aya belge yazılamaz. Opsiyonel. */
   accountingPeriodLocks?: PeriodLock[];
+  /** 2026-12-17: ürün reçeteleri / BOM (Logo Cloud "Hızlı Üretim" uyarlaması). Opsiyonel. */
+  productRecipes?: ProductRecipe[];
   /** 2026-12-17: Sabit kıymet / demirbaş kayıtları (Logo Cloud uyarlaması). Opsiyonel. */
   fixedAssets?: FixedAsset[];
   /** 2026-12-16: Teminat mektupları (alınan/verilen). Opsiyonel; eski DB'lerde yoktur. */
@@ -2616,6 +2618,30 @@ export interface PeriodLock {
   note?: string;
   lockedBy?: string;
   lockedAt: string;
+}
+
+/**
+ * 2026-12-17: ÜRÜN REÇETESİ / BOM (Logo Cloud "Hızlı Üretim" uyarlaması).
+ * Bir mamulün bileşenlerini tutar; YALNIZ HESAPLAYICI (stok/muhasebe yazmaz).
+ */
+export interface ProductRecipeLine {
+  componentId: string;
+  quantity: number;
+  /** % fire (opsiyonel) — ihtiyaç = miktar × (1 + fire/100). */
+  scrapRate?: number;
+  note?: string;
+}
+
+export interface ProductRecipe {
+  id: string;
+  tenantId: string;
+  productId: string;
+  lines: ProductRecipeLine[];
+  active?: boolean;
+  notes?: string;
+  userId?: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface FxDifferenceNote {

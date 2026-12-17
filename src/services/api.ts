@@ -3216,6 +3216,17 @@ export const api = {
     request<{ success: boolean; today: string; rows: any[] }>(`/v1/products/serial-lot-quantity-summary${buildQuery(params as Record<string, unknown>)}`),
   getSerialLotExpirySchedule: (params?: { today?: string; withinDays?: number; stepDays?: number; search?: string }) =>
     request<{ success: boolean; today: string; withinDays: number; batches: any[]; rows: any[]; totals: { lotCount: number; lotBalance: number } }>(`/v1/products/serial-lot-expiry-schedule${buildQuery(params as Record<string, unknown>)}`),
+  // 2026-12-17: Reçete / ürün ağacı (BOM) — Logo Cloud "Hızlı Üretim" uyarlaması.
+  getRecipes: () =>
+    request<{ success: boolean; recipes: any[] }>('/v1/recipes'),
+  getRecipe: (productId: string) =>
+    request<{ success: boolean; productId: string; recipe: any | null }>(`/v1/recipes/${encodeURIComponent(productId)}`),
+  saveRecipe: (productId: string, data: { lines: Array<{ componentId: string; quantity: number; scrapRate?: number; note?: string }>; active?: boolean; notes?: string }) =>
+    request<{ success: boolean; recipe: any; message: string }>(`/v1/recipes/${encodeURIComponent(productId)}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteRecipe: (productId: string) =>
+    request<{ success: boolean; message: string }>(`/v1/recipes/${encodeURIComponent(productId)}`, { method: 'DELETE' }),
+  explodeRecipe: (productId: string, quantity: number) =>
+    request<{ success: boolean; productId: string; quantity: number; lines: any[]; intermediates: any[]; warning?: string }>(`/v1/recipes/${encodeURIComponent(productId)}/explode${buildQuery({ quantity })}`),
   // ─── Ürün Sınıflandırma: Kategori / Grup CRUD (2026-12-16 — Logo Cloud) ──
   getProductCategories: () =>
     request<{ success: boolean; categories: any[] }>('/v1/product-categories'),
