@@ -1,6 +1,7 @@
 # İŞBEY CLOUD — 18:00 İŞ PLANI VE CODEX DEVİR BELGESİ (2026-12-17)
 
-> **Yazan:** Claude (oturum: 2026-12-17, 14:30 İstanbul) · **Devralacak:** Codex (18:00 İstanbul) · **Başlangıç HEAD:** `25a6f6b` (yerel `main`), `origin/main` = `324e1c7` (4 commit push edilmedi).
+> **Yazan:** Claude (oturum: 2026-12-17, 14:30 İstanbul) · **Devralacak:** Codex (18:00 İstanbul) · **Başlangıç HEAD:** `25a6f6b` (yerel `main`), `origin/main` = `324e1c7` (push edilmedi).
+> **15:05 güncellemesi:** 4 commit daha eklendi (`8f81376` docs+satış, `cd12171` cari çalışma koşulları, `c76fc2b` ürün oranları, `daf7d08` açık irsaliye raporu). HEAD=`daf7d08`, origin'den 8 commit önde. Süit: 110.
 > **Okuma sırası:** `docs/126` §4–§8 (kapatılan işler) → `docs/128` (rakip analizi) → `docs/129` (satış stratejisi) → bu belge.
 
 ---
@@ -101,3 +102,17 @@ Her adımın sonunda commit + kısa kanıt satırı. Push YOK.
 - HEAD: <hash> · git status: ...
 - (Adım 1 çıktıları)
 ```
+
+
+---
+
+## 5. CLAUDE İLERLEME KAYDI (15:05 itibarıyla)
+
+| Saat | Commit | İş | Doğrulama |
+|---|---|---|---|
+| 14:30 | `8f81376` | docs/128 rakip analizi, docs/129 satış stratejisi, docs/130 iş planı; docs/05-06 pazarlama kiti gerçekle eşitlendi | — |
+| 14:39 | `cd12171` | Cari çalışma koşulları: `Customer.withholdingRate, discount1..5, vatExempt` (eklemeli) + `CustomerModal` bölümü + PUT allowlist | `customerWorkTermsTest` PASS; filtreli 4/4; tsc 0 |
+| 14:52 | `c76fc2b` | Ürün oranları: `Product.withholdingRate, discount1..5, vatExempt` (eklemeli) + `stockService` + legacy POST/PUT + `ProductModal` "Oranlar" | `productRatesTest` PASS; filtreli 4/4; tsc 0 |
+| 14:59 | `daf7d08` | Açık irsaliye raporu: `GET /api/v1/reports/open-waybills` + panel "Açık İrsaliye" sekmesi | `openWaybillsReportTest` PASS; filtreli 3/3; tsc 0 |
+
+**Sonraki adımlar (Claude 18:00'e kadar):** kargo/şoför/dorse alanları (Waybill'e eklemeli: `carrierTaxNumber?`, `trailerPlate?`, `driverPhone?`) veya niş belge tipleri (proforma/konsinye/fason enum) ya da 5 kademe iskontonun **bilgi** olarak fatura satırında ön dolgu (hesap değişmeden). Codex devralırsa `docs/130` §2 sıralı listeyi izler; push YOK.
