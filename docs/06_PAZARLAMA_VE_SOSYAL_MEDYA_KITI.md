@@ -28,8 +28,8 @@ Masaüstü bilgisayarlara, lisans yenileme ücretlerine ve kaybolan verilere ved
 * **Hizmet & Danışmanlık:** Kurumsal teklif hazırlama, proje ve vade takibi.
 
 **Hemen Başlayın!**  
-14 Gün Kredi Kartsız Ücretsiz Deneyin + 100 e-Belge Kontörü Hediye!  
-Web: www.isbey.cloud | E-posta: info@isbey.cloud | Telefon: 0850 300 00 00
+14 Gün Kredi Kartsız Ücretsiz Deneyin · e-Fatura geçiş kampanyası: 1.000 kontör 6.500 TL  
+Web: isbey.com.tr | Telefon: 0537 512 78 10 (Beyoğlu Teknoloji)
 
 ---
 
@@ -56,7 +56,7 @@ Web: www.isbey.cloud | E-posta: info@isbey.cloud | Telefon: 0850 300 00 00
 > Saygılarımızla,  
 > [Adınız Soyadınız]  
 > İŞBEY CLOUD Kurumsal Müşteri Temsilcisi  
-> 0850 300 00 00 | www.isbey.cloud  
+> 0537 512 78 10 | isbey.com.tr  
 
 ---
 
@@ -67,7 +67,7 @@ Web: www.isbey.cloud | E-posta: info@isbey.cloud | Telefon: 0850 300 00 00
 > 
 > Bugün gerçekleştirdiğimiz demo görüşmesi için teşekkür ederiz. İşletmenizin ihtiyaç duyduğu e-fatura entegrasyonu, hızlı POS ve cari ekstre süreçlerini İŞBEY CLOUD ile nasıl otomatikleştirebileceğimizi birlikte inceledik.  
 > 
-> Görüşmemize istinaden firmanıza özel hazırladığımız yıllık avantajlı lisans ve kontör teklifimizi ekte bilgilerinize sunarım. Yıllık abonelikte geçerli **%20 indirim ve 500 hediye kontör** avantajımız bu ay sonuna kadar geçerlidir.  
+> Görüşmemize istinaden firmanıza özel hazırladığımız yıllık avantajlı lisans ve kontör teklifimizi ekte bilgilerinize sunarım. Yıllık abonelikte geçerli **%20 indirim** avantajımız bu ay sonuna kadar geçerlidir. Güncel paket ve kampanya kapsamı hesabınızdaki Hizmetler ve Paketler ekranında gösterilir.  
 > 
 > Sisteminizi hemen bugün kurup faturalarınızı kesmeye başlamak için ekteki bağlantıdan onay verebilirsiniz.  
 > 
@@ -78,10 +78,10 @@ Web: www.isbey.cloud | E-posta: info@isbey.cloud | Telefon: 0850 300 00 00
 ## 3. WHATSAPP & SMS HIZLI SATIŞ VE BİLGİLENDİRME METİNLERİ
 
 ### WhatsApp Tanıtım Mesajı:
-> "Merhaba [Yetkili Adı] Bey/Hanım, İŞBEY CLOUD'dan ulaşıyorum. Fatura, stok, cari hesap ve GİB e-Dönüşüm işlemlerinizi cep telefonunuzdan kolayca yönetebileceğiniz bulut ön muhasebe sistemimizi incelediniz mi? Kredi kartı gerekmeden 14 gün ücretsiz deneyebilir, 100 hediye kontörünüzle hemen fatura kesebilirsiniz: https://isbey.cloud/register Size özel 5 dakikalık canlı tanıtım için ne zaman müsaitsiniz?"
+> "Merhaba [Yetkili Adı] Bey/Hanım, İŞBEY CLOUD'dan ulaşıyorum. Fatura, stok, cari hesap ve GİB e-Dönüşüm işlemlerinizi cep telefonunuzdan kolayca yönetebileceğiniz bulut ön muhasebe sistemimizi incelediniz mi? Kredi kartı gerekmeden 14 gün ücretsiz deneyebilirsiniz: https://isbey.com.tr Size özel 5 dakikalık canlı tanıtım için ne zaman müsaitsiniz?"
 
 ### WhatsApp Tek Tıkla Ödeme Bildirimi (B2B Tahsilat):
-> "Sayın Müşterimiz, [Firma Adı] adına ₺ [Tutar] tutarındaki faturanız düzenlenmiştir. Faturanıza ulaşmak ve 3D Secure güvencesiyle kredi kartınızla ödemek için tıklayınız: https://isbey.cloud/pay/[TOKEN]"
+> "Sayın Müşterimiz, [Firma Adı] adına ₺ [Tutar] tutarındaki faturanız düzenlenmiştir. Faturanıza ulaşmak ve güvenli kredi kartıyla ödemek için tıklayınız: [ödeme bağlantısı] — İŞBEY CLOUD · isbey.com.tr"
 
 ---
 
@@ -96,7 +96,7 @@ Web: www.isbey.cloud | E-posta: info@isbey.cloud | Telefon: 0850 300 00 00
 > ✅ Müşterinize tek linkle kredi kartı ödeme linki gönderin.  
 > ✅ Yapay zeka destekli analizlerle nakit akışınızı kontrol altına alın.  
 > 
-> 💡 14 gün kredi kartsız ücretsiz deneyin: isbey.cloud  
+> 💡 14 gün kredi kartsız ücretsiz deneyin: isbey.com.tr  
 > #BulutMuhasebe #eFatura #Fintech #SaaS #Girişimcilik #KOBİ  
 
 ### Google Ads Metinleri:
@@ -104,4 +104,4 @@ Web: www.isbey.cloud | E-posta: info@isbey.cloud | Telefon: 0850 300 00 00
 * **Başlık 2:** 1 Tıkla e-Fatura & Hızlı POS
 * **Başlık 3:** 14 Gün Ücretsiz Deneyin
 * **Açıklama 1:** Fatura, cari, stok, kasa ve banka tek ekranda. Kurulum yok, anında başlayın.
-* **Açıklama 2:** 100 Ücretsiz e-belge kontörü hediye. GİB onaylı güvenli bulut mimarisi.
+* **Açıklama 2:** 14 gün ücretsiz deneme; e-Fatura ve e-Arşiv Hızlı Bilişim entegrasyonuyla.

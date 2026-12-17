@@ -104,5 +104,5 @@ Bugün binlerce işletme şu darboğazlarla zaman ve para kaybetmektedir:
 
 ## SLIDE 9: EYLEM ÇAĞRISI (SON ADIM)
 * **Kredi kartı gerekmeden 14 gün boyunca tüm modülleri sınırsız deneyin.**
-* **100 e-Belge kontörü hediyemizle** ilk e-faturanızı bugün kesin.
+* **e-Fatura geçiş kampanyası** (1.000 kontör · 6.500 TL) ve 14 gün ücretsiz deneme ile ilk e-faturanızı bugün kesin.
 * Kurumsal danışmanlarımız işletmenizi ziyaret etsin veya online ekran paylaşımı ile size özel 15 dakikalık canlı demo sunsun.

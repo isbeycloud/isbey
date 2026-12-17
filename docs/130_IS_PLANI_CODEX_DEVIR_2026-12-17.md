@@ -1,0 +1,103 @@
+# İŞBEY CLOUD — 18:00 İŞ PLANI VE CODEX DEVİR BELGESİ (2026-12-17)
+
+> **Yazan:** Claude (oturum: 2026-12-17, 14:30 İstanbul) · **Devralacak:** Codex (18:00 İstanbul) · **Başlangıç HEAD:** `25a6f6b` (yerel `main`), `origin/main` = `324e1c7` (4 commit push edilmedi).
+> **Okuma sırası:** `docs/126` §4–§8 (kapatılan işler) → `docs/128` (rakip analizi) → `docs/129` (satış stratejisi) → bu belge.
+
+---
+
+## 0. MEVCUT DURUM (14:30 ölçümü — ÖLÇEREK BAŞLA)
+
+```
+git status --short | grep -v '^??'     → 0 değişiklik (tracked temiz)
+git log --oneline -5                   → 25a6f6b (docs§8), 19a583f (authz), 0ef54a3 (deps), a0e0668 (gelen e-fatura aktarımı), 324e1c7
+git rev-list --left-right --count origin/main...HEAD → 0   4   (4 commit push EDİLMEDİ)
+```
+
+- **PUSH YAPILMADI.** `git push origin main` = canlı dağıtım (Hostinger `hbuilds` webhook); öncesinde `npm run release:gate` 7 adımı yeşil olmalı ve **kullanıcı onayı** gerekir.
+- **Bilinen kırmızı YOK** (eski `faz252cTenantSourcingTest` 11/11 PASS).
+- Yeni testler: `balanceClosingTest`, `extraReportsTest`, `paymentOrderSlipTest`, `stockCountVarianceSlipTest`, `reservedStockTest`, `logoCloudNavigationTest` — hepsi PASS (filtreli koşum).
+- `tools/test-local.mjs` süit sayısı: **107** (filtre: `--filter=ad1,ad2` destekli).
+- VM notları: node_modules Windows kurulu; Linux ikilileri (`@rolldown/binding-linux-x64-gnu`, `lightningcss-linux-x64-gnu`, `@oxlint/binding-linux-x64-gnu`, `@esbuild/linux-x64`) `/tmp/lx` tarball'larından node_modules'e kopyalandı (VM resetlenirse tekrar gerekir). Playwright: `npx playwright install chromium` + `apt-get download libxdamage1` → `/tmp/pwlibs` → `LD_LIBRARY_PATH=/tmp/pwlibs/usr/lib/x86_64-linux-gnu`; `ISBEY_DIST_DIR=/tmp/vite6` ile yeni build test edilir. Bash çağrısı ~178 sn sınırlı → testleri parça parça koş.
+
+---
+
+## 1. CLAUDE İÇİN KALAN SAAT PLANI (14:30 → 18:00)
+
+Her adımın sonunda commit + kısa kanıt satırı. Push YOK.
+
+| Saat | İş | Dosya / kapsam | Bitti sayılma |
+|---|---|---|---|
+| 14:30–15:15 | **Z4/Z5 düzelt:** pazarlama kiti `docs/06`'daki güncel olmayan domain/telefon/fiyat iddialarını gerçekle eşitle (isbey.com.tr; fiyatlar `/api/v1/plans` 390/790/1290/2490). `docs/05`'teki fiyat iddialarını kontrol et. | `docs/06_*`, `docs/05_*` | yanlış domain/telefon kalmadı; fiyatlar katalogla uyuşuyor |
+| 15:15–16:15 | **P2 geliştirme A — Cari çalışma koşulları** (Logo Cloud "Çalışma Koşulları" sekmesi): `Customer`'a eklemeli alanlar `tevkifatRate?`, `discount1..5?`, `vatExempt?`, `paymentTermDays?` + `CustomerModal` alanları + faturada **varsayılan** uygulama (alan doluysa; boşsa davranış DEĞİŞMEZ). | `server/db/schema.ts` (Customer), `server/routes/customers.ts` (PUT allowlist), `src/components/modules/cari/CustomerModal.tsx`, test | yeni test PASS; mevcut `optionalFieldsContractTest` + `priceListContractTest` PASS |
+| 16:15–17:00 | **P2 geliştirme B — 5 kademe iskonto / ÖTV / tevkifat alanları** (ürün kartı "Oranlar" sekmesi + fatura satırı): `Product`'a eklemeli `vatExempt?`, `specialTaxRate?` (ÖTV), `withholdingRate?`; `NewInvoiceModal` satırında gösterim; hesaplama **mevcut formülü DEĞİŞTİRMEDEN** yalnız alan taşıma (hesap değişikliği ayrı onay). | schema, `ProductModal`, `NewInvoiceModal`, test | test PASS; eski davranış aynı |
+| 17:00–17:40 | **Kalan P2 hızlı tarama:** `docs/126` §6/§5 "Kalanlar" listesini gözden geçir; yapılabilir en küçük 1 madde (ör. kargo/şoför alanı ya da open-waybill raporu) | — | commit + not |
+| 17:40–17:55 | **Kapanış:** `tsc -b` 0, oxlint 0 hata, filtreli testler PASS, `docs/130` sonuç bölümüne "Claude kapanış" satırı, memory güncelle, `git status` tracked temiz | — | HEAD hash + test çıktısı yazılı |
+| 18:00 | Codex devir | bu belge | — |
+
+---
+
+## 2. CODEX İÇİN GÖREV LİSTESİ (SIRALI — birini bitirmeden sonrakine geçme)
+
+> Genel kurallar (CLAUDE.md): canlı Hızlı Bilişim'e belge GÖNDERİLMEZ, kontör tüketilmez; muhasebe/stok/KDV mantığı ve DB şeması **değiştirilmez** (eklemeli alan OK); API başarısı taklit EDİLMEZ; `console.log` YOK; her yanıt `success` + `message`; tenant sahipliği `security/tenantOwnership.ts`'ten; **push ayrı onay**.
+
+### ADIM 1 — Durumu ölç ve kırmızıyı doğrula (5 dk)
+- `git status --short | grep -v '^??'` → 0 olmalı; değilse Claude'un kapanış commit'ini görürsün.
+- `npx tsc -b --pretty false` → 0; `./node_modules/.bin/oxlint src server` → 0 hata.
+- Filtreli test: `node tools/test-local.mjs --filter=balanceClosing,extraReports,paymentOrderSlip,stockCountVariance,reservedStock,logoCloudNavigation` → 6/6 PASS.
+- **Bitti sayılma:** üç komut çıktısı bu dosyaya tarih+hash ile eklenir.
+
+### ADIM 2 — Kullanıcı kararı bekleyen 4 konu (YAPMA, sor)
+1. **Push:** 4 commit (`a0e0668..25a6f6b`) `origin/main`'e nasıl gidecek? `npm run release:gate -- --with-e2e` tam koşumu + kullanıcı onayı şart.
+2. **`db.plans` (eski katalog, Starter 950 ₺) vs `db.subscriptionPlans` (390 ₺)** — hangisi kaldırılacak/etiketlenecek (`docs/128` Z4).
+3. **Pazarlama kiti** (`docs/05`, `docs/06`) sadece metin mi güncellenecek yoksa landing sayfası (`src/pages/LandingPage`, müşteri tanıtım bölümü) da mı?
+4. **5 kademe iskonto / ÖTV / tevkifat** sadece **alan** mı olacak, yoksa fatura **hesabına** da girecek mi? (Hesaba girmesi CLAUDE.md md.3 gereği ayrı onay ister; varsayılan: YALNIZ ALAN.)
+
+### ADIM 3 — P2 boşlukları (öncelik sırası, her biri eklemeli)
+| # | İş | Neden | Dosyalar (öneri) | Bitti sayılma |
+|---|---|---|---|---|
+| 3.1 | **Onay akışı** (`approvals`, `approvalRules` altyapısı var): fatura/sipariş/ödeme için kural tabanlı onay; onaylanmadan statü ilerlemez | Logo Basic/Standard'da "Bildirim ve Onay Yönetimi" var; İŞBEY'de altyapı var UI/bağ yok | `server/services/faz8/approvalEngine.ts`, `routes/v1/approvals.ts`, UI | test + `optionalFieldsContractTest` PASS |
+| 3.2 | **Cari çalışma koşulları + 5 kademe iskonto/ÖTV/tevkifat alanları** (Claude 15:15'te başladı; devamı) | Logo "İleri Malzeme" | schema Customer/Product, CustomerModal, ProductModal | test PASS |
+| 3.3 | **Sabit kıymet** (basit): demirbaş kaydı, amortisman takvimi (salt hesaplayıcı), rapor | Logo Cloud Standard'da var | yeni `services/fixedAsset.ts` (saf), route, UI | test PASS |
+| 3.4 | **Üretim/MRP** — büyük iş; önce **reçete (BOM)** basit hâli | Logo Basic "Hızlı Üretim" | yeni saf servis | karar ister |
+| 3.5 | **e-Mutabakat / online mutabakat** | Logo eklentisi | yeni route | karar ister |
+| 3.6 | **Niş belge tipleri** (ihraç kayıtlı, konsinye, fason, proforma, numune) — yalnız `invoiceProfile`/`invoiceType` enum + UI seçimi, hesaplama değişmez | Logo'nun belge türleri | schema/type, NewInvoiceModal | test PASS |
+| 3.7 | **Kargo/şoför/dorse** alanları (irsaliye) | `carrierTitle`, `plateNumber`, `driverName` var; `Driver` listesi yok | schema + UI | test PASS |
+| 3.8 | **Kalıcı yevmiye defteri / dönem kilidi** (e-Defter berat entegrasyonu ayrı) | `docs/126` "Kalanlar" | accounting | **ayrı tasarım** |
+
+### ADIM 4 — Satış/rakip tazeleme (çeyrekte 1)
+- `docs/128` fiyatlarını yeniden ölç (Logo/Paraşüt/BizimHesap/KolayBi/Mikro), kaynak tarihini yaz.
+- `docs/129` üzerinden kanal planını uygula (karşılaştırma sayfaları).
+
+### ADIM 5 — Test ve kalite kapısı (uyulması zorunlu)
+- Her geliştirme: `server/tests/<ad>Test.ts` (kalıp: `balanceClosingTest.ts` gibi — NODE_ENV=test + izole DATABASE_PATH adı + `tools/test-local.mjs`'e ekle).
+- Her tur sonu: `npx tsc -b` 0, `oxlint src server` 0 hata, filtreli testler PASS, `vite build` (VM'de `ESBUILD_BINARY_PATH=$(pwd)/node_modules/@esbuild/linux-x64/bin/esbuild`), mümkünse `npm run build` (prerender dahil).
+- **Asla** başarısız testi PASS gösterme; bilinen kırmızıyı raporda yaz.
+
+---
+
+## 3. DOSYA SAHİPLİĞİ (ÇAKIŞMA ÖNLEME)
+
+| Alan | Claude (18:00'e kadar) | Codex (18:00'den sonra) |
+|---|---|---|
+| `docs/126` §4–§8, `docs/128`, `docs/129`, `docs/130` | yazar | yalnız §9+ ekler |
+| `docs/05`, `docs/06` (pazarlama kiti) | düzenler (14:30 turu) | yalnız okur |
+| `server/db/schema.ts`, `server/db/storage.ts` | yalnız eklemeli alan (P2 A/B) | devralır, çakışma yok (commit'li) |
+| `src/components/modules/cari/CustomerModal.tsx`, `stok/ProductModal.tsx`, `satis/NewInvoiceModal.tsx` | 15:15–17:00 dokunur | devralır |
+| `tools/test-local.mjs` | yeni test kaydı | devralır |
+| `origin/main`'e push | YAPMAZ | **kullanıcı onayı + release:gate yeşil ise** |
+
+---
+
+## 4. KANIT FORMATI (bu dosyaya sonradan eklenir)
+
+```
+## Claude kapanış (17:40–18:00)
+- HEAD: <hash>
+- tsc: 0 · oxlint: 0 hata · testler: <çıktı satırı>
+- tracked değişiklik: 0
+- push: YOK
+
+## Codex başlangıç (18:00)
+- HEAD: <hash> · git status: ...
+- (Adım 1 çıktıları)
+```
