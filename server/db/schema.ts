@@ -2395,6 +2395,8 @@ export interface DatabaseState {
   accountingAccounts?: AccountingAccount[];
   accountingTemplates?: AccountingTemplate[];
   fxDifferenceNotes?: FxDifferenceNote[];
+  /** 2026-12-17: Sabit kıymet / demirbaş kayıtları (Logo Cloud uyarlaması). Opsiyonel. */
+  fixedAssets?: FixedAsset[];
   /** 2026-12-16: Teminat mektupları (alınan/verilen). Opsiyonel; eski DB'lerde yoktur. */
   lettersOfGuarantee?: LetterOfGuarantee[];
   /** 2026-12-16: Taksit planları (Logo Cloud uyarlaması). Opsiyonel; eski DB'lerde yoktur. */
@@ -2534,6 +2536,36 @@ export interface LetterOfGuarantee {
   status: LetterOfGuaranteeStatus;
   statusChangeDate?: string;
   userId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** 2026-12-17: Sabit kıymet (demirbaş) — Logo Cloud "Sabit Kıymet" uyarlaması. */
+export interface FixedAssetScheduleRow {
+  no: number;
+  date: string;
+  amount: number;
+  accumulated: number;
+  bookValue: number;
+  elapsed?: boolean;
+}
+
+export interface FixedAsset {
+  id: string;
+  tenantId: string;
+  code?: string;
+  name: string;
+  category?: string;
+  /** Maliyet (TL). Kalıntı değer ve faydalı ömür ile doğrusal amortisman. */
+  cost: number;
+  salvageValue?: number;
+  usefulLifeMonths: number;
+  acquiredAt: string;
+  method?: 'STRAIGHT_LINE';
+  status?: 'ACTIVE' | 'DISPOSED';
+  disposedAt?: string;
+  notes?: string;
+  userId?: string;
   createdAt: string;
   updatedAt: string;
 }

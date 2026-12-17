@@ -3176,6 +3176,15 @@ export const api = {
     request<{ success: boolean; note: import('../types/accounting').FxDifferenceNote }>('/v1/accounting/fx-notes', { method: 'POST', body: JSON.stringify(data) }),
   getFxNoteJournal: (id: string) =>
     request<{ success: boolean; entry: import('../types/accounting').JournalEntry }>(`/v1/accounting/fx-notes/${encodeURIComponent(id)}/journal`),
+  // ─── Sabit Kıymet / Amortisman (2026-12-17 — Logo Cloud uyarlaması) ────
+  getFixedAssets: (params?: { asOf?: string }) =>
+    request<{ success: boolean; asOf: string; assets: any[]; totals: { count: number; activeCount: number; disposedCount: number; totalCost: number; accumulatedDepreciation: number; netBookValue: number } }>(`/v1/accounting/fixed-assets${buildQuery(params as Record<string, unknown>)}`),
+  createFixedAsset: (data: { name: string; code?: string; category?: string; cost: number; salvageValue?: number; usefulLifeMonths: number; acquiredAt: string; method?: 'STRAIGHT_LINE'; notes?: string }) =>
+    request<{ success: boolean; asset: any; message: string }>('/v1/accounting/fixed-assets', { method: 'POST', body: JSON.stringify(data) }),
+  updateFixedAsset: (id: string, data: Partial<{ name: string; code: string; category: string; cost: number; salvageValue: number; usefulLifeMonths: number; acquiredAt: string; notes: string; status: 'ACTIVE' | 'DISPOSED'; disposedAt: string }>) =>
+    request<{ success: boolean; asset: any; message: string }>(`/v1/accounting/fixed-assets/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  deleteFixedAsset: (id: string) =>
+    request<{ success: boolean; message: string }>(`/v1/accounting/fixed-assets/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   // ─── Maliyet Katmanı Raporları (2026-12-16 — Logo Cloud uyarlaması) ──────
   // FIFO / LIFO / hareketli ortalama / son alış — stok hareketlerinden türetilir.

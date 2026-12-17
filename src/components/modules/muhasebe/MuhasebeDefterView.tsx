@@ -10,7 +10,7 @@ import type {
   LedgerAccount, IncomeStatement, BalanceSheet, FxDifferenceNote,
 } from '../../../types/accounting';
 
-type TabId = 'mizan' | 'fisler' | 'yevmiye' | 'kebir' | 'gelir' | 'bilanco' | 'kurfarki' | 'yansitma';
+type TabId = 'mizan' | 'fisler' | 'yevmiye' | 'kebir' | 'gelir' | 'bilanco' | 'kurfarki' | 'yansitma' | 'sabitkiymet';
 
 const fmt = (n: number) => (Number.isFinite(n) ? n : 0).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -59,6 +59,13 @@ export const MuhasebeDefterView: React.FC = () => {
   const [fxForm, setFxForm] = useState({ type: 'CREDIT', date: new Date().toISOString().slice(0, 10), currency: 'USD', originalAmount: '', invoiceRate: '', paymentRate: '', settledAmount: '', description: '', invoiceId: '' });
   const [saving, setSaving] = useState(false);
   const [editTpl, setEditTpl] = useState<AccountingTemplate | null>(null);
+  // 2026-12-17: Sabit kıymet / amortisman (Logo Cloud "Sabit Kıymet" uyarlaması).
+  const [fixedAssets, setFixedAssets] = useState<any[]>([]);
+  const [faTotals, setFaTotals] = useState<any>(null);
+  const [faAsOf, setFaAsOf] = useState('');
+  const [showFaForm, setShowFaForm] = useState(false);
+  const [faForm, setFaForm] = useState({ name: '', code: '', category: '', cost: '', salvageValue: '', usefulLifeMonths: '60', acquiredAt: new Date().toISOString().slice(0, 10), notes: '' });
+  const [faSaving, setFaSaving] = useState(false);
 
   const range = useMemo(() => ({ from: from || undefined, to: to || undefined }), [from, to]);
 
@@ -79,6 +86,16 @@ export const MuhasebeDefterView: React.FC = () => {
   }, [range, refresh]);
 
   useEffect(() => { void loadCore(); }, [loadCore]);
+
+  // 2026-12-17: sabit kıymetleri sekmeye girince/ofsetinde yükle (ayrı uç; muhasebe defteri hesabına dokunmaz).
+  useEffect(() => {
+    if (activeTab !== 'sabitkiymet') return;
+    let alive = true;
+    api.getFixedAssets(faAsOf ? { asOf: faAsOf } : undefined)
+      .then(res => { if (alive) { setFixedAssets(res.assets || []); setFaTotals(res.totals || null); } })
+      .catch(e => { if (alive) showToast((e as Error).message, 'error'); });
+    return () => { alive = false; };
+  }, [activeTab, faAsOf, refresh, showToast]);
 
   useEffect(() => {
     if (activeTab !== 'kebir' || !ledgerCode) { return; }
@@ -142,6 +159,36 @@ export const MuhasebeDefterView: React.FC = () => {
 
   const openLedgerFor = (code: string) => { setLedgerCode(code); setLedger(null); setActiveTab('kebir'); };
 
+  // 2026-12-17: sabit kıymet ekle / elden çıkar / sil (yevmiye fişi YAZMAZ).
+  const createFixedAsset = async (e: React.FormEvent) => {
+    e.preventDefault(); setFaSaving(true);
+    try {
+      await api.createFixedAsset({
+        name: faForm.name, code: faForm.code || undefined, category: faForm.category || undefined,
+        cost: Number(faForm.cost), salvageValue: faForm.salvageValue === '' ? 0 : Number(faForm.salvageValue),
+        usefulLifeMonths: Number(faForm.usefulLifeMonths), acquiredAt: faForm.acquiredAt, notes: faForm.notes || undefined,
+      });
+      showToast('Sabit kıymet kaydedildi.', 'success'); setShowFaForm(false);
+      setFaForm({ name: '', code: '', category: '', cost: '', salvageValue: '', usefulLifeMonths: '60', acquiredAt: new Date().toISOString().slice(0, 10), notes: '' });
+      setRefresh(r => r + 1);
+    } catch (err) { showToast((err as Error).message, 'error'); } finally { setFaSaving(false); }
+  };
+  const disposeFixedAsset = async (a: any) => {
+    const date = window.prompt('Elden çıkış tarihi (YYYY-AA-GG):', new Date().toISOString().slice(0, 10));
+    if (!date) return;
+    try { await api.updateFixedAsset(a.id, { status: 'DISPOSED', disposedAt: date }); showToast('Elden çıkarıldı.', 'success'); setRefresh(r => r + 1); }
+    catch (err) { showToast((err as Error).message, 'error'); }
+  };
+  const restoreFixedAsset = async (a: any) => {
+    try { await api.updateFixedAsset(a.id, { status: 'ACTIVE' }); showToast('Aktif edildi.', 'success'); setRefresh(r => r + 1); }
+    catch (err) { showToast((err as Error).message, 'error'); }
+  };
+  const deleteFixedAsset = async (a: any) => {
+    if (!window.confirm(`${a.name} silinsin mi?`)) return;
+    try { await api.deleteFixedAsset(a.id); showToast('Silindi.', 'success'); setRefresh(r => r + 1); }
+    catch (err) { showToast((err as Error).message, 'error'); }
+  };
+
   const exportCsv = () => {
     const rows: string[] = [];
     if (activeTab === 'mizan' && tb) {
@@ -164,6 +211,7 @@ export const MuhasebeDefterView: React.FC = () => {
     { id: 'bilanco', label: 'Bilanço', icon: Scale, badge: 'TABLO' },
     { id: 'kurfarki', label: 'Kur Farkı Dekontları', icon: Coins, badge: 'DÖVİZ' },
     { id: 'yansitma', label: 'Yansıtma Şablonları', icon: SlidersHorizontal, badge: 'AYAR' },
+    { id: 'sabitkiymet', label: 'Sabit Kıymetler', icon: Coins, badge: 'AMORTİSMAN' },
   ];
 
   return (
@@ -527,6 +575,81 @@ export const MuhasebeDefterView: React.FC = () => {
               </div>
             </>
           )}
+      {/* 2026-12-17: SABİT KIYMET / AMORTİSMAN (Logo Cloud uyarlaması). Salt hesaplayıcı: yevmiye YAZMAZ. */}
+      {activeTab === 'sabitkiymet' && (
+        <div style={{ display: 'grid', gap: '14px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+              <label style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Durum Tarihi
+                <input type="date" aria-label="Durum tarihi" value={faAsOf} onChange={e => setFaAsOf(e.target.value)} style={{ ...inputStyle, marginLeft: '6px' }} />
+              </label>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setRefresh(r => r + 1)}><RefreshCw size={13} /> Yenile</button>
+            </div>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowFaForm(true)}><Plus size={14} /> Sabit Kıymet Ekle</button>
+          </div>
+          {faTotals && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '10px' }}>
+              <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '10px 12px' }}><div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>KAYIT (AKTİF / ELDEN ÇIKAN)</div><div style={{ fontSize: '16px', fontWeight: 800 }}>{faTotals.count} ({faTotals.activeCount} / {faTotals.disposedCount})</div></div>
+              <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '10px 12px' }}><div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>TOPLAM MALİYET</div><div style={{ fontSize: '16px', fontWeight: 800 }}>{fmt(faTotals.totalCost)} ₺</div></div>
+              <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '10px 12px' }}><div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>BİRİKMİŞ AMORTİSMAN</div><div style={{ fontSize: '16px', fontWeight: 800 }}>{fmt(faTotals.accumulatedDepreciation)} ₺</div></div>
+              <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '10px 12px' }}><div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>NET DEFTER DEĞERİ</div><div style={{ fontSize: '16px', fontWeight: 800, color: 'var(--success-text)' }}>{fmt(faTotals.netBookValue)} ₺</div></div>
+            </div>
+          )}
+          <div style={cardStyle}>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <thead><tr style={{ background: 'var(--bg-surface-secondary)' }}>
+                <th style={thStyle}>Kod / Ad</th><th style={thStyle}>Kategori</th><th style={{ ...thStyle, textAlign: 'right' }}>Maliyet</th>
+                <th style={{ ...thStyle, textAlign: 'right' }}>Aylık Amortisman</th><th style={{ ...thStyle, textAlign: 'right' }}>Birikmiş</th>
+                <th style={{ ...thStyle, textAlign: 'right' }}>Net Değer</th><th style={thStyle}>Süre (ay)</th><th style={thStyle}>Edinme</th><th style={thStyle}>Durum</th><th style={thStyle}>İşlem</th>
+              </tr></thead>
+              <tbody>
+                {fixedAssets.map((a: any) => (
+                  <tr key={a.id}>
+                    <td style={{ ...tdStyle, fontWeight: 700 }}>{a.code ? `${a.code} · ` : ''}{a.name}</td>
+                    <td style={tdStyle}>{a.category || '—'}</td>
+                    <td style={numStyle}>{fmt(a.cost)} ₺</td>
+                    <td style={numStyle}>{a.summary ? fmt(a.summary.monthlyAmount) : '—'}</td>
+                    <td style={numStyle}>{a.summary ? fmt(a.summary.accumulated) : '—'}</td>
+                    <td style={{ ...numStyle, fontWeight: 700 }}>{a.summary ? fmt(a.summary.bookValue) : '—'}</td>
+                    <td style={tdStyle}>{a.summary ? `${a.summary.monthsElapsed}/${a.summary.monthsTotal}` : a.usefulLifeMonths}</td>
+                    <td style={tdStyle}>{a.acquiredAt}</td>
+                    <td style={tdStyle}>{a.status === 'DISPOSED' ? `Elden çıktı (${a.disposedAt || ''})` : a.summary?.fullyDepreciated ? 'Tam amortisman' : 'Aktif'}</td>
+                    <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>
+                      {a.status === 'DISPOSED' ? <button type="button" className="btn btn-secondary btn-sm" onClick={() => restoreFixedAsset(a)}>Aktif Et</button>
+                        : <button type="button" className="btn btn-secondary btn-sm" onClick={() => disposeFixedAsset(a)}>Elden Çıkar</button>}
+                      <button type="button" className="btn btn-secondary btn-sm" style={{ marginLeft: '4px' }} onClick={() => deleteFixedAsset(a)}>Sil</button>
+                    </td>
+                  </tr>
+                ))}
+                {fixedAssets.length === 0 && <tr><td colSpan={10} style={{ ...tdStyle, textAlign: 'center', color: 'var(--text-muted)', padding: '24px' }}>Henüz sabit kıymet kaydı yok.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          {showFaForm && (
+            <div className="modal-overlay" onClick={() => setShowFaForm(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
+              <div role="dialog" aria-modal="true" aria-label="Sabit Kıymet Ekle" onClick={e => e.stopPropagation()} style={{ background: 'var(--bg-surface)', borderRadius: '12px', padding: '18px', width: 'min(620px, 95vw)', border: '1px solid var(--border-color)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                  <h3 style={{ margin: 0, fontSize: '16px' }}>Sabit Kıymet Ekle</h3>
+                  <button type="button" aria-label="Kapat" onClick={() => setShowFaForm(false)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}><X size={18} /></button>
+                </div>
+                <form onSubmit={createFixedAsset} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                  <label style={{ gridColumn: '1 / -1' }}>Kıymet Adı<input className="form-input" required value={faForm.name} onChange={e => setFaForm({ ...faForm, name: e.target.value })} /></label>
+                  <label>Kod<input className="form-input" value={faForm.code} onChange={e => setFaForm({ ...faForm, code: e.target.value })} /></label>
+                  <label>Kategori<input className="form-input" value={faForm.category} onChange={e => setFaForm({ ...faForm, category: e.target.value })} /></label>
+                  <label>Maliyet (₺)<input type="number" min="0" step="any" className="form-input" required value={faForm.cost} onChange={e => setFaForm({ ...faForm, cost: e.target.value })} /></label>
+                  <label>Kalıntı Değer (₺)<input type="number" min="0" step="any" className="form-input" value={faForm.salvageValue} onChange={e => setFaForm({ ...faForm, salvageValue: e.target.value })} /></label>
+                  <label>Faydalı Ömür (ay)<input type="number" min="1" max="600" step="1" className="form-input" required value={faForm.usefulLifeMonths} onChange={e => setFaForm({ ...faForm, usefulLifeMonths: e.target.value })} /></label>
+                  <label>Edinme Tarihi<input type="date" className="form-input" required value={faForm.acquiredAt} onChange={e => setFaForm({ ...faForm, acquiredAt: e.target.value })} /></label>
+                  <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                    <button type="button" className="btn btn-secondary" onClick={() => setShowFaForm(false)}>Vazgeç</button>
+                    <button type="submit" className="btn btn-primary" disabled={faSaving}>{faSaving ? 'Kaydediliyor…' : 'Kaydet'}</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
         </div>
       </div>
 

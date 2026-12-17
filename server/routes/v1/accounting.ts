@@ -23,7 +23,8 @@
 
 import { Router, type Request, type Response } from 'express';
 import { storage } from '../../db/storage';
-import type { AccountingAccount, AccountingTemplate, FxDifferenceNote } from '../../db/schema';
+import type { AccountingAccount, AccountingTemplate, FxDifferenceNote, FixedAsset } from '../../db/schema';
+import { validateFixedAssetInput, ownedFixedAssets, decorateFixedAssets, FixedAssetError } from '../../services/fixedAsset';
 import { PERMISSIONS, requireAuth, resolveTenant } from '../../middleware/authGuards';
 import { resolveRequestTenantId } from '../../security/policies';
 import { moduleGate } from '../../middleware/moduleGate';
@@ -342,4 +343,121 @@ v1AccountingRouter.get('/summary', (req: Request, res: Response) => {
     balanceSheet: balanceSheet(entries, accounts, range.from, range.to),
     from: range.from, to: range.to,
   });
+});
+
+// ─── SABİT KIYMET / AMORTİSMAN (2026-12-17 — Logo Cloud uyarlaması) ──────────
+// Logo Cloud Standard "Sabit Kıymet" eklentisinin karşılığı: demirbaş kaydı ve
+// DOĞRUSAL amortisman TAKVİMİ. Bu uçlar YEVMIYE FİŞİ YAZMAZ, mevcut muhasebe
+// mantığına dokunmaz; yalnız kayıt + türetilmiş takvim/özet döner.
+//   GET    /api/v1/accounting/fixed-assets          (liste + özet/takvim)
+//   POST   /api/v1/accounting/fixed-assets          (kayıt)
+//   PATCH  /api/v1/accounting/fixed-assets/:id      (güncelle / elden çıkar)
+//   DELETE /api/v1/accounting/fixed-assets/:id      (sil)
+// Yetki: moduleGate('muhasebe') (router geneli) + yazma requireAccountingWrite.
+
+v1AccountingRouter.get('/fixed-assets', (req: Request, res: Response) => {
+  const tenantId = resolveRequestTenantId(req);
+  const { asOf } = req.query as { asOf?: string };
+  if (asOf !== undefined && asOf !== '' && !isRealDate(asOf)) {
+    return res.status(400).json({ success: false, message: 'asOf tarihi YYYY-AA-GG biçiminde olmalıdır.' });
+  }
+  const assets = ownedFixedAssets(storage.getState(), tenantId);
+  const decorated = decorateFixedAssets(assets, { asOf: asOf || undefined });
+  const active = assets.filter(a => (a.status || 'ACTIVE') === 'ACTIVE');
+  const summaries = decorated.filter(d => (d.status || 'ACTIVE') === 'ACTIVE').map(d => d.summary);
+  const totals = {
+    count: assets.length,
+    activeCount: active.length,
+    disposedCount: assets.filter(a => a.status === 'DISPOSED').length,
+    totalCost: Math.round(assets.reduce((s, a) => s + (Number(a.cost) || 0), 0) * 100) / 100,
+    accumulatedDepreciation: Math.round(summaries.reduce((s, x) => s + x.accumulated, 0) * 100) / 100,
+    netBookValue: Math.round(summaries.reduce((s, x) => s + x.bookValue, 0) * 100) / 100,
+  };
+  res.json({ success: true, asOf: asOf || new Date().toISOString().slice(0, 10), assets: decorated, totals });
+});
+
+v1AccountingRouter.post('/fixed-assets', requireAccountingWrite, async (req: Request, res: Response) => {
+  const tenantId = resolveRequestTenantId(req);
+  const user = req.user!;
+  const v = validateFixedAssetInput(req.body);
+  if (!v.ok || !v.normalized) return res.status(400).json({ success: false, message: v.message || 'Geçersiz sabit kıymet girdisi.' });
+  const n = v.normalized;
+  try {
+    const created = await storage.runTransaction(draft => {
+      const now = new Date().toISOString();
+      const asset: FixedAsset = {
+        id: `fa-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, tenantId,
+        ...n, status: 'ACTIVE', userId: user.id, createdAt: now, updatedAt: now,
+      };
+      draft.fixedAssets = [...(draft.fixedAssets || []), asset];
+      storage.addAuditLog({ userId: user.id, username: user.fullName || user.username, companyId: tenantId,
+        action: 'CREATE', module: 'ACCOUNTING', documentNo: asset.code || asset.id, ipAddress: req.ip || '127.0.0.1',
+        details: `Sabit kıymet eklendi: ${asset.name} · maliyet ${asset.cost} · ${asset.usefulLifeMonths} ay` });
+      return asset;
+    });
+    res.status(201).json({ success: true, asset: decorateFixedAssets([created])[0], message: 'Sabit kıymet kaydedildi.' });
+  } catch (err: any) {
+    res.status(err instanceof FixedAssetError ? err.statusCode : 400).json({ success: false, message: err?.message || 'Sabit kıymet kaydedilemedi.' });
+  }
+});
+
+v1AccountingRouter.patch('/fixed-assets/:id', requireAccountingWrite, async (req: Request, res: Response) => {
+  const tenantId = resolveRequestTenantId(req);
+  const user = req.user!;
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : String(req.params.id || '');
+  const body = (req.body || {}) as Partial<FixedAsset>;
+  try {
+    const updated = await storage.runTransaction(draft => {
+      const idx = (draft.fixedAssets || []).findIndex(a => a.id === id && ownedFixedAssets({ fixedAssets: [a] }, tenantId).length > 0);
+      if (idx < 0) throw new FixedAssetError(404, 'NOT_FOUND', 'Sabit kıymet bulunamadı.');
+      const cur = draft.fixedAssets![idx];
+      // Elden çıkarma: DISPOSED + disposedAt (takvim o aya kadar kesilir).
+      if (body.status === 'DISPOSED') {
+        if (!isRealDate(body.disposedAt)) throw new FixedAssetError(400, 'INVALID_DISPOSED_AT', 'Elden çıkış tarihi YYYY-AA-GG biçiminde geçerli olmalıdır.');
+        const next: FixedAsset = { ...cur, status: 'DISPOSED', disposedAt: body.disposedAt, updatedAt: new Date().toISOString() };
+        draft.fixedAssets = draft.fixedAssets!.map(a => a.id === id ? next : a);
+        storage.addAuditLog({ userId: user.id, username: user.fullName || user.username, companyId: tenantId,
+          action: 'UPDATE', module: 'ACCOUNTING', documentNo: next.code || next.id, ipAddress: req.ip || '127.0.0.1',
+          details: `Sabit kıymet elden çıkarıldı: ${next.name} (${body.disposedAt})` });
+        return next;
+      }
+      if (body.status === 'ACTIVE') {
+        const next: FixedAsset = { ...cur, status: 'ACTIVE', disposedAt: undefined, updatedAt: new Date().toISOString() };
+        draft.fixedAssets = draft.fixedAssets!.map(a => a.id === id ? next : a);
+        return next;
+      }
+      // Alan güncellemesi: doğrulama sonrası kısmi.
+      const merged = { ...cur, ...body } as FixedAsset;
+      const v = validateFixedAssetInput(merged);
+      if (!v.ok || !v.normalized) throw new FixedAssetError(400, 'INVALID_INPUT', v.message || 'Geçersiz alan.');
+      const next: FixedAsset = { ...cur, ...v.normalized, status: cur.status || 'ACTIVE', updatedAt: new Date().toISOString() };
+      draft.fixedAssets = draft.fixedAssets!.map(a => a.id === id ? next : a);
+      storage.addAuditLog({ userId: user.id, username: user.fullName || user.username, companyId: tenantId,
+        action: 'UPDATE', module: 'ACCOUNTING', documentNo: next.code || next.id, ipAddress: req.ip || '127.0.0.1',
+        details: `Sabit kıymet güncellendi: ${next.name}` });
+      return next;
+    });
+    res.json({ success: true, asset: decorateFixedAssets([updated])[0], message: 'Sabit kıymet güncellendi.' });
+  } catch (err: any) {
+    res.status(err instanceof FixedAssetError ? err.statusCode : 400).json({ success: false, message: err?.message || 'Güncellenemedi.' });
+  }
+});
+
+v1AccountingRouter.delete('/fixed-assets/:id', requireAccountingWrite, async (req: Request, res: Response) => {
+  const tenantId = resolveRequestTenantId(req);
+  const user = req.user!;
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : String(req.params.id || '');
+  try {
+    await storage.runTransaction(draft => {
+      const existing = (draft.fixedAssets || []).find(a => a.id === id && ownedFixedAssets({ fixedAssets: [a] }, tenantId).length > 0);
+      if (!existing) throw new FixedAssetError(404, 'NOT_FOUND', 'Sabit kıymet bulunamadı.');
+      draft.fixedAssets = (draft.fixedAssets || []).filter(a => a.id !== id);
+      storage.addAuditLog({ userId: user.id, username: user.fullName || user.username, companyId: tenantId,
+        action: 'DELETE', module: 'ACCOUNTING', documentNo: existing.code || existing.id, ipAddress: req.ip || '127.0.0.1',
+        details: `Sabit kıymet silindi: ${existing.name}` });
+    });
+    res.json({ success: true, message: 'Sabit kıymet silindi.' });
+  } catch (err: any) {
+    res.status(err instanceof FixedAssetError ? err.statusCode : 400).json({ success: false, message: err?.message || 'Silinemedi.' });
+  }
 });

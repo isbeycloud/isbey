@@ -527,6 +527,8 @@ class StorageManager {
           accountingAccounts: parsed.accountingAccounts || [],
           accountingTemplates: parsed.accountingTemplates || [],
           fxDifferenceNotes: parsed.fxDifferenceNotes || [],
+          // 2026-12-17: Sabit kıymet kayıtları — `|| []` geriye dönük uyum.
+          fixedAssets: parsed.fixedAssets || [],
           // 2026-12-16: Teminat mektupları (alınan/verilen) — `|| []` geriye dönük uyum.
           lettersOfGuarantee: parsed.lettersOfGuarantee || [],
           // 2026-12-16: Taksit planları — `|| []` geriye dönük uyum.
