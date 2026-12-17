@@ -480,6 +480,21 @@ export interface Product {
   trackStock?: boolean;
   trackSerial?: boolean;
   trackLot?: boolean;
+  /**
+   * 2026-12-17: ÜRÜN ORANLARI (Logo Cloud "Oranlar" sekmesi uyarlaması).
+   * OPSİYONEL — boşsa mevcut KDV/iskonto hesabı AYNEN sürer; bu alanlar yalnız
+   * bilgi/ön dolgu amaçlı taşınır, fatura formülünü DEĞİŞTİRMEZ.
+   *  - `withholdingRate`: tevkifat oranı % (0-100)
+   *  - `discount1..5`: satır iskonto kademeleri % (0-100)
+   *  - `vatExempt`: KDV uygulanmaz işareti (hesap değişmez)
+   */
+  withholdingRate?: number;
+  discount1?: number;
+  discount2?: number;
+  discount3?: number;
+  discount4?: number;
+  discount5?: number;
+  vatExempt?: boolean;
   description?: string;
   imageUrl?: string;
   status?: 'ACTIVE' | 'PASSIVE';

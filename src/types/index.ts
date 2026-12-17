@@ -504,6 +504,14 @@ export interface Product {
   categoryName?: string;
   trackSerial?: boolean;
   trackLot?: boolean;
+  /** 2026-12-17: ürün oranları (Logo Cloud "Oranlar" uyarlaması; opsiyonel). */
+  withholdingRate?: number;
+  discount1?: number;
+  discount2?: number;
+  discount3?: number;
+  discount4?: number;
+  discount5?: number;
+  vatExempt?: boolean;
   active: boolean;
   createdAt: string;
   updatedAt: string;

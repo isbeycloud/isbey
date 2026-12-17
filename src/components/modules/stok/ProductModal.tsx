@@ -70,6 +70,14 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
     sku: '',
     trackSerial: false,
     trackLot: false,
+    // 2026-12-17: Ürün oranları (Logo Cloud "Oranlar" sekmesi uyarlaması) — boş = uygulanmaz.
+    withholdingRate: '' as string | number,
+    discount1: '' as string | number,
+    discount2: '' as string | number,
+    discount3: '' as string | number,
+    discount4: '' as string | number,
+    discount5: '' as string | number,
+    vatExempt: false,
   };
   const [formData, setFormData] = useState(initialForm);
 
@@ -98,6 +106,13 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
           sku: productToEdit.sku || '',
           trackSerial: productToEdit.trackSerial === true,
           trackLot: productToEdit.trackLot === true,
+          withholdingRate: productToEdit.withholdingRate ?? '',
+          discount1: productToEdit.discount1 ?? '',
+          discount2: productToEdit.discount2 ?? '',
+          discount3: productToEdit.discount3 ?? '',
+          discount4: productToEdit.discount4 ?? '',
+          discount5: productToEdit.discount5 ?? '',
+          vatExempt: productToEdit.vatExempt === true,
         });
       } else {
         setFormData(initialForm);
@@ -327,8 +342,18 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
     let validatedDefinitions;
     try { validatedDefinitions = validatePriceDefinitions(priceDefinitions); }
     catch (error) { showToast((error as Error).message, 'warning'); return; }
+    // 2026-12-17: Oranlar — boş string GÖNDERİLMEZ (mevcut değer korunur).
+    const rateOrUndef = (v: string | number) => (v === '' || v === undefined ? undefined : Number(v));
+    const { withholdingRate: _wr, discount1: _d1, discount2: _d2, discount3: _d3, discount4: _d4, discount5: _d5, vatExempt: _ve, ...baseForm } = formData;
     const payload = {
-      ...formData,
+      ...baseForm,
+      ...(rateOrUndef(formData.withholdingRate) !== undefined ? { withholdingRate: rateOrUndef(formData.withholdingRate) } : {}),
+      ...(rateOrUndef(formData.discount1) !== undefined ? { discount1: rateOrUndef(formData.discount1) } : {}),
+      ...(rateOrUndef(formData.discount2) !== undefined ? { discount2: rateOrUndef(formData.discount2) } : {}),
+      ...(rateOrUndef(formData.discount3) !== undefined ? { discount3: rateOrUndef(formData.discount3) } : {}),
+      ...(rateOrUndef(formData.discount4) !== undefined ? { discount4: rateOrUndef(formData.discount4) } : {}),
+      ...(rateOrUndef(formData.discount5) !== undefined ? { discount5: rateOrUndef(formData.discount5) } : {}),
+      ...(formData.vatExempt ? { vatExempt: true } : {}),
       priceDefinitions: validatedDefinitions,
       ...payloadPrices,
       // 2026-10-12: Varyantlar. Özellik seçilmediyse alanlar gönderilmez —
@@ -793,6 +818,48 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
               {imageInfo}
             </span>
           )}
+        </div>
+
+        {/* 2026-12-17: ÜRÜN ORANLARI (Logo Cloud "Oranlar" sekmesi uyarlaması).
+            Boş bırakılan alan hesaplamayı DEĞİŞTİRMEZ; yalnız bilgi/ön dolgudur. */}
+        <div className="form-group" style={{ marginTop: '4px' }}>
+          <label className="form-label">Oranlar <span style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text-muted)', fontWeight: 400 }}>(isteğe bağlı — bilgi)</span></label>
+          <div className="form-grid-2">
+            <div className="form-group">
+              <label className="form-label" style={{ fontSize: 'var(--fs-xs)' }}>Tevkifat Oranı (%)</label>
+              <input className="form-input" type="number" min="0" max="100" step="any" aria-label="Tevkifat oranı"
+                value={formData.withholdingRate} onChange={e => setFormData({ ...formData, withholdingRate: e.target.value })} />
+            </div>
+            <div className="form-group">
+              <label className="form-label" style={{ fontSize: 'var(--fs-xs)' }}>Satır İskontosu 1 (%)</label>
+              <input className="form-input" type="number" min="0" max="100" step="any" aria-label="İskonto 1"
+                value={formData.discount1} onChange={e => setFormData({ ...formData, discount1: e.target.value })} />
+            </div>
+            <div className="form-group">
+              <label className="form-label" style={{ fontSize: 'var(--fs-xs)' }}>Satır İskontosu 2 (%)</label>
+              <input className="form-input" type="number" min="0" max="100" step="any" aria-label="İskonto 2"
+                value={formData.discount2} onChange={e => setFormData({ ...formData, discount2: e.target.value })} />
+            </div>
+            <div className="form-group">
+              <label className="form-label" style={{ fontSize: 'var(--fs-xs)' }}>Satır İskontosu 3 (%)</label>
+              <input className="form-input" type="number" min="0" max="100" step="any" aria-label="İskonto 3"
+                value={formData.discount3} onChange={e => setFormData({ ...formData, discount3: e.target.value })} />
+            </div>
+            <div className="form-group">
+              <label className="form-label" style={{ fontSize: 'var(--fs-xs)' }}>Satır İskontosu 4 (%)</label>
+              <input className="form-input" type="number" min="0" max="100" step="any" aria-label="İskonto 4"
+                value={formData.discount4} onChange={e => setFormData({ ...formData, discount4: e.target.value })} />
+            </div>
+            <div className="form-group">
+              <label className="form-label" style={{ fontSize: 'var(--fs-xs)' }}>Satır İskontosu 5 (%)</label>
+              <input className="form-input" type="number" min="0" max="100" step="any" aria-label="İskonto 5"
+                value={formData.discount5} onChange={e => setFormData({ ...formData, discount5: e.target.value })} />
+            </div>
+          </div>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: 'var(--fs-xs)', marginTop: '4px', cursor: 'pointer' }}>
+            <input type="checkbox" checked={formData.vatExempt} onChange={e => setFormData({ ...formData, vatExempt: e.target.checked })} />
+            <span>KDV Uygulanmaz (bilgi)</span>
+          </label>
         </div>
 
         <div className="form-group">

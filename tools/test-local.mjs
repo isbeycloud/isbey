@@ -357,6 +357,10 @@ const suites = [
   // Eklemeli alanlar (tevkifat oranı, cari iskonto 1-5, KDV uygulanmaz); verilmezse
   // kayıtta yok; PUT allowlist mass-assignment kapısı; bakiye dokunulmaz; tenant izolasyonu. Ağa ÇIKMAZ.
   'customerWorkTermsTest.ts',
+  // 2026-12-17: ÜRÜN ORANLARI (Logo Cloud "Oranlar" sekmesi uyarlaması). Eklemeli
+  // alanlar (tevkifat, iskonto 1-5, KDV uygulanmaz); verilmezse kayıtta yok;
+  // GET/PUT round-trip; vatRate değişmez; tenant izolasyonu. Ağa ÇIKMAZ.
+  'productRatesTest.ts',
 ];
 // 2026-12-17: isteğe bağlı süit filtresi — `--filter=anahtar` (virgülle çoklu).
 // Örn: `node tools/test-local.mjs --filter=balance,payment` yalnız eşleşenleri koşar.

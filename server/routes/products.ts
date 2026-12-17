@@ -328,6 +328,13 @@ productsRouter.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async (
         ...(typeof req.body.categoryId === 'string' && req.body.categoryId.trim() ? { categoryId: req.body.categoryId.trim() } : {}),
         ...(req.body.trackSerial === true ? { trackSerial: true } : {}),
         ...(req.body.trackLot === true ? { trackLot: true } : {}),
+        // 2026-12-17: ürün oranları (eklemeli; yalnız verilmişse yazılır).
+        ...(['withholdingRate', 'discount1', 'discount2', 'discount3', 'discount4', 'discount5'].reduce((acc, key) => {
+          const v = req.body[key];
+          if (v !== undefined && v !== null && v !== '' && Number.isFinite(Number(v))) (acc as any)[key] = Number(v);
+          return acc;
+        }, {}) as Record<string, number>),
+        ...(req.body.vatExempt !== undefined ? { vatExempt: req.body.vatExempt === true } : {}),
         description: description || '',
         imageUrl: imageUrl || undefined,
         active: true,
@@ -524,6 +531,14 @@ productsRouter.put('/:id', requirePermission(PERMISSIONS.PRODUCTS_UPDATE), async
         categoryId: updateData.categoryId !== undefined ? (typeof updateData.categoryId === 'string' && updateData.categoryId.trim() ? updateData.categoryId.trim() : undefined) : product.categoryId,
         trackSerial: updateData.trackSerial !== undefined ? updateData.trackSerial === true : product.trackSerial,
         trackLot: updateData.trackLot !== undefined ? updateData.trackLot === true : product.trackLot,
+        // 2026-12-17: ürün oranları (eklemeli; verilmemişse mevcut korunur).
+        ...(['withholdingRate', 'discount1', 'discount2', 'discount3', 'discount4', 'discount5'].reduce((acc, key) => {
+          if (updateData[key] === undefined) return acc;
+          const v = updateData[key];
+          (acc as any)[key] = v === null || v === '' ? undefined : (Number.isFinite(Number(v)) ? Number(v) : product[key as keyof typeof product]);
+          return acc;
+        }, {} as Record<string, number | undefined>)) as Record<string, number | undefined>,
+        vatExempt: updateData.vatExempt !== undefined ? updateData.vatExempt === true : product.vatExempt,
         updatedAt: new Date().toISOString(),
       });
 

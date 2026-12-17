@@ -36,6 +36,14 @@ export interface CreateProductParams {
   sku?: string;
   trackSerial?: boolean;
   trackLot?: boolean;
+  /** 2026-12-17: ürün oranları (eklemeli, opsiyonel). */
+  withholdingRate?: number;
+  discount1?: number;
+  discount2?: number;
+  discount3?: number;
+  discount4?: number;
+  discount5?: number;
+  vatExempt?: boolean;
   userId: string;
   username?: string;
 }
@@ -96,6 +104,13 @@ export class StockService {
       sku,
       trackSerial,
       trackLot,
+      withholdingRate,
+      discount1,
+      discount2,
+      discount3,
+      discount4,
+      discount5,
+      vatExempt,
       userId,
       username = 'Sistem',
     } = params;
@@ -150,6 +165,14 @@ export class StockService {
       ...(typeof sku === 'string' && sku.trim() ? { sku: sku.trim() } : {}),
       ...(trackSerial === true ? { trackSerial: true } : {}),
       ...(trackLot === true ? { trackLot: true } : {}),
+      // 2026-12-17: ürün oranları — yalnız VERİLMİŞSE yazılır (boşsa alan yok).
+      ...(withholdingRate !== undefined && Number.isFinite(Number(withholdingRate)) ? { withholdingRate: Number(withholdingRate) } : {}),
+      ...(discount1 !== undefined && Number.isFinite(Number(discount1)) ? { discount1: Number(discount1) } : {}),
+      ...(discount2 !== undefined && Number.isFinite(Number(discount2)) ? { discount2: Number(discount2) } : {}),
+      ...(discount3 !== undefined && Number.isFinite(Number(discount3)) ? { discount3: Number(discount3) } : {}),
+      ...(discount4 !== undefined && Number.isFinite(Number(discount4)) ? { discount4: Number(discount4) } : {}),
+      ...(discount5 !== undefined && Number.isFinite(Number(discount5)) ? { discount5: Number(discount5) } : {}),
+      ...(vatExempt !== undefined ? { vatExempt: Boolean(vatExempt) } : {}),
       status: 'ACTIVE',
       active: true,
       createdBy: username,
