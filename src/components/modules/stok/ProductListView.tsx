@@ -15,6 +15,9 @@ import { StockMovementModal } from './StockMovementModal';
 import { WarehouseTransferModal } from './WarehouseTransferModal';
 import { WarehouseCreateModal } from './WarehouseCreateModal';
 import { VariantOptionsTab } from './VariantOptionsTab';
+import { SerialLotReportTab } from './SerialLotReportTab';
+import { ProductTaxonomyTab } from './ProductTaxonomyTab';
+import { CountVarianceSlipsTab } from './CountVarianceSlipsTab';
 import {
   Plus,
   ArrowRightLeft,
@@ -53,7 +56,7 @@ const TenantProductList: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [criticalOnly, setCriticalOnly] = useState(false);
   // 2026-10-12: Stok ekranı iki sekmelidir: ürün listesi + varyant özellikleri.
-  const [stockTab, setStockTab] = useWorkspacePreference('stock-tab', ['PRODUCTS', 'VARIANTS'], 'PRODUCTS');
+  const [stockTab, setStockTab] = useWorkspacePreference('stock-tab', ['PRODUCTS', 'VARIANTS', 'SERIAL_LOT', 'TAXONOMY', 'COUNT_VARIANCE'], 'PRODUCTS');
   // 2026-10-12: "Fiyat Listeleri" sütununda liste ADLARINI gösterebilmek için
   // liste tanımları gerekir; ürün yalnız `priceListId` taşır.
   const [priceLists, setPriceLists] = useState<PriceList[]>([]);
@@ -85,7 +88,7 @@ const TenantProductList: React.FC = () => {
     api.getPriceLists()
       .then(res => { if (res.success) setPriceLists(res.priceLists); })
       .catch(err => console.error(err));
-  }, []);
+  }, [refreshKey]);
 
   const editProduct = async (product: Product) => {
     if (!canEditProduct(product)) return;
@@ -165,6 +168,27 @@ const TenantProductList: React.FC = () => {
           </div>
         );
       },
+    },
+    {
+      // 2026-12-17: Açık satış siparişlerinin sevk edilmemiş kalanı rezervedir;
+      // kullanılabilir = mevcut − rezerve (Logo Cloud uyarlaması).
+      key: 'availableStock',
+      title: 'Kullanılabilir / Rezerve',
+      numeric: true,
+      width: '150px',
+      sortable: false,
+      render: p => (
+        <div title="Kullanılabilir = mevcut stok − açık satış siparişlerindeki sevk edilmemiş rezerve miktar">
+          <span style={{ fontWeight: 700, color: (p.availableStock ?? p.currentStock) < 0 ? 'var(--danger-text)' : 'var(--text-main)', fontSize: '13px' }}>
+            {(p.availableStock ?? p.currentStock).toLocaleString('tr-TR', { maximumFractionDigits: 3 })} {p.unit}
+          </span>
+          {(p.reservedStock || 0) > 0 && (
+            <div style={{ fontSize: '10px', color: 'var(--warning-text)', fontWeight: 600 }}>
+              Rezerve: {(p.reservedStock || 0).toLocaleString('tr-TR', { maximumFractionDigits: 3 })}
+            </div>
+          )}
+        </div>
+      ),
     },
     {
       key: 'purchasePrice',
@@ -269,9 +293,30 @@ const TenantProductList: React.FC = () => {
           <Layers size={14} />
           <span>Varyantlar</span>
         </button>
+        <button
+          className={`btn ${stockTab === 'SERIAL_LOT' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
+          onClick={() => setStockTab('SERIAL_LOT')}
+        >
+          <span>Seri / Lot</span>
+        </button>
+        <button
+          className={`btn ${stockTab === 'TAXONOMY' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
+          onClick={() => setStockTab('TAXONOMY')}
+        >
+          <span>Kategori / Grup</span>
+        </button>
+        <button
+          className={`btn ${stockTab === 'COUNT_VARIANCE' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
+          onClick={() => setStockTab('COUNT_VARIANCE')}
+        >
+          <span>Sayım Farkı</span>
+        </button>
       </div>
 
       {stockTab === 'VARIANTS' && <VariantOptionsTab />}
+      {stockTab === 'SERIAL_LOT' && <SerialLotReportTab />}
+      {stockTab === 'TAXONOMY' && <ProductTaxonomyTab />}
+      {stockTab === 'COUNT_VARIANCE' && <CountVarianceSlipsTab />}
 
       {stockTab === 'PRODUCTS' && (
       <>

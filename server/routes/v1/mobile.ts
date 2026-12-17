@@ -74,6 +74,10 @@ router.post('/auth/login', mobileLoginRateLimit, async (req, res) => {
 
   const tenantId = [user.companyId, ...db.tenants.map(t => t.id)].find(id => id && canEnterCompany(db, user, id));
   if (!tenantId) return res.status(403).json({ success: false, message: 'Aktif firma üyeliği bulunamadı.' });
+  if (user.emailVerified === false) return res.status(403).json({ success: false, code: 'EMAIL_VERIFICATION_REQUIRED', message: 'Önce e-posta adresinizi doğrulayın.' });
+  if (deviceId && db.mobileDevices?.some(d => d.deviceId === deviceId && d.userId === user.id && d.isRevoked)) {
+    return res.status(403).json({ success: false, message: 'Bu cihaz yöneticiniz tarafından engellenmiştir.' });
+  }
   let mfaProof: { mfaVersion: string; mfaIpHash: string } | undefined;
   try {
     if (twoFactorPolicy(user.id).enabled) {
@@ -86,7 +90,7 @@ router.post('/auth/login', mobileLoginRateLimit, async (req, res) => {
         setTrustedBrowserCookie(res);
         const challenge = await startTwoFactor(user.id, 'LOGIN', tenantId, ip);
         return res.status(202).json({ success: true, twoFactorRequired: true, ...challenge,
-          verifyEndpoint: '/api/auth/two-factor/verify', message: 'E-posta kodunu doğrulayın; doğrulanmadan cihaz oturumu açılmaz.' });
+          verifyEndpoint: '/api/auth/two-factor/verify', message: 'Cihaz oturumu için size gönderilen giriş kodunu doğrulayın.' });
       }
     }
   } catch (error) {
@@ -165,6 +169,8 @@ router.post('/auth/login', mobileLoginRateLimit, async (req, res) => {
     { expiresIn: '30d' }
   );
 
+  storage.addAuditLog({ userId: user.id, username: user.username, companyId: tenantId, action: 'LOGIN',
+    module: 'AUTH', ipAddress: req.ip || '', details: 'Mobil oturum açıldı.' });
   return res.json({
     success: true,
     message: 'Mobil giriş başarılı.',

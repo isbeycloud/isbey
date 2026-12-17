@@ -1,3 +1,4 @@
+import { resolveRequestTenantId } from '../../security/policies';
 /**
  * İŞBEY CLOUD — Fiyat Listeleri (Fiyat Listesi Yönetimi)
  * =====================================================
@@ -23,6 +24,7 @@ import { Router, Request, Response } from 'express';
 import { storage } from '../../db/storage';
 import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../../middleware/authGuards';
 import { PriceList } from '../../db/schema';
+import { addPriceList } from '../../services/productPricing';
 
 export const v1PriceListsRouter = Router();
 
@@ -56,7 +58,7 @@ function findOwnedList(
  * Tenant'ın fiyat listeleri (pasifler dahil; `activeOnly=true` ile süzülür).
  */
 v1PriceListsRouter.get('/', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req: Request, res: Response) => {
-  const tenantId = req.tenantId!;
+  const tenantId = resolveRequestTenantId(req);
   const { activeOnly } = req.query as Record<string, string>;
 
   const db = storage.getState();
@@ -78,7 +80,7 @@ v1PriceListsRouter.get('/', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req: 
  * Yeni fiyat listesi. Aynı isim ikinci kez açılamaz (karışıklık önlenir).
  */
 v1PriceListsRouter.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async (req: Request, res: Response) => {
-  const tenantId = req.tenantId!;
+  const tenantId = resolveRequestTenantId(req);
   const { code, name, description, defaultDiscountRate, isDefault } = req.body || {};
 
   if (!name || typeof name !== 'string' || !name.trim()) {
@@ -88,43 +90,9 @@ v1PriceListsRouter.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), asy
   const trimmedName = name.trim();
 
   try {
-    const created = await storage.runTransaction(draft => {
-      const mevcut = (draft.priceLists || []).filter(
-        l => l.tenantId === tenantId || (tenantId === 'tnt-isbey' && !l.tenantId)
-      );
-
-      if (mevcut.some(l => l.name.toLocaleLowerCase('tr') === trimmedName.toLocaleLowerCase('tr'))) {
-        throw new Error(`Bu adda bir fiyat listesi zaten var: ${trimmedName}`);
-      }
-
-      const now = new Date().toISOString();
-      const makeDefault = Boolean(isDefault) || mevcut.length === 0;
-
-      // Varsayılan işaretlenen yeni liste, önceki varsayılanı devre dışı bırakır.
-      if (makeDefault) {
-        for (const l of draft.priceLists || []) {
-          if (l.tenantId === tenantId || (tenantId === 'tnt-isbey' && !l.tenantId)) l.isDefault = false;
-        }
-      }
-
-      const priceList: PriceList = {
-        id: `pl-${Date.now()}`,
-        tenantId,
-        code: code?.trim() || `FL-${String(mevcut.length + 1).padStart(3, '0')}`,
-        name: trimmedName,
-        description: description || '',
-        defaultDiscountRate: optionalNumber(defaultDiscountRate) ?? 0,
-        isDefault: makeDefault,
-        sortOrder: mevcut.length + 1,
-        active: true,
-        createdAt: now,
-        updatedAt: now,
-      };
-
-      if (!draft.priceLists) draft.priceLists = [];
-      draft.priceLists.push(priceList);
-      return priceList;
-    });
+    const created = await storage.runTransaction(draft => addPriceList(draft, tenantId, {
+      name: trimmedName, code, description, isDefault, defaultDiscountRate: optionalNumber(defaultDiscountRate),
+    }));
 
     storage.addAuditLog({
       userId: req.user?.id || 'admin',
@@ -147,7 +115,7 @@ v1PriceListsRouter.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), asy
  * Liste tanımını günceller. `id`/`tenantId`/`createdAt` ezilemez.
  */
 v1PriceListsRouter.put('/:id', requirePermission(PERMISSIONS.PRODUCTS_UPDATE), async (req: Request, res: Response) => {
-  const tenantId = req.tenantId!;
+  const tenantId = resolveRequestTenantId(req);
   const { id } = req.params;
 
   if (!findOwnedList(storage.getState(), id, tenantId)) {
@@ -219,7 +187,7 @@ v1PriceListsRouter.put('/:id', requirePermission(PERMISSIONS.PRODUCTS_UPDATE), a
  * seçilemez, mevcut kayıtlar bozulmaz.
  */
 v1PriceListsRouter.delete('/:id', requirePermission(PERMISSIONS.PRODUCTS_UPDATE), async (req: Request, res: Response) => {
-  const tenantId = req.tenantId!;
+  const tenantId = resolveRequestTenantId(req);
   const { id } = req.params;
 
   if (!findOwnedList(storage.getState(), id, tenantId)) {

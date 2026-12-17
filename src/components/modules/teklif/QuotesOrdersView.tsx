@@ -10,7 +10,8 @@ import { useToast } from '../../../context/ToastContext';
 import { useAuth } from '../../../context/AuthContext';
 import { QuoteModal } from './QuoteModal';
 import { OrderFulfillmentModal } from './OrderFulfillmentModal';
-import { Plus, FileText, ArrowRight, Printer, CheckCircle2, ShoppingCart, Truck } from 'lucide-react';
+import { ReplenishmentPanel } from './ReplenishmentPanel';
+import { Plus, FileText, ArrowRight, Printer, CheckCircle2, ShoppingCart, Truck, PackageSearch } from 'lucide-react';
 
 const QUOTE_STATUS_LABELS: Record<string, { label: string; badge: string }> = {
   DRAFT: { label: 'Taslak', badge: 'badge-secondary' },
@@ -57,6 +58,7 @@ export const QuotesOrdersView: React.FC = () => {
   // Liste yalnız SEÇİLİ FIRMANIN depolarını içerir (sunucu tenant'a göre süzer).
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [warehouseId, setWarehouseId] = useState('');
+  const [isReplenishmentOpen, setIsReplenishmentOpen] = useState(false);
 
   useEffect(() => {
     loadData();
@@ -379,6 +381,10 @@ export const QuotesOrdersView: React.FC = () => {
               </>
             )}
           </select>
+          {activeSubTab === 'ORDERS' && <button className="btn btn-secondary" onClick={() => setIsReplenishmentOpen(true)} title="Kritik stoktaki ürünler için otomatik satınalma siparişi önerisi">
+            <PackageSearch size={15} />
+            <span>Tedarik Önerisi</span>
+          </button>}
           {canCreate && <button className="btn btn-primary" onClick={() => {
             if (activeSubTab === 'QUOTES') setIsNewQuoteModalOpen(true);
             else {
@@ -424,6 +430,7 @@ export const QuotesOrdersView: React.FC = () => {
         onClose={() => setIsNewQuoteModalOpen(false)}
       />
       {orderEntry && orderEntry.tenantId === activeTenant?.id && <QuoteModal isOpen orderEntry={orderEntry} onClose={() => setOrderEntry(undefined)} />}
+      <ReplenishmentPanel isOpen={isReplenishmentOpen} onClose={() => setIsReplenishmentOpen(false)} warehouseId={warehouseId || undefined} />
       {selectedOrder && selectedOrder.tenantId === activeTenant?.id && <OrderFulfillmentModal key={selectedOrder.order.id}
         order={selectedOrder.order} warehouses={warehouses} preferredWarehouse={warehouseId} canShip={!!canShip}
         canInvoice={canInvoice(selectedOrder.order.type === 'PURCHASE_ORDER')}

@@ -154,7 +154,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onRegisterClick, onLanding
 
           {challenge ? <form onSubmit={verifyLogin} style={{ display: 'grid', gap: 16 }} aria-label="İki aşamalı giriş doğrulaması">
             <h2 style={{ fontSize: 20, margin: 0 }}>İki aşamalı doğrulama</h2>
-            <p role="status">{challenge.email} adresinize gönderilen 6 haneli kodu girin. Kod 5 dakika geçerlidir; doğrulanmadan oturum açılmaz.</p>
+            <p role="status">{challenge.channels?.includes('whatsapp')
+              ? challenge.channels.includes('email') ? 'Aynı kodu kayıtlı e-posta adresinize ve WhatsApp numaranıza gönderdik.' : 'Kodu kayıtlı WhatsApp numaranıza gönderdik.'
+              : `${challenge.email} adresinize doğrulama kodu gönderdik.`} 6 haneli kodu 5 dakika içinde girin.</p>
             <label htmlFor="login-security-code">Giriş doğrulama kodu</label>
             <input id="login-security-code" className="form-input" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required autoFocus value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} disabled={isLoading} />
             <button className="btn btn-primary" disabled={isLoading} type="submit">{isLoading ? 'Doğrulanıyor…' : 'Kodu Doğrula ve Giriş Yap'}</button>

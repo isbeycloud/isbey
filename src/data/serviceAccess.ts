@@ -69,7 +69,7 @@ export function serviceAllowsPath(menus: string[] | null | undefined, path: stri
   if (migration) return menus.includes(migration[1] === 'customers' ? 'cari' : 'stok');
   if (/^(search|import|sync)(\/|$)/.test(normalized)) return ERP_MENUS.every(m => menus.includes(m.id));
   const resource = normalized.split('/')[0];
-  const extras: Record<string, string> = { categories: 'stok', units: 'stok', warehouses: 'stok', 'form-designs': 'form-designer', 'cost-centers': 'gider', 'document-ai': 'ai', tasks: 'documents', approvals: 'documents', messages: 'documents', client: 'documents', visits: 'kasa', mobile: 'pos' };
+  const extras: Record<string, string> = { categories: 'stok', units: 'stok', warehouses: 'stok', 'product-categories': 'stok', 'product-groups': 'stok', 'stock-counts': 'stok', 'letters-of-guarantee': 'kasa', 'installments': 'kasa', 'payment-order-slips': 'kasa', 'form-designs': 'form-designer', 'cost-centers': 'gider', 'document-ai': 'ai', tasks: 'documents', approvals: 'documents', messages: 'documents', client: 'documents', visits: 'kasa', mobile: 'pos' };
   if (extras[resource]) return menus.includes(extras[resource]);
   const menu = ERP_MENUS.find(m => (m.paths as readonly string[]).includes(resource));
   return !!menu && menus.includes(menu.id);

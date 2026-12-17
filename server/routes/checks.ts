@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { storage } from '../db/storage';
 import { CheckNote, CheckStatus, CheckType, CurrentTransaction } from '../db/schema';
 import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../middleware/authGuards';
+import { resolveRequestTenantId } from '../security/policies';
 import { isOwnedBy, ownedFields } from '../security/tenantOwnership';
 import { ownsCheck } from '../services/dueAlerts';
 import { normalizeCurrency } from '../services/currencyCashRegister';
@@ -15,7 +16,7 @@ checksRouter.get('/', requirePermission(PERMISSIONS.CASH_VIEW, PERMISSIONS.BANK_
   const { type, status, search, kind } = req.query;
   const db = storage.getState();
   const customers = new Map(db.customers.map(customer => [customer.id, customer]));
-  let list = db.checksNotes.filter(check => ownsCheck(check, customers.get(check.customerId), req.tenantId!));
+  let list = db.checksNotes.filter(check => ownsCheck(check, customers.get(check.customerId), resolveRequestTenantId(req)!));
   if (kind === 'check') list = list.filter(c => c.type === 'INCOMING_CHECK' || c.type === 'OUTGOING_CHECK');
   if (kind === 'note') list = list.filter(c => c.type === 'INCOMING_PROMISSORY' || c.type === 'OUTGOING_PROMISSORY');
 
@@ -52,7 +53,7 @@ checksRouter.post('/', requirePermission(PERMISSIONS.CASH_CREATE), async (req, r
   }
 
   try {
-    const owner = ownedFields(req.tenantId!);
+    const owner = ownedFields(resolveRequestTenantId(req)!);
     const checkItem = await storage.runTransaction(draft => {
       const cust = draft.customers.find(c => c.id === customerId && isOwnedBy(c, owner.tenantId));
       if (!cust) throw new Error('Cari kart bulunamadı.');
@@ -123,13 +124,86 @@ checksRouter.post('/', requirePermission(PERMISSIONS.CASH_CREATE), async (req, r
   }
 });
 
+// Kısmi tahsil / kısmi ödeme (2026-12-16 — Logo Cloud uyarlaması)
+checksRouter.post('/:id/partial', requirePermission(PERMISSIONS.CASH_CREATE), async (req, res) => {
+  const { amount, cashRegisterId, bankAccountId, date, description } = req.body;
+  const amt = Math.round((Number(amount) || 0) * 100) / 100;
+  if (!Number.isFinite(amt) || amt <= 0) return res.status(400).json({ success: false, message: 'Geçerli bir kısmî tahsil tutarı girin.' });
+  if (Boolean(cashRegisterId) === Boolean(bankAccountId)) return res.status(400).json({ success: false, message: 'Bir kasa veya banka hesabı seçin.' });
+
+  try {
+    const owner = ownedFields(resolveRequestTenantId(req)!);
+    const result = await storage.runTransaction(draft => {
+      const check = draft.checksNotes.find(c => c.id === req.params.id);
+      if (!check || !ownsCheck(check, draft.customers.find(customer => customer.id === check.customerId), owner.tenantId)) {
+        throw new Error('Çek/Senet kaydı bulunamadı.');
+      }
+      if (check.status !== 'IN_PORTFOLIO') throw new Error('Bu evrak portföyde değil; kısmî tahsil yapılamaz.');
+      const incoming = check.type.startsWith('INCOMING');
+      const collected = Number(check.collectedAmount || 0);
+      const remaining = Math.round((check.amount - collected) * 100) / 100;
+      if (remaining <= 0) throw new Error('Evrakın kalan bakiyesi kalmadı.');
+      if (amt > remaining) throw new Error(`Tutar evrak bakiyesini aşıyor (kalan: ${remaining.toLocaleString('tr-TR')} ₺).`);
+
+      const movement = {
+        ...owner,
+        documentNo: check.documentNo,
+        type: incoming ? 'CHECK_COLLECTION' as const : 'CHECK_PAYMENT' as const,
+        direction: incoming ? 'IN' as const : 'OUT' as const,
+        amount: amt,
+        date: typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : new Date().toISOString().split('T')[0],
+        customerId: check.customerId,
+        customerTitle: check.customerTitle,
+        description: description || `${check.documentNo} kısmî ${incoming ? 'tahsilat' : 'ödeme'}`,
+        relatedDocumentId: check.id,
+        userId: req.user.id,
+        createdAt: new Date().toISOString(),
+      };
+      if (cashRegisterId) {
+        const cash = draft.cashRegisters.find(account => account.id === cashRegisterId && isOwnedBy(account, owner.tenantId));
+        if (!cash || cash.active === false || normalizeCurrency(cash.currency) !== 'TRY') throw new Error('TL kasası bulunamadı.');
+        if (!incoming && draft.settings.allowNegativeCashBalance !== true && (cash.balance || 0) < amt) throw new Error(`Kasada yetersiz bakiye! Mevcut: ${cash.balance.toLocaleString('tr-TR')} ₺`);
+        if (incoming) check.collectedCashRegisterId = cash.id;
+        draft.cashTransactions.push({ ...movement, id: randomUUID(), cashRegisterId: cash.id, cashRegisterName: cash.name });
+      } else {
+        const bank = draft.bankAccounts.find(account => account.id === bankAccountId && isOwnedBy(account, owner.tenantId));
+        if (!bank || bank.active === false || normalizeCurrency(bank.currency) !== 'TRY') throw new Error('TL banka hesabı bulunamadı.');
+        if (!incoming && draft.settings.allowNegativeBankBalance !== true && (bank.balance || 0) < amt) throw new Error(`Bankada yetersiz bakiye! Mevcut: ${bank.balance.toLocaleString('tr-TR')} ₺`);
+        if (incoming) check.collectedBankAccountId = bank.id;
+        draft.bankTransactions.push({ ...movement, id: randomUUID(), bankAccountId: bank.id, bankAccountName: bank.accountName });
+      }
+
+      const newCollected = Math.round((collected + amt) * 100) / 100;
+      check.collectedAmount = newCollected;
+      check.partialPayments = [...(check.partialPayments || []), {
+        id: randomUUID(), date: movement.date, amount: amt, cashRegisterId: cashRegisterId || undefined, bankAccountId: bankAccountId || undefined,
+        description: movement.description, documentNo: check.documentNo, userId: req.user.id, createdAt: new Date().toISOString(),
+      }];
+      if (Math.round((check.amount - newCollected) * 100) / 100 <= 0.005) {
+        check.status = incoming ? 'COLLECTED' : 'PAID';
+        check.statusChangeDate = movement.date;
+      }
+
+      storage.addAuditLog({
+        userId: req.user.id, username: req.user.username || 'system', action: 'UPDATE', module: 'CHECKS',
+        documentNo: check.documentNo, ipAddress: req.ip || '127.0.0.1',
+        details: `${check.documentNo} kısmî ${incoming ? 'tahsilat' : 'ödeme'}: ${amt.toLocaleString('tr-TR')} ₺ (kalan: ${(check.amount - newCollected).toLocaleString('tr-TR')} ₺)`,
+      });
+      return check;
+    });
+    res.json({ success: true, checkNote: result, remaining: Math.round((result.amount - (result.collectedAmount || 0)) * 100) / 100, message: 'Kısmî tahsil/ödeme işlendi.' });
+  } catch (err: any) {
+    res.status(err?.statusCode || 400).json({ success: false, message: err.message });
+  }
+});
+
 // Update Status (Tahsil Et, Ciro Et, Ödendi, Karşılıksız)
 checksRouter.patch('/:id/status', requirePermission(PERMISSIONS.CASH_CREATE), async (req, res) => {
   const { id } = req.params;
   const { status, cashRegisterId, bankAccountId, endorsedToCustomerId, description } = req.body;
 
   try {
-    const owner = ownedFields(req.tenantId!);
+    const owner = ownedFields(resolveRequestTenantId(req)!);
     const result = await storage.runTransaction(draft => {
       const check = draft.checksNotes.find(c => c.id === id);
       if (!check || !ownsCheck(check, draft.customers.find(customer => customer.id === check.customerId), owner.tenantId)) {
@@ -147,12 +221,14 @@ checksRouter.patch('/:id/status', requirePermission(PERMISSIONS.CASH_CREATE), as
 
       if (status === 'COLLECTED' || status === 'PAID') {
         const collected = status === 'COLLECTED';
+        // 2026-12-16: kısmi tahsil/ödeme sonrası tam kapanış YALNIZ kalan bakiyeyi işler.
+        const remainingAmount = Math.round((check.amount - (check.collectedAmount || 0)) * 100) / 100;
         const movement = {
           ...owner,
           documentNo: check.documentNo,
           type: collected ? 'CHECK_COLLECTION' as const : 'CHECK_PAYMENT' as const,
           direction: collected ? 'IN' as const : 'OUT' as const,
-          amount: check.amount,
+          amount: remainingAmount,
           date: check.statusChangeDate,
           customerId: check.customerId,
           customerTitle: check.customerTitle,
@@ -172,6 +248,8 @@ checksRouter.patch('/:id/status', requirePermission(PERMISSIONS.CASH_CREATE), as
           if (collected) check.collectedBankAccountId = bank.id;
           draft.bankTransactions.push({ ...movement, id: randomUUID(), bankAccountId: bank.id, bankAccountName: bank.accountName });
         }
+        // 2026-12-16: tam kapanışta kısmi tahsil toplamı evrak tutarına eşitlenir.
+        check.collectedAmount = check.amount;
       } else if (status === 'ENDORSED' && endorsedToCustomerId) {
         const endCust = draft.customers.find(c => c.id === endorsedToCustomerId && isOwnedBy(c, owner.tenantId));
         if (endCust) {

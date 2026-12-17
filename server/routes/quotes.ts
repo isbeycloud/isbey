@@ -3,6 +3,7 @@ import { storage } from '../db/storage';
 import { randomUUID } from 'node:crypto';
 import { Quote, Order, QuoteItem, OrderItem, Invoice, InvoiceItem } from '../db/schema';
 import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../middleware/authGuards';
+import { resolveRequestTenantId } from '../security/policies';
 import { preserveOpeningStock, selectStockVariant, stockAtWarehouse } from '../services/warehouseStock';
 import { roundStockQuantity, validQuantity } from '../../src/utils/quantityUnits';
 import { menuAllowsPath } from '../../src/data/erpMenus';
@@ -10,6 +11,7 @@ import { serviceAllowsPath } from '../../src/data/serviceAccess';
 import { registerOrderFulfillmentRoutes } from './orderFulfillmentRoutes';
 import { orderFulfillment } from '../services/orderFulfillmentService';
 import { DocumentConversionService } from '../services/documentConversionService';
+import { suggestReplenishment } from '../services/autoReplenishment';
 import {
   isOwnedBy,
   filterOwned,
@@ -65,7 +67,7 @@ function resolveTargetWarehouseId(
 router.get('/', (req: Request, res: Response) => {
   try {
     const { type, status, customerId } = req.query;
-    const tenantId = req.tenantId!;
+    const tenantId = resolveRequestTenantId(req);
     const db = storage.getState();
     // 2026-10-17: Liste SAHİPLİKLE süzülür (eski hâlde filtresizdi → IDOR).
     let quotes = filterOwned(db.quotes || [], tenantId);
@@ -82,7 +84,7 @@ router.get('/', (req: Request, res: Response) => {
 router.get('/:id', (req: Request, res: Response) => {
   try {
     const db = storage.getState();
-    const tenantId = req.tenantId!;
+    const tenantId = resolveRequestTenantId(req);
     const quote = (db.quotes || []).find(q => q.id === req.params.id && isOwnedBy(q, tenantId));
     if (!quote) return res.status(404).json({ success: false, message: 'Teklif bulunamadi.' });
     res.json({ success: true, quote });
@@ -94,7 +96,7 @@ router.get('/:id', (req: Request, res: Response) => {
 router.post('/', async (req: Request, res: Response) => {
   try {
     const { type = 'SALES_QUOTE', customerId, date = new Date().toISOString().split('T')[0], validUntil, termsAndConditions, paymentTerms, deliveryTerms, notes, items = [] } = req.body;
-    const tenantId = req.tenantId!;
+    const tenantId = resolveRequestTenantId(req);
     const actingUserId = req.user?.id || 'system';
     const result = await storage.runTransaction(async draft => {
       const customer = draft.customers.find(c => c.id === customerId && isOwnedBy(c, tenantId) && !c.deletedAt);
@@ -106,7 +108,9 @@ router.post('/', async (req: Request, res: Response) => {
         const variant = product?.variants?.find(row => row.id === item.variantId && row.active !== false);
         if (item.variantId && !variant) throw new Error('Teklif satırında geçerli varyant seçin.');
         const qty = Number(item.quantity) || 1;
-        const unitPrice = Number(item.unitPrice) || product?.salePrice || 0;
+        const unitPrice = item.unitPrice == null || item.unitPrice === ''
+          ? (type === 'PURCHASE_QUOTE' ? product?.purchasePrice : product?.salePrice) ?? 0 : Number(item.unitPrice);
+        if (!Number.isFinite(unitPrice) || unitPrice < 0) throw new Error('Geçerli bir teklif fiyatı girin.');
         const disc1 = Number(item.discount1) || 0;
         const disc2 = Number(item.discount2) || 0;
         const vatRate = Number(item.vatRate ?? product?.vatRate ?? 20);
@@ -138,7 +142,7 @@ router.post('/', async (req: Request, res: Response) => {
 router.patch('/:id/status', requirePermission(PERMISSIONS.QUOTES_UPDATE), async (req: Request, res: Response) => {
   try {
     const { status } = req.body;
-    const tenantId = req.tenantId!;
+    const tenantId = resolveRequestTenantId(req);
     const result = await storage.runTransaction(async draft => {
       const quote = draft.quotes.find(q => q.id === req.params.id && isOwnedBy(q, tenantId));
       if (!quote) throw new Error('Teklif bulunamadi.');
@@ -159,9 +163,9 @@ router.patch('/:id/status', requirePermission(PERMISSIONS.QUOTES_UPDATE), async 
 router.post('/:id/convert-to-order', requirePermission(PERMISSIONS.QUOTES_UPDATE), async (req: Request, res: Response) => {
   try {
     const user = req.user!;
-    const order = await DocumentConversionService.convertQuoteToOrder(String(req.params.id), req.tenantId!, user.id,
+    const order = await DocumentConversionService.convertQuoteToOrder(String(req.params.id), resolveRequestTenantId(req)!, user.id,
       user.username, req.body?.warehouseId, req.body?.deliveryDate);
-    const quote = storage.getState().quotes.find(row => row.id === order.sourceQuoteId && isOwnedBy(row, req.tenantId!));
+    const quote = storage.getState().quotes.find(row => row.id === order.sourceQuoteId && isOwnedBy(row, resolveRequestTenantId(req)!));
     res.json({ success: true, message: 'Sipariş oluşturuldu ve onaya gönderildi.', data: { quote, order } });
   } catch (error: any) {
     res.status(error?.statusCode || 400).json({ success: false, code: error?.code, message: error.message });
@@ -174,7 +178,7 @@ router.post('/:id/convert-to-invoice', requirePermission(PERMISSIONS.QUOTES_VIEW
     if (!serviceAllowsPath(req.user.serviceMenuIds, '/api/invoices') || !menuAllowsPath(req.user.allowedMenuIds, '/api/invoices')) {
       return res.status(403).json({ success: false, message: 'Fatura modülüne erişim yetkiniz yok.' });
     }
-    const tenantId = req.tenantId!;
+    const tenantId = resolveRequestTenantId(req);
     const actingUserId = req.user?.id || 'system';
     const result = await storage.runTransaction(async draft => {
       // 2026-10-17: Teklif ve cari SAHİPLİKLE aranır (eskiden filtresizdi).
@@ -244,7 +248,7 @@ router.post('/:id/convert-to-invoice', requirePermission(PERMISSIONS.QUOTES_VIEW
 router.get('/orders/list', requirePermission(PERMISSIONS.QUOTES_VIEW), (req: Request, res: Response) => {
   try {
     const { type, status } = req.query;
-    const tenantId = req.tenantId!;
+    const tenantId = resolveRequestTenantId(req);
     const db = storage.getState();
     // 2026-10-17: Liste SAHİPLİKLE süzülür (eski hâlde filtresizdi → IDOR).
     let orders = filterOwned(db.orders || [], tenantId);
@@ -262,10 +266,127 @@ router.get('/orders/list', requirePermission(PERMISSIONS.QUOTES_VIEW), (req: Req
   }
 });
 
+/**
+ * GET /api/quotes/orders/replenishment — OTOMATİK TEDARİK ÖNERİSİ (2026-12-16)
+ * Kritik stok seviyesine inen ürünler için önerilen satınalma siparişi
+ * miktar/fiyat/tedarikçi taslağı. Salt okunur; sipariş OLUŞTURMAZ.
+ * Query: warehouseId (opsiyonel), zeroOnly=1 (yalnız stoğu 0 olanlar).
+ */
+router.get('/orders/replenishment', requirePermission(PERMISSIONS.QUOTES_VIEW), (req: Request, res: Response) => {
+  try {
+    const tenantId = resolveRequestTenantId(req);
+    const db = storage.getState();
+    const warehouseId = typeof req.query.warehouseId === 'string' && req.query.warehouseId.trim() ? req.query.warehouseId.trim() : undefined;
+    if (warehouseId) assertOwnedWarehouse(db.warehouses, warehouseId, tenantId);
+    const report = suggestReplenishment(db, tenantId, { warehouseId, includeZeroStockOnly: req.query.zeroOnly === '1' || req.query.zeroOnly === 'true' });
+    res.json({ success: true, ...report });
+  } catch (error: any) {
+    res.status(error?.statusCode || 400).json({ success: false, code: error?.code, message: error.message });
+  }
+});
+
+/**
+ * POST /api/quotes/orders/auto-replenish — KRİTİK STOKTAN SATINALMA SİPARİŞİ
+ * Gövde: { warehouseId?, productIds?: string[], groupBySupplier?: boolean (varsayılan true), deliveryDate?, notes? }
+ *  - productIds verilmezse TÜM öneriler kullanılır.
+ *  - groupBySupplier (varsayılan true): tedarikçi başına AYRI PURCHASE_ORDER
+ *    taslağı; tedarikçisi bilinmeyen öneriler için tedarikçi seçilmeden sipariş
+ *    AÇILMAZ → `unassigned` listesinde döner (açık uyarı; sessiz atama yok).
+ *  - groupBySupplier false: seçilen tüm kalemler TEK siparişe girer; bu durumda
+ *    `supplierId` gövdede ZORUNLUDUR (yalnız tedarikçi tipindeki cari kabul edilir).
+ * Sipariş kuralları mevcut POST /orders ile aynıdır (fiyat/KDV/quantity doğrulaması).
+ */
+router.post('/orders/auto-replenish', requirePermission(PERMISSIONS.QUOTES_CREATE), async (req: Request, res: Response) => {
+  try {
+    const tenantId = resolveRequestTenantId(req);
+    const actingUserId = req.user?.id || 'system';
+    const username = req.user?.username || 'system';
+    const db = storage.getState();
+    const warehouseId = typeof req.body?.warehouseId === 'string' && req.body.warehouseId.trim() ? req.body.warehouseId.trim() : undefined;
+    const orderWhId = resolveTargetWarehouseId(db.warehouses, warehouseId, tenantId);
+    assertOwnedWarehouse(db.warehouses, orderWhId, tenantId);
+    const report = suggestReplenishment(db, tenantId, { warehouseId });
+    const wantedIds: string[] | undefined = Array.isArray(req.body?.productIds) ? req.body.productIds.filter((id: unknown) => typeof id === 'string') : undefined;
+    let suggestions = report.items.filter(i => !wantedIds || wantedIds.includes(i.productId));
+    const groupBySupplier = req.body?.groupBySupplier !== false;
+    const explicitSupplierId = typeof req.body?.supplierId === 'string' && req.body.supplierId.trim() ? req.body.supplierId.trim() : undefined;
+    const deliveryDate = typeof req.body?.deliveryDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.body.deliveryDate)
+      ? req.body.deliveryDate : new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0];
+
+    if (suggestions.length === 0) {
+      return res.json({ success: true, message: 'Kritik stokta öneri yok; sipariş oluşturulmadı.', orders: [], unassigned: [] });
+    }
+
+    // Tedarikçi grupları
+    const buckets: Array<{ supplierId: string; supplierTitle: string; items: typeof suggestions }> = [];
+    const unassigned: typeof suggestions = [];
+    if (groupBySupplier) {
+      for (const g of report.groups) {
+        const picked = suggestions.filter(i => i.supplierId === g.supplierId);
+        if (picked.length) buckets.push({ supplierId: g.supplierId, supplierTitle: g.supplierTitle, items: picked });
+      }
+      unassigned.push(...suggestions.filter(i => !i.supplierId));
+    } else {
+      if (!explicitSupplierId) {
+        return res.status(400).json({ success: false, message: 'Tek sipariş için supplierId zorunludur (veya groupBySupplier=true kullanın).' });
+      }
+      buckets.push({ supplierId: explicitSupplierId, supplierTitle: '', items: suggestions });
+    }
+
+    const created = await storage.runTransaction(async draft => {
+      const orders: Order[] = [];
+      for (const bucket of buckets) {
+        const supplier = draft.customers.find(c => c.id === bucket.supplierId && isOwnedBy(c, tenantId) && !c.deletedAt);
+        if (!supplier) throw Object.assign(new Error(`Tedarikçi bulunamadı: ${bucket.supplierId}`), { statusCode: 404 });
+        if (supplier.type !== 'SUPPLIER' && supplier.type !== 'BOTH') {
+          throw Object.assign(new Error(`'${supplier.title}' bir tedarikçi değil (müşteri kartı). Tedarikçi kartı seçin.`), { statusCode: 400 });
+        }
+        const warehouse = assertOwnedWarehouse(draft.warehouses, orderWhId, tenantId);
+        const orderNo = storage.nextSequenceInTransaction(draft, 'PURCHASE_ORDER');
+        let subTotal = 0, totalVat = 0;
+        const processedItems: OrderItem[] = [];
+        for (const s of bucket.items) {
+          const product = draft.products.find(p => p.id === s.productId && !p.deletedAt && isOwnedBy(p, tenantId));
+          if (!product) continue;
+          const qty = Number(s.suggestedQuantity);
+          if (!(qty > 0) || !validQuantity(qty, product.unit, true)) continue;
+          const unitPrice = Number(s.estimatedUnitPrice);
+          if (!Number.isFinite(unitPrice) || unitPrice < 0) continue;
+          const vatRate = Number(product.vatRate ?? 20);
+          const lineTotal = Math.round(qty * unitPrice * 100) / 100;
+          const vatAmount = Math.round(lineTotal * (vatRate / 100) * 100) / 100;
+          subTotal += lineTotal; totalVat += vatAmount;
+          processedItems.push({
+            id: 'oi-' + randomUUID(), productId: product.id, productCode: product.code, productName: product.name,
+            orderedQuantity: qty, shippedQuantity: 0, remainingQuantity: qty, unit: product.unit || 'Adet',
+            unitPrice, discount1: 0, discount2: 0, vatRate, vatAmount, lineTotal, lineGrandTotal: Math.round((lineTotal + vatAmount) * 100) / 100,
+          });
+        }
+        if (!processedItems.length) continue;
+        const order: Order = {
+          id: 'ord-' + randomUUID(), tenantId, orderNo, type: 'PURCHASE_ORDER', customerId: supplier.id, customerCode: supplier.code,
+          customerTitle: supplier.title, date: new Date().toISOString().split('T')[0], deliveryDate,
+          subTotal: Math.round(subTotal * 100) / 100, totalDiscount: 0, totalVat: Math.round(totalVat * 100) / 100,
+          grandTotal: Math.round((subTotal + totalVat) * 100) / 100, status: 'PENDING', warehouseId: warehouse.id,
+          notes: (typeof req.body?.notes === 'string' && req.body.notes.trim() ? req.body.notes.trim() + ' · ' : '') + 'Otomatik tedarik önerisi (kritik stok)',
+          items: processedItems, userId: actingUserId, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+        };
+        draft.orders.unshift(order);
+        orders.push(order);
+        storage.addAuditLog({ userId: actingUserId, username, action: 'CREATE', module: 'SIPARIS', documentNo: orderNo, ipAddress: req.ip || '127.0.0.1', details: `${orderNo} - ${supplier.title} otomatik tedarik siparişi (${processedItems.length} kalem)` });
+      }
+      return orders;
+    });
+    res.json({ success: true, message: `${created.length} taslak satınalma siparişi oluşturuldu.`, orders: created, unassigned });
+  } catch (error: any) {
+    res.status(error?.statusCode || 400).json({ success: false, code: error?.code, message: error.message });
+  }
+});
+
 router.get('/orders/:id', requirePermission(PERMISSIONS.QUOTES_VIEW), (req: Request, res: Response) => {
   try {
     const db = storage.getState();
-    const tenantId = req.tenantId!;
+    const tenantId = resolveRequestTenantId(req);
     const order = (db.orders || []).find(o => o.id === req.params.id && isOwnedBy(o, tenantId));
     if (!order) return res.status(404).json({ success: false, message: 'Siparis bulunamadi.' });
     res.json({ success: true, order });
@@ -278,7 +399,7 @@ router.post('/orders', requirePermission(PERMISSIONS.QUOTES_CREATE), async (req:
   try {
     const { type = 'SALES_ORDER', customerId, date = new Date().toISOString().split('T')[0], deliveryDate, warehouseId, notes, items = [] } = req.body;
     if (!['SALES_ORDER', 'PURCHASE_ORDER'].includes(type) || !Array.isArray(items) || !items.length) throw new Error('Geçerli bir sipariş türü ve en az bir ürün seçin.');
-    const tenantId = req.tenantId!;
+    const tenantId = resolveRequestTenantId(req);
     const actingUserId = req.user?.id || 'system';
     // 2026-10-17 GÜVENLİK: Depo kapısı ÖNCE (transaction dışında). Eski hâlde
     // gövdeden gelen `warehouseId = 'wh-1'` varsayılanı filtreye girmeden

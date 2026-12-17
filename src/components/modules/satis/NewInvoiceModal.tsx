@@ -19,6 +19,7 @@ import { QuickProductCreateModal } from '../../common/QuickProductCreateModal';
 import { QuickCustomerCreateModal } from '../../common/QuickCustomerCreateModal';
 import { InvoiceLineTaxSelect } from '../../common/InvoiceLineTaxSelect';
 import { QuantityInput } from '../../common/QuantityInput';
+import { UnitPricePicker } from '../../common/UnitPricePicker';
 import { InvoicePreferenceSelects } from '../../common/InvoicePreferenceSelects';
 import { validQuantity } from '../../../utils/quantityUnits';
 import { allowsExemption, calculateInvoiceLineTax, findWithholding, validateInvoiceTaxes, VAT_RATES, zeroVatReason } from '../../../utils/invoiceTaxes';
@@ -31,7 +32,7 @@ interface NewInvoiceModalProps {
   initialCustomer?: Customer;
 }
 
-type InvoiceDraftItem = Omit<InvoiceItem, 'discountAmount' | 'lineTotal' | 'lineGrandTotal' | 'vatAmount' | 'withholdingAmount' | 'withholdingRate'>;
+type InvoiceDraftItem = Omit<InvoiceItem, 'discountAmount' | 'lineTotal' | 'lineGrandTotal' | 'vatAmount' | 'withholdingAmount' | 'withholdingRate'> & { priceLocked?: boolean; trackSerial?: boolean; trackLot?: boolean };
 
 export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClose, invoiceType, initialCustomer }) => {
   const { showToast } = useToast();
@@ -317,8 +318,11 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
         vatRate,
         vatIncluded: false,
         priceListId: resolved.priceListId,
+        ...(product.trackSerial ? { trackSerial: true } : {}),
+        ...(product.trackLot ? { trackLot: true } : {}),
+        ...(product.trackLot && invoiceType === 'PURCHASE' ? { lotNo: '' } : {}),
       };
-      if (!items.some(item => item.productId === product.id && (item.variantId || undefined) === (variant?.id || undefined))) trackProduct(product, unitPrice, variant);
+      trackProduct(product);
       return newItem;
     }));
     if(epoch!==priceEpoch.current) throw new Error('Fiyat bilgileri değişti; ürünleri yeniden seçin.');
@@ -349,9 +353,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
    * (usePriceListPricing) yaşar ki tüm belgeler aynı davransın.
    */
   useEffect(() => {
-    setItems(prevItems =>
-      repriceItems(prevItems, (item, unitPrice, priceListId) => ({ ...item, unitPrice, priceListId }), item => currency === 'TRY' && !item.priceOrigin)
-    );
+    if (currency === 'TRY') setItems(prevItems => repriceItems(prevItems, undefined, item => !item.priceOrigin));
   }, [selectedCustomer, priceLists, repriceItems]);
 
   // Fast Barcode Scan Handler
@@ -381,6 +383,8 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
   const updateItem = (index: number, field: string, val: any) => {
     const updated = [...items];
     const item = { ...updated[index], ...(field === 'unitPrice' ? { priceOrigin: undefined } : {}), [field]: val };
+    if (field === 'unitPrice' || field === 'discount1') item.priceLocked = true;
+    if (field === 'unitPrice') item.priceListId = undefined;
     if (field === 'vatRate') {
       item.exemptionReasonCode = undefined;
       if (Number(val) === 0) item.withholdingCode = undefined;
@@ -549,7 +553,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
         recipientTaxNumber: selectedCustomer.taxNumber,
         recipientAliasGB: taxpayerInfo?.aliases?.find((a: any) => a.type === 'GB')?.alias,
         zeroTotalReason,
-        items: calculatedItems,
+        items: calculatedItems.map(({ priceLocked: _locked, trackSerial: _ts, trackLot: _tl, ...item }) => item),
       });
 
       if (res.success && res.invoice) {
@@ -997,7 +1001,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
                   <th>Ürün / Hizmet Açıklaması</th>
                   <th style={{ width: '85px', textAlign: 'center' }}>Miktar</th>
                   <th style={{ width: '70px', textAlign: 'center' }}>Birim</th>
-                  <th style={{ width: '110px', textAlign: 'right' }}>Birim Fiyat</th>
+                  <th style={{ width: '135px', textAlign: 'right' }}>Birim Fiyat</th>
                   <th style={{ width: '70px', textAlign: 'center' }}>İsk %</th>
                   <th style={{ width: '70px', textAlign: 'center' }}>KDV %</th>
                   {showTaxCodes && <th style={{ width: '200px' }}>Vergi Kodu</th>}
@@ -1027,6 +1031,17 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
                       <td>
                         <div style={{ fontWeight: 600 }}>{item.productName}</div>
                         {item.barcode && <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>Barkod: {item.barcode}</div>}
+                        {item.trackLot && (
+                          <input type="text" className="form-input" aria-label={`${item.productName} lot numarası`} placeholder="Lot No (zorunlu)"
+                            style={{ marginTop: '4px', width: '100%', padding: '3px 6px', fontSize: '11px' }}
+                            value={item.lotNo || ''} onChange={e => updateItem(idx, 'lotNo', e.target.value)} />
+                        )}
+                        {item.trackSerial && (
+                          <textarea className="form-input" aria-label={`${item.productName} seri numaraları`} placeholder={`Seri No (${Number(item.quantity) || 1} adet, virgülle ayırın)`}
+                            rows={1} style={{ marginTop: '4px', width: '100%', padding: '3px 6px', fontSize: '11px', resize: 'vertical' }}
+                            value={(item.serialNumbers || []).join(', ')}
+                            onChange={e => updateItem(idx, 'serialNumbers', e.target.value.split(/[,\n;]+/).map(v => v.trim()).filter(Boolean))} />
+                        )}
                       </td>
                       <td>
                         <QuantityInput
@@ -1039,15 +1054,13 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
                       </td>
                       <td style={{ textAlign: 'center' }}>{formatUnitLabel(item.unit, '')}</td>
                       <td>
-                        <input
-                          type="number"
-                          step="0.01"
-                          className="form-input"
-                          aria-label={`${item.productName} fiyatı (${currency} / ${formatUnitLabel(item.unit)})`}
-                          style={{ width: '100%', padding: '4px', textAlign: 'right', fontSize: '12px' }}
-                          value={item.unitPrice}
-                          onChange={e => updateItem(idx, 'unitPrice', e.target.value)}
-                        />
+                        <UnitPricePicker item={item} customerId={customerId} currency={currency} disabled={saving}
+                          onSelect={price => setItems(rows => rows.map((row, i) => i === idx ? { ...row, ...price, priceOrigin: undefined } : row))}>
+                          <input type="number" step="any" min="0" className="form-input"
+                            aria-label={`${item.productName} fiyatı (${currency === 'TRY' ? 'TL' : currency} / ${formatUnitLabel(item.unit)})`}
+                            style={{ width: '100%', padding: '4px', textAlign: 'right', fontSize: '12px' }}
+                            value={item.unitPrice} onChange={e => updateItem(idx, 'unitPrice', e.target.value)} />
+                        </UnitPricePicker>
                         {item.priceOrigin && <button type="button" className="btn btn-secondary" style={{fontSize:10}} onClick={()=>refreshItemPrice(idx)}>Fiyatı güncelle</button>}
                       </td>
                       <td>

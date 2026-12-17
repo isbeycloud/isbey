@@ -33,7 +33,7 @@ export function TwoFactorSettings({ onBusyChange }: { onBusyChange?: (busy: bool
   };
   return <section aria-label="İki aşamalı doğrulama ayarları" className="account-membership" style={{ marginTop: 24, paddingTop: 20, borderTop: '1px solid var(--border-color)' }}>
     <h3>İki aşamalı doğrulama</h3>
-    <p>İlk doğrulama sonrası aynı tarayıcı ve IP adresinde yeniden giriş kodu istenmez. IP adresiniz değişirse e-postanıza yeni kod gönderilir. Açma ve kapatma için mevcut şifreniz ve e-posta kodu gerekir.</p>
+    <p>Aynı tarayıcı ve IP adresinde yeniden kod istenmez. Yeni tarayıcıda veya IP adresinde giriş kodu e-postanıza ve WhatsApp bağlantısı hazırsa kayıtlı telefonunuza gönderilir. Açma ve kapatma için mevcut şifreniz ve e-posta kodu gerekir.</p>
     <p aria-live="polite" data-testid="two-factor-state">Durum: {status ? status.enabled ? 'Etkin' : 'Kapalı' : 'Kontrol ediliyor…'}{status?.email ? ` · ${status.email}` : ''}</p>
     {status && !status.mailReady && <p className="account-note">E-posta gönderim ayarları hazır görünmüyor. Kod gönderilemezse ayar değiştirilmez ve girişte güvenlik adımı atlanmaz.</p>}
     {error && <p role="alert" className="account-error">{error}</p>}

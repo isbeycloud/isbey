@@ -2,11 +2,14 @@ import { Router, Request, Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import { storage } from '../../db/storage';
 import { PERMISSIONS, requireAuth, requirePermission, requireRole, resolveTenant } from '../../middleware/authGuards';
-import { Product, ProductCategory, Unit, Warehouse } from '../../db/schema';
+import { resolveRequestTenantId } from '../../security/policies';
+import { Warehouse } from '../../db/schema';
 import { filterOwned, assertOwnedWarehouse, writableWarehouses, isOwnedBy } from '../../security/tenantOwnership';
 import { allowedWarehouseIds, inWarehouseScope } from '../../security/warehouseAccess';
 import { hasStockOutsideScope, preserveOpeningStock, productsInWarehouses } from '../../services/warehouseStock';
 import { StockService } from '../../services/stockService';
+import { buildSerialLotReport } from '../../services/serialLotService';
+import { reservedStockSummary, computeReservations, reservationKey } from '../../services/reservedStock';
 
 export const v1ProductsRouter = Router();
 
@@ -17,7 +20,7 @@ v1ProductsRouter.use(requireAuth, resolveTenant);
  * Sayfalanmış, filtrelenmiş ürün listesi
  */
 v1ProductsRouter.get('/', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req: Request, res: Response) => {
-  const tenantId = req.tenantId!;
+  const tenantId = resolveRequestTenantId(req);
   const {
     page = '1',
     limit = '25',
@@ -73,17 +76,34 @@ v1ProductsRouter.get('/', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req: Re
   const startIndex = (pageNum - 1) * limitNum;
   const paginated = list.slice(startIndex, startIndex + limitNum);
 
+  // 2026-12-17: REZERVE STOK (Logo Cloud uyarlaması). Açık satış siparişlerinin
+  // sevk edilmemiş kalanı rezervedir; `availableStock = currentStock - reservedStock`.
+  // EK ALANLAR: mevcut `currentStock` ve yanıt şekli DEĞİŞMEZ.
+  // Performans: sayfadaki her satır için tüm siparişleri taramak yerine TEK
+  // geçişle rezerve haritası çıkarılır (O(sipariş) + O(satır)).
+  const allReservations = computeReservations(db, tenantId).byKey;
+  const paginatedWithReserved = paginated.map(p => {
+    // Varyantlı üründe kart `reservedStock` = varyant rezervelerinin toplamı.
+    const variantKeys = (p.variants || []).map((v: any) => reservationKey({ productId: p.id, variantId: v.id, warehouseId: p.warehouseId || '' }));
+    const reservedStock = variantKeys.length
+      ? variantKeys.reduce((sum: number, k: string) => sum + (allReservations.get(k) || 0), 0)
+      : (allReservations.get(reservationKey({ productId: p.id, variantId: undefined, warehouseId: p.warehouseId || '' })) || 0);
+    const reservedRounded = Math.round(reservedStock * 1000) / 1000;
+    return { ...p, reservedStock: reservedRounded, availableStock: Math.round(((p.currentStock || 0) - reservedRounded) * 1000) / 1000 };
+  });
+
   const summary = {
     totalProducts: list.length,
     criticalCount: list.filter(p => (p.currentStock || 0) <= (p.criticalStock || 0)).length,
     totalStockQuantity: list.reduce((sum, p) => sum + (p.currentStock || 0), 0),
     totalInventoryCost: list.reduce((sum, p) => sum + (p.currentStock || 0) * (p.purchasePrice || 0), 0),
     totalInventoryPotentialSales: list.reduce((sum, p) => sum + (p.currentStock || 0) * (p.salePrice || 0), 0),
+    totalReservedStock: paginatedWithReserved.reduce((sum, p) => sum + (p.reservedStock || 0), 0),
   };
 
   res.json({
     success: true,
-    data: paginated,
+    data: paginatedWithReserved,
     pagination: {
       total,
       page: pageNum,
@@ -95,11 +115,51 @@ v1ProductsRouter.get('/', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req: Re
 });
 
 /**
+ * GET /api/v1/products/stock-availability?productId=&warehouseId=
+ * REZERVE / KULLANILABİLİR STOK RAPORU (2026-12-17 — Logo Cloud uyarlaması).
+ * Açık satış siparişlerinin sevk edilmemiş kalanı ürün/varyant/depo bazında
+ * rezervedir; available = onHand − reserved. Salt okunur.
+ */
+v1ProductsRouter.get('/stock-availability', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req: Request, res: Response) => {
+  const tenantId = resolveRequestTenantId(req);
+  const q = req.query as Record<string, string>;
+  const report = reservedStockSummary(storage.getState(), tenantId, {
+    productId: q.productId || undefined, warehouseId: q.warehouseId || undefined,
+  });
+  res.json({ success: true, ...report });
+});
+
+/**
+ * GET /api/v1/products/serial-lot-report
+ * SERİ / LOT RAPORU (2026-12-16 — Logo Cloud uyarlaması). Stokta bekleyen
+ * seri numaraları ve lot bakiyeleri (hareketlerdeki seri/lot izlerinden
+ * türetilir). Filtre: productId, variantId, lotNo, serial, expiry=EXPIRED|SOON,
+ * search, today. Salt okunur.
+ */
+v1ProductsRouter.get('/serial-lot-report', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req: Request, res: Response) => {
+  const tenantId = resolveRequestTenantId(req);
+  const q = req.query as Record<string, string>;
+  if (q.expiry !== undefined && !['ALL', 'EXPIRED', 'SOON'].includes(q.expiry)) {
+    return res.status(400).json({ success: false, message: "expiry filtresi ALL, EXPIRED veya SOON olmalıdır." });
+  }
+  if (q.today !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(q.today)) {
+    return res.status(400).json({ success: false, message: 'today tarihi YYYY-AA-GG biçiminde olmalıdır.' });
+  }
+  const db = storage.getState();
+  const report = buildSerialLotReport(db, tenantId, {
+    productId: q.productId || undefined, variantId: q.variantId || undefined, lotNo: q.lotNo || undefined,
+    serial: q.serial || undefined, expiry: (q.expiry as 'ALL' | 'EXPIRED' | 'SOON' | undefined) || 'ALL',
+    today: q.today || undefined, search: q.search || undefined,
+  });
+  res.json({ success: true, ...report });
+});
+
+/**
  * POST /api/v1/products
  * Yeni ürün oluşturma (Çoklu barkod, birim, açılış stoğu)
  */
 v1ProductsRouter.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async (req: Request, res: Response) => {
-  const tenantId = req.tenantId!;
+  const tenantId = resolveRequestTenantId(req);
   const user = req.user!;
 
   try {
@@ -124,7 +184,7 @@ v1ProductsRouter.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async
  * Ürün detay ve stok hareketleri
  */
 v1ProductsRouter.get('/:id', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req: Request, res: Response) => {
-  const tenantId = req.tenantId!;
+  const tenantId = resolveRequestTenantId(req);
   const db = storage.getState();
   const product = productsInWarehouses(db, tenantId).find(p => p.id === req.params.id && !p.deletedAt);
 
@@ -145,7 +205,7 @@ v1ProductsRouter.get('/:id', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req:
  * Ürün güncelleme
  */
 v1ProductsRouter.put('/:id', requirePermission(PERMISSIONS.PRODUCTS_UPDATE), async (req: Request, res: Response) => {
-  const tenantId = req.tenantId!;
+  const tenantId = resolveRequestTenantId(req);
   const user = req.user!;
   const updates = { ...req.body };
   delete updates.id;
@@ -192,7 +252,7 @@ v1ProductsRouter.put('/:id', requirePermission(PERMISSIONS.PRODUCTS_UPDATE), asy
  * Soft delete
  */
 v1ProductsRouter.delete('/:id', requirePermission(PERMISSIONS.PRODUCTS_DELETE), (req: Request, res: Response) => {
-  const tenantId = req.tenantId!;
+  const tenantId = resolveRequestTenantId(req);
   const user = req.user!;
   const db = storage.getState();
   const product = (db.products || []).find(
@@ -230,7 +290,7 @@ v1ProductsRouter.delete('/:id', requirePermission(PERMISSIONS.PRODUCTS_DELETE), 
  * Sayım ve stok miktar düzeltme
  */
 v1ProductsRouter.post('/adjust', requirePermission(PERMISSIONS.WAREHOUSES_UPDATE), async (req: Request, res: Response) => {
-  const tenantId = req.tenantId!;
+  const tenantId = resolveRequestTenantId(req);
   const user = req.user!;
 
   try {
@@ -253,7 +313,7 @@ v1ProductsRouter.post('/adjust', requirePermission(PERMISSIONS.WAREHOUSES_UPDATE
  * Depolar arası transfer
  */
 v1ProductsRouter.post('/warehouses/transfer', requirePermission(PERMISSIONS.WAREHOUSES_UPDATE), async (req: Request, res: Response) => {
-  const tenantId = req.tenantId!;
+  const tenantId = resolveRequestTenantId(req);
   const user = req.user!;
 
   try {
@@ -275,7 +335,7 @@ v1ProductsRouter.post('/warehouses/transfer', requirePermission(PERMISSIONS.WARE
  * GET /api/v1/categories
  */
 v1ProductsRouter.get('/categories', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req: Request, res: Response) => {
-  const tenantId = req.tenantId!;
+  const tenantId = resolveRequestTenantId(req);
   const db = storage.getState();
   StockService.seedStockMetadata(tenantId);
   const categories = (db.productCategories || []).filter(c => !c.tenantId || c.tenantId === tenantId);
@@ -286,7 +346,7 @@ v1ProductsRouter.get('/categories', requirePermission(PERMISSIONS.PRODUCTS_VIEW)
  * GET /api/v1/units
  */
 v1ProductsRouter.get('/units', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req: Request, res: Response) => {
-  const tenantId = req.tenantId!;
+  const tenantId = resolveRequestTenantId(req);
   const db = storage.getState();
   StockService.seedStockMetadata(tenantId);
   const units = (db.units || []).filter(u => !u.tenantId || u.tenantId === tenantId);
@@ -297,7 +357,7 @@ v1ProductsRouter.get('/units', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (re
  * GET /api/v1/warehouses
  */
 v1ProductsRouter.get('/warehouses', requirePermission(PERMISSIONS.WAREHOUSES_VIEW), (req: Request, res: Response) => {
-  const tenantId = req.tenantId!;
+  const tenantId = resolveRequestTenantId(req);
   const db = storage.getState();
   // 2026-10-17 GÜVENLİK: `!w.tenantId` KOŞULU SIZINTIYDI — sahipsiz depo
   // (canlıdaki `'wh-1'` gibi) HER firmaya listeleniyordu. Tek kaynak `isOwnedBy`:
@@ -310,7 +370,7 @@ v1ProductsRouter.get('/warehouses', requirePermission(PERMISSIONS.WAREHOUSES_VIE
 
 v1ProductsRouter.post('/warehouses', requireRole('SUPER_ADMIN', 'ADMIN', 'COMPANY_ADMIN'),
   requirePermission(PERMISSIONS.WAREHOUSES_UPDATE), async (req, res) => {
-    const tenantId = req.tenantId!;
+    const tenantId = resolveRequestTenantId(req);
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
     const code = typeof req.body?.code === 'string' ? req.body.code.trim().toLocaleUpperCase('tr-TR') : '';
     const address = typeof req.body?.address === 'string' ? req.body.address.trim() : '';

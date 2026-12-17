@@ -46,9 +46,10 @@ import type { RetailPaymentAccounts } from '../../../types/posPaymentAccounts';
 import { ChangeCalculator } from '../kasa/ChangeCalculator';
 import { PosPaymentAccountsPanel } from '../kasa/PosPaymentAccountsPanel';
 import { Modal } from '../../common/Modal';
+import { UnitPricePicker } from '../../common/UnitPricePicker';
 import './POSSalesView.css';
 
-type BasketItem = InvoiceItem & { priceInput?: string; quantityInput?: string | number };
+type BasketItem = InvoiceItem & { priceInput?: string; quantityInput?: string | number; priceLocked?: boolean };
 
 function calculateBasketItem(item: BasketItem): BasketItem {
   const { unitPrice, discount1, discount2, vatRate } = item;
@@ -182,10 +183,7 @@ export const POSSalesView: React.FC = () => {
    * elle düzenlenmiş satırlara dokunulmaz (kural: usePriceListPricing).
    */
   useEffect(() => {
-    setBasket(prevItems =>
-      repriceItems(prevItems, (item, unitPrice, priceListId) => calculateBasketItem({ ...item, unitPrice, priceListId }),
-        item => item.priceInput === undefined)
-    );
+    setBasket(prevItems => repriceItems(prevItems, calculateBasketItem));
   }, [selectedCustomerId, repriceItems]);
 
   const handleQuickCustomerCreated = (customer: Customer) => {
@@ -246,7 +244,7 @@ export const POSSalesView: React.FC = () => {
           quantity: 1,
           unit: product.unit,
           unitPrice,
-          discount1: 0,
+          discount1: resolved.discountRate,
           discount2: 0,
           discountAmount: 0,
           vatRate,
@@ -260,7 +258,7 @@ export const POSSalesView: React.FC = () => {
       }
     });
 
-    trackProduct(product, resolved.unitPrice, variant);
+    trackProduct(product);
     showToast(`"${label}" sepete eklendi.`, 'success');
   };
 
@@ -311,7 +309,7 @@ export const POSSalesView: React.FC = () => {
   const updateItemPrice = (index: number, priceInput: string) => {
     const unitPrice = parseRetailUnitPrice(priceInput);
     setBasket(prev => prev.map((item, i) => i === index
-      ? calculateBasketItem({ ...item, unitPrice, priceInput, priceListId: undefined })
+      ? calculateBasketItem({ ...item, unitPrice, priceInput, priceLocked: true, priceListId: undefined })
       : item));
   };
 
@@ -407,7 +405,7 @@ export const POSSalesView: React.FC = () => {
       const payload = {
         type: 'RETAIL_POS',
         customerId: selectedCustomerId,
-        items: basket.map(({ priceInput, quantityInput, ...item }) => item),
+        items: basket.map(({ priceInput: _price, quantityInput: _qty, priceLocked: _locked, ...item }) => item),
         paymentType,
         cashRegisterId: paymentType === 'CASH' && cashRegisterId ? cashRegisterId : undefined,
         bankAccountId: paymentType === 'BANK_TRANSFER' && bankAccountId ? bankAccountId : undefined,
@@ -611,11 +609,15 @@ export const POSSalesView: React.FC = () => {
                       </td>
                       <td>
                         <div className="pos-basket-price">
-                          <input type="text" inputMode="decimal" autoComplete="off" className="form-input" disabled={isProcessing}
-                            aria-label={`${item.productName} birim fiyatı`} aria-invalid={!validRetailUnitPrice(item.unitPrice, item.quantity)}
-                            title="KDV dahil birim fiyat" value={item.priceInput ?? displayUnitPrice.format(item.unitPrice)}
-                            onFocus={event => event.currentTarget.select()} onChange={event => updateItemPrice(idx, event.target.value)} />
-                          <small>₺ / {formatUnitLabel(item.unit)}</small>
+                          <UnitPricePicker item={item} customerId={selectedCustomerId || undefined} disabled={isProcessing}
+                            onSelect={price => setBasket(rows => rows.map((row, i) => i === idx
+                              ? calculateBasketItem({ ...row, ...price, priceInput: undefined }) : row))}>
+                            <input type="text" inputMode="decimal" autoComplete="off" className="form-input" disabled={isProcessing}
+                              aria-label={`${item.productName} birim fiyatı`} aria-invalid={!validRetailUnitPrice(item.unitPrice, item.quantity)}
+                              title="KDV dahil birim fiyat" value={item.priceInput ?? displayUnitPrice.format(item.unitPrice)}
+                              onFocus={event => event.currentTarget.select()} onChange={event => updateItemPrice(idx, event.target.value)} />
+                          </UnitPricePicker>
+                          <small>₺ / {formatUnitLabel(item.unit)}{item.discount1 ? ` · %${item.discount1} isk.` : ''}</small>
                         </div>
                       </td>
                       <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--primary)' }}>

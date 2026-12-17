@@ -20,6 +20,28 @@ export function requireWhatsAppConfig(tenantId: string) {
   if (!config.ready || config.tenantId !== tenantId) throw new WhatsAppError(503, 'WHATSAPP_NOT_CONFIGURED', 'Bu firma için WhatsApp Business bağlantısı kurulmadı.');
   return config;
 }
+
+// Kimlik doğrulama şablonu cari yazışmalarından ayrıdır. Kodu mesaj geçmişine yazmayız.
+export async function sendLoginWhatsApp(tenantId: string, number: string | undefined, code: string): Promise<boolean> {
+  const phone = communicationPhone(number);
+  const name = process.env.WHATSAPP_LOGIN_TEMPLATE?.trim();
+  const language = process.env.WHATSAPP_LOGIN_LANGUAGE?.trim() || 'tr';
+  if (!phone || !name) return false;
+  const config = requireWhatsAppConfig(tenantId);
+  const parameters = [{ type: 'text', text: code }];
+  const response = await fetch(`https://graph.facebook.com/${config.version}/${config.phoneId}/messages`, {
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
+    headers: { Authorization: `Bearer ${config.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      messaging_product: 'whatsapp', to: phone, type: 'template',
+      template: { name, language: { code: language }, components: [
+        { type: 'body', parameters },
+        { type: 'button', sub_type: 'url', index: '0', parameters },
+      ] },
+    }),
+  });
+  return response.ok && Boolean((await response.json() as { messages?: { id?: string }[] }).messages?.[0]?.id);
+}
 export function equalSecret(left: string, right: string) {
   const a = Buffer.from(left), b = Buffer.from(right);
   return a.length === b.length && timingSafeEqual(a, b);

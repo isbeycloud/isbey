@@ -12,6 +12,9 @@ import { CheckNotesView } from '../ceksenet/CheckNotesView';
 import { ExpenseListView } from '../gider/ExpenseListView';
 import type { LedgerMovement } from '../../../hooks/useFinancialLedger';
 import { FinanceAccountModal } from './FinanceAccountModal';
+import { LettersOfGuaranteePanel } from './LettersOfGuaranteePanel';
+import { InstallmentsPanel } from './InstallmentsPanel';
+import { PaymentOrderSlipsPanel } from './PaymentOrderSlipsPanel';
 import { BankStatementMigrationPanel } from '../ayarlar/BankStatementMigrationPanel';
 import './CashManagementView.css';
 
@@ -34,6 +37,9 @@ const workflows = [
   { id: 'expenses', label: 'Masraflar' },
   { id: 'employees', label: 'Çalışan Masrafları' },
   { id: 'projects', label: 'Proje Masrafları' },
+  { id: 'letters', label: 'Teminat Mektupları' },
+  { id: 'installments', label: 'Taksit Planları' },
+  { id: 'payment-orders', label: 'Ödeme Emri Fişleri' },
 ] as const;
 type Workflow = (typeof workflows)[number]['id'];
 type View = { section: 'overview' | Section | Workflow; account?: Account; createCard?: boolean };
@@ -109,7 +115,7 @@ function CashManagementWorkspace({ initialSection }: { initialSection: 'overview
   const visibleWorkflows = workflows.filter(workflow => ({
     collections: cash || bank, payments: cash || bank, statement: bank,
     checks: instruments, notes: instruments,
-    expenses, employees: expenses, projects: expenses,
+    expenses, employees: expenses, projects: expenses, letters: cash || bank, installments: cash || bank, 'payment-orders': cash || bank,
   })[workflow.id]);
   const canCreate = (permission: 'cash' | 'bank') => user?.role === 'SUPER_ADMIN' ||
     user?.permissionCodes?.some(code => ['*', `${permission}.*`, `${permission}.create`].includes(code));
@@ -119,6 +125,11 @@ function CashManagementWorkspace({ initialSection }: { initialSection: 'overview
     ['overview', ...visible.map(section => section.id), ...visibleWorkflows.map(workflow => workflow.id)],
     initialSection === 'bank' && bank ? 'bank' : 'overview');
   const [view, setView] = useState<View>({ section: lastSection });
+  // 2026-12-17: Komut paleti aynı görünüm içindeyken alt sekmeye yönlendirebilir.
+  useEffect(() => {
+    if (lastSection && lastSection !== view.section) setView({ section: lastSection });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastSection]);
   const [groups, setGroups] = useState<Partial<Record<Section, GroupData>>>({});
   const [newMenuOpen, setNewMenuOpen] = useState(false);
   const [create, setCreate] = useState<'cash' | 'bank'>();
@@ -209,6 +220,9 @@ function CashManagementWorkspace({ initialSection }: { initialSection: 'overview
           filter={workflow.id === 'collections' ? 'COLLECTION' : 'PAYMENT'} cash={cash} bank={bank} />}
         {workflow.id === 'statement' && <BankStatementMigrationPanel />}
         {(workflow.id === 'checks' || workflow.id === 'notes') && <CheckNotesView portfolio={workflow.id === 'checks' ? 'check' : 'note'} />}
+        {workflow.id === 'letters' && <LettersOfGuaranteePanel />}
+        {workflow.id === 'installments' && <InstallmentsPanel />}
+        {workflow.id === 'payment-orders' && <PaymentOrderSlipsPanel />}
         {workflow.id === 'expenses' && <ExpenseListView />}
         {workflow.id === 'employees' && <ExpenseListView assignment="employee" />}
         {workflow.id === 'projects' && <ExpenseListView assignment="project" />}

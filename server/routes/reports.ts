@@ -2,13 +2,14 @@ import { Router } from 'express';
 import { storage } from '../db/storage';
 import { productsInWarehouses } from '../services/warehouseStock';
 import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../middleware/authGuards';
+import { resolveRequestTenantId } from '../security/policies';
 
 export const reportsRouter = Router();
 
 reportsRouter.use(requireAuth);
 reportsRouter.use(resolveTenant);
 reportsRouter.use((req, res, next) => {
-  if (!req.tenantId) return res.status(403).json({ success: false, code: 'TENANT_REQUIRED', message: 'İşlem için firma seçimi zorunludur.' });
+  if (!resolveRequestTenantId(req)) return res.status(403).json({ success: false, code: 'TENANT_REQUIRED', message: 'İşlem için firma seçimi zorunludur.' });
   next();
 });
 
@@ -25,7 +26,7 @@ const ownedBy = <T extends { tenantId?: string; companyId?: string }>(tenantId: 
 reportsRouter.get('/profit-loss', requirePermission(PERMISSIONS.REPORTS_VIEW), (req, res) => {
   const { startDate, endDate, costingMethod } = req.query;
   const db = storage.getState();
-  const tenantId = req.tenantId!;
+  const tenantId = resolveRequestTenantId(req);
   const isOwned = ownedBy(tenantId);
   const method = (costingMethod as string) || db.company.costingMethod || 'AVG_COST';
 
@@ -124,7 +125,7 @@ reportsRouter.get('/profit-loss', requirePermission(PERMISSIONS.REPORTS_VIEW), (
 // 2. Cari Yaşlandırma & Risk Raporu (Aging Report)
 reportsRouter.get('/aging', requirePermission(PERMISSIONS.REPORTS_VIEW), (req, res) => {
   const db = storage.getState();
-  const tenantId = req.tenantId!;
+  const tenantId = resolveRequestTenantId(req);
   const isOwned = ownedBy(tenantId);
   const now = new Date();
 
@@ -185,7 +186,7 @@ reportsRouter.get('/aging', requirePermission(PERMISSIONS.REPORTS_VIEW), (req, r
 // 3. Stok Değerleme Raporu
 reportsRouter.get('/stock-valuation', requirePermission(PERMISSIONS.REPORTS_VIEW), (req, res) => {
   const db = storage.getState();
-  const tenantId = req.tenantId!;
+  const tenantId = resolveRequestTenantId(req);
 
   const report = productsInWarehouses(db, tenantId).map(p => {
     const costValue = p.currentStock * p.purchasePrice;
@@ -220,7 +221,7 @@ reportsRouter.get('/stock-valuation', requirePermission(PERMISSIONS.REPORTS_VIEW
 // 4. Nakit Akışı Raporu (Cash Flow - Son 12 ay)
 reportsRouter.get('/cash-flow', requirePermission(PERMISSIONS.REPORTS_VIEW), (req, res) => {
   const db = storage.getState();
-  const tenantId = req.tenantId!;
+  const tenantId = resolveRequestTenantId(req);
   const isOwned = ownedBy(tenantId);
   const months: { month: string; label: string; cashIn: number; cashOut: number; bankIn: number; bankOut: number; sales: number; expenses: number; netFlow: number }[] = [];
   const now = new Date();
@@ -266,7 +267,7 @@ const lineBase = (item: any): number =>
 reportsRouter.get('/vat-report', requirePermission(PERMISSIONS.REPORTS_VIEW), (req, res) => {
   const { startDate, endDate } = req.query;
   const db = storage.getState();
-  const tenantId = req.tenantId!;
+  const tenantId = resolveRequestTenantId(req);
   const isOwned = ownedBy(tenantId);
   let salesInvoices = db.invoices.filter(i => isOwned(i) && !i.isDeleted && (i.type === 'SALES' || i.type === 'RETAIL_POS') && i.status !== 'CANCELLED');
   let purchaseInvoices = db.invoices.filter(i => isOwned(i) && !i.isDeleted && i.type === 'PURCHASE' && i.status !== 'CANCELLED');
@@ -289,7 +290,7 @@ reportsRouter.get('/vat-report', requirePermission(PERMISSIONS.REPORTS_VIEW), (r
 reportsRouter.get('/expense-report', requirePermission(PERMISSIONS.REPORTS_VIEW), (req, res) => {
   const { startDate, endDate, costCenterId } = req.query;
   const db = storage.getState();
-  const tenantId = req.tenantId!;
+  const tenantId = resolveRequestTenantId(req);
   const isOwned = ownedBy(tenantId);
   let expenses = (db.expenses || []).filter(e => isOwned(e) && !e.deletedAt);
   if (startDate) expenses = expenses.filter(e => e.date >= String(startDate));
@@ -315,7 +316,7 @@ reportsRouter.get('/expense-report', requirePermission(PERMISSIONS.REPORTS_VIEW)
 reportsRouter.get('/collection-report', requirePermission(PERMISSIONS.REPORTS_VIEW), (req, res) => {
   const { startDate, endDate } = req.query;
   const db = storage.getState();
-  const tenantId = req.tenantId!;
+  const tenantId = resolveRequestTenantId(req);
   const isOwned = ownedBy(tenantId);
   let collections = db.cashTransactions.filter(t => isOwned(t) && (t.type === 'COLLECTION' || t.type === 'CHECK_COLLECTION'));
   if (startDate) collections = collections.filter(t => t.date >= String(startDate));

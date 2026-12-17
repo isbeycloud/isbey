@@ -10,6 +10,8 @@ import { loadDraftCustomer, useWorkspaceDraft } from '../../../hooks/useWorkspac
 import { CustomerSelectorModal } from '../../common/CustomerSelectorModal';
 import { ProductSelectorModal } from '../../common/ProductSelectorModal';
 import { QuickCustomerCreateModal } from '../../common/QuickCustomerCreateModal';
+import { UnitPricePicker } from '../../common/UnitPricePicker';
+import { calculateDocumentLine } from '../../../utils/priceResolver';
 import { QuantityInput } from '../../common/QuantityInput';
 import { validQuantity } from '../../../utils/quantityUnits';
 import { QuickProductCreateModal } from '../../common/QuickProductCreateModal';
@@ -45,7 +47,7 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
   const [plateNumber, setPlateNumber] = useState('');
   const [driverName, setDriverName] = useState('');
   const [notes, setNotes] = useState('');
-  const [items, setItems] = useState<WaybillItem[]>([]);
+  const [items, setItems] = useState<(WaybillItem & { priceLocked?: boolean })[]>([]);
   // 2026-10-17: Depo seçimi. Eski hâlde irsaliye ekranı `warehouseId`
   // GÖNDERMİYORDU; sunucu sabit `'wh-1'` varsayıyordu — canlıda var olmayan
   // bir kimlik. Sunucu artık depoyu zorunlu tutuyor, bu yüzden seçim buraya
@@ -132,64 +134,33 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
     // 2026-10-12: Fiyat carinin listesine + VARYANTA göre çözülür.
     const resolved = resolvePrice(p, variant);
     const unitPrice = resolved.unitPrice;
-    const lineTotal = unitPrice;
     const label = variant ? `${p.name} (${variant.name})` : p.name;
 
-    const vRate = p.vatRate || 20;
-    const newItem: WaybillItem = {
-      productId: p.id,
-      variantId: variant?.id,
-      variantName: variant?.name,
-      productCode: p.code,
-      productName: label,
-      quantity: 1,
-      unit: p.unit,
-      unitPrice,
-      discount1: 0,
-      discount2: 0,
-      vatRate: vRate,
+    const newItem = calculateDocumentLine({
+      productId: p.id, variantId: variant?.id, variantName: variant?.name,
+      productCode: p.code, productName: label, quantity: 1, unit: p.unit,
+      unitPrice, discount1: resolved.discountRate, discount2: 0, vatRate: p.vatRate ?? 20,
       priceListId: resolved.priceListId,
-      lineTotal,
-      lineGrandTotal: lineTotal * (1 + vRate / 100),
-    };
+    });
     setItems(prev => {
       const existing = prev.find(row => row.productId === p.id && row.variantId === variant?.id);
       if (!existing) return [...prev, newItem];
-      const quantity = existing.quantity + 1;
-      const lineTotal = quantity * existing.unitPrice * (1 - (existing.discount1 || 0) / 100) * (1 - (existing.discount2 || 0) / 100);
-      return prev.map(row => row === existing ? { ...row, quantity, lineTotal, lineGrandTotal: lineTotal * (1 + existing.vatRate / 100) } : row);
+      return prev.map(row => row === existing ? calculateDocumentLine({ ...row, quantity: Number(row.quantity) + 1 }) : row);
     });
-    trackProduct(p, unitPrice, variant);
+    trackProduct(p);
     showToast(`"${label}" irsaliyeye eklendi.`, 'success');
   };
 
-  /**
-   * 2026-10-12: Cari (veya fiyat listesi) değişince elle dokunulmamış
-   * satırları yeniden fiyatla. İrsaliyede KDV/iskonto hesabı yapılmaz;
-   * yalnız birim fiyat ve satır toplamı yenilenir (mevcut davranış).
-   */
   useEffect(() => {
-    setItems(prevItems =>
-      repriceItems(prevItems, (item, unitPrice, priceListId) => ({
-        ...item,
-        unitPrice,
-        priceListId,
-        lineTotal: (Number(item.quantity) || 0) * unitPrice,
-        lineGrandTotal: (Number(item.quantity) || 0) * unitPrice * (1 + (Number(item.vatRate) || 0) / 100),
-      }))
-    );
-  }, [selectedCustomer, repriceItems]);
+    setItems(previous => repriceItems(previous, calculateDocumentLine));
+  }, [repriceItems]);
 
   const handleUpdateItem = (index: number, field: keyof WaybillItem, value: any) => {
-    const updated = [...items];
-    const item = { ...updated[index], [field]: value };
-
-    const qty = Number(item.quantity) || 0;
-    const price = Number(item.unitPrice) || 0;
-    item.lineTotal = qty * price;
-
-    updated[index] = item;
-    setItems(updated);
+    setItems(rows => rows.map((item, i) => i !== index ? item : calculateDocumentLine({
+      ...item, [field]: value,
+      ...(field === 'unitPrice' ? { priceListId: undefined, priceLocked: true } : {}),
+      ...(field === 'discount1' ? { priceLocked: true } : {}),
+    })));
   };
 
   const handleRemoveItem = (index: number) => {
@@ -237,7 +208,7 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
         plateNumber,
         driverName,
         notes,
-        items,
+        items: items.map(({ priceLocked: _locked, ...item }) => item),
       });
 
       if (res.success && res.waybill) {
@@ -448,7 +419,7 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
                   <th>Mal / Malzeme Cinsi</th>
                   <th style={{ width: '90px', textAlign: 'center' }}>Miktar</th>
                   <th style={{ width: '80px', textAlign: 'center' }}>Birim</th>
-                  <th style={{ width: '120px', textAlign: 'right' }}>Birim Fiyat</th>
+                  <th style={{ width: '135px', textAlign: 'right' }}>Birim Fiyat</th>
                   <th style={{ width: '120px', textAlign: 'right' }}>Tutar</th>
                   <th style={{ width: '40px' }}></th>
                 </tr>
@@ -479,14 +450,14 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
                       </td>
                       <td style={{ textAlign: 'center' }}>{item.unit}</td>
                       <td>
-                        <input
-                          type="number"
-                          step="0.01"
-                          className="form-input"
-                          style={{ width: '100%', padding: '4px', textAlign: 'right', fontSize: '12px' }}
-                          value={item.unitPrice}
-                          onChange={e => handleUpdateItem(idx, 'unitPrice', e.target.value)}
-                        />
+                        <UnitPricePicker item={item} customerId={customerId} disabled={saving}
+                          onSelect={price => setItems(rows => rows.map((row, i) => i === idx ? calculateDocumentLine({ ...row, ...price }) : row))}>
+                          <input type="number" min="0" step="any" className="form-input"
+                            aria-label={`${item.productName} birim fiyatı`}
+                            style={{ width: '100%', padding: '4px', textAlign: 'right', fontSize: '12px' }}
+                            value={item.unitPrice} onChange={e => handleUpdateItem(idx, 'unitPrice', e.target.value)} />
+                        </UnitPricePicker>
+                        {!!item.discount1 && <small>%{item.discount1} iskonto</small>}
                       </td>
                       <td style={{ textAlign: 'right', fontWeight: 700 }}>
                         {item.lineTotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺

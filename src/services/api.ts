@@ -481,6 +481,7 @@ export const api = {
   saveUserMembership: (id: string, tenantId: string, data: { roleIds: string[]; status: string; isOwner?: boolean; allowedMenuIds?: string[] | null; allowedWarehouseIds?: string[] | null }) => request<{ success: boolean; message: string }>(`/users/${id}/memberships/${tenantId}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteUserMembership: (id: string, tenantId: string) => request<{ success: boolean; message: string }>(`/users/${id}/memberships/${tenantId}`, { method: 'DELETE' }),
   // Auth
+  getRecentLogins: () => request<{ logins: { id: string; timestamp: string; ipAddress: string }[] }>('/auth/recent-logins'),
   login: (credentials: { username?: string; email?: string; password: string }) =>
     request<AuthenticationResponse>('/auth/login', {
       method: 'POST',
@@ -593,6 +594,14 @@ export const api = {
     }),
   getCustomerStatement: (id: string, options?: { recent: number; signal?: AbortSignal }) => request<{ success: boolean; customer: Customer; statement: import('../types').CurrentTransaction[]; summary: any }>(`/customers/${encodeURIComponent(id)}/statement${options ? buildQuery({ recent: options.recent }) : ''}`, { signal: options?.signal }),
   createCustomerVoucher: (data: CustomerVoucherInput) => submitFinance<CurrentTransaction, 'transaction'>('/customers/vouchers', 'customer-voucher', 'transaction', data),
+  // ─── Cari Bakiye Kapama (2026-12-17 — Logo Cloud uyarlaması) ───────────
+  // Borç/alacak eşleştirme belgesi. Cari bakiye ve hareket tutarları DEĞİŞMEZ;
+  // açık kalemler kapama kayıtlarından türetilir, iptal edilince geri gelir.
+  getOpenItems: (customerId: string) => request<{ success: boolean } & import('../types/balanceClosing').OpenItemsReport>(`/v1/customers/${encodeURIComponent(customerId)}/open-items`),
+  getBalanceClosures: (params?: { customerId?: string; status?: 'ACTIVE' | 'CANCELLED' | 'ALL' }) => request<{ success: boolean; closures: import('../types/balanceClosing').BalanceClosure[] }>(`/v1/customers/balance-closures${buildQuery(params as Record<string, unknown>)}`),
+  planBalanceClosure: (data: { customerId: string; date?: string; description?: string; maxAmount?: number; allocations?: import('../types/balanceClosing').BalanceClosureAllocationInput[] }) => request<{ success: boolean; plan: import('../types/balanceClosing').BalanceClosurePlan }>('/v1/customers/balance-closures/plan', { method: 'POST', body: JSON.stringify(data) }),
+  createBalanceClosure: (data: { customerId: string; date?: string; description?: string; maxAmount?: number; allocations?: import('../types/balanceClosing').BalanceClosureAllocationInput[] }) => request<{ success: boolean; closure: import('../types/balanceClosing').BalanceClosure; message: string }>('/v1/customers/balance-closures', { method: 'POST', body: JSON.stringify(data) }),
+  cancelBalanceClosure: (closureId: string, reason?: string) => request<{ success: boolean; closure: import('../types/balanceClosing').BalanceClosure; message: string }>(`/v1/customers/balance-closures/${encodeURIComponent(closureId)}`, { method: 'DELETE', body: JSON.stringify({ reason }) }),
   createCustomer: (data: Partial<Customer>) => request<{ success: boolean; customer: Customer; message: string }>('/customers', { method: 'POST', body: JSON.stringify(data) }),
   updateCustomer: (id: string, data: Partial<Customer>) => request<{ success: boolean; customer: Customer; message: string }>(`/customers/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
 
@@ -607,6 +616,8 @@ export const api = {
     request<{ success: boolean; warehouse: Warehouse }>('/v1/warehouses', { method: 'POST', body: JSON.stringify(data) }),
   getProductDetail: (id: string) => request<{ success: boolean; product: Product; movements: any[] }>(`/products/${id}`),
   getProductPrice: (id: string, data: { basis: import('../types/productPricing').PriceBasis; currency: string; date: string; exchangeRate: number; quantity?: number; warehouseId?: string; variantId?: string; purchase?: boolean }) => request<{success:boolean;unitPrice:number;origin:import('../types/productPricing').PriceOrigin}>(`/products/${encodeURIComponent(id)}/price-quote`, {method:'POST',body:JSON.stringify(data)}),
+  getProductPrices: (id: string, params: { variantId?: string; customerId?: string }, signal?: AbortSignal) =>
+    request<import('../types/productPricing').ProductPricing>(`/products/${encodeURIComponent(id)}/prices${buildQuery(params)}`, { signal }),
   createProduct: (data: any) => request<{ success: boolean; product: Product; message: string }>('/products', { method: 'POST', body: JSON.stringify(data) }),
   updateProduct: (id: string, data: any) => request<{ success: boolean; product: Product; message: string }>(`/products/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   adjustStock: (data: any) => request<{ success: boolean; movement: any; message: string }>('/products/adjust', { method: 'POST', body: JSON.stringify(data) }),
@@ -3133,5 +3144,123 @@ export const api = {
       `/admin/integrations/hizli-bilisim/${tenantId}`,
       { method: 'PUT', body: JSON.stringify({ enabled }) }
     ),
+
+  // ─── Muhasebe Çekirdeği (2026-12-16 — Logo Cloud uyarlaması) ─────────────
+  // Türetilmiş defter: hesap planı, yansıtma şablonları, yevmiye fişleri,
+  // mizan, kebir, gelir tablosu, bilanço ve kur farkı dekontları.
+  getAccountingAccounts: () =>
+    request<{ success: boolean; accounts: import('../types/accounting').AccountingAccount[]; isDefault: boolean; defaults: import('../types/accounting').AccountingAccount[] }>('/v1/accounting/accounts'),
+  createAccountingAccount: (data: { code: string; name: string; group: import('../types/accounting').AccountGroup; normalBalance: 'DEBIT' | 'CREDIT' }) =>
+    request<{ success: boolean; account: import('../types/accounting').AccountingAccount }>('/v1/accounting/accounts', { method: 'POST', body: JSON.stringify(data) }),
+  getAccountingTemplates: () =>
+    request<{ success: boolean; templates: import('../types/accounting').AccountingTemplate[]; defaults: import('../types/accounting').AccountingTemplate[] }>('/v1/accounting/templates'),
+  saveAccountingTemplate: (source: string, data: Partial<import('../types/accounting').AccountingTemplate>) =>
+    request<{ success: boolean; template: import('../types/accounting').AccountingTemplate }>(`/v1/accounting/templates/${encodeURIComponent(source)}`, { method: 'PUT', body: JSON.stringify(data) }),
+  resetAccountingTemplate: (source: string) =>
+    request<{ success: boolean; message: string }>(`/v1/accounting/templates/${encodeURIComponent(source)}`, { method: 'DELETE' }),
+  getAccountingJournal: (params?: { from?: string; to?: string }) =>
+    request<{ success: boolean; entries: import('../types/accounting').JournalEntry[]; skipped: import('../types/accounting').SkippedRecord[]; accounts: import('../types/accounting').AccountingAccount[] }>(`/v1/accounting/journal${buildQuery(params as Record<string, unknown>)}`),
+  getAccountingTrialBalance: (params?: { from?: string; to?: string }) =>
+    request<import('../types/accounting').TrialBalance & { success: boolean; from?: string; to?: string }>(`/v1/accounting/trial-balance${buildQuery(params as Record<string, unknown>)}`),
+  getAccountingLedger: (code: string, params?: { from?: string; to?: string }) =>
+    request<{ success: boolean; ledger: import('../types/accounting').LedgerAccount }>(`/v1/accounting/ledger${buildQuery({ code, ...params })}`),
+  getAccountingIncomeStatement: (params?: { from?: string; to?: string }) =>
+    request<import('../types/accounting').IncomeStatement & { success: boolean }>(`/v1/accounting/income-statement${buildQuery(params as Record<string, unknown>)}`),
+  getAccountingBalanceSheet: (params?: { from?: string; to?: string }) =>
+    request<import('../types/accounting').BalanceSheet & { success: boolean }>(`/v1/accounting/balance-sheet${buildQuery(params as Record<string, unknown>)}`),
+  getAccountingSummary: (params?: { from?: string; to?: string }) =>
+    request<import('../types/accounting').AccountingSummary>(`/v1/accounting/summary${buildQuery(params as Record<string, unknown>)}`),
+  getFxNotes: () =>
+    request<{ success: boolean; notes: import('../types/accounting').FxDifferenceNote[] }>('/v1/accounting/fx-notes'),
+  createFxNote: (data: { type: 'DEBIT' | 'CREDIT'; date: string; invoiceId?: string; currency: string; originalAmount: number; invoiceRate: number; paymentRate: number; settledAmount?: number; description?: string; cashOrBankCode?: string }) =>
+    request<{ success: boolean; note: import('../types/accounting').FxDifferenceNote }>('/v1/accounting/fx-notes', { method: 'POST', body: JSON.stringify(data) }),
+  getFxNoteJournal: (id: string) =>
+    request<{ success: boolean; entry: import('../types/accounting').JournalEntry }>(`/v1/accounting/fx-notes/${encodeURIComponent(id)}/journal`),
+
+  // ─── Maliyet Katmanı Raporları (2026-12-16 — Logo Cloud uyarlaması) ──────
+  // FIFO / LIFO / hareketli ortalama / son alış — stok hareketlerinden türetilir.
+  getCostingValuation: (method?: string) =>
+    request<{ success: boolean; method: string; methodLabel: string; rows: any[]; totals: { onHand: number; inventoryValue: number; cardValue: number; difference: number } }>(`/v1/reports/costing/valuation${buildQuery({ method })}`),
+  getCostingProfitability: (params?: { method?: string; from?: string; to?: string }) =>
+    request<{ success: boolean; method: string; methodLabel: string; from?: string; to?: string; totals: { revenue: number; cost: number; grossProfit: number; marginPercent: number; quantitySold: number; invoiceCount: number }; byProduct: any[]; byInvoice: any[]; lines: any[] }>(`/v1/reports/costing/profitability${buildQuery(params as Record<string, unknown>)}`),
+  getCostingCogs: (params?: { method?: string; from?: string; to?: string }) =>
+    request<{ success: boolean; method: string; methodLabel: string; cogs: number; movementCount: number; fallbackCount: number }>(`/v1/reports/costing/cogs${buildQuery(params as Record<string, unknown>)}`),
+  getCostingMethods: () =>
+    request<{ success: boolean; methods: Array<{ id: string; label: string }>; defaultMethod: string }>('/v1/reports/costing/methods'),
+  // ─── EK RAPORLAR (2026-12-17 — Logo Cloud uyarlaması) ───────────────
+  getInventoryReport: (params?: { from?: string; to?: string; warehouseId?: string; productId?: string; categoryId?: string; groupId?: string; search?: string; onlyCritical?: '1' | 'true' }) =>
+    request<{ success: boolean; from?: string; to?: string; rows: any[]; totals: { rowCount: number; totalQuantity: number; totalIn: number; totalOut: number; criticalCount: number; stockValue: number } }>(`/v1/reports/inventory${buildQuery(params as Record<string, unknown>)}`),
+  getCollectionAnalysis: (params?: { from?: string; to?: string }) =>
+    request<{ success: boolean; from?: string; to?: string; lines: any[]; byKind: any[]; byCurrency: any[]; byCustomer: any[]; byMonth: any[]; byDay: any[]; totals: { count: number; byCurrency: any[] } }>(`/v1/reports/collection-analysis${buildQuery(params as Record<string, unknown>)}`),
+  getChecksStatusReport: (params?: { kind?: 'CHECK' | 'PROMISSORY' | 'ALL'; direction?: 'INCOMING' | 'OUTGOING' | 'ALL'; status?: string; customerId?: string; from?: string; to?: string; overdue?: '1'; search?: string }) =>
+    request<{ success: boolean; today: string; rows: any[]; byStatus: Record<string, { count: number; amount: number; remaining: number }>; byKind: Record<string, { count: number; amount: number; remaining: number }>; totals: { count: number; amount: number; collectedAmount: number; remainingAmount: number; overdueCount: number; partialCount: number } }>(`/v1/reports/checks-status${buildQuery(params as Record<string, unknown>)}`),
+  // ─── Seri / Lot Raporu (2026-12-16 — Logo Cloud uyarlaması) ──────────────
+  getSerialLotReport: (params?: { productId?: string; variantId?: string; lotNo?: string; serial?: string; expiry?: 'ALL' | 'EXPIRED' | 'SOON'; search?: string; today?: string }) =>
+    request<{ success: boolean; today: string; lotRows: any[]; serialRows: any[]; totals: { lotCount: number; lotBalance: number; serialInStock: number; expiredLots: number; expiringSoonLots: number } }>(`/v1/products/serial-lot-report${buildQuery(params as Record<string, unknown>)}`),
+  // ─── Ürün Sınıflandırma: Kategori / Grup CRUD (2026-12-16 — Logo Cloud) ──
+  getProductCategories: () =>
+    request<{ success: boolean; categories: any[] }>('/v1/product-categories'),
+  // ─── Rezerve / Kullanılabilir Stok (2026-12-17 — Logo Cloud) ───────────
+  getStockAvailability: (params?: { productId?: string; warehouseId?: string }) =>
+    request<{ success: boolean; rows: Array<{ productId: string; variantId?: string; warehouseId: string; onHand: number; reserved: number; available: number; negativeAvailable: boolean }>; totals: { onHand: number; reserved: number; available: number; negativeAvailableCount: number }; orders: any[] }>(`/v1/products/stock-availability${buildQuery(params as Record<string, unknown>)}`),
+  createProductCategory: (data: { name: string; code?: string; parentId?: string | null; status?: 'ACTIVE' | 'PASSIVE' }) =>
+    request<{ success: boolean; category: any }>('/v1/product-categories', { method: 'POST', body: JSON.stringify(data) }),
+  updateProductCategory: (id: string, data: { name?: string; code?: string; parentId?: string | null; status?: 'ACTIVE' | 'PASSIVE' }) =>
+    request<{ success: boolean; category: any }>(`/v1/product-categories/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(data) }),
+  getProductGroupsApi: () =>
+    request<{ success: boolean; groups: any[] }>('/v1/product-groups'),
+  createProductGroup: (data: { name: string; code?: string }) =>
+    request<{ success: boolean; group: any }>('/v1/product-groups', { method: 'POST', body: JSON.stringify(data) }),
+  updateProductGroup: (id: string, data: { name?: string; code?: string }) =>
+    request<{ success: boolean; group: any }>(`/v1/product-groups/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(data) }),
+  // ─── Otomatik Tedarik Önerisi (2026-12-16 — Logo Cloud uyarlaması) ────────
+  getReplenishmentSuggestions: (params?: { warehouseId?: string; zeroOnly?: '1' }) =>
+    request<{ success: boolean; today: string; items: any[]; totals: { productCount: number; estimatedTotal: number; withoutSupplier: number }; groups: any[] }>(`/quotes/orders/replenishment${buildQuery(params as Record<string, unknown>)}`),
+  autoReplenishOrders: (data: { productIds?: string[]; warehouseId?: string; groupBySupplier?: boolean; supplierId?: string; deliveryDate?: string; notes?: string }) =>
+    request<{ success: boolean; message: string; orders: any[]; unassigned: any[] }>('/quotes/orders/auto-replenish', { method: 'POST', body: JSON.stringify(data) }),
+  // ─── Teminat Mektupları (2026-12-16 — Logo Cloud uyarlaması) ─────────────
+  getLettersOfGuarantee: (params?: { direction?: 'RECEIVED' | 'ISSUED'; status?: string }) =>
+    request<{ success: boolean; letters: any[]; totals: any; byCurrency: any[]; today: string }>(`/v1/letters-of-guarantee${buildQuery(params as Record<string, unknown>)}`),
+  createLetterOfGuarantee: (data: { direction: 'RECEIVED' | 'ISSUED'; type: string; amount: number; currency?: string; issueDate?: string; expiryDate: string; bankName?: string; branchName?: string; customerId?: string; customerTitle?: string; relatedInvoiceNo?: string; notes?: string }) =>
+    request<{ success: boolean; letter: any }>('/v1/letters-of-guarantee', { method: 'POST', body: JSON.stringify(data) }),
+  updateLetterOfGuaranteeStatus: (id: string, status: string) =>
+    request<{ success: boolean; letter: any }>(`/v1/letters-of-guarantee/${encodeURIComponent(id)}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+  deleteLetterOfGuarantee: (id: string) =>
+    request<{ success: boolean; message: string }>(`/v1/letters-of-guarantee/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  // ─── Ödeme / Tahsilat Taksit Planları (2026-12-16 — Logo Cloud) ─────────
+  getInstallments: (params?: { direction?: 'RECEIVABLE' | 'PAYABLE' }) =>
+    request<{ success: boolean; plans: any[] }>(`/v1/installments${buildQuery(params as Record<string, unknown>)}`),
+  getInstallment: (id: string) =>
+    request<{ success: boolean; plan: any }>(`/v1/installments/${encodeURIComponent(id)}`),
+  getUpcomingInstallments: (params?: { from?: string; to?: string; direction?: 'RECEIVABLE' | 'PAYABLE' | 'ALL' }) =>
+    request<{ success: boolean; today: string; rows: any[]; totals: any[] }>(`/v1/installments/upcoming${buildQuery(params as Record<string, unknown>)}`),
+  createInstallmentPlan: (data: { direction: 'RECEIVABLE' | 'PAYABLE'; totalAmount: number; currency?: string; firstDueDate: string; installmentCount: number; intervalDays?: number; intervalMonths?: number; customerId?: string; documentId?: string; note?: string }) =>
+    request<{ success: boolean; plan: any }>('/v1/installments', { method: 'POST', body: JSON.stringify(data) }),
+  payInstallment: (planId: string, no: number, data: { amount: number; date?: string; cashRegisterId?: string; bankAccountId?: string; description?: string }) =>
+    request<{ success: boolean; plan: any }>(`/v1/installments/${encodeURIComponent(planId)}/payments/${no}`, { method: 'POST', body: JSON.stringify(data) }),
+  cancelInstallmentPlan: (id: string, reason?: string) =>
+    request<{ success: boolean; plan: any }>(`/v1/installments/${encodeURIComponent(id)}`, { method: 'DELETE', body: JSON.stringify({ reason }) }),
+  partialCollectCheck: (id: string, data: { amount: number; date?: string; cashRegisterId?: string; bankAccountId?: string; description?: string }) =>
+    request<{ success: boolean; checkNote: any; remaining: number; message: string }>(`/checks/${encodeURIComponent(id)}/partial`, { method: 'POST', body: JSON.stringify(data) }),
+  // ─── Ödeme Emri Fişi / Ödeme Planı (2026-12-17 — Logo Cloud uyarlaması) ──
+  getPaymentOrderSlips: (params?: { direction?: 'PAYMENT' | 'COLLECTION'; status?: string; customerId?: string }) =>
+    request<{ success: boolean; slips: any[] }>(`/v1/payment-order-slips${buildQuery(params as Record<string, unknown>)}`),
+  getPaymentOrderSlip: (id: string) =>
+    request<{ success: boolean; slip: any }>(`/v1/payment-order-slips/${encodeURIComponent(id)}`),
+  createPaymentOrderSlip: (data: { direction: 'PAYMENT' | 'COLLECTION'; customerId: string; currency?: string; plannedDate: string; description?: string; items: Array<{ description: string; amount: number; dueDate?: string; invoiceId?: string; invoiceNo?: string }>; installmentPlanId?: string }) =>
+    request<{ success: boolean; slip: any; message: string }>('/v1/payment-order-slips', { method: 'POST', body: JSON.stringify(data) }),
+  applyPaymentOrderSlip: (id: string, data: { cashRegisterId?: string; bankAccountId?: string; date?: string; description?: string }) =>
+    request<{ success: boolean; slip: any; message: string }>(`/v1/payment-order-slips/${encodeURIComponent(id)}/apply`, { method: 'POST', body: JSON.stringify(data) }),
+  cancelPaymentOrderSlip: (id: string, reason?: string) =>
+    request<{ success: boolean; slip: any; message: string }>(`/v1/payment-order-slips/${encodeURIComponent(id)}`, { method: 'DELETE', body: JSON.stringify({ reason }) }),
+  // ─── Sayım Farkı Fişi (2026-12-17 — Logo Cloud uyarlaması) ─────────────
+  getStockCounts: () =>
+    request<{ success: boolean; stockCounts: any[] }>('/v1/stock-counts'),
+  getStockCountVarianceSlips: () =>
+    request<{ success: boolean; slips: any[] }>('/v1/stock-counts/variance-slips'),
+  createStockCountVarianceSlip: (data: { stockCountId: string; applyMovements?: boolean; notes?: string }) =>
+    request<{ success: boolean; slip: any; movementsWritten: number; message: string }>('/v1/stock-counts/variance-slips', { method: 'POST', body: JSON.stringify(data) }),
+  applyStockCountVarianceSlip: (slipId: string) =>
+    request<{ success: boolean; slip: any; movementsWritten: number; message: string }>(`/v1/stock-counts/variance-slips/${encodeURIComponent(slipId)}/apply`, { method: 'POST' }),
 };
 

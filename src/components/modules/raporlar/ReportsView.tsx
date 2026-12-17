@@ -9,21 +9,25 @@ import { useWorkspacePreference } from '../../../hooks/useWorkspacePreference';
 import { BarChart3, TrendingUp, DollarSign, Package, Clock, Sliders, Download } from 'lucide-react';
 import { ManagementReportsPanel } from './ManagementReportsPanel';
 import { ExpenseReportPanel } from './ExpenseReportPanel';
+import { CostingReportsPanel } from './CostingReportsPanel';
+import { InventoryCollectionChecksPanel } from './InventoryCollectionChecksPanel';
 
 export const ReportsView: React.FC = () => {
   const { setActiveView } = useApp();
   const { canAccessModule, can } = useAuth();
   const canViewExpenses = canAccessModule('gider') && can('view', 'GIDER');
-  const [section, setSection] = useWorkspacePreference<'management' | 'expenses' | 'existing'>('report-section',
-    canViewExpenses ? ['management', 'expenses', 'existing'] : ['management', 'existing'], 'management');
+  const [section, setSection] = useWorkspacePreference<'management' | 'expenses' | 'existing' | 'costing' | 'extra'>('report-section',
+    canViewExpenses ? ['management', 'expenses', 'existing', 'costing', 'extra'] : ['management', 'existing', 'costing', 'extra'], 'management');
   return <div className="view-content-container">
     <nav aria-label="Rapor bölümleri" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '16px' }}>
       <button type="button" className={`btn ${section === 'management' ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={section === 'management'} onClick={() => setSection('management')}>Yönetici Raporları</button>
       {canAccessModule('gider') && can('view', 'GIDER') && <button type="button" className={`btn ${section === 'expenses' ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={section === 'expenses'} onClick={() => setSection('expenses')}>Gider İşlem Dökümü</button>}
       <button type="button" className={`btn ${section === 'existing' ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={section === 'existing'} onClick={() => setSection('existing')}>Mevcut Raporlar</button>
+      <button type="button" className={`btn ${section === 'costing' ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={section === 'costing'} onClick={() => setSection('costing')}>Maliyet & Kârlılık</button>
+      <button type="button" className={`btn ${section === 'extra' ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={section === 'extra'} onClick={() => setSection('extra')}>Envanter & Tahsilat</button>
       {canAccessModule('rapor-detay') && <button type="button" className="btn btn-secondary" onClick={() => setActiveView('rapor-detay')}>Cari / Stok / Kasa Detayları</button>}
     </nav>
-    {section === 'management' ? <ManagementReportsPanel /> : section === 'expenses' ? <ExpenseReportPanel /> : <LegacyReportsView />}
+    {section === 'management' ? <ManagementReportsPanel /> : section === 'expenses' ? <ExpenseReportPanel /> : section === 'costing' ? <CostingReportsPanel /> : section === 'extra' ? <InventoryCollectionChecksPanel /> : <LegacyReportsView />}
   </div>;
 };
 

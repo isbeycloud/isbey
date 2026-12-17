@@ -1,6 +1,7 @@
 import { defaultWarehouseId } from '../../utils/defaultWarehouse';
 import React, { useState, useEffect } from 'react';
 import { Modal } from './Modal';
+import { useProductSalePrices } from './ProductSalePrices';
 import type { Product, ProductGroup, Warehouse } from '../../types';
 import { api } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
@@ -22,6 +23,7 @@ export const QuickProductCreateModal: React.FC<QuickProductCreateModalProps> = (
   initialName = '',
 }) => {
   const { showToast } = useToast();
+  const prices = useProductSalePrices(isOpen);
 
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
@@ -29,7 +31,7 @@ export const QuickProductCreateModal: React.FC<QuickProductCreateModalProps> = (
   const [groupId, setGroupId] = useState('');
   const [unit, setUnit] = useState('Adet');
   const [purchasePrice, setPurchasePrice] = useState<number | ''>(0);
-  const [salePrice, setSalePrice] = useState<number | ''>(0);
+  const [salePrice, setSalePrice] = useState<number | ''>('');
   const [vatRate, setVatRate] = useState<number>(20);
   const [criticalStock, setCriticalStock] = useState<number>(5);
   // 2026-10-17: Eski hâlde varsayılan `'wh-1'` idi — canlıda VAR OLMAYAN bir
@@ -50,7 +52,7 @@ export const QuickProductCreateModal: React.FC<QuickProductCreateModalProps> = (
       setBarcode(initialBarcode);
       setCode('STK-' + Date.now().toString().slice(-4));
       setPurchasePrice(0);
-      setSalePrice(0);
+      setSalePrice('');
       setVatRate(20);
       setCriticalStock(5);
       setDescription('');
@@ -84,6 +86,8 @@ export const QuickProductCreateModal: React.FC<QuickProductCreateModalProps> = (
       return;
     }
 
+    const payloadPrices = prices.build(salePrice);
+    if (!payloadPrices) return;
     setSubmitting(true);
     try {
       const payload = {
@@ -93,8 +97,8 @@ export const QuickProductCreateModal: React.FC<QuickProductCreateModalProps> = (
         groupId: groupId || 'grp-1',
         unit,
         purchasePrice: Number(purchasePrice) || 0,
-        salePrice: Number(salePrice) || 0,
-        vatRate: Number(vatRate) || 20,
+        ...payloadPrices,
+        vatRate,
         criticalStock: Number(criticalStock) || 5,
         // Depo seçilmemişse `warehouseId` GÖNDERİLMEZ (undefined) — sunucu
         // firmanın TEK deposu varsa onu kullanır, yoksa açık hata verir.
@@ -235,11 +239,11 @@ export const QuickProductCreateModal: React.FC<QuickProductCreateModalProps> = (
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px' }}>
           <div className="form-group">
-            <label className="form-label">Alış Fiyatı (KDV Hariç)</label>
+            <label className="form-label">Satın Alma Fiyatı (KDV Hariç)</label>
             <input
               type="number"
               className="form-input"
-              step="0.01"
+              aria-label="Satın alma fiyatı" step="any"
               min="0"
               value={purchasePrice}
               onChange={e => setPurchasePrice(e.target.value === '' ? '' : Number(e.target.value))}
@@ -249,12 +253,12 @@ export const QuickProductCreateModal: React.FC<QuickProductCreateModalProps> = (
 
           <div className="form-group">
             <label className="form-label" style={{ fontWeight: 700, color: 'var(--primary)' }}>
-              Satış Fiyatı (KDV Hariç)
+              Taban Satış Fiyatı (KDV Hariç)
             </label>
             <input
               type="number"
               className="form-input"
-              step="0.01"
+              aria-label="Taban satış fiyatı" step="any"
               min="0"
               value={salePrice}
               onChange={e => setSalePrice(e.target.value === '' ? '' : Number(e.target.value))}
@@ -274,6 +278,7 @@ export const QuickProductCreateModal: React.FC<QuickProductCreateModalProps> = (
           </div>
         </div>
 
+        {prices.editor}
         <div className="form-group">
           <label className="form-label">Giriş Yapılacak Varsayılan Depo</label>
           <select

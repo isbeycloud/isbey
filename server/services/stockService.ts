@@ -30,6 +30,12 @@ export interface CreateProductParams {
   initialStock?: number;
   warehouseId?: string;
   description?: string;
+  /** 2026-12-16: Ürün sınıflandırma + seri/lot bayrakları (Logo Cloud uyarlaması). */
+  brand?: string;
+  model?: string;
+  sku?: string;
+  trackSerial?: boolean;
+  trackLot?: boolean;
   userId: string;
   username?: string;
 }
@@ -85,6 +91,11 @@ export class StockService {
       initialStock = 0,
       warehouseId,
       description,
+      brand,
+      model,
+      sku,
+      trackSerial,
+      trackLot,
       userId,
       username = 'Sistem',
     } = params;
@@ -134,6 +145,11 @@ export class StockService {
       currentStock: 0,
       warehouseId: whId,
       description,
+      ...(typeof brand === 'string' && brand.trim() ? { brand: brand.trim() } : {}),
+      ...(typeof model === 'string' && model.trim() ? { model: model.trim() } : {}),
+      ...(typeof sku === 'string' && sku.trim() ? { sku: sku.trim() } : {}),
+      ...(trackSerial === true ? { trackSerial: true } : {}),
+      ...(trackLot === true ? { trackLot: true } : {}),
       status: 'ACTIVE',
       active: true,
       createdBy: username,

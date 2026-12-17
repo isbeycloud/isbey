@@ -4,14 +4,15 @@ import { validatePriceDefinitions, type ProductPriceDefinition } from '../../../
 import React, { useState, useEffect, useRef } from 'react';
 import { Modal } from '../../common/Modal';
 import { QuantityInput } from '../../common/QuantityInput';
-import type { Product, ProductGroup, PriceList, ProductPriceEntry, ProductVariant, VariantOption, Warehouse } from '../../../types';
+import type { Product, ProductGroup, ProductVariant, VariantOption, Warehouse } from '../../../types';
 import { api } from '../../../services/api';
 import { downscaleImageFile } from '../../../utils/imageClient';
 import { quantitySubunit, validQuantity } from '../../../utils/quantityUnits';
 
 import { useToast } from '../../../context/ToastContext';
 import { useApp } from '../../../context/AppContext';
-import { RefreshCw, Star, Upload, X } from 'lucide-react';
+import { useProductSalePrices } from '../../common/ProductSalePrices';
+import { RefreshCw, Upload, X } from 'lucide-react';
 
 interface ProductModalProps {
   isOpen: boolean;
@@ -26,15 +27,10 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
 
   const [priceDefinitions, setPriceDefinitions] = useState<ProductPriceDefinition[]>([]);
   const [groups, setGroups] = useState<ProductGroup[]>([]);
+  // 2026-12-16: hiyerarşik ürün kategorileri (Logo Cloud uyarlaması).
+  const [categories, setCategories] = useState<Array<{ id: string; name: string; status?: string }>>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
-  // 2026-10-12: Tenant'ın fiyat listeleri (Perakende, Toptan, Bayi…).
-  const [priceLists, setPriceLists] = useState<PriceList[]>([]);
-  /**
-   * Liste bazlı satış fiyatları: `{ [priceListId]: { salePrice, discountRate } }`.
-   * Boş bırakılan liste için ürün fiyatı KAYDEDİLMEZ (taban `salePrice` geçerli
-   * kalır) — böylece "0 TL" ile "tanımsız" karışmaz.
-   */
-  const [listPrices, setListPrices] = useState<Record<string, { salePrice: number | ''; discountRate: number | '' }>>({});
+  const prices = useProductSalePrices(isOpen, productToEdit);
   // 2026-10-12: Sunucuya görsel yükleme durumu.
   const imageFileRef = useRef<HTMLInputElement>(null);
   const [imageUploading, setImageUploading] = useState(false);
@@ -54,21 +50,28 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
     salePrice: number | '';
   }>>([]);
 
-  const [formData, setFormData] = useState({
+  const initialForm = {
     code: '',
     barcode: '',
     name: '',
     groupId: '',
     unit: 'Adet',
     purchasePrice: 0,
-    salePrice: 0,
+    salePrice: '' as number | '',
     vatRate: 20,
     criticalStock: 5,
     initialStock: 0,
     warehouseId: '',
     description: '',
     imageUrl: '',
-  });
+    categoryId: '',
+    brand: '',
+    model: '',
+    sku: '',
+    trackSerial: false,
+    trackLot: false,
+  };
+  const [formData, setFormData] = useState(initialForm);
 
   useEffect(() => {
     if (isOpen) {
@@ -89,19 +92,15 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
           warehouseId: productToEdit.warehouseId,
           description: productToEdit.description || '',
           imageUrl: productToEdit.imageUrl || '',
+          categoryId: productToEdit.categoryId || '',
+          brand: productToEdit.brand || '',
+          model: productToEdit.model || '',
+          sku: productToEdit.sku || '',
+          trackSerial: productToEdit.trackSerial === true,
+          trackLot: productToEdit.trackLot === true,
         });
-        // 2026-10-12: Kayıtlı liste fiyatlarını forma yükle. Kaydı olmayan
-        // listeler boş kalır — kullanıcı "boş = taban fiyat geçerli" görür.
-        const existing: Record<string, { salePrice: number | ''; discountRate: number | '' }> = {};
-        for (const entry of productToEdit.salePrices || []) {
-          existing[entry.priceListId] = {
-            salePrice: entry.salePrice,
-            discountRate: entry.discountRate ?? '',
-          };
-        }
-        setListPrices(existing);
       } else {
-        setListPrices({});
+        setFormData(initialForm);
         setSelectedOptionIds([]);
         setVariants([]);
         generateRandomBarcode();
@@ -113,12 +112,14 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
 
   const loadMeta = async () => {
     try {
-      const [metaRes, listRes, variantRes] = await Promise.all([
+      const [metaRes, variantRes, categoryRes] = await Promise.all([
         api.getProductMeta(),
-        api.getPriceLists({ activeOnly: true }),
         // Varyant özelliği yükleme hatası ürün kaydını ENGELLEMEZ.
         api.getVariantOptions({ activeOnly: true }).catch(() => ({ success: false as const, variantOptions: [] as VariantOption[] })),
+        // 2026-12-16: kategori listesi hatası ürün kaydını engellemez (opsiyonel alan).
+        api.getProductCategories().catch(() => ({ success: false as const, categories: [] as Array<{ id: string; name: string; status?: string }> })),
       ]);
+      if (categoryRes.success) setCategories((categoryRes.categories || []).filter((c: { status?: string }) => c.status !== 'PASSIVE'));
       if (metaRes.success) {
         setGroups(metaRes.groups);
         setWarehouses(metaRes.warehouses);
@@ -129,9 +130,6 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
             warehouseId: defaultWarehouseId(metaRes.warehouses, preferredWarehouseId),
           }));
         }
-      }
-      if (listRes.success) {
-        setPriceLists(listRes.priceLists);
       }
       if (variantRes.success) {
         setVariantOptions(variantRes.variantOptions);
@@ -226,6 +224,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
       const stock = v.currentStock === '' ? 0 : Number(v.currentStock);
       const price = v.salePrice === '' ? undefined : Number(v.salePrice);
       out.push({
+        ...productToEdit?.variants?.find(original => original.id === v.id),
         id: v.id || `var-${Date.now()}-${out.length}`,
         attributes: attrs,
         name: v.name.trim() || attrs.map(a => {
@@ -239,29 +238,6 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
       });
     }
     return out.length > 0 ? out : undefined;
-  };
-
-  /**
-   * 2026-10-12: Formdaki liste fiyatlarını gövdeye çevirir.
-   * Boş bırakılan liste SATIRA ALINMAZ; böylece kullanıcı bir listeyi temizlerse
-   * kayıt gerçekten silinir (0 TL yazılmaz). Geçersiz sayılar atlanır.
-   */
-  const buildSalePrices = (): ProductPriceEntry[] => {
-    const entries: ProductPriceEntry[] = [];
-    for (const [priceListId, value] of Object.entries(listPrices)) {
-      if (value.salePrice === '' || value.salePrice === undefined || value.salePrice === null) continue;
-      const sale = Number(value.salePrice);
-      if (!Number.isFinite(sale)) continue;
-      const discount = value.discountRate === '' || value.discountRate === undefined
-        ? undefined
-        : Number(value.discountRate);
-      entries.push({
-        priceListId,
-        salePrice: sale,
-        discountRate: Number.isFinite(discount as number) ? (discount as number) : undefined,
-      });
-    }
-    return entries;
   };
 
   const generateRandomBarcode = () => {
@@ -336,10 +312,14 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
       return;
     }
 
-    // 2026-10-12: Yalnız fiyat listesi fiyatı girilmişse taban fiyat zorunlu
-    // değildir; sunucu bu durumda tabanı liste fiyatının en düşüğüne çeker.
-    const salePrices = buildSalePrices();
-    if (!Number(formData.salePrice) && salePrices.length === 0 && !priceDefinitions.some(p => p.kind === 'SALE')) {
+    if (!Number.isFinite(formData.purchasePrice) || formData.purchasePrice < 0) {
+      showToast('Geçerli bir satın alma fiyatı girin.', 'warning');
+      return;
+    }
+    const payloadPrices = prices.build(formData.salePrice);
+    if (!payloadPrices) return;
+    const { salePrices, newSalePrices } = payloadPrices;
+    if (!payloadPrices.salePrice && !salePrices.length && !newSalePrices.length && !priceDefinitions.some(p => p.kind === 'SALE')) {
       showToast('En az bir satış fiyatı girin (taban fiyat veya bir fiyat listesi).', 'warning');
       return;
     }
@@ -350,7 +330,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
     const payload = {
       ...formData,
       priceDefinitions: validatedDefinitions,
-      salePrices,
+      ...payloadPrices,
       // 2026-10-12: Varyantlar. Özellik seçilmediyse alanlar gönderilmez —
       // sunucu ürünü varyantsız kabul eder (mevcut davranış korunur).
       variantOptionIds: selectedOptionIds.length > 0 ? selectedOptionIds : undefined,
@@ -459,6 +439,52 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
           </div>
 
           <div className="form-group">
+            <label className="form-label">Ürün Kategorisi</label>
+            <select
+              className="form-select"
+              aria-label="Ürün kategorisi"
+              value={formData.categoryId || ''}
+              onChange={e => setFormData({ ...formData, categoryId: e.target.value })}
+            >
+              <option value="">(Kategori seçilmedi)</option>
+              {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+            {categories.length === 0 && <span style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text-muted)' }}>Kategori eklemek için Stok → Kategori / Grup sekmesini kullanın.</span>}
+          </div>
+
+          {/* 2026-12-16: SINIFLANDIRMA + SERİ/LOT (Logo Cloud uyarlaması) */}
+          <div className="form-grid-3">
+            <div className="form-group">
+              <label className="form-label">Marka</label>
+              <input type="text" className="form-input" aria-label="Marka" placeholder="örn. Samsung" value={formData.brand} onChange={e => setFormData({ ...formData, brand: e.target.value })} />
+            </div>
+            <div className="form-group">
+              <label className="form-label">Model</label>
+              <input type="text" className="form-input" aria-label="Model" placeholder="örn. S24 Ultra" value={formData.model} onChange={e => setFormData({ ...formData, model: e.target.value })} />
+            </div>
+            <div className="form-group">
+              <label className="form-label">SKU</label>
+              <input type="text" className="form-input" aria-label="SKU" placeholder="Stok takip birimi" value={formData.sku} onChange={e => setFormData({ ...formData, sku: e.target.value })} />
+            </div>
+          </div>
+          <div className="form-grid-3">
+            <div className="form-group">
+              <label className="form-label">Seri Numarası Takibi</label>
+              <select className="form-select" aria-label="Seri numarası takibi" value={formData.trackSerial ? 'EVET' : 'HAYIR'} onChange={e => setFormData({ ...formData, trackSerial: e.target.value === 'EVET' })}>
+                <option value="HAYIR">Hayır</option>
+                <option value="EVET">Evet — her birim için seri no zorunlu</option>
+              </select>
+            </div>
+            <div className="form-group">
+              <label className="form-label">Lot Numarası Takibi</label>
+              <select className="form-select" aria-label="Lot numarası takibi" value={formData.trackLot ? 'EVET' : 'HAYIR'} onChange={e => setFormData({ ...formData, trackLot: e.target.value === 'EVET' })}>
+                <option value="HAYIR">Hayır</option>
+                <option value="EVET">Evet — lot no zorunlu, lot bakiyesi izlenir</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="form-group">
             <label className="form-label required">Birim</label>
             <select
               className="form-select"
@@ -477,10 +503,10 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
 
         <div className="form-grid-3">
           <div className="form-group">
-            <label className="form-label">Alış Fiyatı (TL)</label>
+            <label className="form-label">Satın Alma Fiyatı (TL)</label>
             <input
               type="number"
-              step="0.01"
+              aria-label="Satın alma fiyatı" min="0" step="any"
               className="form-input"
               value={formData.purchasePrice}
               onChange={e => setFormData({ ...formData, purchasePrice: Number(e.target.value) })}
@@ -494,14 +520,14 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
             <label className="form-label">Taban Satış Fiyatı (TL)</label>
             <input
               type="number"
-              step="0.01"
+              aria-label="Taban satış fiyatı" min="0" step="any"
               className="form-input"
               value={formData.salePrice}
-              onChange={e => setFormData({ ...formData, salePrice: Number(e.target.value) })}
+              onChange={e => setFormData({ ...formData, salePrice: e.target.value === '' ? '' : Number(e.target.value) })}
               style={{ fontWeight: 'bold', color: 'var(--primary)' }}
             />
             <span style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text-muted)' }}>
-              Fiyat listesi seçilmemiş cariler için geçerli
+              Liste fiyatı yoksa geçerli
             </span>
           </div>
 
@@ -521,104 +547,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
         </div>
 
         <ProductPriceDefinitions value={priceDefinitions} onChange={setPriceDefinitions} />
-
-        {/* 2026-10-12: FİYAT LİSTESİ FİYATLARI
-            Yalnız tenant'ın tanımlı listeleri gösterilir. Boş bırakılan liste
-            için fiyat KAYDEDİLMEZ ve o cariler taban satış fiyatından alır. */}
-        {priceLists.length > 0 && (
-          <div className="form-group" style={{ marginTop: '4px' }}>
-            <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              Satış Fiyat Listeleri
-              <span style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text-muted)', fontWeight: 400 }}>
-                (boş bırakılan liste için taban fiyat geçerli olur)
-              </span>
-            </label>
-            <div
-              style={{
-                border: '1px solid var(--border-color)',
-                borderRadius: 'var(--radius-sm)',
-                overflow: 'hidden',
-              }}
-            >
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '2fr 1fr 1fr',
-                  gap: '8px',
-                  padding: '5px 8px',
-                  background: 'var(--bg-surface-secondary)',
-                  fontSize: 'var(--fs-2xs)',
-                  fontWeight: 600,
-                  color: 'var(--text-muted)',
-                }}
-              >
-                <span>Fiyat Listesi</span>
-                <span style={{ textAlign: 'right' }}>Satış Fiyatı (TL)</span>
-                <span style={{ textAlign: 'right' }}>İskonto (%)</span>
-              </div>
-              {priceLists.map(list => (
-                <div
-                  key={list.id}
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: '2fr 1fr 1fr',
-                    gap: '8px',
-                    padding: '4px 8px',
-                    alignItems: 'center',
-                    borderTop: '1px solid var(--border-light)',
-                  }}
-                >
-                  <span style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: 'var(--fs-sm)' }}>
-                    {list.name}
-                    {list.isDefault && (
-                      <span title="Varsayılan liste">
-                        <Star size={11} style={{ color: 'var(--primary)' }} />
-                      </span>
-                    )}
-                  </span>
-                  <input
-                    type="number"
-                    step="0.01"
-                    className="form-input"
-                    style={{ textAlign: 'right' }}
-                    placeholder="—"
-                    value={listPrices[list.id]?.salePrice ?? ''}
-                    onChange={e => {
-                      const raw = e.target.value;
-                      setListPrices(prev => ({
-                        ...prev,
-                        [list.id]: {
-                          salePrice: raw === '' ? '' : Number(raw),
-                          discountRate: prev[list.id]?.discountRate ?? '',
-                        },
-                      }));
-                    }}
-                  />
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    max="100"
-                    className="form-input"
-                    style={{ textAlign: 'right' }}
-                    placeholder="—"
-                    value={listPrices[list.id]?.discountRate ?? ''}
-                    onChange={e => {
-                      const raw = e.target.value;
-                      setListPrices(prev => ({
-                        ...prev,
-                        [list.id]: {
-                          salePrice: prev[list.id]?.salePrice ?? '',
-                          discountRate: raw === '' ? '' : Number(raw),
-                        },
-                      }));
-                    }}
-                  />
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+        {prices.editor}
 
         {/* 2026-10-12: VARYANTLAR
             Ürünün özelliklerini seçin (Renk, Ebat…), kombinasyonları üretin,

@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { normalizeCurrency } from '../../src/utils/financeCurrency';
-import type { DatabaseState, Product } from '../db/schema';
-import type { PriceBasis, PriceCurrency, PriceOrigin } from '../../src/types/productPricing';
+import type { DatabaseState, Invoice, Product, ProductVariant, PriceList, ProductPriceEntry } from '../db/schema';
+import type { PriceBasis, PriceCurrency, PriceOrigin, LastPrices, ProductPricing } from '../../src/types/productPricing';
 import { isOwnedBy } from '../security/tenantOwnership';
 import { inWarehouseScope } from '../security/warehouseAccess';
 
@@ -87,4 +88,90 @@ export function resolveProductPrice(state: DatabaseState, tenantId: string, prod
     return done(value/quantity,currency);
   }
   throw new Error('Seçilen yöntem için yeterli fiyat veya maliyet kaydı yok.');
+}
+
+export function addPriceList(draft: DatabaseState, tenantId: string, input: Partial<PriceList> & { name: string }, fromProduct = false) {
+  const name = input.name.trim();
+  if (!name) throw new Error('Fiyat listesi adı zorunludur.');
+  const lists = (draft.priceLists ??= []).filter(list => isOwnedBy(list, tenantId));
+  if (lists.some(list => list.name.toLocaleLowerCase('tr') === name.toLocaleLowerCase('tr'))) {
+    throw new Error(`Bu adda bir fiyat listesi zaten var: ${name}`);
+  }
+  // Karttan eklenen alternatif fiyat, listesiz carilerin taban fiyatını değiştirmemeli.
+  const isDefault = !fromProduct && (Boolean(input.isDefault) || !lists.length);
+  if (isDefault) for (const list of lists) list.isDefault = false;
+  const now = new Date().toISOString();
+  const list: PriceList = {
+    id: `pl-${randomUUID()}`, tenantId, name, isDefault, active: true, sortOrder: lists.length + 1,
+    code: input.code?.trim() || `FL-${String(lists.length + 1).padStart(3, '0')}`,
+    description: input.description || '', defaultDiscountRate: input.defaultDiscountRate ?? 0,
+    createdAt: now, updatedAt: now,
+  };
+  draft.priceLists.push(list);
+  return list;
+}
+
+// Ürün ve yeni listeler aynı işlemde kaydedilir. İptal veya hatada boş liste kalmaz.
+export function addProductPrices(draft: DatabaseState, tenantId: string, rows: unknown): ProductPriceEntry[] {
+  if (rows === undefined) return [];
+  if (!Array.isArray(rows)) throw new Error('Satış fiyatlarını kontrol edin.');
+  return rows.map(row => {
+    if (typeof row?.name !== 'string' || !Number.isFinite(row.salePrice) || row.salePrice < 0
+      || (row.discountRate !== undefined && (!Number.isFinite(row.discountRate) || row.discountRate < 0 || row.discountRate > 100))) {
+      throw new Error('Fiyat adını, satış fiyatını ve iskonto oranını kontrol edin.');
+    }
+    const list = addPriceList(draft, tenantId, { name: row.name }, true);
+    return { priceListId: list.id, salePrice: row.salePrice, discountRate: row.discountRate, updatedAt: list.createdAt };
+  });
+}
+
+export function productCardPrices(product: Product, variant: ProductVariant | undefined, lists: PriceList[], tenantId: string) {
+  // Varyantın aynı listedeki fiyatı ürünün fiyatını geçersiz kılar.
+  const entries = new Map([...(product.salePrices || []), ...(variant?.salePrices || [])].map(entry => [entry.priceListId, entry]));
+  return {
+    unit: product.unit,
+    currency: normalizeCurrency(product.currency),
+    purchasePrice: variant?.purchasePrice ?? product.purchasePrice,
+    salePrice: variant?.salePrice ?? product.salePrice,
+    salePrices: lists.filter(list => list.active !== false && isOwnedBy(list, tenantId) && entries.has(list.id))
+      .sort((a, b) => (a.sortOrder ?? 100) - (b.sortOrder ?? 100) || a.name.localeCompare(b.name, 'tr'))
+      .map(({ id, name }) => {
+        const { salePrice, discountRate } = entries.get(id)!;
+        return { priceListId: id, name, salePrice, discountRate };
+      }),
+  };
+}
+
+// Aynı fatura gününde son kayıt, belgenin içinde ise son eşleşen satır kazanır.
+export function lastProductPrices(invoices: Invoice[], tenantId: string, productId: string, variantId?: string, customerId?: string) {
+  const history: NonNullable<ProductPricing['history']> = { all: {}, customer: {} };
+  const keys = { all: { sale: '', purchase: '' }, customer: { sale: '', purchase: '' } };
+  for (const invoice of invoices) {
+    const direction = invoice.type === 'PURCHASE' ? 'purchase'
+      : invoice.type === 'SALES' || invoice.type === 'RETAIL_POS' ? 'sale' : undefined;
+    if (!direction || !invoice.date || invoice.isDeleted || invoice.status === 'DRAFT' || invoice.status === 'CANCELLED'
+      || invoice.invoiceCategory === 'IADE' || invoice.eInvoiceStatus === 'CANCELLED' || invoice.eInvoiceStatus === 'REJECTED'
+      || invoice.commercialResponseStatus === 'REJECTED' || !isOwnedBy(invoice, tenantId)
+      || !inWarehouseScope(tenantId, invoice.warehouseId)) continue;
+
+    const sameCustomer = !!customerId && invoice.customerId === customerId;
+    const key = [invoice.date.slice(0, 10), invoice.createdAt || invoice.date, invoice.invoiceNo, invoice.id].join('|');
+    if (key <= keys.all[direction] && (!sameCustomer || key <= keys.customer[direction])) continue;
+    const item = invoice.items?.findLast(row => row.productId === productId && (row.variantId || undefined) === variantId
+      && row.quantity > 0 && Number.isFinite(row.unitPrice) && row.unitPrice >= 0);
+    if (!item) continue;
+    const price = {
+      unitPrice: item.unitPrice, unit: item.unit, currency: invoice.currency || 'TRY',
+      vatIncluded: !!item.vatIncluded, vatRate: item.vatRate,
+      date: invoice.date, invoiceNo: invoice.invoiceNo, customerTitle: invoice.customerTitle,
+    };
+    const store = (scope: keyof typeof history, field: keyof LastPrices) => {
+      if (key <= keys[scope][field]) return;
+      keys[scope][field] = key;
+      history[scope][field] = price;
+    };
+    store('all', direction);
+    if (sameCustomer) store('customer', direction);
+  }
+  return history;
 }

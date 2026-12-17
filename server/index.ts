@@ -60,6 +60,7 @@ import { invitationsRouter } from './routes/invitations';
 import { impersonationRouter } from './routes/admin-impersonation';
 import { v1CustomersRouter } from './routes/v1/customers';
 import { v1ProductsRouter } from './routes/v1/products';
+import { v1ProductCategoriesRouter, v1ProductGroupsRouter } from './routes/v1/productTaxonomy';
 import { v1PriceListsRouter } from './routes/v1/priceLists';
 import { v1VariantOptionsRouter } from './routes/v1/variantOptions';
 import { v1ProductImagesRouter } from './routes/v1/productImages';
@@ -124,6 +125,11 @@ import v1BillingRouter from './routes/v1/billing';
 import v1WhiteLabelRouter from './routes/v1/whitelabel';
 import v1PromotionsRouter from './routes/v1/promotions';
 import { monitoringRouter } from './routes/v1/monitoring';
+// 2026-12-16: Muhasebe çekirdeği (hesap planı, yansıtma, mizan/yevmiye/kebir, kur farkı).
+import { v1AccountingRouter } from './routes/v1/accounting';
+import { v1LettersOfGuaranteeRouter } from './routes/v1/lettersOfGuarantee';
+import { v1InstallmentsRouter } from './routes/v1/installments';
+import { v1PaymentOrderSlipsRouter } from './routes/v1/paymentOrderSlips';
 import { MonitoringService } from './services/monitoringService';
 import { HizliConnectService } from './services/hizliConnectService';
 import { ElectronicDocumentQueue } from './services/electronicDocumentQueue';
@@ -271,6 +277,9 @@ app.use('/api/admin', impersonationRouter);
 // ──────────────────────────────────────────────────────────
 app.use('/api/v1/customers', v1CustomersRouter);
 app.use('/api/v1/products', v1ProductsRouter);
+// 2026-12-16: Ürün sınıflandırma CRUD (Logo Cloud uyarlaması — kategori/grup).
+app.use('/api/v1/product-categories', v1ProductCategoriesRouter);
+app.use('/api/v1/product-groups', v1ProductGroupsRouter);
 app.use('/api/v1/price-lists', v1PriceListsRouter);
 app.use('/api/v1/variant-options', v1VariantOptionsRouter);
 app.use('/api/v1/product-images', v1ProductImagesRouter);
@@ -311,6 +320,14 @@ app.use('/api/v1/reports', v1ReportsRouter);
 // tabanına ikinci mount güvenlidir: `v1ReportsRouter`'ın catch-all'ı yoktur,
 // eşleşmeyen istek bu router'a düşer.
 app.use('/api/v1/reports', v1ReportDetailRouter);
+// 2026-12-16: Muhasebe çekirdeği — menuAllowsPath 'accounting' zaten 'muhasebe' menüsünde.
+app.use('/api/v1/accounting', v1AccountingRouter);
+// 2026-12-16: Teminat mektupları (alınan/verilen) — Logo Cloud uyarlaması.
+app.use('/api/v1/letters-of-guarantee', v1LettersOfGuaranteeRouter);
+// 2026-12-16: Ödeme/tahsilat taksit planları — Logo Cloud uyarlaması.
+app.use('/api/v1/installments', v1InstallmentsRouter);
+// 2026-12-17: Ödeme emri fişi / ödeme planı — Logo Cloud uyarlaması.
+app.use('/api/v1/payment-order-slips', v1PaymentOrderSlipsRouter);
 
 // FAZ 6: Mobil + Saha + POS + Banka Mutabakat + QR + Raporlama
 app.use('/api/v1/mobile', v1MobileRouter);

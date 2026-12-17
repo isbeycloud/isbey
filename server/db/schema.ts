@@ -521,6 +521,10 @@ export interface StockMovement {
   totalAmount: number;
   currency?: string;
   date: string;
+  /** 2026-12-16: SERİ / LOT izi (hareketin hangi lot/seri numaralarına ait olduğu). */
+  lotNo?: string;
+  serialNumbers?: string[];
+  expiryDate?: string;
   notes?: string;
   referenceNo?: string;
   userId: string;
@@ -571,6 +575,17 @@ export interface InvoiceItem {
   withholdingAmount?: number;
   exemptionReasonCode?: string;
   gtipCode?: string;
+  /**
+   * 2026-12-16: SERİ / LOT TAKİBİ (Logo Cloud uyarlaması). Ürün `trackLot` ise
+   * satırda lot numarası, `trackSerial` ise her birim için seri numaraları
+   * tutulur. Opsiyonel; tanımlı değilse mevcut davranış birebir korunur.
+   */
+  lotNo?: string;
+  /** Seri numaralı ürünlerde satır miktarı kadar seri numarası (benzersiz). */
+  serialNumbers?: string[];
+  /** Son kullanma / üretim tarihi (lot/seri raporu için). */
+  expiryDate?: string;
+  productionDate?: string;
   /**
    * 2026-10-12: Satırın fiyatlandığı liste. Yalnızca İZ KAYDI amaçlıdır —
    * tutar hesabı `unitPrice` üzerinden yapılır, bu alan sonradan "hangi
@@ -851,6 +866,77 @@ export interface BankTransaction {
 export type CheckType = 'INCOMING_CHECK' | 'OUTGOING_CHECK' | 'INCOMING_PROMISSORY' | 'OUTGOING_PROMISSORY';
 export type CheckStatus = 'IN_PORTFOLIO' | 'COLLECTED' | 'PAID' | 'ENDORSED' | 'BOUNCED' | 'CANCELLED';
 
+/** 2026-12-16: Çek/senet kısmi tahsil/ödeme kaydı (Logo Cloud uyarlaması). */
+export interface CheckPartialPayment {
+  id: string;
+  date: string;
+  amount: number;
+  /** Kısmi tutarın işlendiği kasa (yoksa banka) ve açıklaması. */
+  cashRegisterId?: string;
+  bankAccountId?: string;
+  description?: string;
+  documentNo?: string;
+  userId: string;
+  createdAt: string;
+}
+
+/** 2026-12-16: Ödeme / tahsilat taksiti (Logo "Taksitlendirme Bilgileri"). */
+export interface Installment {
+  /** Taksit numarası (1..N). */
+  no: number;
+  amount: number;
+  dueDate: string;
+  paidAmount: number;
+  payments?: InstallmentPayment[];
+}
+
+export interface InstallmentPayment {
+  id: string;
+  date: string;
+  amount: number;
+  cashRegisterId?: string;
+  bankAccountId?: string;
+  /** Kasa/banka hareket belgeleri (çift sayım önlemek için kaynak). */
+  cashTxId?: string;
+  bankTxId?: string;
+  documentNo?: string;
+  userId: string;
+  createdAt: string;
+}
+
+/**
+ * 2026-12-16: TAKSİT PLANI (Logo Cloud uyarlaması). Bir borç/alacak tutarı
+ * vadeli taksitlere bölünür; her taksit ayrı tahsil/ödeme ile kapanır.
+ * Plan oluşturmak bakiye DEĞİŞTİRMEZ (sadece hatırlatma kaydıdır); ödeme
+ * yapıldığında kasa/banka hareketi + cari hareket yazılır.
+ */
+export interface InstallmentPlan {
+  id: string;
+  tenantId: string;
+  documentNo: string;
+  /** RECEIVABLE = tahsil edilecek (müşteriden), PAYABLE = ödenecek (tedarikçiye). */
+  direction: 'RECEIVABLE' | 'PAYABLE';
+  currency: string;
+  totalAmount: number;
+  firstDueDate: string;
+  installmentCount: number;
+  intervalDays?: number;
+  intervalMonths?: number;
+  installments: Installment[];
+  customerId?: string;
+  customerTitle?: string;
+  documentId?: string;
+  documentType?: string;
+  note?: string;
+  isCancelled?: boolean;
+  cancelReason?: string;
+  cancelledBy?: string;
+  cancelledAt?: string;
+  userId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface CheckNote {
   id: string;
   tenantId?: string;
@@ -873,6 +959,11 @@ export interface CheckNote {
   collectedBankAccountId?: string;
   endorsedToCustomerId?: string;
   endorsedToCustomerTitle?: string;
+  /** 2026-12-16: Kısmi tahsil/ödeme toplamı ve kayıtları (COLLECTION/PARTIAL'in
+   *  yanında PORTFÖYDE durumu kısmi tahsili gösterir; evrak tam kapanınca
+   *  status COLLECTED/PAID olur). */
+  collectedAmount?: number;
+  partialPayments?: CheckPartialPayment[];
   description?: string;
   userId: string;
   createdAt: string;
@@ -1113,6 +1204,10 @@ export interface WaybillItem {
   /** 2026-10-12: Satırın fiyatlandığı liste (iz kaydı). */
   priceListId?: string;
   lineTotal: number;
+  /** 2026-12-16: SERİ / LOT izi (irsaliye kaleminden faturaya taşınır). */
+  lotNo?: string;
+  serialNumbers?: string[];
+  expiryDate?: string;
   lineGrandTotal?: number;
 }
 
@@ -1932,6 +2027,118 @@ export interface UserVisibilityScope {
   updatedBy?: string;
 }
 
+/** 2026-12-17: Cari bakiye kapama belgesi (Logo Cloud uyarlaması). */
+export interface BalanceClosureAllocation {
+  id?: string;
+  debitTxId: string;
+  creditTxId: string;
+  amount: number;
+}
+
+export interface BalanceClosure {
+  id: string;
+  tenantId: string;
+  companyId?: string;
+  documentNo: string;
+  customerId: string;
+  customerCode: string;
+  customerTitle: string;
+  date: string;
+  currency: string;
+  totalAmount: number;
+  allocations: BalanceClosureAllocation[];
+  description?: string;
+  status: 'ACTIVE' | 'CANCELLED';
+  isCancelled: boolean;
+  cancelReason?: string;
+  cancelledAt?: string;
+  cancelledBy?: string;
+  userId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** 2026-12-17: Ödeme emri fişi satırı. */
+export interface PaymentOrderItem {
+  id: string;
+  description: string;
+  amount: number;
+  dueDate?: string;
+  invoiceId?: string;
+  invoiceNo?: string;
+}
+
+export type PaymentOrderSlipStatus = 'DRAFT' | 'PLANNED' | 'APPLIED' | 'CANCELLED';
+
+/** 2026-12-17: Ödeme emri fişi / ödeme planı (Logo Cloud uyarlaması). */
+export interface PaymentOrderSlip {
+  id: string;
+  tenantId: string;
+  companyId?: string;
+  documentNo: string;
+  direction: 'PAYMENT' | 'COLLECTION';
+  customerId: string;
+  customerCode: string;
+  customerTitle: string;
+  currency: string;
+  totalAmount: number;
+  plannedDate: string;
+  status: PaymentOrderSlipStatus;
+  items: PaymentOrderItem[];
+  installmentPlanId?: string;
+  description?: string;
+  appliedDate?: string;
+  appliedBy?: string;
+  cashTxId?: string;
+  bankTxId?: string;
+  currentTxId?: string;
+  cancelReason?: string;
+  cancelledAt?: string;
+  cancelledBy?: string;
+  userId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** 2026-12-17: Sayım farkı fişi satırı (stok düzeltme önerisi/uygulaması). */
+export interface StockCountVarianceLine {
+  stockCountItemIndex: number;
+  productId: string;
+  variantId?: string;
+  productCode: string;
+  productName: string;
+  variantName?: string;
+  unit: string;
+  systemQuantity: number;
+  countedQuantity: number;
+  variance: number;
+  direction: 'IN' | 'OUT';
+  quantity: number;
+  unitPrice: number;
+  totalAmount: number;
+}
+
+/** 2026-12-17: Sayım farkı fişi (tamamlanmış sayımdan üretilir; tek seferlik). */
+export interface StockCountVarianceSlip {
+  id: string;
+  tenantId: string;
+  companyId?: string;
+  documentNo: string;
+  stockCountId: string;
+  countNumber: string;
+  warehouseId: string;
+  warehouseName: string;
+  lines: StockCountVarianceLine[];
+  totalIn: number;
+  totalOut: number;
+  totalValue: number;
+  movementsApplied: boolean;
+  movementsWritten: number;
+  notes?: string;
+  userId: string;
+  createdAt: string;
+}
+
 export interface DatabaseState {
   userInvoicePreferences?: UserInvoicePreference[];
   financialWriteReceipts?: Record<string, import('../services/financialWrite').FinancialWriteReceipt>;
@@ -2142,6 +2349,26 @@ export interface DatabaseState {
   // Cihaz kurulum tanımları; tahsilat veya mali kayıt içermez.
   fiscalDevices?: import('../../packages/fiscal-device-kit/src/index').FiscalDeviceProfile[];
 
+  // ─── MUHASEBE ÇEKİRDEĞİ (2026-12-16 — Logo Cloud uyarlaması) ─────────────
+  // OPSİYONEL + EKLEMELİ: eski DB'lerde yoktur, storage merge'de `|| []` ile
+  // korunur. Yevmiye fişleri KALICI DEĞİLDİR: her okumada operasyonel
+  // kayıtlardan türetilir (`services/accountingLedger.ts`). Kalıcı olan yalnız
+  // firma bazlı hesap planı, yansıtma şablonları ve elle kesilen kur farkı
+  // dekontlarıdır.
+  accountingAccounts?: AccountingAccount[];
+  accountingTemplates?: AccountingTemplate[];
+  fxDifferenceNotes?: FxDifferenceNote[];
+  /** 2026-12-16: Teminat mektupları (alınan/verilen). Opsiyonel; eski DB'lerde yoktur. */
+  lettersOfGuarantee?: LetterOfGuarantee[];
+  /** 2026-12-16: Taksit planları (Logo Cloud uyarlaması). Opsiyonel; eski DB'lerde yoktur. */
+  installmentPlans?: InstallmentPlan[];
+  /** 2026-12-17: Cari bakiye kapama belgeleri (borç/alacak eşleştirme). Opsiyonel; eski DB'lerde yoktur. */
+  balanceClosures?: BalanceClosure[];
+  /** 2026-12-17: Ödeme emri fişleri ve ödeme planı (Logo Cloud uyarlaması). Opsiyonel. */
+  paymentOrderSlips?: PaymentOrderSlip[];
+  /** 2026-12-17: Sayım farkı fişleri (Logo Cloud uyarlaması). Opsiyonel. */
+  stockCountVarianceSlips?: StockCountVarianceSlip[];
+
   settings: {
     receiptHeader: string;
     receiptFooter: string;
@@ -2210,6 +2437,96 @@ export interface SupportTicketResponse {
   message: string;
   createdAt: string;
   attachments?: import('../../src/types/supportDesk').SupportAttachment[];
+}
+
+// ─── MUHASEBE ÇEKİRDEĞİ (2026-12-16 — Logo Cloud uyarlaması) ─────────────────
+// Hesap planı, yansıtma şablonları ve gerçekleşmiş kur farkı dekontları.
+// Hepsi OPSİYONELDIR: eski database.json dosyalarında yoktur, storage merge
+// bloğunda `|| []` ile korunur; yokken varsayılan Tekdüzen planı kullanılır.
+
+/** Hesap planı satırı (Tekdüzen Hesap Planı — firma bazlı genişletilebilir). */
+export interface AccountingAccount {
+  code: string;
+  name: string;
+  group: 'DONEN_VARLIK' | 'DURAN_VARLIK' | 'KISA_VADELI_YABANCI' | 'UZUN_VADELI_YABANCI' | 'OZKAYNAK' | 'GELIR' | 'GIDER' | 'MALIYET';
+  normalBalance: 'DEBIT' | 'CREDIT';
+}
+
+/** `accountingLedger.ts` bu adı kullanır (aynı biçim). */
+export type ChartAccount = AccountingAccount;
+
+/** Yansıtma şablonu: kaynak belge türü → borç/alacak hesap eşlemesi (firma bazlı). */
+export interface AccountingTemplate {
+  source: string;
+  debit?: string;
+  credit?: string;
+  vatDebit?: string;
+  vatCredit?: string;
+  label?: string;
+}
+
+/**
+ * Gerçekleşmiş kur farkı dekontu (Logo "Kur Farkı Borç/Alacak Dekontu").
+ * Muhasebe türevi DEĞİLDİR: kullanıcı fatura/tahsilat eşleşmesini seçip
+ * dekontu kaydedince burada saklanır ve defterde ayrı fiş olarak görünür.
+ */
+/** Teminat mektubu türü (Logo Cloud: Alınan/Verilen Teminat Mektupları). */
+export type LetterType = 'TEMINAT_MEKTUBU' | 'BANKA_TEMINAT_MEKTUBU' | 'BANKA_TEMINATI' | 'KEFALET_SENEDI';
+export type LetterOfGuaranteeStatus = 'ACTIVE' | 'RETURNED' | 'CASHED' | 'CANCELLED';
+
+/**
+ * 2026-12-16: TEMİNAT MEKTUBU (Logo Cloud uyarlaması). Takip kaydıdır:
+ * cari bakiye, kasa/banka bakiyesi ve muhasebe DOĞURMAZ.
+ */
+export interface LetterOfGuarantee {
+  id: string;
+  tenantId: string;
+  /** RECEIVED = alınan (müşteri/kefilden), ISSUED = verilen (bankadan). */
+  direction: 'RECEIVED' | 'ISSUED';
+  type: LetterType;
+  amount: number;
+  currency: string;
+  issueDate: string;
+  expiryDate: string;
+  bankName?: string;
+  branchName?: string;
+  customerId?: string;
+  customerTitle?: string;
+  relatedInvoiceNo?: string;
+  notes?: string;
+  status: LetterOfGuaranteeStatus;
+  statusChangeDate?: string;
+  userId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FxDifferenceNote {
+  id: string;
+  tenantId: string;
+  documentNo: string;
+  type: 'DEBIT' | 'CREDIT';
+  date: string;
+  description?: string;
+  /** Döviz cinsi ve kapatılan döviz tutarı. */
+  currency: string;
+  originalAmount: number;
+  /** Fatura kuru ve ödeme/tahsilat kuru. */
+  invoiceRate: number;
+  paymentRate: number;
+  /** TL karşılıkları ve fark. */
+  bookAmount: number;
+  actualAmount: number;
+  difference: number;
+  /** Fark yönü: GAIN (kazanç) veya LOSS (zarar). */
+  direction: 'GAIN' | 'LOSS' | 'NONE';
+  /** Kaynak fatura/ödeme referansları. */
+  invoiceId?: string;
+  invoiceNo?: string;
+  relatedTransactionId?: string;
+  cashOrBankCode?: string;
+  userId: string;
+  createdAt: string;
 }
 
 export interface SupportTicket {

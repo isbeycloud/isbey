@@ -9,6 +9,8 @@ import { loadDraftCustomer, useWorkspaceDraft } from '../../../hooks/useWorkspac
 import { CustomerSelectorModal } from '../../common/CustomerSelectorModal';
 import { ProductSelectorModal } from '../../common/ProductSelectorModal';
 import { QuickCustomerCreateModal } from '../../common/QuickCustomerCreateModal';
+import { UnitPricePicker } from '../../common/UnitPricePicker';
+import { calculateDocumentLine } from '../../../utils/priceResolver';
 import { QuantityInput } from '../../common/QuantityInput';
 import { validQuantity } from '../../../utils/quantityUnits';
 import { QuickProductCreateModal } from '../../common/QuickProductCreateModal';
@@ -47,7 +49,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
   );
   const [termsAndConditions, setTermsAndConditions] = useState(defaultTerms);
   const [notes, setNotes] = useState('');
-  const [items, setItems] = useState<QuoteItem[]>([]);
+  const [items, setItems] = useState<(QuoteItem & { priceLocked?: boolean })[]>([]);
   const [saving, setSaving] = useState(false);
   const resumedCustomerId = useRef<string | undefined>(undefined);
   const customerId = selectedCustomer?.id ?? resumedCustomerId.current;
@@ -98,86 +100,33 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
     // 2026-10-12: Fiyat carinin listesine + VARYANTA göre çözülür.
     const resolved = resolvePrice(p, variant);
     const unitPrice = resolved.unitPrice;
-    const vatRate = p.vatRate || 20;
-    const lineTotal = unitPrice;
-    const vatAmount = lineTotal * (vatRate / 100);
     const label = variant ? `${p.name} (${variant.name})` : p.name;
 
-    const newItem: QuoteItem = {
-      productId: p.id,
-      variantId: variant?.id,
-      variantName: variant?.name,
-      productCode: p.code,
-      productName: label,
-      quantity: 1,
-      unit: p.unit,
-      unitPrice,
-      discount1: 0,
-      discount2: 0,
-      vatRate,
-      vatAmount,
+    const newItem = calculateDocumentLine({
+      productId: p.id, variantId: variant?.id, variantName: variant?.name,
+      productCode: p.code, productName: label, quantity: 1, unit: p.unit,
+      unitPrice, discount1: resolved.discountRate, discount2: 0, vatRate: p.vatRate ?? 20,
       priceListId: resolved.priceListId,
-      lineTotal,
-      lineGrandTotal: lineTotal + vatAmount,
-    };
+    });
     setItems(prev => {
       const existing = prev.find(row => row.productId === p.id && row.variantId === variant?.id);
       if (!existing) return [...prev, newItem];
-      const quantity = existing.quantity + 1;
-      const lineTotal = quantity * existing.unitPrice * (1 - existing.discount1 / 100) * (1 - existing.discount2 / 100);
-      const vatAmount = lineTotal * existing.vatRate / 100;
-      return prev.map(row => row === existing ? { ...row, quantity, lineTotal, vatAmount, lineGrandTotal: lineTotal + vatAmount } : row);
+      return prev.map(row => row === existing ? calculateDocumentLine({ ...row, quantity: Number(row.quantity) + 1 }) : row);
     });
-    trackProduct(p, unitPrice, variant);
+    trackProduct(p);
     showToast(`"${label}" teklife eklendi.`, 'success');
   };
 
-  /**
-   * 2026-10-12: Cari (veya fiyat listesi) değişince elle dokunulmamış
-   * satırları yeniden fiyatla. Kural tek kaynakta (usePriceListPricing).
-   */
   useEffect(() => {
-    setItems(prevItems =>
-      repriceItems(prevItems, (item, unitPrice, priceListId) => {
-        const qty = Number(item.quantity) || 0;
-        const d1 = Number(item.discount1) || 0;
-        const d2 = Number(item.discount2) || 0;
-        const afterDisc = qty * unitPrice * (1 - d1 / 100) * (1 - d2 / 100);
-        const vat = afterDisc * ((Number(item.vatRate) || 0) / 100);
-        return {
-          ...item,
-          unitPrice,
-          priceListId,
-          lineTotal: afterDisc,
-          vatAmount: vat,
-          lineGrandTotal: afterDisc + vat,
-        };
-      })
-    );
-  }, [selectedCustomer, repriceItems]);
+    setItems(previous => repriceItems(previous, calculateDocumentLine));
+  }, [repriceItems]);
 
   const handleUpdateItem = (index: number, field: keyof QuoteItem, value: any) => {
-    const updated = [...items];
-    const item = { ...updated[index], [field]: value };
-
-    const qty = Number(item.quantity) || 0;
-    const price = Number(item.unitPrice) || 0;
-    const d1 = Number(item.discount1) || 0;
-    const d2 = Number(item.discount2) || 0;
-    const vatRate = Number(item.vatRate) || 0;
-
-    const base = qty * price;
-    const afterD1 = base * (1 - d1 / 100);
-    const afterD2 = afterD1 * (1 - d2 / 100);
-    const lineTotal = afterD2;
-    const vatAmount = lineTotal * (vatRate / 100);
-
-    item.lineTotal = lineTotal;
-    item.vatAmount = vatAmount;
-    item.lineGrandTotal = lineTotal + vatAmount;
-
-    updated[index] = item;
-    setItems(updated);
+    setItems(rows => rows.map((item, i) => i !== index ? item : calculateDocumentLine({
+      ...item, [field]: value,
+      ...(field === 'unitPrice' ? { priceListId: undefined, priceLocked: true } : {}),
+      ...(field === 'discount1' ? { priceLocked: true } : {}),
+    })));
   };
 
   const handleRemoveItem = (index: number) => {
@@ -210,9 +159,10 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
     draft.clear();
     setSaving(true);
     try {
+      const lines = items.map(({ priceLocked: _locked, ...item }) => item);
       if (orderEntry) {
         await api.createOrder({ type: quoteType === 'PURCHASE_QUOTE' ? 'PURCHASE_ORDER' : 'SALES_ORDER',
-          customerId: selectedCustomer.id, warehouseId: orderEntry.warehouseId, date, deliveryDate: validUntil, notes, items });
+          customerId: selectedCustomer.id, warehouseId: orderEntry.warehouseId, date, deliveryDate: validUntil, notes, items: lines });
         showToast('Sipariş kaydedildi ve onaya gönderildi.', 'success');
         triggerRefresh();
         onClose();
@@ -225,7 +175,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
         validUntil,
         termsAndConditions,
         notes,
-        items,
+        items: lines,
       });
 
       if (res.success && res.quote) {
@@ -381,7 +331,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
                   <th>Ürün / Hizmet Açıklaması</th>
                   <th style={{ width: '85px', textAlign: 'center' }}>Miktar</th>
                   <th style={{ width: '70px', textAlign: 'center' }}>Birim</th>
-                  <th style={{ width: '110px', textAlign: 'right' }}>Birim Fiyat</th>
+                  <th style={{ width: '135px', textAlign: 'right' }}>Birim Fiyat</th>
                   <th style={{ width: '70px', textAlign: 'center' }}>İsk %</th>
                   <th style={{ width: '70px', textAlign: 'center' }}>KDV %</th>
                   <th style={{ width: '110px', textAlign: 'right' }}>Net Tutar</th>
@@ -415,14 +365,13 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
                       </td>
                       <td style={{ textAlign: 'center' }}>{item.unit}</td>
                       <td>
-                        <input
-                          type="number"
-                          step="0.01"
-                          className="form-input"
-                          style={{ width: '100%', padding: '4px', textAlign: 'right', fontSize: '12px' }}
-                          value={item.unitPrice}
-                          onChange={e => handleUpdateItem(idx, 'unitPrice', e.target.value)}
-                        />
+                        <UnitPricePicker item={item} customerId={customerId} disabled={saving}
+                          onSelect={price => setItems(rows => rows.map((row, i) => i === idx ? calculateDocumentLine({ ...row, ...price }) : row))}>
+                          <input type="number" min="0" step="any" className="form-input"
+                            aria-label={`${item.productName} birim fiyatı`}
+                            style={{ width: '100%', padding: '4px', textAlign: 'right', fontSize: '12px' }}
+                            value={item.unitPrice} onChange={e => handleUpdateItem(idx, 'unitPrice', e.target.value)} />
+                        </UnitPricePicker>
                       </td>
                       <td>
                         <input

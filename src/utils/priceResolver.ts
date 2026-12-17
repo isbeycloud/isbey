@@ -20,6 +20,14 @@
 
 import type { Customer, PriceList, Product, ProductPriceEntry, ProductVariant } from '../types';
 
+/** Teklif, sipariş ve irsaliye satırları KDV hariç birim fiyatla çalışır. */
+export function calculateDocumentLine<T extends { quantity: number; unitPrice: number; discount1: number; discount2: number; vatRate: number }>(item: T) {
+  const lineTotal = (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0)
+    * (1 - Number(item.discount1 || 0) / 100) * (1 - Number(item.discount2 || 0) / 100);
+  const vatAmount = lineTotal * Number(item.vatRate || 0) / 100;
+  return { ...item, lineTotal, vatAmount, lineGrandTotal: lineTotal + vatAmount };
+}
+
 export interface ResolvedPrice {
   /** Satırda kullanılacak birim fiyat (KDV hariç). */
   unitPrice: number;
@@ -73,10 +81,11 @@ export function resolveUnitPrice(
     };
   }
 
+  const customerListId = priceLists.find(list => list.active !== false && list.id === customer?.priceListId)?.id;
   // 0) Varyantın listeye özel fiyatı (varyant × liste matrisi)
   if (variant) {
-    const variantEntry = (variant.salePrices || []).find(e => e.priceListId === customer?.priceListId);
-    if (variantEntry && customer?.priceListId) {
+    const variantEntry = (variant.salePrices || []).find(e => e.priceListId === customerListId);
+    if (variantEntry && customerListId) {
       return {
         unitPrice: Number(variantEntry.salePrice) || 0,
         priceListId: variantEntry.priceListId,
@@ -108,7 +117,7 @@ export function resolveUnitPrice(
   }
 
   // 2) Carinin kendi listesi (ürün seviyesi)
-  const customerEntry = findEntry(product, customer?.priceListId);
+  const customerEntry = findEntry(product, customerListId);
   if (customerEntry) {
     return {
       unitPrice: Number(customerEntry.salePrice) || 0,

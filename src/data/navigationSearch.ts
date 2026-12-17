@@ -1,7 +1,9 @@
 import type { AppView, RibbonTab } from '../context/AppContext';
 
 export type NavigationCommand = { id: string; title: string; description: string; view: AppView; tab: RibbonTab; keywords: string;
-  action?: 'customer' | 'product' | 'salesInvoice' | 'purchaseInvoice' | 'collection' | 'payment' | 'expense'; permissionModule?: string };
+  action?: 'customer' | 'product' | 'salesInvoice' | 'purchaseInvoice' | 'collection' | 'payment' | 'expense'; permissionModule?: string;
+  /** Hedef ekranın alt sekmesi (useWorkspacePreference adı + değeri). Navigasyondan önce yazılır. */
+  preference?: { name: string; value: string } };
 
 export const navigationCommands: NavigationCommand[] = [
   { id: 'user-accounts', title: 'Kullanıcı Hesapları', description: 'İletişim, şifre işlemleri ve kullanıcı yetkileri', view: 'kullanici-hesaplari', tab: 'AYARLAR', keywords: 'kullanici hesap sifre parola eposta e-posta email mail telefon profil roller yetkiler' },
@@ -40,6 +42,16 @@ export const navigationCommands: NavigationCommand[] = [
   { id: 'support', title: 'Destek Masası', description: 'Teknik ekiple yazışın ve ekran görüntüsü paylaşın', view: 'support', tab: 'AYARLAR', keywords: 'yardim teknik destek mesaj talep ekran resmi' },
   { id: 'knowledge', title: 'Bilgi Bankası', description: 'Kullanım kılavuzları ve yardım', view: 'support-center', tab: 'AYARLAR', keywords: 'yardim nasil kullanirim' },
   { id: 'activity-logs', title: 'Kullanıcı İzleme', description: 'İşlem geçmişi ve denetim kayıtları', view: 'activity-logs', tab: 'AYARLAR', keywords: 'kullanici izleme denetim audit log kuyruk' },
+  // 2026-12-17: Logo Cloud uyarlaması ekranları — komut paletinden erişim.
+  { id: 'stock-count-variance', title: 'Sayım Farkı Fişleri', description: 'Tamamlanmış sayımdan fark fişi üretin', view: 'stok', tab: 'STOK', keywords: 'sayim fark fis stok envanter duzeltme giris cikis', preference: { name: 'stock-tab', value: 'COUNT_VARIANCE' } },
+  { id: 'stock-serial-lot', title: 'Seri / Lot Raporu', description: 'Lot bakiyeleri ve stoktaki seri numaraları', view: 'stok', tab: 'STOK', keywords: 'seri lot numara bakiye son kullanma', preference: { name: 'stock-tab', value: 'SERIAL_LOT' } },
+  { id: 'stock-taxonomy', title: 'Kategori / Grup', description: 'Ürün kategorileri ve grupları', view: 'stok', tab: 'STOK', keywords: 'kategori grup siniflandirma', preference: { name: 'stock-tab', value: 'TAXONOMY' } },
+  { id: 'finance-letters', title: 'Teminat Mektupları', description: 'Alınan ve verilen teminat mektupları', view: 'kasa', tab: 'KASA_BANKA', keywords: 'teminat mektup mektubu banka garanti', preference: { name: 'finance-overview', value: 'letters' } },
+  { id: 'finance-installments', title: 'Taksit Planları', description: 'Ödeme ve tahsilat taksit planları', view: 'kasa', tab: 'KASA_BANKA', keywords: 'taksit plan odeme tahsilat vade', preference: { name: 'finance-overview', value: 'installments' } },
+  { id: 'finance-payment-orders', title: 'Ödeme Emri Fişleri', description: 'Ödeme emri fişi ve ödeme planı', view: 'kasa', tab: 'KASA_BANKA', keywords: 'odeme emri fis plan odeme talimati', preference: { name: 'finance-overview', value: 'payment-orders' } },
+  { id: 'customer-balance-closing', title: 'Cari Bakiye Kapama', description: 'Borç ve alacak hareketlerini eşleştirin', view: 'cari', tab: 'CARI', keywords: 'bakiye kapama mahsup eslestirme borc alacak' },
+  { id: 'report-extra', title: 'Stok Envanteri ve Tahsilat Analizi', description: 'Envanter, tahsilat analizi ve çek-senet durum listesi', view: 'raporlar', tab: 'RAPORLAR', keywords: 'envanter tahsilat analiz cek senet durum raporu', preference: { name: 'report-section', value: 'extra' } },
+  { id: 'report-costing', title: 'Maliyet ve Kârlılık Raporu', description: 'FIFO, LIFO, ortalama maliyet, SMM ve kârlılık', view: 'raporlar', tab: 'RAPORLAR', keywords: 'maliyet karli smm fifo lifo ortalama rapor', preference: { name: 'report-section', value: 'costing' } },
 ];
 
 export const normalizeNavigationSearch = (value: string) => value.toLocaleLowerCase('tr-TR').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ı/g, 'i').trim();

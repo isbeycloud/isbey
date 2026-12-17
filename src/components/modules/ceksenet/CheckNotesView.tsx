@@ -58,6 +58,9 @@ export const CheckNotesView: React.FC<{ portfolio?: 'check' | 'note' }> = ({ por
   });
   const [actionBankId, setActionBankId] = useState('');
   const [actionEndorseCustomerId, setActionEndorseCustomerId] = useState('');
+  // 2026-12-16: kısmi tahsil/ödeme (Logo Cloud uyarlaması).
+  const [partialAmount, setPartialAmount] = useState<string>('');
+  const [partialMode, setPartialMode] = useState(false);
 
   useEffect(() => {
     let current = true;
@@ -112,6 +115,13 @@ export const CheckNotesView: React.FC<{ portfolio?: 'check' | 'note' }> = ({ por
     }
   };
 
+  const openPartial = (c: CheckNote) => {
+    const remaining = Math.round((c.amount - (c.collectedAmount || 0)) * 100) / 100;
+    setPartialAmount(String(remaining > 0 ? remaining : c.amount));
+    setPartialMode(true);
+    setStatusModalState({ open: true, check: c, targetStatus: c.type.startsWith('OUTGOING') ? 'PAID' : 'COLLECTED' });
+  };
+
   const handleStatusChangeSubmit = async () => {
     if (!statusModalState.check) return;
     const endorsement = statusModalState.targetStatus === 'ENDORSED';
@@ -120,7 +130,9 @@ export const CheckNotesView: React.FC<{ portfolio?: 'check' | 'note' }> = ({ por
       return;
     }
     try {
-      const res = await api.updateCheckStatus(statusModalState.check.id, {
+      const res = partialMode
+        ? await api.partialCollectCheck(statusModalState.check.id, { amount: Number(partialAmount), bankAccountId: actionBankId || undefined })
+        : await api.updateCheckStatus(statusModalState.check.id, {
         status: statusModalState.targetStatus,
         bankAccountId: endorsement ? undefined : actionBankId,
         endorsedToCustomerId: endorsement ? actionEndorseCustomerId : undefined,
@@ -128,6 +140,7 @@ export const CheckNotesView: React.FC<{ portfolio?: 'check' | 'note' }> = ({ por
       if (res.success) {
         showToast(res.message, 'success');
         triggerRefresh();
+        setPartialMode(false);
         setStatusModalState({ open: false, check: null, targetStatus: 'COLLECTED' });
       }
     } catch (err: any) {
@@ -182,12 +195,20 @@ export const CheckNotesView: React.FC<{ portfolio?: 'check' | 'note' }> = ({ por
       key: 'amount',
       title: 'Tutar (TL)',
       numeric: true,
-      width: '130px',
-      render: c => (
-        <span style={{ fontWeight: 800, color: 'var(--text-main)', fontSize: '13px' }}>
-          {c.amount.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
-        </span>
-      ),
+      width: '170px',
+      render: c => {
+        const collected = Number(c.collectedAmount || 0);
+        return (
+          <span>
+            <span style={{ fontWeight: 800, color: 'var(--text-main)', fontSize: '13px' }}>
+              {c.amount.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
+            </span>
+            {collected > 0 && <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+              Kısmi: {collected.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺ · Kalan: {(c.amount - collected).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
+            </div>}
+          </span>
+        );
+      },
     },
     {
       key: 'status',
@@ -198,7 +219,7 @@ export const CheckNotesView: React.FC<{ portfolio?: 'check' | 'note' }> = ({ por
         const isCol = c.status === 'COLLECTED' || c.status === 'PAID';
         return (
           <span className={`badge ${isPort ? 'badge-info' : isCol ? 'badge-success' : 'badge-warning'}`}>
-            {c.status === 'IN_PORTFOLIO' ? 'Portföyde' : c.status === 'COLLECTED' ? 'Tahsil Edildi' : c.status === 'PAID' ? 'Ödendi' : c.status === 'ENDORSED' ? 'Ciro Edildi' : c.status === 'CANCELLED' ? 'İptal' : 'Karşılıksız'}
+            {c.status === 'IN_PORTFOLIO' ? ((c.collectedAmount || 0) > 0 ? 'Portföyde (Kısmi)' : 'Portföyde') : c.status === 'COLLECTED' ? 'Tahsil Edildi' : c.status === 'PAID' ? 'Ödendi' : c.status === 'ENDORSED' ? 'Ciro Edildi' : c.status === 'CANCELLED' ? 'İptal' : 'Karşılıksız'}
           </span>
         );
       },
@@ -207,23 +228,33 @@ export const CheckNotesView: React.FC<{ portfolio?: 'check' | 'note' }> = ({ por
       key: 'actions',
       title: 'İşlemler',
       sortable: false,
-      width: '140px',
+      width: '220px',
       render: c => (
         c.status === 'IN_PORTFOLIO' && !canPost ? null : c.status === 'IN_PORTFOLIO' && c.type.startsWith('OUTGOING') ? (
-          <button className="btn btn-secondary btn-sm" onClick={() => setStatusModalState({ open: true, check: c, targetStatus: 'PAID' })}>Ödeme işle</button>
+          <div style={{ display: 'flex', gap: '4px' }} onClick={e => e.stopPropagation()}>
+            <button className="btn btn-secondary btn-sm" onClick={() => { setPartialMode(false); setStatusModalState({ open: true, check: c, targetStatus: 'PAID' }); }}>Ödeme işle</button>
+            <button className="btn btn-secondary btn-sm" title="Kısmî ödeme" onClick={() => openPartial(c)}>Kısmi</button>
+          </div>
         ) : c.status === 'IN_PORTFOLIO' ? (
           <div style={{ display: 'flex', gap: '4px' }} onClick={e => e.stopPropagation()}>
             <button
               className="btn btn-success btn-sm"
               title="Tahsil Et"
-              onClick={() => setStatusModalState({ open: true, check: c, targetStatus: 'COLLECTED' })}
+              onClick={() => { setPartialMode(false); setStatusModalState({ open: true, check: c, targetStatus: 'COLLECTED' }); }}
             >
               Tahsil
             </button>
             <button
               className="btn btn-secondary btn-sm"
+              title="Kısmî tahsil et"
+              onClick={() => openPartial(c)}
+            >
+              Kısmi
+            </button>
+            <button
+              className="btn btn-secondary btn-sm"
               title="Ciro Et"
-              onClick={() => setStatusModalState({ open: true, check: c, targetStatus: 'ENDORSED' })}
+              onClick={() => { setPartialMode(false); setStatusModalState({ open: true, check: c, targetStatus: 'ENDORSED' }); }}
             >
               Ciro
             </button>
@@ -394,12 +425,12 @@ export const CheckNotesView: React.FC<{ portfolio?: 'check' | 'note' }> = ({ por
       {/* Durum Değiştirme Modalı (Tahsil / Ciro) */}
       <Modal
         isOpen={statusModalState.open}
-        onClose={() => setStatusModalState({ open: false, check: null, targetStatus: 'COLLECTED' })}
+        onClose={() => { setPartialMode(false); setStatusModalState({ open: false, check: null, targetStatus: 'COLLECTED' }); }}
         title={`${statusModalState.check?.documentNo} - ${statusModalState.targetStatus === 'COLLECTED' ? 'Bankaya tahsil et' : statusModalState.targetStatus === 'PAID' ? 'Bankadan ödeme işle' : 'Tedarikçiye ciro et'}`}
         size="medium"
         footer={
           <>
-            <button type="button" className="btn btn-secondary" onClick={() => setStatusModalState({ open: false, check: null, targetStatus: 'COLLECTED' })}>
+            <button type="button" className="btn btn-secondary" onClick={() => { setPartialMode(false); setStatusModalState({ open: false, check: null, targetStatus: 'COLLECTED' }); }}>
               İptal
             </button>
             <button type="button" className="btn btn-primary" onClick={handleStatusChangeSubmit}>
@@ -410,8 +441,17 @@ export const CheckNotesView: React.FC<{ portfolio?: 'check' | 'note' }> = ({ por
       >
         <div style={{ marginBottom: '14px', background: 'var(--bg-surface-secondary)', padding: '10px 14px', borderRadius: '6px' }}>
           <div>Evrak Tutarı: <strong>{statusModalState.check?.amount.toLocaleString('tr-TR')} ₺</strong></div>
+          {(statusModalState.check?.collectedAmount || 0) > 0 && <div>Kısmi tahsil: <strong>{Number(statusModalState.check?.collectedAmount || 0).toLocaleString('tr-TR')} ₺</strong> · Kalan: <strong>{((statusModalState.check?.amount || 0) - Number(statusModalState.check?.collectedAmount || 0)).toLocaleString('tr-TR')} ₺</strong></div>}
           <div>Vade Tarihi: <strong>{statusModalState.check?.maturityDate}</strong></div>
         </div>
+
+        {partialMode && statusModalState.targetStatus !== 'ENDORSED' && (
+          <div className="form-group">
+            <label className="form-label required">Kısmî Tutar (TL) — en fazla kalan bakiye</label>
+            <input type="number" min="0" step="any" className="form-input" aria-label="Kısmî tutar"
+              value={partialAmount} onChange={e => setPartialAmount(e.target.value)} />
+          </div>
+        )}
 
         {statusModalState.targetStatus !== 'ENDORSED' ? (
           <div className="form-group">

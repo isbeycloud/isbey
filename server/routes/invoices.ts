@@ -9,6 +9,7 @@ import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../m
 import { DocumentConversionService } from '../services/documentConversionService';
 import { resolveInvoiceRecipient } from '../services/invoiceRecipientService';
 import { assertZeroTotalAllowed } from '../services/zeroPriceGate';
+import { validateSerialLotLine, cleanSerialLotFields, deriveSerialLotLedger, availableSerialNumbers } from '../services/serialLotService';
 import { allocateInvoiceNumber, resolveInvoiceChoices } from '../services/invoicePreferences';
 import { preserveOpeningStock, stockAtWarehouse } from '../services/warehouseStock';
 import { retailPaymentAccounts } from '../services/retailPaymentAccounts';
@@ -235,6 +236,10 @@ export const createInvoice: RequestHandler = async (req, res) => {
       let invoiceWarehouse: Warehouse | undefined;
 
       // 3. Process items and calculate values
+      // 2026-12-16: SERİ / LOT — ürün `trackSerial`/`trackLot` ise satır zorunlu
+      // alanları doğrulanır; seri takipli üründe çıkışta seri stokta olmalı.
+      const hasSerialLotTracking = (draft.products || []).some(p => isOwnedBy(p, tenantId) && (p.trackSerial || p.trackLot));
+      const serialLedger = hasSerialLotTracking ? deriveSerialLotLedger(draft.stockMovements || [], tenantId) : null;
       for (let i = 0; i < items.length; i++) {
         const itemInput = items[i];
         // 2026-10-17: Ürün SAHİPLİKLE aranır (eskiden filtresizdi → başka
@@ -266,6 +271,18 @@ export const createInvoice: RequestHandler = async (req, res) => {
           if (!variant) {
             throw new Error(`Varyant bulunamadı: ${product.name}`);
           }
+        }
+
+        // 2026-12-16: Seri/lot doğrulaması (yalnız takipli ürünlerde; takipsizde no-op).
+        let lineSerialLot: ReturnType<typeof cleanSerialLotFields> = {};
+        if (product.trackSerial || product.trackLot) {
+          const available = serialLedger && product.trackSerial ? availableSerialNumbers(serialLedger, product.id, variant?.id) : [];
+          const check = validateSerialLotLine(product, { ...itemInput, quantity: isRetail ? roundStockQuantity(quantity) : quantity },
+            available, isPurchase ? 'IN' : 'OUT');
+          if (!check.ok) throw new Error(check.issues[0].message);
+          lineSerialLot = check.normalized;
+        } else if (itemInput.lotNo || itemInput.serialNumbers?.length || itemInput.expiryDate || itemInput.productionDate) {
+          lineSerialLot = cleanSerialLotFields(itemInput);
         }
 
         const wh = resolveItemWarehouse(draft.warehouses, warehouseId, product.warehouseId, tenantId);
@@ -340,6 +357,10 @@ export const createInvoice: RequestHandler = async (req, res) => {
           priceListId: typeof itemInput.priceListId === 'string' && itemInput.priceListId.trim()
             ? itemInput.priceListId.trim()
             : undefined,
+          ...(lineSerialLot.lotNo ? { lotNo: lineSerialLot.lotNo } : {}),
+          ...(lineSerialLot.serialNumbers?.length ? { serialNumbers: lineSerialLot.serialNumbers } : {}),
+          ...(lineSerialLot.expiryDate ? { expiryDate: lineSerialLot.expiryDate } : {}),
+          ...(lineSerialLot.productionDate ? { productionDate: lineSerialLot.productionDate } : {}),
           lineTotal: lineNet,
           lineGrandTotal: lineGross,
         };
@@ -373,6 +394,9 @@ export const createInvoice: RequestHandler = async (req, res) => {
           currency,
           totalAmount: lineGross,
           date: invoiceDate,
+          ...(lineSerialLot.lotNo ? { lotNo: lineSerialLot.lotNo } : {}),
+          ...(lineSerialLot.serialNumbers?.length ? { serialNumbers: lineSerialLot.serialNumbers } : {}),
+          ...(lineSerialLot.expiryDate ? { expiryDate: lineSerialLot.expiryDate } : {}),
           notes: `${invoiceNo} nolu ${isPurchase ? 'Alış' : 'Satış'} Faturası`,
           userId: actingUserId,
           createdAt: new Date().toISOString(),

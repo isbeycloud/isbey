@@ -6,6 +6,7 @@ fs.mkdirSync('.verify-tmp', { recursive: true });
 const directory = fs.mkdtempSync(path.resolve('.verify-tmp/local-'));
 const suites = [
   'whatsappTest.ts',
+  'loginIpVerificationTest.ts',
   'customerCommunicationTest.ts',
   'packageNavigationTest.ts',
   'salesReadinessTest.ts',
@@ -290,9 +291,81 @@ const suites = [
   // 401 verdiğini, doğrulanmamış hesabın başka yoldan üretilmiş token'la bile
   // korumalı uca giremediğini ölçer. Ağa ÇIKMAZ.
   'uretimZinciriEntegrasyonTest.ts',
+  // 2026-12-16: MUHASEBE ÇEKİRDEĞİ (Logo Cloud uyarlaması). Operasyonel
+  // kayıtlardan (fatura/gider/kasa/banka/çek/cari fiş) türetilen yevmiye
+  // fişleri: borç=alacak, mizan/bilanço denkliği, gelir tablosu, kebir,
+  // yansıtma şablonu değişikliği, gerçekleşmiş kur farkı (602/656), tenant
+  // izolasyonu ve HTTP yetki kapıları (401/403). Ağa ÇIKMAZ.
+  'accountingLedgerTest.ts',
+  // 2026-12-16: MALİYET KATMANI (Logo Cloud uyarlaması). FIFO/LIFO/hareketli
+  // ortalama/son alış: katman tüketimi, transfer nötrlüğü, negatif stok fallback,
+  // stok değerleme, SMM/kârlılık (irsaliyeden dönüşen fatura dahil), tenant izolasyonu,
+  // HTTP yetki ve eski profit-loss değişmezliği. Ağa ÇIKMAZ.
+  'costingServiceTest.ts',
+  // 2026-12-16: SERİ / LOT TAKİBİ (Logo Cloud uyarlaması). Ürün politikası
+  // doğrulaması (lot zorunlu, adet kadar benzersiz seri; girişte mükerrer red,
+  // çıkışta stokta olmayan seri red), lot bakiyesi, seri/lot raporu (expired/
+  // expiringSoon/arama), tenant izolasyonu, HTTP yetki ve fatura entegrasyonu.
+  'serialLotServiceTest.ts',
+  // 2026-12-16: ÜRÜN SINIFLANDIRMA (Logo Cloud uyarlaması). Kategori/grup CRUD,
+  // hiyerarşi döngü koruması, ürün sayısı, groupName eşitleme, marka/model/SKU +
+  // seri/lot bayrakları, tenant izolasyonu ve HTTP yetki. Ağa ÇIKMAZ.
+  'productTaxonomyTest.ts',
+  // 2026-12-16: OTOMATİK TEDARİK ÖNERİSİ (Logo Cloud uyarlaması). Kritik stok →
+  // önerilen miktar/fiyat, son alış tedarikçisi (yoksa atama YOK), tedarikçi
+  // başına ayrı taslak PURCHASE_ORDER, tedarikçisiz kalem guard, tenant izolasyonu.
+  'autoReplenishmentTest.ts',
+  // 2026-12-16: TEMİNAT MEKTUPLARI (Logo Cloud uyarlaması). Alınan/verilen
+  // takip kaydı: doğrulama, durum geçişleri (geri dönüşsüz), silme kapısı,
+  // ACTIVE toplamları, süre dolma işareti, tenant izolasyonu, bakiye değişmezliği.
+  'lettersOfGuaranteeTest.ts',
+  // 2026-12-16: TAKSİT PLANI + ÇEK KISMİ TAHSİL (Logo Cloud uyarlaması).
+  // Plan takvimi, ödeme guardları (bakiyeyi aşamama, iptal yasağı), upcoming
+  // listesi, çek kısmî tahsili ve tam kapanışta yalnız kalan bakiye (çift yok).
+  'installmentsTest.ts',
+  // 2026-12-17: CARİ BAKİYE KAPAMA (Logo Cloud uyarlaması). Açık borç/alacak
+  // kalemleri, FIFO otomatik + elle eşleştirme, kısmi kapama, iptalle kalan
+  // tutarın geri gelmesi, kalan aşımı/yanlış yön reddi, tenant izolasyonu,
+  // yetki ve cari hareket/bakiyenin DEĞİŞMEZLİĞİ. Ağa ÇIKMAZ.
+  'balanceClosingTest.ts',
+  // 2026-12-17: EK RAPORLAR (Logo Cloud uyarlaması). Stok Envanteri (hareket
+  // kaynaklı net, varyant, dönem/depo/kritik/arama), Tahsilat Analizi (kasa +
+  // banka + çek; kısmi çift sayım yok), Çek-Senet Durum Listesi (vade/gecikme/
+  // kısmi kalan/tür/yön). Tenant izolasyonu, authz, salt okunurluk. Ağa ÇIKMAZ.
+  'extraReportsTest.ts',
+  // 2026-12-17: ÖDEME EMRİ FİŞİ / ÖDEME PLANI (Logo Cloud uyarlaması). Fiş
+  // oluşturma bakiye değiştirmez; uygulama tek kasa/banka + cari hareketi
+  // üretir; çift uygulama/uygulanmış iptal 409; cari tipi guard; yetersiz
+  // bakiye; iptal; plana bağlama; tenant izolasyonu + yetki. Ağa ÇIKMAZ.
+  'paymentOrderSlipTest.ts',
+  // 2026-12-17: SAYIM FARKI FİŞİ (Logo Cloud uyarlaması). Tamamlanmış sayımdan
+  // fazla→GİRİŞ / eksik→ÇIKIŞ düzeltme hareketi; sıfır fark atlanır; sayım
+  // başına tek fiş (409); hemen veya sonradan uygulama (çift uygulama 409);
+  // tenant izolasyonu + yetki + sayım kaydı değişmezliği. Ağa ÇIKMAZ.
+  'stockCountVarianceSlipTest.ts',
+  // 2026-12-17: REZERVE STOK HESABI (Logo Cloud uyarlaması). Açık satış
+  // siparişlerinin sevk edilmemiş kalanı rezervedir; kullanılabilir = mevcut
+  // − rezerve. İptal/teslim/satın alma/kısmi sevk dışlamaları; ürün listesi
+  // ek alanları; tenant izolasyonu + yetki + salt okunurluk. Ağa ÇIKMAZ.
+  'reservedStockTest.ts',
+  // 2026-12-17: LOGO CLOUD EKRANLARI KOMUT PALETİ. Yeni ekranlar (Sayım Farkı,
+  // Seri/Lot, Kategori/Grup, Teminat, Taksit, Ödeme Emri, Bakiye Kapama,
+  // Envanter/Tahsilat, Maliyet) aramayla bulunur; tercih adları doğru; yetki
+  // kapısı çalışır; kimlikler tekil. Ağa ÇIKMAZ.
+  'logoCloudNavigationTest.ts',
 ];
+// 2026-12-17: isteğe bağlı süit filtresi — `--filter=anahtar` (virgülle çoklu).
+// Örn: `node tools/test-local.mjs --filter=balance,payment` yalnız eşleşenleri koşar.
+// Filtre yoksa davranış AYNEN eskisi gibi tüm süitleri koşar.
+const filterArg = process.argv.find(a => a.startsWith('--filter='));
+const filters = filterArg ? filterArg.slice('--filter='.length).split(',').map(x => x.trim().toLowerCase()).filter(Boolean) : [];
+const selected = filters.length ? suites.filter(s => filters.some(f => s.toLowerCase().includes(f))) : suites;
+if (filterArg && (!filters.length || filters.some(f => !suites.some(s => s.toLowerCase().includes(f))))) {
+  console.error('Test filtresindeki her değer en az bir test grubuyla eşleşmelidir.');
+  process.exit(1);
+}
 let failures = 0;
-for (const suite of suites) {
+for (const suite of selected) {
   const result = spawnSync(process.execPath, ['--import', 'tsx', `server/tests/${suite}`], {
     stdio: 'inherit', timeout: 120000,
     env: { ...process.env, NODE_ENV: 'test',
@@ -303,5 +376,5 @@ for (const suite of suites) {
   });
   if (result.status !== 0) { failures++; console.error(`FAIL: ${suite}`, result.error?.message || ''); }
 }
-console.log(`Local suites: ${suites.length - failures} PASS / ${failures} FAIL`);
+console.log(`Local suites: ${selected.length - failures} PASS / ${failures} FAIL${filters.length ? ` (filtre: ${filters.join(',')})` : ''}`);
 process.exitCode = failures ? 1 : 0;

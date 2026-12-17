@@ -4,6 +4,7 @@ import { storage } from '../db/storage';
 import { Customer } from '../db/schema';
 import { customerCommunicationRouter } from './customerCommunication';
 import { requireAuth, resolveTenant, requirePermission, PERMISSIONS } from '../middleware/authGuards';
+import { resolveRequestTenantId } from '../security/policies';
 import { rateLimit } from '../middleware/productionSecurity';
 import { resolveCustomerTaxProfile } from '../services/customerTaxIdResolver';
 import { onayBelirteciUret, onayBelirteciniDogrula } from '../services/taxLookupConsent';
@@ -19,7 +20,7 @@ export const customersRouter = Router();
 customersRouter.use(requireAuth);
 customersRouter.use(resolveTenant);
 customersRouter.use((req, res, next) => {
-  if (!req.tenantId) return res.status(403).json({ success: false, code: 'TENANT_REQUIRED', message: 'İşlem için firma seçimi zorunludur.' });
+  if (!resolveRequestTenantId(req)) return res.status(403).json({ success: false, code: 'TENANT_REQUIRED', message: 'İşlem için firma seçimi zorunludur.' });
   next();
 });
 
@@ -30,7 +31,7 @@ customersRouter.post('/tax-id-lookup', requirePermission(PERMISSIONS.CUSTOMERS_C
   name: 'customer-tax-id-lookup',
   windowMs: 60_000,
   max: 60,
-  identifier: req => `${req.tenantId}:${req.user!.id}`,
+  identifier: req => `${resolveRequestTenantId(req)}:${req.user!.id}`,
 }), async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const taxId = validateCustomerTaxId(req.body?.taxNumber);
@@ -62,7 +63,7 @@ customersRouter.post('/tax-id-lookup', requirePermission(PERMISSIONS.CUSTOMERS_C
 
   // ── 2. ONAY ZORUNLU: doğrudan API çağrısı ücretli sorgu YAPAMAZ ────────
   const onay = onayBelirteciniDogrula(consentToken, {
-    tenantId: req.tenantId!,
+    tenantId: resolveRequestTenantId(req)!,
     userId: req.user!.id,
     identifier: taxId.value,
   });
@@ -126,7 +127,7 @@ customersRouter.post('/tax-id-lookup/consent', requirePermission(PERMISSIONS.CUS
   name: 'customer-tax-id-consent',
   windowMs: 60_000,
   max: 60,
-  identifier: req => `${req.tenantId}:${req.user!.id}`,
+  identifier: req => `${resolveRequestTenantId(req)}:${req.user!.id}`,
 }), (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const taxId = validateCustomerTaxId(req.body?.taxNumber);
@@ -142,7 +143,7 @@ customersRouter.post('/tax-id-lookup/consent', requirePermission(PERMISSIONS.CUS
     });
   }
   const { token, expiresAt } = onayBelirteciUret({
-    tenantId: req.tenantId!,
+    tenantId: resolveRequestTenantId(req)!,
     userId: req.user!.id,
     identifier: taxId.value,
   });
@@ -159,7 +160,7 @@ customersRouter.post('/tax-id-lookup/consent', requirePermission(PERMISSIONS.CUS
 customersRouter.get('/', requirePermission(PERMISSIONS.CUSTOMERS_VIEW), (req, res) => {
   const { type, search } = req.query;
   const db = storage.getState();
-  const tenantId = req.tenantId!;
+  const tenantId = resolveRequestTenantId(req);
   
   let list = db.customers.filter(c => c.tenantId === tenantId);
 
@@ -183,7 +184,7 @@ customersRouter.get('/', requirePermission(PERMISSIONS.CUSTOMERS_VIEW), (req, re
 // Get single customer (Tenant Isolated & IDOR Protected)
 customersRouter.get('/:id', requirePermission(PERMISSIONS.CUSTOMERS_VIEW), (req, res) => {
   const db = storage.getState();
-  const tenantId = req.tenantId!;
+  const tenantId = resolveRequestTenantId(req);
   const customer = db.customers.find(c => 
     c.id === req.params.id && c.tenantId === tenantId
   );
@@ -200,13 +201,13 @@ customersRouter.get('/:id/statement', requirePermission(PERMISSIONS.CUSTOMERS_VI
     return res.status(400).json({ success: false, message: 'Son hareket sayısı 1 ile 20 arasında olmalıdır.' });
   }
   const db = storage.getState();
-  const customer = db.customers.find(c => c.id === req.params.id && c.tenantId === req.tenantId);
+  const customer = db.customers.find(c => c.id === req.params.id && c.tenantId === resolveRequestTenantId(req));
   if (!customer) {
     return res.status(404).json({ success: false, message: 'Cari kart bulunamadı.' });
   }
 
   const transactions = db.currentTransactions
-    .filter(t => t.customerId === customer.id && (t.tenantId || t.companyId) === req.tenantId)
+    .filter(t => t.customerId === customer.id && (t.tenantId || t.companyId) === resolveRequestTenantId(req))
     .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
   const runningBalances = new Map<string,number>();
@@ -239,7 +240,7 @@ customersRouter.get('/:id/statement', requirePermission(PERMISSIONS.CUSTOMERS_VI
 customersRouter.post('/vouchers', requirePermission(PERMISSIONS.CUSTOMERS_VIEW), requirePermission(PERMISSIONS.CUSTOMERS_UPDATE), async (req, res) => {
   try {
     const input = parseCustomerVoucher(req.body);
-    const tenantId = req.tenantId!;
+    const tenantId = resolveRequestTenantId(req);
     const user = req.user!;
     const transaction = await runFinancialWrite(req, 'customer-voucher', draft => {
       const row = recordCustomerVoucher(draft, tenantId, user.id, input);
@@ -275,7 +276,7 @@ customersRouter.post('/', requirePermission(PERMISSIONS.CUSTOMERS_CREATE), async
 
       const customer: Customer = {
         id: `cust-${Date.now()}`,
-        tenantId: req.tenantId!,
+        tenantId: resolveRequestTenantId(req)!,
         code,
         title,
         contactName: contactName || '',
@@ -327,13 +328,13 @@ customersRouter.put('/:id', requirePermission(PERMISSIONS.CUSTOMERS_UPDATE), asy
   const { id } = req.params;
   const fields = ['title', 'contactName', 'taxNumber', 'taxOffice', 'phone', 'email', 'address', 'city', 'district', 'iban', 'type', 'priceListId', 'riskLimit', 'maturityDays', 'notes', 'active'];
   const updateData = Object.fromEntries(fields.filter(key => Object.prototype.hasOwnProperty.call(req.body, key)).map(key => [key, req.body[key]]));
-  if (!storage.getState().customers.some(c => c.id === id && c.tenantId === req.tenantId)) {
+  if (!storage.getState().customers.some(c => c.id === id && c.tenantId === resolveRequestTenantId(req))) {
     return res.status(404).json({ success: false, message: 'Cari kart bulunamadı.' });
   }
 
   try {
     const updated = await storage.runTransaction(draft => {
-      const customer = draft.customers.find(c => c.id === id && c.tenantId === req.tenantId);
+      const customer = draft.customers.find(c => c.id === id && c.tenantId === resolveRequestTenantId(req));
       if (!customer) {
         throw new Error('Cari kart bulunamadı.');
       }

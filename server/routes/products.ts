@@ -1,10 +1,13 @@
-import { resolveProductPrice } from '../services/productPricing';
+import { resolveRequestTenantId } from '../security/policies';
 import { priceBases, priceCurrencies, type PriceBasis, type PriceCurrency } from '../../src/types/productPricing';
 import { validatePriceDefinitions } from '../../src/types/productPricing';
 import { Router } from 'express';
 import { storage } from '../db/storage';
 import { Product, ProductPriceEntry, StockMovement } from '../db/schema';
-import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../middleware/authGuards';
+import { PERMISSIONS, hasRequestPermission, requireAuth, requirePermission, resolveTenant } from '../middleware/authGuards';
+import { serviceAllowsView } from '../../src/data/serviceAccess';
+import { menuAllowsView } from '../../src/data/erpMenus';
+import { resolveProductPrice, addProductPrices, lastProductPrices, productCardPrices } from '../services/productPricing';
 // 2026-10-17: Depo sahipliği TEK KAYNAKTAN (bkz. security/tenantOwnership.ts).
 // `filterOwned` = okuma listesi; `requireOwnedWarehouse` = yazma kapısı (boş /
 // geçersiz / yabancı depo seçimini HATA yapar — sessiz fallback yok).
@@ -27,7 +30,7 @@ productsRouter.use(resolveTenant);
 productsRouter.get('/', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req, res) => {
   const { groupId, warehouseId, search, criticalOnly } = req.query;
   const db = storage.getState();
-  const tenantId = req.tenantId || 'tnt-isbey';
+  const tenantId = resolveRequestTenantId(req);
   
   const selected = typeof warehouseId === 'string' && warehouseId !== 'ALL' ? warehouseId : undefined;
   let list = productsInWarehouses(db, tenantId, selected);
@@ -55,7 +58,7 @@ productsRouter.get('/', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req, res)
 // Barcode Lookup (for POS & Scanner - Tenant Isolated)
 productsRouter.get('/barcode/:barcode', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req, res) => {
   const db = storage.getState();
-  const tenantId = req.tenantId || 'tnt-isbey';
+  const tenantId = resolveRequestTenantId(req);
   const product = productsInWarehouses(db, tenantId).find(p => p.barcode === req.params.barcode && p.active);
   if (!product) {
     return res.status(404).json({ success: false, message: 'Barkoda ait aktif ürün bulunamadı.' });
@@ -66,7 +69,7 @@ productsRouter.get('/barcode/:barcode', requirePermission(PERMISSIONS.PRODUCTS_V
 // Get Product Groups & Warehouses (Tenant Isolated)
 productsRouter.get('/meta/groups-warehouses', (req, res) => {
   const db = storage.getState();
-  const tenantId = req.tenantId || 'tnt-isbey';
+  const tenantId = resolveRequestTenantId(req);
   
   // 2026-10-17: Sahiplik kimlik dizesinden ÇIKARILAMAZ. Eski filtre
   // (`w.id.includes(tenantId) || tenantId === 'tnt-isbey' || w.isDefault`)
@@ -81,10 +84,29 @@ productsRouter.get('/meta/groups-warehouses', (req, res) => {
   });
 });
 
+productsRouter.get('/:id/prices', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req, res) => {
+  const db = storage.getState();
+  const tenantId = resolveRequestTenantId(req);
+  const product = productsInWarehouses(db, tenantId).find(p => p.id === req.params.id);
+  const variantId = typeof req.query.variantId === 'string' ? req.query.variantId || undefined : undefined;
+  const customerId = typeof req.query.customerId === 'string' ? req.query.customerId : undefined;
+  const variant = variantId ? product?.variants?.find(v => v.id === variantId) : undefined;
+  if (!product || (variantId && !variant)) {
+    return res.status(404).json({ success: false, message: 'Ürün veya varyant bulunamadı.' });
+  }
+  const canReadInvoices = hasRequestPermission(req, PERMISSIONS.INVOICES_VIEW)
+    && menuAllowsView(req.user.allowedMenuIds, 'faturalar') && serviceAllowsView(req.user.serviceMenuIds, 'faturalar');
+  res.json({
+    success: true,
+    ...productCardPrices(product, variant, db.priceLists || [], tenantId),
+    history: canReadInvoices ? lastProductPrices(db.invoices, tenantId, product.id, variantId, customerId) : null,
+  });
+});
+
 // Get Single Product & Movements (Tenant Isolated & IDOR Protected)
 productsRouter.get('/:id', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req, res) => {
   const db = storage.getState();
-  const tenantId = req.tenantId || 'tnt-isbey';
+  const tenantId = resolveRequestTenantId(req);
   const product = productsInWarehouses(db, tenantId).find(p => p.id === req.params.id);
   if (!product) {
     return res.status(404).json({ success: false, message: 'Stok kartı bulunamadı.' });
@@ -208,7 +230,8 @@ function sanitizeProductPrices(input: unknown): ProductPriceEntry[] {
 // Read-only price quotes are always tenant/warehouse scoped.
 productsRouter.post('/:id/price-quote', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req, res) => {
   const db = storage.getState();
-  const product = productsInWarehouses(db, req.tenantId!).find(p => p.id === req.params.id);
+  const tenantId = resolveRequestTenantId(req);
+  const product = productsInWarehouses(db, tenantId).find(p => p.id === req.params.id);
   if (!product) return res.status(404).json({ success: false, message: 'Ürün bulunamadı.' });
   const { basis, currency, date, exchangeRate, quantity, warehouseId, variantId, periodStart, purchase } = req.body;
   if (!priceBases.some(p => p[0] === basis) || !priceCurrencies.includes(currency) || typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)
@@ -218,8 +241,8 @@ productsRouter.post('/:id/price-quote', requirePermission(PERMISSIONS.PRODUCTS_V
   }
   try {
     if(variantId && !product.variants?.some(v=>v.id===variantId && v.active!==false))return res.status(404).json({success:false,message:'Varyant bulunamadı.'});
-    if(warehouseId) assertOwnedWarehouse(db.warehouses, warehouseId, req.tenantId!);
-    const quote=resolveProductPrice(db,req.tenantId!,product,{basis:basis as PriceBasis,currency:currency as PriceCurrency,date,exchangeRate:Number(exchangeRate),quantity:Number(quantity)||1,warehouseId,variantId,periodStart,purchase:purchase===true});
+    if(warehouseId) assertOwnedWarehouse(db.warehouses, warehouseId, tenantId);
+    const quote=resolveProductPrice(db,tenantId,product,{basis:basis as PriceBasis,currency:currency as PriceCurrency,date,exchangeRate:Number(exchangeRate),quantity:Number(quantity)||1,warehouseId,variantId,periodStart,purchase:purchase===true});
     return res.json({success:true,...quote});
   } catch(error:any){return res.status(error.statusCode||422).json({success:false,message:error.message});}
 });
@@ -234,11 +257,11 @@ productsRouter.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async (
   // reddediyordu; bu, "fiyatı yalnız listeden gelen" ürünü imkânsız kılıyordu.
   // Zorunluluk şimdi "iki fiyat kanalından en az biri dolu" biçimindedir.
   const hasBasePrice = salePrice !== undefined && salePrice !== null && salePrice !== '' && Number.isFinite(Number(salePrice));
-  const prices = sanitizeProductPrices(salePrices);
+  const existingPrices = sanitizeProductPrices(salePrices);
   let priceDefinitions;
   try { priceDefinitions = req.body.priceDefinitions === undefined ? undefined : validatePriceDefinitions(req.body.priceDefinitions); }
   catch (error) { return res.status(400).json({ success: false, message: (error as Error).message }); }
-  if (!name || (!hasBasePrice && prices.length === 0 && !priceDefinitions?.some(p => p.kind === 'SALE'))) {
+  if (!name || (!hasBasePrice && existingPrices.length === 0 && !req.body.newSalePrices?.length && !priceDefinitions?.some(p => p.kind === 'SALE'))) {
     return res.status(400).json({ success: false, message: 'Ürün adı ve en az bir satış fiyatı (taban veya fiyat listesi) zorunludur.' });
   }
 
@@ -249,7 +272,7 @@ productsRouter.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async (
       const productBarcode = barcode || `869${Date.now().toString().slice(-10)}`;
 
       const group = draft.productGroups.find(g => g.id === groupId);
-      const tenantId = req.tenantId!;
+      const tenantId = resolveRequestTenantId(req);
       // 2026-10-17: Depo seçimi ZORUNLU ve sahiplik doğrulanır. Eski hâlde
       // `|| draft.warehouses[0]` ile başka firmanın deposu sessizce atanıyor,
       // hiç depo yoksa `product.warehouseId` tanımsız kalıyordu.
@@ -265,6 +288,7 @@ productsRouter.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async (
         ? [...new Set(variantOptionIds.filter(id => typeof id === 'string' && tenantOptions.some(o => o.id === id && o.active !== false)))]
         : [];
       const cleanVariants = sanitizeProductVariants(variants, cleanOptionIds, tenantOptions);
+      const prices = [...existingPrices, ...addProductPrices(draft, tenantId, req.body.newSalePrices)];
 
       const product: Product = {
         id: `prd-${Date.now()}`,
@@ -283,7 +307,7 @@ productsRouter.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async (
         // doğar; bu yüzden 0 bırakmak yerine güvenli bir taban türetilir.
         salePrice: hasBasePrice
           ? Number(salePrice)
-          : (prices.length > 0 ? (prices.length ? Math.min(...prices.map(p => p.salePrice)) : 0) : 0),
+          : (prices.length ? Math.min(...prices.map(p => p.salePrice)) : 0),
         salePrices: prices.length > 0 ? prices : undefined,
         // 2026-10-12: Varyantlı üründe açılış stoğu VARYANT satırlarından gelir;
         // ürün `initialStock` alanı varyant varsa YOK SAYILIR (çift sayım olmaz).
@@ -297,6 +321,13 @@ productsRouter.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async (
         // Kapı yukarıda garantiledi: `warehouse` burada HER ZAMAN tanımlı.
         warehouseId: warehouse.id,
         warehouseName: warehouse.name,
+        // 2026-12-16: sınıflandırma + seri/lot bayrakları (Logo Cloud uyarlaması).
+        ...(typeof req.body.brand === 'string' && req.body.brand.trim() ? { brand: req.body.brand.trim() } : {}),
+        ...(typeof req.body.model === 'string' && req.body.model.trim() ? { model: req.body.model.trim() } : {}),
+        ...(typeof req.body.sku === 'string' && req.body.sku.trim() ? { sku: req.body.sku.trim() } : {}),
+        ...(typeof req.body.categoryId === 'string' && req.body.categoryId.trim() ? { categoryId: req.body.categoryId.trim() } : {}),
+        ...(req.body.trackSerial === true ? { trackSerial: true } : {}),
+        ...(req.body.trackLot === true ? { trackLot: true } : {}),
         description: description || '',
         imageUrl: imageUrl || undefined,
         active: true,
@@ -384,10 +415,13 @@ productsRouter.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async (
 productsRouter.put('/:id', requirePermission(PERMISSIONS.PRODUCTS_UPDATE), async (req, res) => {
   const { id } = req.params;
   const updateData = req.body;
+  if (updateData.newSalePrices?.length && !hasRequestPermission(req, PERMISSIONS.PRODUCTS_CREATE)) {
+    return res.status(403).json({ success: false, message: 'Yeni fiyat listesi oluşturma yetkiniz yok.' });
+  }
 
   try {
     const updated = await storage.runTransaction(draft => {
-      const tenantId = req.tenantId!;
+      const tenantId = resolveRequestTenantId(req);
       const product = draft.products.find(p => p.id === id && isOwnedBy(p, tenantId));
       if (!product) throw new Error('Stok kartı bulunamadı.');
       if (!inWarehouseScope(tenantId, product.warehouseId)) assertOwnedWarehouse(draft.warehouses, product.warehouseId, tenantId);
@@ -423,9 +457,11 @@ productsRouter.put('/:id', requirePermission(PERMISSIONS.PRODUCTS_UPDATE), async
       // temizleyiciden geçirilir. Alan HİÇ gönderilmediyse mevcut fiyatlar
       // korunur (kısmi güncelleme `salePrices`'ı silmez); boş dizi gönderilirse
       // tüm liste fiyatları kaldırılır.
+      const extraPrices = addProductPrices(draft, tenantId, updateData.newSalePrices);
       const sanitizedPrices = updateData.salePrices !== undefined
         ? sanitizeProductPrices(updateData.salePrices)
-        : undefined;
+        : product.salePrices || [];
+      const prices = [...sanitizedPrices, ...extraPrices];
 
       // 2026-10-12: Varyant güncellemesi. `variantOptionIds` HİÇ gönderilmediyse
       // mevcut varyant yapısı korunur; boş dizi gönderilirse varyantlar TAMAMEN
@@ -470,9 +506,7 @@ productsRouter.put('/:id', requirePermission(PERMISSIONS.PRODUCTS_UPDATE), async
         priceDefinitions: updateData.priceDefinitions === undefined ? product.priceDefinitions : validatePriceDefinitions(updateData.priceDefinitions),
         purchasePrice: Number(updateData.purchasePrice ?? product.purchasePrice),
         salePrice: Number(updateData.salePrice ?? product.salePrice),
-        salePrices: sanitizedPrices !== undefined
-          ? (sanitizedPrices.length > 0 ? sanitizedPrices : undefined)
-          : product.salePrices,
+        salePrices: prices.length ? prices : undefined,
         variantOptionIds: variantsTouched
           ? (nextOptionIds && nextOptionIds.length > 0 ? nextOptionIds : undefined)
           : product.variantOptionIds,
@@ -483,6 +517,13 @@ productsRouter.put('/:id', requirePermission(PERMISSIONS.PRODUCTS_UPDATE), async
           : product.variants,
         vatRate: Number(updateData.vatRate ?? product.vatRate),
         criticalStock: Number(updateData.criticalStock ?? product.criticalStock),
+        // 2026-12-16: sınıflandırma + seri/lot bayrakları (Logo Cloud uyarlaması).
+        brand: updateData.brand !== undefined ? (typeof updateData.brand === 'string' && updateData.brand.trim() ? updateData.brand.trim() : undefined) : product.brand,
+        model: updateData.model !== undefined ? (typeof updateData.model === 'string' && updateData.model.trim() ? updateData.model.trim() : undefined) : product.model,
+        sku: updateData.sku !== undefined ? (typeof updateData.sku === 'string' && updateData.sku.trim() ? updateData.sku.trim() : undefined) : product.sku,
+        categoryId: updateData.categoryId !== undefined ? (typeof updateData.categoryId === 'string' && updateData.categoryId.trim() ? updateData.categoryId.trim() : undefined) : product.categoryId,
+        trackSerial: updateData.trackSerial !== undefined ? updateData.trackSerial === true : product.trackSerial,
+        trackLot: updateData.trackLot !== undefined ? updateData.trackLot === true : product.trackLot,
         updatedAt: new Date().toISOString(),
       });
 
@@ -571,7 +612,7 @@ productsRouter.post('/adjust', requirePermission(PERMISSIONS.WAREHOUSES_UPDATE),
   // `draft.warehouses.find(...) || draft.warehouses[0]` fallback'i, depo seçimi
   // boş/geçersizse BAŞKA firmanın deposuna yazıyordu; hareket `tenantId` de
   // taşımadığı için sahipsiz doğuyordu (bkz. security/tenantOwnership.ts).
-  const tenantId = req.tenantId!;
+  const tenantId = resolveRequestTenantId(req);
 
   try {
     // Ön doğrulama: transaction açmadan hızlı reddet (boş/geçersiz/yabancı depo).
@@ -644,7 +685,7 @@ productsRouter.post('/transfer', requirePermission(PERMISSIONS.WAREHOUSES_UPDATE
   // `draft.warehouses.find(...)` filtresiz olduğu için yabancı firmanın deposu
   // transfer hedefi olabiliyordu (yazma IDOR'u) ve iki hareket de `tenantId`
   // taşımıyordu.
-  const tenantId = req.tenantId!;
+  const tenantId = resolveRequestTenantId(req);
 
   try {
     // Ön doğrulama: HEM kaynak HEM hedef depo bu firmaya ait olmalı.

@@ -522,6 +522,21 @@ class StorageManager {
           tenantSuccessMetrics: parsed.tenantSuccessMetrics || [],
           tenantDataExportJobs: parsed.tenantDataExportJobs || [],
           financialWriteReceipts: parsed.financialWriteReceipts || {},
+          // 2026-12-16: Muhasebe çekirdeği (Logo Cloud uyarlaması). Eski veri
+          // dosyalarında yoktur; `|| []` ile geriye dönük uyumlu okunur.
+          accountingAccounts: parsed.accountingAccounts || [],
+          accountingTemplates: parsed.accountingTemplates || [],
+          fxDifferenceNotes: parsed.fxDifferenceNotes || [],
+          // 2026-12-16: Teminat mektupları (alınan/verilen) — `|| []` geriye dönük uyum.
+          lettersOfGuarantee: parsed.lettersOfGuarantee || [],
+          // 2026-12-16: Taksit planları — `|| []` geriye dönük uyum.
+          installmentPlans: parsed.installmentPlans || [],
+          // 2026-12-17: Cari bakiye kapama belgeleri — `|| []` geriye dönük uyum.
+          balanceClosures: parsed.balanceClosures || [],
+          // 2026-12-17: Ödeme emri fişleri — `|| []` geriye dönük uyum.
+          paymentOrderSlips: parsed.paymentOrderSlips || [],
+          // 2026-12-17: Sayım farkı fişleri — `|| []` geriye dönük uyum.
+          stockCountVarianceSlips: parsed.stockCountVarianceSlips || [],
         };
         this.seedDefaultDocumentTemplates(loadedState);
         this.seedDefaultRolesAndPermissions(loadedState);

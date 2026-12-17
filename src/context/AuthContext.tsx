@@ -120,7 +120,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (generation !== sessionGeneration.current) return { success: false, message: 'Oturum işlemi geçerliliğini yitirdi. Yeniden giriş yapın.' };
       if (res.twoFactorRequired && res.challengeId) {
         return { success: false, twoFactorRequired: true, challenge: { challengeId: res.challengeId, email: res.email || '',
-          expiresInSeconds: res.expiresInSeconds || 300, retryAfterSeconds: res.retryAfterSeconds || 60 }, message: res.message };
+          channels: res.channels, expiresInSeconds: res.expiresInSeconds || 300, retryAfterSeconds: res.retryAfterSeconds || 60 }, message: res.message };
       }
       if (res.success && res.user && res.token) {
         localStorage.setItem('isbey_token', res.token);

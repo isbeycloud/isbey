@@ -13,6 +13,7 @@ import { FinancialTransactionService } from './financialTransactionService';
 import { ProviderFactory } from './providers/providerFactory';
 import { isOwnedBy, assertOwnedWarehouse, stockMovementOwnedFields } from '../security/tenantOwnership';
 import { assertZeroTotalAllowed, type ZeroPriceLineInput } from './zeroPriceGate';
+import { validateSerialLotLine, cleanSerialLotFields, deriveSerialLotLedger, availableSerialNumbers } from './serialLotService';
 import { allocateInvoiceNumber, resolveInvoiceChoices } from './invoicePreferences';
 import { fulfillOrder, isWaybillInvoiced } from './orderFulfillmentService';
 import { randomUUID } from 'node:crypto';
@@ -36,6 +37,11 @@ export interface CreateInvoiceParams {
     discount2?: number;
     withholdingCode?: string;
     withholdingRate?: number; // e.g. 5 for 5/10
+    /** 2026-12-16: SERİ / LOT (lot takipli üründe lotNo, seri takipli üründe serialNumbers). */
+    lotNo?: string;
+    serialNumbers?: string[];
+    expiryDate?: string;
+    productionDate?: string;
   }>;
   paidAmount?: number;
   paymentType?: 'CASH' | 'CREDIT_CARD' | 'BANK_TRANSFER' | 'OPEN_ACCOUNT';
@@ -160,12 +166,31 @@ export class DocumentConversionService {
     // toplam 0 olmasa bile görünür kılabilmek için.
     const kapiSatirlari: ZeroPriceLineInput[] = [];
 
+    // 2026-12-16: SERİ / LOT — ürün `trackSerial`/`trackLot` ise satır zorunlu
+    // alanları doğrulanır (stoktaki seri listesi OUT yönünde kontrol için).
+    const serialLedger = (db.products || []).some(p => isOwnedBy(p, tenantId) && (p.trackSerial || p.trackLot))
+      ? deriveSerialLotLedger(db.stockMovements || [], tenantId) : null;
+    const isSalesFlow = type === 'SALES' || type === 'RETAIL_POS';
+    const serialLotPerLine: Array<{ lotNo?: string; serialNumbers?: string[]; expiryDate?: string; productionDate?: string }> = [];
+
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
       const product = (db.products || []).find(p => p.id === it.productId && isOwnedBy(p, tenantId));
       if (!product) throw new Error(`Ürün bulunamadı (ID: ${it.productId})`);
 
       const qty = Number(it.quantity) || 1;
+      let lineSerialLot: ReturnType<typeof cleanSerialLotFields> = {};
+      if (product.trackSerial || product.trackLot) {
+        const available = serialLedger && product.trackSerial ? availableSerialNumbers(serialLedger, product.id, it.variantId) : [];
+        const check = validateSerialLotLine(product, { ...it, quantity: qty },
+          // SATIŞ = stoktan çıkış (seri stokta olmalı); ALIŞ = giriş (seri yeni olmalı)
+          available, isSalesFlow ? 'OUT' : 'IN');
+        if (!check.ok) throw new Error(check.issues[0].message);
+        lineSerialLot = check.normalized;
+      } else if (it.lotNo || it.serialNumbers?.length || it.expiryDate || it.productionDate) {
+        lineSerialLot = cleanSerialLotFields(it);
+      }
+      serialLotPerLine.push(lineSerialLot);
       const price = Number(it.unitPrice) || 0;
       const vatR = it.vatRate !== undefined ? Number(it.vatRate) : (product.vatRate || 20);
       const d1 = Number(it.discount1) || 0;
@@ -214,6 +239,10 @@ export class DocumentConversionService {
         withholdingCode: it.withholdingCode,
         withholdingRate: it.withholdingRate,
         withholdingAmount: lineWithholding,
+        ...(lineSerialLot.lotNo ? { lotNo: lineSerialLot.lotNo } : {}),
+        ...(lineSerialLot.serialNumbers?.length ? { serialNumbers: lineSerialLot.serialNumbers } : {}),
+        ...(lineSerialLot.expiryDate ? { expiryDate: lineSerialLot.expiryDate } : {}),
+        ...(lineSerialLot.productionDate ? { productionDate: lineSerialLot.productionDate } : {}),
         lineTotal: lineNet,
         lineGrandTotal: lineGrand,
       });
@@ -249,6 +278,9 @@ export class DocumentConversionService {
           totalAmount: lineNet,
           currency: 'TRY',
           date: invoiceDate,
+          ...(lineSerialLot.lotNo ? { lotNo: lineSerialLot.lotNo } : {}),
+          ...(lineSerialLot.serialNumbers?.length ? { serialNumbers: lineSerialLot.serialNumbers } : {}),
+          ...(lineSerialLot.expiryDate ? { expiryDate: lineSerialLot.expiryDate } : {}),
           userId,
           createdBy: username,
           createdAt: now,

@@ -145,7 +145,7 @@ authRouter.post('/login', loginRateLimit, async (req: Request, res: Response) =>
       }
       setTrustedBrowserCookie(res);
       const challenge = await startTwoFactor(user.id, 'LOGIN', tenantId, ip);
-      return res.status(202).json({ success: true, twoFactorRequired: true, ...challenge, message: 'E-posta adresinize gönderilen giriş kodunu girin.' });
+      return res.status(202).json({ success: true, twoFactorRequired: true, ...challenge, message: 'Size gönderilen giriş kodunu girin.' });
     }
     return completeLogin(user, req, res);
   } catch (error) { return twoFactorFailure(res, error); }
@@ -162,12 +162,6 @@ function completeLogin(user: ReturnType<typeof userAccounts.effectiveUsers>[numb
   // GİRİŞ ENGELLENMEZ (kullanıcı karar vermek için içeri girmelidir); karar
   // bekleyen istemciye açıkça bildirilir, veri uçları trialGate ile kapalıdır.
   const trialGate = evaluateTrialGate(tenant || {});
-
-  // Güncelle: Son giriş zamanı
-  // Identity overrides remain in the private account store; login audit is unchanged.
-
-  // Otomatik Bcrypt yükseltmesi (eğer henüz bcrypt ile hashlenmemişse)
-  // Do not copy an overlaid password hash back into the accounting database.
 
   MonitoringService.recordAuthEvent('SUCCESS', user.username, req.ip || '127.0.0.1', {
     tenantId: activeTenantId,
@@ -656,6 +650,16 @@ authRouter.get('/email-verification/status', (req: Request, res: Response) => {
     expiresInSeconds: Math.round(CODE_TTL_MS / 1000),
     maxAttempts: MAX_ATTEMPTS,
   });
+});
+
+authRouter.get('/recent-logins', requireAuth, (req: Request, res: Response) => {
+  const logins = storage.getState().auditLogs
+    .filter(row => row.action === 'LOGIN' && row.module === 'AUTH' && row.userId === req.user.id
+      && (row.tenantId || row.companyId) === req.tenantId)
+    .sort((a, b) => b.timestamp.localeCompare(a.timestamp)).slice(0, 10)
+    .map(({ id, timestamp, ipAddress }) => ({ id, timestamp, ipAddress }));
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ success: true, logins });
 });
 
 authRouter.get('/me', requireAuth, (req: Request, res: Response) => {

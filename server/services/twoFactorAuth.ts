@@ -8,6 +8,8 @@ import { withFileLock } from './registrationEmailVerification';
 import { hardenFileAccess } from './fileAccessControl';
 import { sendMail, readSmtpConfig } from './mailService';
 import { userAccounts } from './userAccounts';
+import { sendLoginWhatsApp, whatsappConfig } from './whatsapp';
+import type { LoginChannel } from '../../src/types/twoFactorAuth';
 
 export const MFA_TTL_MS = 5 * 60_000;
 export const MFA_COOLDOWN_MS = 60_000;
@@ -73,7 +75,10 @@ function checkBudget(data: State, userId: string) {
   if (data.failures.some(f => f.userId === userId && f.count >= 10)) throw new TwoFactorError('Çok fazla hatalı kod. 15 dakika sonra tekrar deneyin.', 429, 'TWO_FACTOR_LIMIT');
 }
 export async function startTwoFactor(userId: string, purpose: Purpose, tenantId: string, ip: string) {
-  if (!readSmtpConfig()) throw new TwoFactorError('Doğrulama e-postası için SMTP ayarları hazır değil. Güvenlik adımı atlanmadı.', 503, 'TWO_FACTOR_MAIL_UNAVAILABLE');
+  const mailReady = !!readSmtpConfig();
+  const config = whatsappConfig();
+  const useWhatsApp = purpose === 'LOGIN' && config.ready && config.tenantId === tenantId && !!process.env.WHATSAPP_LOGIN_TEMPLATE?.trim();
+  if (!mailReady && !useWhatsApp) throw new TwoFactorError('Doğrulama gönderim ayarları hazır değil. Güvenlik adımı atlanmadı.', 503, 'TWO_FACTOR_MAIL_UNAVAILABLE');
   const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
   const challenge = await transaction(data => {
     const user = account(userId);
@@ -86,24 +91,28 @@ export async function startTwoFactor(userId: string, purpose: Purpose, tenantId:
     for (const c of data.challenges) if (c.userId === userId) c.used = true;
     const id = randomBytes(32).toString('hex');
     const entry: Challenge = { id, userId, purpose, tenantId, email: user.email.toLowerCase(), credentialVersion: user.credentialVersion,
-      ipHash: mfaIpHash(ip), policyVersion: policy?.version || '', digest: digest(id, code), credentialDigest: digest(id, `${user.credentialVersion}:${user.passwordHash}`), attempts: 0, used: false, delivered: false,
+      ipHash: mfaIpHash(ip), policyVersion: policy?.version || '', digest: digest(id, code), credentialDigest: challengeCredentials(id, user), attempts: 0, used: false, delivered: false,
       createdAt: Date.now(), expiresAt: Date.now() + MFA_TTL_MS };
-    data.challenges.push(entry); return entry;
+    data.challenges.push(entry); return { ...entry, phone: user.phone };
   });
-  let accepted = false;
+  const channels: LoginChannel[] = [];
   try {
     const action = purpose === 'LOGIN' ? 'giriş' : purpose === 'ENABLE' ? 'iki aşamalı doğrulamayı açma' : 'iki aşamalı doğrulamayı kapatma';
-    const sent = await sendMail({ to: challenge.email, subject: 'İŞBEY CLOUD — Güvenlik doğrulama kodu',
-      text: `İŞBEY CLOUD ${action} kodunuz: ${code}\nKod 5 dakika geçerlidir ve tek kullanımlıktır. Kodu kimseyle paylaşmayın. Bu işlemi siz başlatmadıysanız şifrenizi değiştirin.` });
-    accepted = sent.success;
+    const [mail, whatsapp] = await Promise.allSettled([
+      mailReady ? sendMail({ to: challenge.email, subject: 'İŞBEY CLOUD — Güvenlik doğrulama kodu',
+        text: `İŞBEY CLOUD ${action} kodunuz: ${code}\nKod 5 dakika geçerlidir ve tek kullanımlıktır. Kodu kimseyle paylaşmayın. Bu işlemi siz başlatmadıysanız şifrenizi değiştirin.` }) : undefined,
+      useWhatsApp ? sendLoginWhatsApp(tenantId, challenge.phone, code) : false,
+    ]);
+    if (mail.status === 'fulfilled' && mail.value?.success) channels.push('email');
+    if (whatsapp.status === 'fulfilled' && whatsapp.value) channels.push('whatsapp');
   } finally {
     await transaction(data => {
       const record = data.challenges.find(c => c.id === challenge.id);
-      if (record) { record.delivered = accepted; if (!accepted) record.used = true; }
+      if (record) { record.delivered = channels.length > 0; if (!record.delivered) record.used = true; }
     });
   }
-  if (!accepted) throw new TwoFactorError('Doğrulama e-postası gönderilemedi. Güvenlik adımı atlanmadı; daha sonra tekrar deneyin.', 503, 'TWO_FACTOR_MAIL_UNAVAILABLE');
-  return { challengeId: challenge.id, email: maskedEmail(challenge.email), expiresInSeconds: MFA_TTL_MS / 1000, retryAfterSeconds: 60 };
+  if (!channels.length) throw new TwoFactorError('Doğrulama kodu gönderilemedi. Lütfen daha sonra tekrar deneyin.', 503, 'TWO_FACTOR_MAIL_UNAVAILABLE');
+  return { challengeId: challenge.id, email: maskedEmail(challenge.email), channels, expiresInSeconds: MFA_TTL_MS / 1000, retryAfterSeconds: 60 };
 }
 export async function resendTwoFactor(id: unknown, ip: string) {
   if (typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id)) throw new TwoFactorError('Geçersiz doğrulama işlemi.');
@@ -111,7 +120,7 @@ export async function resendTwoFactor(id: unknown, ip: string) {
   if (!c || c.purpose !== 'LOGIN') throw new TwoFactorError('Kod süresi doldu. Şifrenizle yeniden giriş yapın.');
   if (c.ipHash !== mfaIpHash(ip)) throw new TwoFactorError('IP adresiniz değişti. Giriş bilgilerinizi yeniden girin.', 401, 'TWO_FACTOR_IP_CHANGED');
   const user = account(c.userId);
-  if (user.credentialVersion !== c.credentialVersion || digest(c.id, `${user.credentialVersion}:${user.passwordHash}`) !== c.credentialDigest
+  if (user.credentialVersion !== c.credentialVersion || challengeCredentials(c.id, user) !== c.credentialDigest
     || user.email.toLowerCase() !== c.email || twoFactorPolicy(user.id).version !== c.policyVersion) throw new TwoFactorError('Hesap güvenlik bilgileri değişti. Yeniden giriş yapın.', 401);
   return startTwoFactor(c.userId, c.purpose, c.tenantId, ip);
 }
@@ -125,7 +134,7 @@ export async function confirmTwoFactor(id: unknown, code: unknown, purpose: Purp
     checkBudget(data, c.userId);
     const user = account(c.userId);
     const policy = data.policies.find(p => p.userId === c.userId);
-    if (user.credentialVersion !== c.credentialVersion || digest(c.id, `${user.credentialVersion}:${user.passwordHash}`) !== c.credentialDigest
+    if (user.credentialVersion !== c.credentialVersion || challengeCredentials(c.id, user) !== c.credentialDigest
       || user.email.toLowerCase() !== c.email || (policy?.version || '') !== c.policyVersion) {
       c.used = true; return { error: new TwoFactorError('Hesap güvenlik bilgileri değişti. Yeniden giriş yapın.', 401) };
     }
@@ -194,8 +203,11 @@ export function setTrustedBrowserCookie(res: Response, token?: string) {
   if (token) res.cookie(cookieName(), token, { ...cookieOptions(), maxAge: 400 * 24 * 60 * 60_000 });
   else res.clearCookie(cookieName(), cookieOptions());
 }
+function challengeCredentials(id: string, user: ReturnType<typeof account>) {
+  return digest(id, JSON.stringify([user.credentialVersion, user.passwordHash, user.phone || '']));
+}
 function browserCredentials(tokenHash: string, user: ReturnType<typeof account>) {
-  return digest(`browser-credentials:${tokenHash}`, `${user.credentialVersion}:${user.passwordHash}:${user.email.toLowerCase()}`);
+  return digest(`browser-credentials:${tokenHash}`, JSON.stringify([user.credentialVersion, user.passwordHash, user.email.toLowerCase(), user.phone || '']));
 }
 export async function rememberedTwoFactor(userId: string, token: string | undefined, ip: string) {
   if (!token) return undefined;

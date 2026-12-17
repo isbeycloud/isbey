@@ -1,9 +1,9 @@
 // Shared by the API and UI. Selections restrict existing roles; they never grant new roles.
 export const ERP_MENUS = [
   { id: 'cari', label: 'Cari hesaplar', views: ['cari', 'borc-takibi'], paths: ['customers', 'debt-tracking'] },
-  { id: 'stok', label: 'Stok ve ürünler', views: ['stok'], paths: ['products', 'warehouses'] },
+  { id: 'stok', label: 'Stok ve ürünler', views: ['stok'], paths: ['products', 'warehouses', 'product-categories', 'product-groups', 'serial-lot-report', 'stock-counts'] },
   { id: 'faturalar', label: 'Alış ve satış faturaları', views: ['faturalar', 'alis', 'satis'], paths: ['invoices', 'invoice-series', 'invoice-designs'] },
-  { id: 'kasa', label: 'Kasa ve tahsilatlar', views: ['kasa', 'finans'], paths: ['cash', 'collections', 'financial-transactions', 'payment-links', 'field-collections'] },
+  { id: 'kasa', label: 'Kasa ve tahsilatlar', views: ['kasa', 'finans'], paths: ['cash', 'collections', 'financial-transactions', 'payment-links', 'field-collections', 'letters-of-guarantee', 'installments', 'payment-order-slips'] },
   { id: 'banka', label: 'Banka hesapları', views: ['banka'], paths: ['banks', 'bank-matching', 'company-cards'] },
   { id: 'teklif', label: 'Teklif ve siparişler', views: ['teklif'], paths: ['quotes', 'orders'] },
   { id: 'irsaliye', label: 'İrsaliyeler', views: ['irsaliye'], paths: ['waybills'] },

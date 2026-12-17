@@ -113,6 +113,30 @@ export function UserAccountDialog({ userId, isOpen, onClose, initialMode = 'PROF
  if (!isOpen) return null;
  return <UserAccountDialogContent key={`${activeTenant?.id}:${user?.id}:${companyId || ''}:${userId || 'me'}:${emailOnly}`} userId={userId} onClose={onClose} initialMode={initialMode} companyId={companyId} emailOnly={emailOnly} />;
 }
+function RecentLogins() {
+ const [logins, setLogins] = useState<Awaited<ReturnType<typeof api.getRecentLogins>>['logins']>();
+ const [error, setError] = useState(false);
+ const [open, setOpen] = useState(false);
+ useEffect(() => {
+  if (!open) return;
+  let active = true;
+  setError(false);
+  api.getRecentLogins().then(result => { if (active) setLogins(result.logins); })
+    .catch(() => { if (active) setError(true); });
+  return () => { active = false; };
+ }, [open]);
+ return <details onToggle={event => setOpen(event.currentTarget.open)} style={{ marginTop: 16 }}>
+  <summary style={{ fontWeight: 600, cursor: 'pointer' }}>Son başarılı girişlerim</summary>
+  <p style={{ color: 'var(--text-muted)' }}>Bu firmadaki son 10 başarılı girişiniz gösterilir.</p>
+  {error ? <span role="alert">Giriş kayıtları alınamadı. Kapatıp yeniden açın.</span>
+    : !logins ? <span>Yükleniyor…</span> : !logins.length ? <span>Giriş kaydı yok.</span>
+    : logins.map(row => <div key={row.id} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'space-between', borderTop: '1px solid var(--border-light)', padding: '7px 0' }}>
+      <code style={{ overflowWrap: 'anywhere' }}>{row.ipAddress}</code>
+      <time dateTime={row.timestamp}>{new Date(row.timestamp).toLocaleString('tr-TR')}</time>
+    </div>)}
+ </details>;
+}
+
 function UserAccountDialogContent({ userId, onClose, initialMode, companyId, emailOnly }: { userId?: string; onClose: () => void; initialMode: Mode; companyId?: string; emailOnly: boolean }) {
  const [account, setAccount] = useState<UserAccountProfile | null>(null), [readiness, setReadiness] = useState<UserAccountReadiness>({ ready: false, message: '' }), [error, setError] = useState('');
  const ref = useRef<HTMLDivElement>(null);
@@ -127,6 +151,7 @@ function UserAccountDialogContent({ userId, onClose, initialMode, companyId, ema
    <div className="modal-header"><h3>{title}</h3>{!account && <button className="btn btn-secondary" aria-label="Hesap penceresini kapat" onClick={onClose}><X size={18} /></button>}</div>
    <div className="modal-body">
     {error ? <p role="alert" className="account-error">{error}</p> : account ? <UserAccountEditor key={account.id} initial={account} readiness={readiness} initialMode={initialMode} companyId={companyId} emailOnly={emailOnly} onClose={onClose} onChanged={setAccount} onBusyChange={setDialogBusy} /> : <p role="status">Hesap bilgileri yükleniyor…</p>}
+    {!userId && !emailOnly && <RecentLogins />}
    </div>
   </div>
  </div>, document.body);

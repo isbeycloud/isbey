@@ -480,10 +480,22 @@ export interface Product {
   vatRate: number;
   criticalStock: number;
   currentStock: number;
+  /** 2026-12-17: Açık satış siparişlerinden rezerve miktar (Logo Cloud uyarlaması). */
+  reservedStock?: number;
+  /** 2026-12-17: Kullanılabilir stok = currentStock − reservedStock. */
+  availableStock?: number;
   warehouseId: string;
   warehouseName?: string;
   description?: string;
   imageUrl?: string;
+  /** 2026-12-16: sınıflandırma + seri/lot bayrakları (Logo Cloud uyarlaması). */
+  brand?: string;
+  model?: string;
+  sku?: string;
+  categoryId?: string;
+  categoryName?: string;
+  trackSerial?: boolean;
+  trackLot?: boolean;
   active: boolean;
   createdAt: string;
   updatedAt: string;
@@ -550,6 +562,11 @@ export interface InvoiceItem {
    * bilgisi kalır.
    */
   priceListId?: string;
+  /** 2026-12-16: SERİ / LOT TAKİBİ (Logo Cloud uyarlaması) — opsiyonel. */
+  lotNo?: string;
+  serialNumbers?: string[];
+  expiryDate?: string;
+  productionDate?: string;
   lineTotal: number;
   lineGrandTotal: number;
 }
@@ -712,6 +729,12 @@ export interface BankTransaction {
   createdAt: string;
 }
 
+export interface CheckPartialPaymentInput {
+  id?: string;
+  date?: string;
+  amount?: number;
+}
+
 export interface CheckNote {
   id: string;
   type: 'INCOMING_CHECK' | 'OUTGOING_CHECK' | 'INCOMING_PROMISSORY' | 'OUTGOING_PROMISSORY';
@@ -730,6 +753,9 @@ export interface CheckNote {
   statusChangeDate?: string;
   endorsedToCustomerId?: string;
   endorsedToCustomerTitle?: string;
+  /** 2026-12-16: kısmi tahsil/ödeme (Logo Cloud uyarlaması) — kalan bakiye = amount − collectedAmount. */
+  collectedAmount?: number;
+  partialPayments?: Array<{ id?: string; date?: string; amount?: number; description?: string; documentNo?: string }>;
   description?: string;
   userId: string;
   createdAt: string;

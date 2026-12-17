@@ -20,6 +20,11 @@ export function writeWorkspaceValue(key: string | undefined, value: unknown) {
   } catch {
     // The current workspace remains usable when the browser cannot save it.
   }
+  // 2026-12-17: Tercih değişimini açık ekranlara duyur (komut paletinden aynı
+  // görünüm içinde alt sekme açmak için). Zararsız; dinlemeyen bileşen etkilenmez.
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    try { window.dispatchEvent(new CustomEvent('isbey-workspace-preference', { detail: { key, value } })); } catch { /* ignore */ }
+  }
 }
 
 type WorkspaceLocation = { view: string; hizliSection?: string | null; form?: string };

@@ -7,6 +7,7 @@ import { api } from '../../../services/api';
 
 import { useApp } from '../../../context/AppContext';
 import { Printer, RefreshCw, Download } from 'lucide-react';
+import { BalanceClosingPanel } from './BalanceClosingPanel';
 
 interface CustomerStatementModalProps {
   isOpen: boolean;
@@ -19,6 +20,7 @@ export const CustomerStatementModal: React.FC<CustomerStatementModalProps> = ({ 
   const [statement, setStatement] = useState<CurrentTransaction[]>([]);
   const [summary, setSummary] = useState<any>(null);
   const [loading, setLoading] = useState(false);
+  const [tab, setTab] = useState<'statement' | 'closing'>('statement');
 
   useEffect(() => {
     if (isOpen && customer) {
@@ -72,6 +74,11 @@ export const CustomerStatementModal: React.FC<CustomerStatementModalProps> = ({ 
       }
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <nav aria-label="Cari ekstre sekmeleri" style={{ display: 'flex', gap: '8px' }}>
+          <button type="button" className={`btn btn-sm ${tab === 'statement' ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={tab === 'statement'} onClick={() => setTab('statement')}>Ekstre</button>
+          <button type="button" className={`btn btn-sm ${tab === 'closing' ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={tab === 'closing'} onClick={() => setTab('closing')}>Bakiye Kapama</button>
+        </nav>
+        {tab === 'statement' && <>
         {summary?.balancesByCurrency?.length > 0 && <div role="status">{summary.balancesByCurrency.map((row:any)=><span key={row.currency} style={{marginRight:20}}>{formatFinanceAmount(row.balance,row.currency)}</span>)}</div>}
         {/* Customer Mini Info Bar */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px', background: 'var(--bg-surface-secondary)', padding: '14px 16px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
@@ -149,6 +156,8 @@ export const CustomerStatementModal: React.FC<CustomerStatementModalProps> = ({ 
             </tbody>
           </table>
         </div>
+        </>}
+        {tab === 'closing' && <BalanceClosingPanel key={`${customer.tenantId || 't'}:${customer.id}`} customer={customer} />}
       </div>
     </Modal>
   );

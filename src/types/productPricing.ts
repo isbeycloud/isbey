@@ -38,3 +38,27 @@ export const priceBases = [
 ] as const;
 export type PriceBasis = typeof priceBases[number][0];
 export interface PriceOrigin { basis: PriceBasis; amount: number; currency: PriceCurrency; definitionId?: string }
+export interface LastUnitPrice {
+  unitPrice: number;
+  unit: string;
+  currency: string;
+  vatIncluded: boolean;
+  vatRate: number;
+  date: string;
+  invoiceNo: string;
+  customerTitle: string;
+}
+
+export interface LastPrices {
+  purchase?: LastUnitPrice;
+  sale?: LastUnitPrice;
+}
+
+export interface ProductPricing {
+  unit: string;
+  currency: string;
+  purchasePrice: number;
+  salePrice: number;
+  salePrices: { priceListId: string; name: string; salePrice: number; discountRate?: number }[];
+  history: { all: LastPrices; customer: LastPrices } | null;
+}

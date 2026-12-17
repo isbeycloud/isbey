@@ -1,9 +1,11 @@
 import { Router, Request, Response } from 'express';
 import { storage } from '../../db/storage';
 import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../../middleware/authGuards';
+import { resolveRequestTenantId } from '../../security/policies';
 import { Customer, AccountTransaction } from '../../db/schema';
 import { FinancialTransactionService } from '../../services/financialTransactionService';
 import { DEFAULT_CUSTOMER_CITY, DEFAULT_CUSTOMER_TYPE, validateCustomerTaxId } from '../../../src/utils/customerRegistration';
+import { parseClosureInput, openItems, planBalanceClosure, recordBalanceClosure, cancelBalanceClosure, listBalanceClosures, closureLines, BalanceClosureError } from '../../services/balanceClosing';
 
 const sortTurkish = new Intl.Collator('tr').compare;
 
@@ -16,7 +18,7 @@ v1CustomersRouter.use(requireAuth, resolveTenant);
  * Sayfalanmış, filtrelenmiş ve sıralanmış cari listesi
  */
 v1CustomersRouter.get('/', requirePermission(PERMISSIONS.CUSTOMERS_VIEW), (req: Request, res: Response) => {
-  const tenantId = req.tenantId!;
+  const tenantId = resolveRequestTenantId(req);
   const {
     page = '1',
     limit = '25',
@@ -114,7 +116,7 @@ v1CustomersRouter.get('/', requirePermission(PERMISSIONS.CUSTOMERS_VIEW), (req: 
  * Otomatik kod üretimi ve açılış fişi destekli yeni cari kaydı
  */
 v1CustomersRouter.post('/', requirePermission(PERMISSIONS.CUSTOMERS_CREATE), (req: Request, res: Response) => {
-  const tenantId = req.tenantId!;
+  const tenantId = resolveRequestTenantId(req);
   const user = req.user!;
   const db = storage.getState();
 
@@ -260,12 +262,98 @@ v1CustomersRouter.post('/', requirePermission(PERMISSIONS.CUSTOMERS_CREATE), (re
   res.status(201).json({ success: true, customer: newCustomer });
 });
 
+// ─── CARİ BAKİYE KAPAMA (2026-12-17 — Logo Cloud uyarlaması) ───────────────
+// Borç/alacak hareketlerini eşleştiren KAPAMA BELGESİ üretir. Cari hareket
+// tutarları ve cari bakiyesi DEĞİŞMEZ; kalan açık tutar bu belgelerden türetilir.
+v1CustomersRouter.get('/balance-closures', requirePermission(PERMISSIONS.CUSTOMERS_VIEW), (req: Request, res: Response) => {
+  const tenantId = resolveRequestTenantId(req);
+  const { customerId, status } = req.query as Record<string, string>;
+  if (status !== undefined && status !== '' && status !== 'ACTIVE' && status !== 'CANCELLED' && status !== 'ALL') {
+    return res.status(400).json({ success: false, message: 'status ACTIVE, CANCELLED veya ALL olmalıdır.' });
+  }
+  const db = storage.getState();
+  const closures = listBalanceClosures(db, tenantId, { customerId: customerId || undefined, status: (status || 'ALL') as 'ACTIVE' | 'CANCELLED' | 'ALL' });
+  if (customerId) {
+    const cust = (db.customers || []).find(c => c.id === customerId && (!c.tenantId || c.tenantId === tenantId) && !c.deletedAt);
+    if (!cust) return res.status(404).json({ success: false, message: 'Cari hesap bulunamadı.' });
+  }
+  res.json({ success: true, closures: closures.map(c => ({ ...c, lines: closureLines(db, tenantId, c) })) });
+});
+
+v1CustomersRouter.get('/balance-closures/:closureId', requirePermission(PERMISSIONS.CUSTOMERS_VIEW), (req: Request, res: Response) => {
+  const tenantId = resolveRequestTenantId(req);
+  const id = Array.isArray(req.params.closureId) ? req.params.closureId[0] : String(req.params.closureId);
+  const db = storage.getState();
+  const closure = (db.balanceClosures || []).find(c => c.id === id && c.tenantId === tenantId);
+  if (!closure) return res.status(404).json({ success: false, message: 'Kapama belgesi bulunamadı.' });
+  res.json({ success: true, closure, lines: closureLines(db, tenantId, closure) });
+});
+
+v1CustomersRouter.get('/:id/open-items', requirePermission(PERMISSIONS.CUSTOMERS_VIEW), (req: Request, res: Response) => {
+  const tenantId = resolveRequestTenantId(req);
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : String(req.params.id);
+  try {
+    res.json({ success: true, ...openItems(storage.getState(), tenantId, id) });
+  } catch (err: any) {
+    res.status(err instanceof BalanceClosureError ? err.statusCode : 400).json({ success: false, message: err?.message || 'Açık kalemler hesaplanamadı.' });
+  }
+});
+
+v1CustomersRouter.post('/balance-closures/plan', requirePermission(PERMISSIONS.CUSTOMERS_VIEW), (req: Request, res: Response) => {
+  const tenantId = resolveRequestTenantId(req);
+  try {
+    const input = parseClosureInput(req.body, new Date().toISOString().slice(0, 10));
+    const plan = planBalanceClosure(storage.getState(), tenantId, input);
+    res.json({ success: true, plan });
+  } catch (err: any) {
+    res.status(err instanceof BalanceClosureError ? err.statusCode : 400).json({ success: false, message: err?.message || 'Kapama planı hazırlanamadı.' });
+  }
+});
+
+v1CustomersRouter.post('/balance-closures', requirePermission(PERMISSIONS.CUSTOMERS_VIEW), requirePermission(PERMISSIONS.CUSTOMERS_UPDATE), async (req: Request, res: Response) => {
+  const tenantId = resolveRequestTenantId(req);
+  const user = req.user!;
+  let input;
+  try { input = parseClosureInput(req.body, new Date().toISOString().slice(0, 10)); }
+  catch (err: any) { return res.status(err?.statusCode || 400).json({ success: false, message: err?.message || 'Geçersiz kapama girdisi.' }); }
+  try {
+    const created = await storage.runTransaction(draft => {
+      const closure = recordBalanceClosure(draft, tenantId, user.id, input, d => storage.nextSequenceInTransaction(d, 'BALANCE_CLOSURE'));
+      storage.addAuditLog({ userId: user.id, username: user.fullName || user.username, companyId: tenantId,
+        action: 'CREATE', module: 'CUSTOMER', documentNo: closure.documentNo, ipAddress: req.ip || '127.0.0.1',
+        details: `Cari bakiye kapama: ${closure.customerTitle} · ${closure.totalAmount} ${closure.currency} · ${closure.allocations.length} eşleştirme` });
+      return closure;
+    });
+    res.status(201).json({ success: true, closure: created, message: `${created.documentNo} numaralı bakiye kapama belgesi oluşturuldu.` });
+  } catch (err: any) {
+    res.status(err instanceof BalanceClosureError ? err.statusCode : 400).json({ success: false, message: err?.message || 'Kapama belgesi kaydedilemedi.' });
+  }
+});
+
+v1CustomersRouter.delete('/balance-closures/:closureId', requirePermission(PERMISSIONS.CUSTOMERS_VIEW), requirePermission(PERMISSIONS.CUSTOMERS_UPDATE), async (req: Request, res: Response) => {
+  const tenantId = resolveRequestTenantId(req);
+  const user = req.user!;
+  const id = Array.isArray(req.params.closureId) ? req.params.closureId[0] : String(req.params.closureId);
+  try {
+    const cancelled = await storage.runTransaction(draft => {
+      const row = cancelBalanceClosure(draft, tenantId, id, typeof req.body?.reason === 'string' ? req.body.reason : undefined, user.id);
+      storage.addAuditLog({ userId: user.id, username: user.fullName || user.username, companyId: tenantId,
+        action: 'CANCEL', module: 'CUSTOMER', documentNo: row.documentNo, ipAddress: req.ip || '127.0.0.1',
+        details: `Cari bakiye kapama iptal edildi: ${row.customerTitle}${row.cancelReason ? ` — ${row.cancelReason}` : ''}` });
+      return row;
+    });
+    res.json({ success: true, closure: cancelled, message: 'Kapama belgesi iptal edildi.' });
+  } catch (err: any) {
+    res.status(err instanceof BalanceClosureError ? err.statusCode : 400).json({ success: false, message: err?.message || 'Kapama belgesi iptal edilemedi.' });
+  }
+});
+
 /**
  * GET /api/v1/customers/:id
  * Cari detay kartı
  */
 v1CustomersRouter.get('/:id', requirePermission(PERMISSIONS.CUSTOMERS_VIEW), (req: Request, res: Response) => {
-  const tenantId = req.tenantId!;
+  const tenantId = resolveRequestTenantId(req);
   const db = storage.getState();
   const customer = (db.customers || []).find(
     c => c.id === req.params.id && (c.tenantId === tenantId || (tenantId === 'tnt-isbey' && !c.tenantId)) && !c.deletedAt
@@ -283,7 +371,7 @@ v1CustomersRouter.get('/:id', requirePermission(PERMISSIONS.CUSTOMERS_VIEW), (re
  * Cari güncelleme
  */
 v1CustomersRouter.put('/:id', requirePermission(PERMISSIONS.CUSTOMERS_UPDATE), (req: Request, res: Response) => {
-  const tenantId = req.tenantId!;
+  const tenantId = resolveRequestTenantId(req);
   const user = req.user!;
   const db = storage.getState();
   const customer = (db.customers || []).find(
@@ -332,7 +420,7 @@ v1CustomersRouter.put('/:id', requirePermission(PERMISSIONS.CUSTOMERS_UPDATE), (
  * Soft delete (deletedAt)
  */
 v1CustomersRouter.delete('/:id', requirePermission(PERMISSIONS.CUSTOMERS_DELETE), (req: Request, res: Response) => {
-  const tenantId = req.tenantId!;
+  const tenantId = resolveRequestTenantId(req);
   const user = req.user!;
   const db = storage.getState();
   const customer = (db.customers || []).find(
@@ -367,7 +455,7 @@ v1CustomersRouter.delete('/:id', requirePermission(PERMISSIONS.CUSTOMERS_DELETE)
  * Yürüyen bakiyeli cari hesap ekstresi
  */
 v1CustomersRouter.get('/:id/statement', requirePermission(PERMISSIONS.CUSTOMERS_VIEW), (req: Request, res: Response) => {
-  const tenantId = req.tenantId!;
+  const tenantId = resolveRequestTenantId(req);
   const { startDate, endDate } = req.query as { startDate?: string; endDate?: string };
 
   try {

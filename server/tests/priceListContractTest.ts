@@ -401,6 +401,69 @@ test('AUDIT: liste oluşturma denetim kaydı bırakır', async () => {
   assert.ok(after > before, 'Fiyat listesi oluşturma audit kaydı yazmalı');
 });
 
+test('Karttan birden çok yeni satış fiyatı atomik kaydedilir, taban fiyat ve varsayılan korunur', async () => {
+  const url = base + '/api/products';
+  const request = (method: string, path: string, data: object) => fetch(url + path, {
+    method, headers: headers('B'), body: JSON.stringify(data),
+  });
+  const res = await request('POST', '', { name: 'Çok fiyatlı', salePrice: 145, purchasePrice: 30, vatRate: 20, warehouseId: 'wh-b',
+    newSalePrices: [{ name: 'Bayi', salePrice: 125, discountRate: 2 }, { name: 'Toptan', salePrice: 99.5 }] });
+  assert.equal(res.status, 200);
+  const { product } = await res.json() as any;
+  assert.equal(product.salePrice, 145);
+  assert.equal(product.salePrices.length, 2);
+  assert.notEqual(product.salePrices[0].priceListId, product.salePrices[1].priceListId);
+  const lists = () => storage.getState().priceLists!.filter(list => list.tenantId === TENANT_B);
+  assert.ok(lists().every(l => !l.isDefault));
+  const failed = await request('PUT', '/' + product.id, { newSalePrices: [{ name: 'İptal', salePrice: 3 }, { name: 'BAYİ', salePrice: 5 }] });
+  assert.equal(failed.status, 400);
+  assert.equal(lists().length, 2);
+  const updated = await request('PUT', '/' + product.id, { newSalePrices: [{ name: 'Özel', salePrice: 115 }] });
+  assert.equal(updated.status, 200);
+  const response = await fetch(url + '/' + product.id + '/prices', { headers: headers('B') });
+  const read = await response.json() as any;
+  assert.equal(read.purchasePrice, 30);
+  assert.deepEqual(read.salePrices.map((p: any) => [p.name, p.salePrice]), [['Bayi', 125], ['Toptan', 99.5], ['Özel', 115]]);
+  assert.equal(read.salePrices[0].discountRate, 2);
+  assert.equal((await fetch(url + '/' + product.id + '/prices', { headers: headers('A') })).status, 404);
+});
+
+test('Son alış ve satış cari, firma, depo, belge tarihi, kayıt saati ve varyantla ayrılır', async () => {
+  const { lastProductPrices, productCardPrices } = await import('../services/productPricing');
+  const { warehouseContext } = await import('../security/warehouseAccess');
+  const invoice = (unitPrice: number, overrides: object = {}, variantId?: string) => ({
+    id: String(unitPrice), invoiceNo: 'No-' + unitPrice, tenantId: TENANT_A, warehouseId: 'wh-1', type: 'SALES',
+    date: '2026-02-10', createdAt: '2026-02-10T10:15:00Z', customerId: 'cust-a', customerTitle: 'A',
+    items: [{ productId: 'prd-a', variantId, unitPrice, quantity: 1, unit: 'Adet', vatRate: 20 }], ...overrides,
+  });
+  const rows = [
+    invoice(100), invoice(62, { type: 'PURCHASE' }),
+    invoice(109, { customerId: 'c2', createdAt: '2026-02-10T11:00:00Z', type: 'RETAIL_POS' }),
+    invoice(71, { customerId: 'c3', type: 'PURCHASE', date: '2026-02-11', currency: 'EUR' }),
+    invoice(75, { date: '2026-01-01', createdAt: '2026-02-20' }),
+    invoice(45, { date: '2026-02-15' }, 'v1'),
+    ...[{ tenantId: TENANT_B }, { status: 'DRAFT' }, { status: 'CANCELLED' }, { invoiceCategory: 'IADE' },
+      { type: 'PROFORMA' }, { warehouseId: 'wh-b' }, { isDeleted: true }, { eInvoiceStatus: 'REJECTED' }]
+      .map(overrides => invoice(999, { date: '2026-02-15', ...overrides })),
+  ] as any;
+  warehouseContext.run({ tenantId: TENANT_A, userId: 'usr-a', platform: false, ids: ['wh-1'] }, () => {
+    const history = lastProductPrices(rows, TENANT_A, 'prd-a', undefined, 'cust-a');
+    assert.equal(history.customer.sale?.unitPrice, 100);
+    assert.equal(history.customer.purchase?.unitPrice, 62);
+    assert.equal(history.all.sale?.unitPrice, 109);
+    assert.equal(history.all.purchase?.unitPrice, 71);
+    assert.equal(history.all.purchase?.currency, 'EUR');
+    assert.deepEqual(lastProductPrices(rows, TENANT_A, 'prd-a').customer, {});
+    assert.equal(lastProductPrices(rows, TENANT_A, 'prd-a', 'v1').all.sale?.unitPrice, 45);
+    assert.deepEqual(lastProductPrices(rows, TENANT_A, 'prd-a', 'v2').all, {});
+  });
+  const result = productCardPrices({ salePrices: [{ priceListId: 'a', salePrice: 50 }] } as any,
+    { salePrice: 77, salePrices: [{ priceListId: 'a', salePrice: 45 }, { priceListId: 'b', salePrice: 1 }] } as any,
+    [{ id: 'a', tenantId: TENANT_A }, { id: 'b', tenantId: TENANT_A, active: false }] as any, TENANT_A);
+  assert.equal(result.salePrice, 77);
+  assert.deepEqual(result.salePrices.map(p => p.salePrice), [45]);
+});
+
 // ─── Koşucu ────────────────────────────────────────────────────────────────
 async function main() {
   kurulum();
