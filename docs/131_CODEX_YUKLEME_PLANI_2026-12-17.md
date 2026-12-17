@@ -9,9 +9,9 @@
 
 | Ölçüm | Değer |
 |---|---|
-| Yerel `HEAD` | `b2f61c9` (bu plan; uygulama bazının üstünde) |
+| Yerel `HEAD` | §1'deki 7 + plan commit'leri (Codex başlangıçta ölçsün) |
 | `origin/main` (`1ffde44…`) | `1ffde44dd9198ea4736a2b947e19b401b4f3040e` |
-| Fark | **0 behind / 8 ahead** (§1'deki 7 + bu plan; fast-forward, force gerekmez) |
+| Fark | **0 behind**; ahead sayısı = §1 tablosu + plan commit'leri (fast-forward, force gerekmez) |
 | Tracked çalışma ağacı | temiz (değişiklik yok) |
 | İzlenmeyen dosya | 23 (örn. `debug-log-upl…` artıkları, `pw-local.config.ts`, `tools/dogrulama-117/`, `oldur.mjs`) — **commit'e GİRMEZ** |
 | `core.hooksPath` | `.githooks` (pre-push kapısı aktif) |
