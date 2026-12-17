@@ -47,7 +47,7 @@ function normSerials(value: unknown): string[] {
 const round4 = (n: number) => Math.round((Number(n) || 0) * 10000) / 10000;
 
 export interface SerialLotIssue {
-  code: 'SERIAL_REQUIRED' | 'SERIAL_COUNT_MISMATCH' | 'SERIAL_DUPLICATE' | 'LOT_REQUIRED' | 'SERIAL_NOT_IN_STOCK' | 'SERIAL_NOT_FOUND' | 'INVALID_QUANTITY';
+  code: 'SERIAL_REQUIRED' | 'SERIAL_COUNT_MISMATCH' | 'SERIAL_DUPLICATE' | 'LOT_REQUIRED' | 'SERIAL_NOT_IN_STOCK' | 'SERIAL_NOT_FOUND' | 'LOT_NOT_IN_STOCK' | 'INVALID_QUANTITY';
   message: string;
 }
 
@@ -57,18 +57,34 @@ export interface SerialLotValidationResult {
   normalized: SerialLotFields;
 }
 
+export type LotBalanceMap = Map<string, number> | Record<string, number>;
+
+function lotBalanceOf(balances: LotBalanceMap, lotNo: string): number {
+  if (balances instanceof Map) {
+    for (const [k, v] of balances) if (norm(k) === lotNo) return Number(v) || 0;
+    return Number(balances.get(lotNo)) || 0;
+  }
+  for (const k of Object.keys(balances)) if (norm(k) === lotNo) return Number(balances[k]) || 0;
+  return 0;
+}
+
 /**
  * Bir belge satırının seri/lot alanlarını ürün politikasına göre doğrular.
  * `direction`:
  *  - 'IN'  → stoğa giriş (alış faturası, sayım fazlası, açılış): seri no'lar
  *            yeni olmalı; aynı seri zaten stokta/başka lotta olamaz.
  *  - 'OUT' → stoktan çıkış (satış faturası): seri no'lar stokta MEVCUT olmalı.
+ * `lotBalances` (5. argüman, isteğe bağlı): lot no → kalan bakiye haritası.
+ *  Verilirse OUT yönünde lotun stokta bulunması ve miktarın yetmesi zorunludur
+ *  (Logo Cloud "Seri Giriş Hareketi İle İlişkilendir" kuralı). Verilmezse
+ *  eski davranış birebir korunur.
  */
 export function validateSerialLotLine(
   product: Pick<Product, 'trackSerial' | 'trackLot' | 'name'> | undefined | null,
   item: SerialLotFields & { quantity?: number },
   availableSerials: Iterable<string> = [],
   direction: 'IN' | 'OUT' = 'OUT',
+  lotBalances?: LotBalanceMap,
 ): SerialLotValidationResult {
   const policy = productPolicy(product);
   const issues: SerialLotIssue[] = [];
@@ -96,7 +112,18 @@ export function validateSerialLotLine(
 
   if (policy.trackLot) {
     if (!lot) issues.push({ code: 'LOT_REQUIRED', message: `${product?.name || 'Ürün'}: lot numarası zorunludur (lot takipli ürün).` });
-    else normalized.lotNo = lot;
+    else {
+      normalized.lotNo = lot;
+      // 2026-12-17: Çıkışta lot stokta MEVCUT ve yeterli olmalı (lot bakiyesi verildiyse).
+      if (direction === 'OUT' && lotBalances !== undefined) {
+        const balance = lotBalanceOf(lotBalances, lot);
+        if (!(balance > 0)) {
+          issues.push({ code: 'LOT_NOT_IN_STOCK', message: `${product?.name || 'Ürün'}: stokta bu lot numarasından kalan yok: ${lot}.` });
+        } else if (balance + 1e-9 < quantity) {
+          issues.push({ code: 'LOT_NOT_IN_STOCK', message: `${product?.name || 'Ürün'}: ${lot} lotunda yeterli bakiye yok (kalan: ${balance}, istenen: ${quantity}).` });
+        }
+      }
+    }
   } else if (lot) {
     normalized.lotNo = lot;
   }
@@ -133,6 +160,44 @@ export function validateSerialLotLine(
   }
 
   return { ok: issues.length === 0, issues, normalized };
+}
+
+/**
+ * Logo Cloud "Lot/Seri No Üret": başlangıç numarası + miktardan ardışık seri
+ * numaraları üretir. Sondaki sayı korunur ve sıfır dolgusu (pad) korunur:
+ *   ('SN-0001', 3) → ['SN-0001', 'SN-0002', 'SN-0003'].
+ * Sayı yoksa `${start}-1`, `${start}-2`, … üretilir. Üretilen her değer
+ * tektir; count 0/geçersizse boş dizi döner.
+ */
+export function produceSerialNumbers(start: string, count: number, pad?: number): string[] {
+  const s = norm(start);
+  const n = Math.floor(Number(count));
+  if (!s || !Number.isFinite(n) || n <= 0) return [];
+  const m = /^(.*?)(\d+)$/.exec(s);
+  const out: string[] = [];
+  if (m) {
+    const prefix = m[1];
+    const digits = m[2];
+    const width = pad && pad > 0 ? Math.max(pad, digits.length) : digits.length;
+    const base = Number(digits);
+    for (let i = 0; i < Math.min(n, 10000); i++) out.push(`${prefix}${String(base + i).padStart(width, '0')}`);
+  } else {
+    for (let i = 0; i < Math.min(n, 10000); i++) out.push(`${s}-${i + 1}`);
+  }
+  return out;
+}
+
+/**
+ * Raf ömrü (gün) → önerilen son kullanma tarihi (Logo Cloud "Son kullanım
+ * tarihi = Üretim tarihi + Raf ömrü"). `productionDate` yoksa `today` esas alınır.
+ * shelfLifeDays pozitif tam sayı değilse undefined (öneri yok).
+ */
+export function suggestExpiryDate(input: { productionDate?: string; today?: string; shelfLifeDays?: number | null }): string | undefined {
+  const days = Number(input?.shelfLifeDays);
+  if (!Number.isFinite(days) || days <= 0) return undefined;
+  const base = norm(input?.productionDate) || norm(input?.today);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(base)) return undefined;
+  return addDays(base, Math.round(days));
 }
 
 /** Seri numaraları temizler; boş/tekrarlı olanları atar (kalıcı yazım için). */
@@ -385,4 +450,218 @@ export function invoiceSerialLotFields(invoice: Pick<Invoice, 'items'>): Array<S
     productId: it.productId, productName: it.productName, quantity: it.quantity,
     ...cleanSerialLotFields(it as SerialLotFields),
   }));
+}
+
+// ─── Logo Cloud ek raporları: Miktar Özeti · Hareket Dökümü · SKT Dökümü ────
+
+/** Bir ürün+varyantın lot bakiyeleri haritası (çıkış doğrulaması için). */
+export function lotBalanceMap(ledger: SerialLotLedger, productId: string, variantId?: string): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const l of ledger.lotsByProduct.get(movementKey(productId, variantId)) || []) out.set(l.lotNo, l.balance);
+  return out;
+}
+
+export interface SerialLotMovementRow {
+  movementId: string;
+  date: string;
+  documentNo: string;
+  documentType: string;
+  movementType: string;
+  direction: 'IN' | 'OUT';
+  productId: string;
+  productCode: string;
+  productName: string;
+  variantId?: string;
+  variantName?: string;
+  warehouseId?: string;
+  lotNo?: string;
+  serialNumbers: string[];
+  quantity: number;
+  expiryDate?: string;
+  productionDate?: string;
+  documentId?: string;
+}
+
+export interface SerialLotMovementFilter {
+  productId?: string;
+  variantId?: string;
+  lotNo?: string;
+  serial?: string;
+  direction?: 'ALL' | 'IN' | 'OUT';
+  from?: string;
+  to?: string;
+  search?: string;
+  /** Yalnız transfer hareketlerini dışarıda bırak (varsayılan: dahil). */
+  excludeTransfers?: boolean;
+  limit?: number;
+}
+
+function productIndex(db: Pick<DatabaseState, 'products'>, tenantId: string) {
+  return new Map((db.products || []).filter(p => isOwned(p, tenantId)).map(p => [p.id, p]));
+}
+
+function productLabels(products: Map<string, Product>, productId: string, variantId?: string) {
+  const p = products.get(productId);
+  const v = variantId ? p?.variants?.find(x => x.id === variantId) : undefined;
+  return { code: p?.code || '', name: p?.name || '', variantName: v?.name };
+}
+
+/**
+ * Logo Cloud "Lot / Seri Hareketleri Dökümü": seri/lot izi taşıyan stok
+ * hareketlerini (tarih, belge, yön, miktar, lot, seri no) listeler. Salt okunur.
+ * `direction` ALL|IN|OUT; tarih aralığı gün bazında kapsayıcıdır.
+ */
+export function buildSerialLotMovements(
+  db: Pick<DatabaseState, 'stockMovements' | 'products'>,
+  tenantId: string,
+  filter: SerialLotMovementFilter = {},
+): { rows: SerialLotMovementRow[]; totals: { count: number; inQuantity: number; outQuantity: number } } {
+  const products = productIndex(db, tenantId);
+  const q = norm(filter.search).toLocaleLowerCase('tr-TR');
+  const serialQ = norm(filter.serial).toLocaleLowerCase('tr-TR');
+  const lotQ = norm(filter.lotNo).toLocaleLowerCase('tr-TR');
+  const rows: SerialLotMovementRow[] = [];
+
+  for (const m of db.stockMovements || []) {
+    if (!isOwned(m as { tenantId?: string; companyId?: string }, tenantId)) continue;
+    const serialNumbers = normSerials((m as { serialNumbers?: string[] }).serialNumbers);
+    const lotNo = norm((m as { lotNo?: string }).lotNo);
+    if (!serialNumbers.length && !lotNo) continue;
+    if (filter.excludeTransfers && (m.movementType === 'TRANSFER_IN' || m.movementType === 'TRANSFER_OUT')) continue;
+    if (filter.productId && m.productId !== filter.productId) continue;
+    if (filter.variantId && (m.variantId || '') !== filter.variantId) continue;
+    const direction: 'IN' | 'OUT' = m.direction === 'OUT' ? 'OUT' : 'IN';
+    if (filter.direction && filter.direction !== 'ALL' && filter.direction !== direction) continue;
+    const day = String(m.date || '').slice(0, 10);
+    if (filter.from && day < filter.from) continue;
+    if (filter.to && day > filter.to) continue;
+    if (lotQ && lotNo.toLocaleLowerCase('tr-TR') !== lotQ) continue;
+    if (serialQ && !serialNumbers.some(s => s.toLocaleLowerCase('tr-TR') === serialQ)) continue;
+    const info = productLabels(products, m.productId, m.variantId);
+    if (q) {
+      const hay = `${info.code} ${info.name} ${info.variantName || ''} ${m.documentNo || ''} ${m.documentType || ''} ${lotNo} ${serialNumbers.join(' ')}`;
+      if (!hay.toLocaleLowerCase('tr-TR').includes(q)) continue;
+    }
+    rows.push({
+      movementId: m.id, date: m.date, documentNo: m.documentNo || '', documentType: String(m.documentType || ''),
+      movementType: String(m.movementType || ''), direction, productId: m.productId,
+      productCode: info.code || m.productCode || '', productName: info.name || m.productName || '',
+      variantId: m.variantId, variantName: info.variantName || m.variantName, warehouseId: m.warehouseId,
+      lotNo: lotNo || undefined, serialNumbers, quantity: round4(Math.abs(Number(m.quantity) || 0)),
+      expiryDate: norm((m as { expiryDate?: string }).expiryDate) || undefined,
+      productionDate: norm((m as { productionDate?: string }).productionDate) || undefined,
+      documentId: (m as { documentId?: string }).documentId,
+    });
+  }
+  rows.sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.documentNo.localeCompare(b.documentNo, 'tr'));
+  const limited = filter.limit && filter.limit > 0 ? rows.slice(-filter.limit) : rows;
+  const totals = {
+    count: limited.length,
+    inQuantity: round4(limited.filter(r => r.direction === 'IN').reduce((s, r) => s + r.quantity, 0)),
+    outQuantity: round4(limited.filter(r => r.direction === 'OUT').reduce((s, r) => s + r.quantity, 0)),
+  };
+  return { rows: limited, totals };
+}
+
+export interface SerialLotQuantitySummaryRow {
+  productId: string;
+  productCode: string;
+  productName: string;
+  tracking: 'SERIAL' | 'LOT' | 'BOTH';
+  lotCount: number;
+  lotBalance: number;
+  serialInStock: number;
+  expiredLots: number;
+  expiringSoonLots: number;
+}
+
+/**
+ * Logo Cloud "Seri/Lot No Miktar Özeti": stok kartı başına lot sayısı, kalan
+ * lot bakiyesi, stoktaki seri sayısı ve SKT uyarıları. Yalnız takip bayrağı
+ * açık (trackSerial/trackLot) ürünler döner.
+ */
+export function buildSerialLotQuantitySummary(
+  db: Pick<DatabaseState, 'stockMovements' | 'products'>,
+  tenantId: string,
+  filter: { today?: string; search?: string } = {},
+): { today: string; rows: SerialLotQuantitySummaryRow[] } {
+  const today = filter.today || new Date().toISOString().slice(0, 10);
+  const soonLimit = addDays(today, 30);
+  const report = buildSerialLotReport(db, tenantId, { today });
+  const products = (db.products || []).filter(p => isOwned(p, tenantId) && (p.trackSerial || p.trackLot));
+  const q = norm(filter.search).toLocaleLowerCase('tr-TR');
+  const byProduct = new Map<string, SerialLotQuantitySummaryRow>();
+  for (const p of products) {
+    if (q && !`${p.code} ${p.name}`.toLocaleLowerCase('tr-TR').includes(q)) continue;
+    byProduct.set(p.id, {
+      productId: p.id, productCode: p.code, productName: p.name,
+      tracking: p.trackSerial && p.trackLot ? 'BOTH' : p.trackSerial ? 'SERIAL' : 'LOT',
+      lotCount: 0, lotBalance: 0, serialInStock: 0, expiredLots: 0, expiringSoonLots: 0,
+    });
+  }
+  for (const r of report.lotRows) {
+    const row = byProduct.get(r.productId);
+    if (!row) continue;
+    row.lotCount += 1;
+    row.lotBalance = round4(row.lotBalance + r.balance);
+    if (r.expired) row.expiredLots += 1;
+    if (r.expiringSoon) row.expiringSoonLots += 1;
+  }
+  for (const r of report.serialRows) {
+    const row = byProduct.get(r.productId);
+    if (row) row.serialInStock += 1;
+  }
+  const rows = [...byProduct.values()].sort((a, b) => a.productCode.localeCompare(b.productCode, 'tr'));
+  return { today, rows };
+}
+
+/**
+ * Logo Cloud "Son Kullanım Tarihleri Dökümü (gün artırımı)": SKT'si bugünden
+ * itibaren `withinDays` gün içinde (veya geçmişte) olan lotlar; isteğe bağlı
+ * gün artırımlı bantlar üretir (0-30, 30-60, …). `groupByDay` ALL ise tüm
+ * SKT'li lotlar döner.
+ */
+export function buildExpirySchedule(
+  db: Pick<DatabaseState, 'stockMovements' | 'products'>,
+  tenantId: string,
+  filter: { today?: string; withinDays?: number; stepDays?: number; search?: string } = {},
+): {
+  today: string; withinDays: number;
+  batches: Array<{ label: string; fromDay: number; toDay: number | null; lotCount: number; lotBalance: number }>;
+  rows: LotSummaryRow[];
+  totals: { lotCount: number; lotBalance: number };
+} {
+  const today = filter.today || new Date().toISOString().slice(0, 10);
+  const within = Number.isFinite(Number(filter.withinDays)) && Number(filter.withinDays) >= 0 ? Math.round(Number(filter.withinDays)) : 30;
+  const step = Number.isFinite(Number(filter.stepDays)) && Number(filter.stepDays) > 0 ? Math.round(Number(filter.stepDays)) : 30;
+  const report = buildSerialLotReport(db, tenantId, { today, search: filter.search });
+  const limit = addDays(today, within);
+  const rows = report.lotRows
+    .filter(r => !!r.expiryDate && r.balance > 0 && r.expiryDate <= limit)
+    .sort((a, b) => String(a.expiryDate).localeCompare(String(b.expiryDate)));
+  const batches: Array<{ label: string; fromDay: number; toDay: number | null; lotCount: number; lotBalance: number }> = [];
+  const expired = rows.filter(r => r.expiryDate! < today);
+  if (expired.length) {
+    batches.push({
+      label: 'Süresi geçmiş', fromDay: -Infinity, toDay: -1, lotCount: expired.length,
+      lotBalance: round4(expired.reduce((s, r) => s + r.balance, 0)),
+    });
+  }
+  for (let start = 0; start < Math.max(within, 1); start += step) {
+    const end = Math.min(start + step, Math.max(within, 1));
+    const fromDay = start;
+    const toDay = end - 1;
+    const fromDate = addDays(today, fromDay);
+    const toDate = addDays(today, toDay);
+    const inBand = rows.filter(r => r.expiryDate! >= fromDate && r.expiryDate! <= toDate);
+    if (!inBand.length) continue;
+    batches.push({
+      label: `${fromDay}–${toDay} gün (${fromDate} – ${toDate})`, fromDay, toDay, lotCount: inBand.length,
+      lotBalance: round4(inBand.reduce((s, r) => s + r.balance, 0)),
+    });
+  }
+  return {
+    today, withinDays: within, batches, rows,
+    totals: { lotCount: rows.length, lotBalance: round4(rows.reduce((s, r) => s + r.balance, 0)) },
+  };
 }

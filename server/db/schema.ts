@@ -481,6 +481,12 @@ export interface Product {
   trackSerial?: boolean;
   trackLot?: boolean;
   /**
+   * 2026-12-17: RAF ÖMRÜ (gün) — Logo Cloud "Raf Ömrü (gün)" uyarlaması.
+   * Seri/lot takipli ürünlerde son kullanma tarihi önerisi = üretim tarihi +
+   * raf ömrü (veya giriş günü + raf ömrü). OPSİYONEL; boşsa öneri üretilmez.
+   */
+  shelfLifeDays?: number;
+  /**
    * 2026-12-17: ÜRÜN ORANLARI (Logo Cloud "Oranlar" sekmesi uyarlaması).
    * OPSİYONEL — boşsa mevcut KDV/iskonto hesabı AYNEN sürer; bu alanlar yalnız
    * bilgi/ön dolgu amaçlı taşınır, fatura formülünü DEĞİŞTİRMEZ.
@@ -555,6 +561,8 @@ export interface StockMovement {
   lotNo?: string;
   serialNumbers?: string[];
   expiryDate?: string;
+  /** 2026-12-17: üretim tarihi (raf ömrü önerisinin tabanı; opsiyonel). */
+  productionDate?: string;
   notes?: string;
   referenceNo?: string;
   userId: string;
@@ -1238,6 +1246,8 @@ export interface WaybillItem {
   lotNo?: string;
   serialNumbers?: string[];
   expiryDate?: string;
+  /** 2026-12-17: üretim tarihi (raf ömrü önerisinin tabanı; opsiyonel). */
+  productionDate?: string;
   lineGrandTotal?: number;
 }
 

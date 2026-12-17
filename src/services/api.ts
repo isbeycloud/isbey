@@ -615,7 +615,7 @@ export const api = {
   createWarehouse: (data: { name: string; code: string; address: string }) =>
     request<{ success: boolean; warehouse: Warehouse }>('/v1/warehouses', { method: 'POST', body: JSON.stringify(data) }),
   getProductDetail: (id: string) => request<{ success: boolean; product: Product; movements: any[] }>(`/products/${id}`),
-  getProductPrice: (id: string, data: { basis: import('../types/productPricing').PriceBasis; currency: string; date: string; exchangeRate: number; quantity?: number; warehouseId?: string; variantId?: string; purchase?: boolean }) => request<{success:boolean;unitPrice:number;origin:import('../types/productPricing').PriceOrigin}>(`/products/${encodeURIComponent(id)}/price-quote`, {method:'POST',body:JSON.stringify(data)}),
+  getProductPrice: (id: string, data: { basis: import('../types/productPricing').PriceBasis; currency: string; date: string; exchangeRate: number; quantity?: number; warehouseId?: string; variantId?: string; purchase?: boolean; customerId?: string }) => request<{success:boolean;unitPrice:number;origin:import('../types/productPricing').PriceOrigin}>(`/products/${encodeURIComponent(id)}/price-quote`, {method:'POST',body:JSON.stringify(data)}),
   getProductPrices: (id: string, params: { variantId?: string; customerId?: string }, signal?: AbortSignal) =>
     request<import('../types/productPricing').ProductPricing>(`/products/${encodeURIComponent(id)}/prices${buildQuery(params)}`, { signal }),
   createProduct: (data: any) => request<{ success: boolean; product: Product; message: string }>('/products', { method: 'POST', body: JSON.stringify(data) }),
@@ -3209,6 +3209,13 @@ export const api = {
   // ─── Seri / Lot Raporu (2026-12-16 — Logo Cloud uyarlaması) ──────────────
   getSerialLotReport: (params?: { productId?: string; variantId?: string; lotNo?: string; serial?: string; expiry?: 'ALL' | 'EXPIRED' | 'SOON'; search?: string; today?: string }) =>
     request<{ success: boolean; today: string; lotRows: any[]; serialRows: any[]; totals: { lotCount: number; lotBalance: number; serialInStock: number; expiredLots: number; expiringSoonLots: number } }>(`/v1/products/serial-lot-report${buildQuery(params as Record<string, unknown>)}`),
+  // 2026-12-17: Logo Cloud ek raporları — hareket dökümü, miktar özeti, SKT dökümü.
+  getSerialLotMovements: (params?: { productId?: string; variantId?: string; lotNo?: string; serial?: string; direction?: 'ALL' | 'IN' | 'OUT'; from?: string; to?: string; search?: string; excludeTransfers?: '1'; limit?: number }) =>
+    request<{ success: boolean; rows: any[]; totals: { count: number; inQuantity: number; outQuantity: number } }>(`/v1/products/serial-lot-movements${buildQuery(params as Record<string, unknown>)}`),
+  getSerialLotQuantitySummary: (params?: { today?: string; search?: string }) =>
+    request<{ success: boolean; today: string; rows: any[] }>(`/v1/products/serial-lot-quantity-summary${buildQuery(params as Record<string, unknown>)}`),
+  getSerialLotExpirySchedule: (params?: { today?: string; withinDays?: number; stepDays?: number; search?: string }) =>
+    request<{ success: boolean; today: string; withinDays: number; batches: any[]; rows: any[]; totals: { lotCount: number; lotBalance: number } }>(`/v1/products/serial-lot-expiry-schedule${buildQuery(params as Record<string, unknown>)}`),
   // ─── Ürün Sınıflandırma: Kategori / Grup CRUD (2026-12-16 — Logo Cloud) ──
   getProductCategories: () =>
     request<{ success: boolean; categories: any[] }>('/v1/product-categories'),

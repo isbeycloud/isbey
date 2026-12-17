@@ -7,6 +7,8 @@ import { menuAllowsPath } from '../../src/data/erpMenus';
 import { serviceAllowsPath } from '../../src/data/serviceAccess';
 import { isWaybillInvoiced } from '../services/orderFulfillmentService';
 import { preserveOpeningStock, stockAtWarehouse } from '../services/warehouseStock';
+// 2026-12-17: SERİ / LOT — irsaliye kalemleri de seri/lot izi taşır (Logo Cloud).
+import { validateSerialLotLine, cleanSerialLotFields, deriveSerialLotLedger, availableSerialNumbers, lotBalanceMap } from '../services/serialLotService';
 import {
   isOwnedBy,
   filterOwned,
@@ -82,6 +84,12 @@ function createWaybill(fromQuote: boolean) { return async (req: Request, res: Re
       const warehouse = assertOwnedWarehouse(draft.warehouses, warehouseId, tenantId);
       const waybillNo = storage.nextSequenceInTransaction(draft, 'WAYBILL');
       const waybillId = 'wb-' + randomUUID();
+      const isSalesDespatch = type === 'SALES_DESPATCH';
+      // 2026-12-17: SERİ / LOT — fatura ile aynı kural (çıkışta stokta olan
+      // seri, girişte yeni seri; lot zorunlu ve yeterli bakiye). Takipsiz ürün
+      // no-op. Defter döngü öncesi bir kez türetilir.
+      const anyTracked = (draft.products || []).some(p => isOwnedBy(p, tenantId) && (p.trackSerial || p.trackLot));
+      const serialLotLedger = anyTracked ? deriveSerialLotLedger(draft.stockMovements || [], tenantId) : null;
       const processedItems: WaybillItem[] = items.map((item: any) => {
         // 2026-10-17: Ürün de sahiplikle aranır — başka firmanın ürününe
         // irsaliye satırı bağlanamaz (yoksa `product` undefined kalır ve satır
@@ -108,7 +116,22 @@ function createWaybill(fromQuote: boolean) { return async (req: Request, res: Re
           variant = product.variants.find(v => v.id === variantId && v.active !== false);
           if (!variant) throw new Error('Varyant bulunamadı: ' + product.name);
         }
-        return { id: 'wi-' + randomUUID(), productId: product.id, variantId: variant?.id, variantName: variant?.name, productCode: item.productCode || product.code, productName: variant ? `${product.name} (${variant.name})` : (item.productName || product.name), quantity: qty, unit: item.unit || product.unit || 'Adet', unitPrice, discount1: disc1, discount2: disc2, vatRate, lineTotal, lineGrandTotal, priceListId: typeof item.priceListId === 'string' && item.priceListId.trim() ? item.priceListId.trim() : undefined };
+        // 2026-12-17: SERİ / LOT — takip açıksa doğrula; takipsiz üründe verilen
+        // alanlar (bilgi amaçlı) temizlenip taşınır.
+        let serialLot: ReturnType<typeof cleanSerialLotFields> = {};
+        if (product.trackSerial || product.trackLot) {
+          const available = serialLotLedger && product.trackSerial ? availableSerialNumbers(serialLotLedger, product.id, variant?.id) : [];
+          const lots = serialLotLedger && product.trackLot ? lotBalanceMap(serialLotLedger, product.id, variant?.id) : undefined;
+          const check = validateSerialLotLine(product, {
+            lotNo: item.lotNo, serialNumbers: item.serialNumbers,
+            expiryDate: item.expiryDate, productionDate: item.productionDate, quantity: qty,
+          }, available, isSalesDespatch ? 'OUT' : 'IN', lots);
+          if (!check.ok) throw new Error(check.issues[0].message);
+          serialLot = check.normalized;
+        } else if (item.lotNo || item.serialNumbers?.length || item.expiryDate || item.productionDate) {
+          serialLot = cleanSerialLotFields(item);
+        }
+        return { id: 'wi-' + randomUUID(), productId: product.id, variantId: variant?.id, variantName: variant?.name, productCode: item.productCode || product.code, productName: variant ? `${product.name} (${variant.name})` : (item.productName || product.name), quantity: qty, unit: item.unit || product.unit || 'Adet', unitPrice, discount1: disc1, discount2: disc2, vatRate, lineTotal, lineGrandTotal, priceListId: typeof item.priceListId === 'string' && item.priceListId.trim() ? item.priceListId.trim() : undefined, ...(serialLot.lotNo ? { lotNo: serialLot.lotNo } : {}), ...(serialLot.serialNumbers?.length ? { serialNumbers: serialLot.serialNumbers } : {}), ...(serialLot.expiryDate ? { expiryDate: serialLot.expiryDate } : {}), ...(serialLot.productionDate ? { productionDate: serialLot.productionDate } : {}) };
       });
       // 2026-10-17: `tenantId` + `userId` ARTIK yazılır. Eski hâlde ikisi de
       // yoktu / sabitti (`'usr-1'`) → irsaliye sahipsiz doğuyor, denetim izi
@@ -134,7 +157,7 @@ function createWaybill(fromQuote: boolean) { return async (req: Request, res: Re
           }
           preserveOpeningStock(draft, tenantId, product, actingUserId, product.warehouseId || warehouse.id);
         }
-        draft.stockMovements.push({ id: 'sm-wb-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4), ...stockMovementOwnedFields(tenantId, warehouse), productId: wi.productId, variantId: (wi as any).variantId, variantName: (wi as any).variantName, productCode: wi.productCode, productName: wi.productName, documentNo: waybillNo, documentId: waybillId, documentType: 'WAYBILL', movementType: type === 'SALES_DESPATCH' ? 'WAYBILL_OUT' : 'WAYBILL_IN', quantity: wi.quantity, direction: type === 'SALES_DESPATCH' ? 'OUT' : 'IN', unitPrice: wi.unitPrice, totalAmount: wi.lineTotal, date: shipmentDate, notes: 'Irsaliye: ' + waybillNo, userId: actingUserId, createdAt: new Date().toISOString() });
+        draft.stockMovements.push({ id: 'sm-wb-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4), ...stockMovementOwnedFields(tenantId, warehouse), productId: wi.productId, variantId: (wi as any).variantId, variantName: (wi as any).variantName, productCode: wi.productCode, productName: wi.productName, documentNo: waybillNo, documentId: waybillId, documentType: 'WAYBILL', movementType: type === 'SALES_DESPATCH' ? 'WAYBILL_OUT' : 'WAYBILL_IN', quantity: wi.quantity, direction: type === 'SALES_DESPATCH' ? 'OUT' : 'IN', unitPrice: wi.unitPrice, totalAmount: wi.lineTotal, date: shipmentDate, ...(wi.lotNo ? { lotNo: wi.lotNo } : {}), ...(wi.serialNumbers?.length ? { serialNumbers: wi.serialNumbers } : {}), ...(wi.expiryDate ? { expiryDate: wi.expiryDate } : {}), ...(wi.productionDate ? { productionDate: wi.productionDate } : {}), notes: 'Irsaliye: ' + waybillNo, userId: actingUserId, createdAt: new Date().toISOString() });
       }
       storage.addAuditLog({ userId: actingUserId, username: req.user?.username || 'system', action: 'CREATE', module: 'IRSALIYE', documentNo: waybillNo, ipAddress: req.ip || '127.0.0.1', details: waybillNo + ' - ' + customer.title + ' irsaliyesi olusturuldu.' });
       return newWaybill;
@@ -178,7 +201,7 @@ router.post('/:id/convert-to-invoice', requirePermission(PERMISSIONS.INVOICES_CR
         const vatAmount = Math.round(lineTotal * (wi.vatRate / 100) * 100) / 100;
         subTotal += lineTotal;
         totalVat += vatAmount;
-        return { id: randomUUID(), invoiceId, productId: wi.productId, productCode: wi.productCode, productName: wi.productName, quantity: wi.quantity, unit: wi.unit, unitPrice: wi.unitPrice, discount1: wi.discount1 || 0, discount2: wi.discount2 || 0, discountAmount: wi.quantity * wi.unitPrice - lineTotal, vatRate: wi.vatRate, vatAmount, vatIncluded: false, lineTotal, lineGrandTotal: Math.round((lineTotal + vatAmount) * 100) / 100, variantId: wi.variantId, variantName: wi.variantName, priceListId: wi.priceListId, sourceOrderLine: wi.sourceOrderLine };
+        return { id: randomUUID(), invoiceId, productId: wi.productId, productCode: wi.productCode, productName: wi.productName, quantity: wi.quantity, unit: wi.unit, unitPrice: wi.unitPrice, discount1: wi.discount1 || 0, discount2: wi.discount2 || 0, discountAmount: wi.quantity * wi.unitPrice - lineTotal, vatRate: wi.vatRate, vatAmount, vatIncluded: false, lineTotal, lineGrandTotal: Math.round((lineTotal + vatAmount) * 100) / 100, variantId: wi.variantId, variantName: wi.variantName, priceListId: wi.priceListId, sourceOrderLine: wi.sourceOrderLine, ...(wi.lotNo ? { lotNo: wi.lotNo } : {}), ...(wi.serialNumbers?.length ? { serialNumbers: wi.serialNumbers } : {}), ...(wi.expiryDate ? { expiryDate: wi.expiryDate } : {}), ...((wi as any).productionDate ? { productionDate: (wi as any).productionDate } : {}) };
       });
       const grandTotal = Math.round((subTotal + totalVat) * 100) / 100;
       const newInvoice: Invoice = { id: invoiceId, tenantId, invoiceNo, type: invoiceType, status: 'ACTIVE', customerId: waybill.customerId, customerCode: waybill.customerCode, customerTitle: waybill.customerTitle, date: new Date().toISOString().split('T')[0], maturityDate: new Date(Date.now() + (customer.maturityDays || 30) * 86400000).toISOString().split('T')[0], subTotal: Math.round(subTotal * 100) / 100, totalDiscount: 0, totalVat: Math.round(totalVat * 100) / 100, grandTotal, paidAmount: 0, paymentStatus: 'UNPAID', paymentType: 'OPEN_ACCOUNT', warehouseId: waybill.warehouseId, notes: 'Irsaliye No: ' + waybill.waybillNo + ' uzerinden faturalastirildi.', items: invoiceItems, sourceWaybillId: waybill.id, sourceWaybillNo: waybill.waybillNo, userId: actingUserId, isDeleted: false, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
@@ -244,7 +267,7 @@ router.post('/bulk-invoice', requirePermission(PERMISSIONS.INVOICES_CREATE), asy
           const vatAmount = Math.round(lineTotal * (wi.vatRate / 100) * 100) / 100;
           subTotal += lineTotal;
           totalVat += vatAmount;
-          invoiceItems.push({ id: randomUUID(), invoiceId, productId: wi.productId, productCode: wi.productCode, productName: wi.productName, quantity: wi.quantity, unit: wi.unit, unitPrice: wi.unitPrice, discount1: wi.discount1 || 0, discount2: wi.discount2 || 0, discountAmount: wi.quantity * wi.unitPrice - lineTotal, vatRate: wi.vatRate, vatAmount, vatIncluded: false, lineTotal, lineGrandTotal: Math.round((lineTotal + vatAmount) * 100) / 100, variantId: wi.variantId, variantName: wi.variantName, priceListId: wi.priceListId });
+          invoiceItems.push({ id: randomUUID(), invoiceId, productId: wi.productId, productCode: wi.productCode, productName: wi.productName, quantity: wi.quantity, unit: wi.unit, unitPrice: wi.unitPrice, discount1: wi.discount1 || 0, discount2: wi.discount2 || 0, discountAmount: wi.quantity * wi.unitPrice - lineTotal, vatRate: wi.vatRate, vatAmount, vatIncluded: false, lineTotal, lineGrandTotal: Math.round((lineTotal + vatAmount) * 100) / 100, variantId: wi.variantId, variantName: wi.variantName, priceListId: wi.priceListId, ...(wi.lotNo ? { lotNo: wi.lotNo } : {}), ...(wi.serialNumbers?.length ? { serialNumbers: wi.serialNumbers } : {}), ...(wi.expiryDate ? { expiryDate: wi.expiryDate } : {}), ...((wi as any).productionDate ? { productionDate: (wi as any).productionDate } : {}) });
         }
       }
       const grandTotal = Math.round((subTotal + totalVat) * 100) / 100;

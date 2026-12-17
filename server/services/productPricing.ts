@@ -7,6 +7,8 @@ import { inWarehouseScope } from '../security/warehouseAccess';
 
 export function resolveProductPrice(state: DatabaseState, tenantId: string, product: Product, options: {
   basis: PriceBasis; currency: PriceCurrency; date: string; exchangeRate: number; quantity?: number; variantId?: string; warehouseId?: string; periodStart?: string; purchase?: boolean;
+  /** 2026-12-17: "bu müşteri/bu satıcı" son fiyat kapsamı (yalnız LAST_* için). */
+  customerId?: string;
 }): { unitPrice: number; origin: PriceOrigin } {
   const { currency, basis, date } = options;
   const convert = (amount: number, source: string) => {
@@ -18,9 +20,9 @@ export function resolveProductPrice(state: DatabaseState, tenantId: string, prod
     if (currency === 'TRY') throw new Error('Kaynak döviz için kur seçin; çapraz döviz fiyatı otomatik çevrilmez.');
     throw new Error('Fiyat ile belge para birimi uyuşmuyor. Uygun dövizde fiyat tanımlayın.');
   };
-  const done = (amount: number, from: string, definitionId?: string) => ({
+  const done = (amount: number, from: string, definitionId?: string, extra?: { customerTitle?: string; invoiceNo?: string; date?: string }) => ({
     unitPrice: Math.round(convert(amount, from) * 1e6) / 1e6,
-    origin: { basis, amount, currency: from as PriceCurrency, definitionId },
+    origin: { basis, amount, currency: from as PriceCurrency, definitionId, ...(extra || {}) } as PriceOrigin,
   });
   const definitions = (product.priceDefinitions || []).filter(p => p.validFrom <= date && p.currency === currency)
     .sort((a,b) => b.validFrom.localeCompare(a.validFrom));
@@ -47,9 +49,20 @@ export function resolveProductPrice(state: DatabaseState, tenantId: string, prod
     const type = basis.includes('PURCHASE') ? 'PURCHASE' : basis.includes('SALE') ? 'SALES' : undefined;
     const rows = lines.filter(row => (!type || row.invoice.type === type || (type==='SALES' && row.invoice.type==='RETAIL_POS')) && (basis !== 'PERIOD_AVERAGE' || row.invoice.date >= (options.periodStart || date.slice(0,7)+'-01')));
     if (!rows.length) throw new Error('Seçilen fiyat kaynağı için kayıtlı fatura hareketi yok.');
+    // 2026-12-17: "Bu müşteri / tüm müşteriler" ayrımı (Logo Cloud: "son alış/
+    // satış fiyatı … bu müşteriye/bu satıcıdan ve tüm müşterilere/tüm satıcılardan").
+    // `options.customerId` verilirse yalnız o carinin fatura satırlarından
+    // hesaplanır; yoksa davranış ESKİSİYLE AYNIDIR (tüm cariler).
+    // Değer: `options.customerId` yalnız LAST_* için anlamlıdır; AVERAGE'da yok sayılır.
+    const scoped = (basis.startsWith('LAST_') && options.customerId)
+      ? rows.filter(row => row.invoice.customerId === options.customerId)
+      : rows;
+    if (basis.startsWith('LAST_') && options.customerId && !scoped.length) {
+      throw new Error('Bu müşterinin bu ürün için son fiyat kaydı yok.');
+    }
     const unit = (row: typeof rows[number]) => convert(basis.endsWith('_NET') ? row.line.lineTotal/row.line.quantity : row.line.unitPrice/(row.line.vatIncluded ? 1+row.line.vatRate/100 : 1), row.invoice.currency || 'TRY');
-    const amount = basis.startsWith('LAST_') ? unit(rows[0]) : rows.reduce((sum,row)=>sum+unit(row)*row.line.quantity,0)/rows.reduce((sum,row)=>sum+row.line.quantity,0);
-    return done(amount,currency);
+    const amount = basis.startsWith('LAST_') ? unit(scoped[0]) : rows.reduce((sum,row)=>sum+unit(row)*row.line.quantity,0)/rows.reduce((sum,row)=>sum+row.line.quantity,0);
+    return done(amount,currency, undefined, scoped[0] ? { customerTitle: scoped[0].invoice.customerTitle, invoiceNo: scoped[0].invoice.invoiceNo, date: scoped[0].invoice.date } : undefined);
   }
   const moves = state.stockMovements.filter(m => isOwnedBy(m,tenantId) && m.productId === product.id && (m.variantId||'') === (options.variantId||'')
     && m.date.slice(0,10) <= date && (!options.warehouseId || m.warehouseId === options.warehouseId) && inWarehouseScope(tenantId,m.warehouseId))
@@ -128,6 +141,13 @@ export function addProductPrices(draft: DatabaseState, tenantId: string, rows: u
 export function productCardPrices(product: Product, variant: ProductVariant | undefined, lists: PriceList[], tenantId: string) {
   // Varyantın aynı listedeki fiyatı ürünün fiyatını geçersiz kılar.
   const entries = new Map([...(product.salePrices || []), ...(variant?.salePrices || [])].map(entry => [entry.priceListId, entry]));
+  // 2026-12-17: Logo Cloud "Tanımlı satış/satınalma fiyatı" — tarihli ve dövizli
+  // fiyat tanımları fiyat seçicide görünsün (bugüne kadar yalnız AUTO çözümlemede
+  // kullanılıyordu, seçicide hiç listelenmiyordu). EK ALAN; mevcut yanıt aynen.
+  const priceDefinitions = [...(product.priceDefinitions || [])]
+    .filter(d => d && (d.kind === 'SALE' || d.kind === 'PURCHASE' || d.kind === 'PHYSICAL'))
+    .sort((a, b) => String(b.validFrom).localeCompare(String(a.validFrom)))
+    .map(d => ({ id: d.id, kind: d.kind, amount: d.amount, currency: d.currency, validFrom: d.validFrom }));
   return {
     unit: product.unit,
     currency: normalizeCurrency(product.currency),
@@ -139,6 +159,7 @@ export function productCardPrices(product: Product, variant: ProductVariant | un
         const { salePrice, discountRate } = entries.get(id)!;
         return { priceListId: id, name, salePrice, discountRate };
       }),
+    priceDefinitions,
   };
 }
 

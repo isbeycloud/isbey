@@ -60,11 +60,11 @@ function PriceDialog({ item, customerId, currency = 'TRY', onSelect, close }: Om
 
   const unit = formatUnitLabel(item.unit, '');
   const option = (label: string, value: number, sourceUnit: string, sourceCurrency: string,
-    details?: string, priceListId?: string, discount = 0) => {
+    details?: string, priceListId?: string, discount = 0, key?: string) => {
     const differentUnit = !sourceUnit || formatUnitLabel(sourceUnit, '').toLocaleLowerCase('tr') !== unit.toLocaleLowerCase('tr');
     const reason = sourceCurrency !== currency ? 'Farklı para birimi' : differentUnit ? 'Farklı birim'
       : !Number.isFinite(value) || value < 0 || discount < 0 || discount > 100 ? 'Geçersiz fiyat' : '';
-    return <button type="button" key={priceListId || label} disabled={!!reason} className="price-option" onClick={() => {
+    return <button type="button" key={key || priceListId || label} disabled={!!reason} className="price-option" onClick={() => {
       onSelect({ unitPrice: value, priceListId, discount1: discount, priceLocked: true });
       close();
     }}>
@@ -92,6 +92,11 @@ function PriceDialog({ item, customerId, currency = 'TRY', onSelect, close }: Om
     {last('Son satın alma', prices.purchase)}
     {last('Son satış', prices.sale)}
   </section>;
+  // 2026-12-17: Logo Cloud "Tanımlı satış/satınalma fiyatı" — ürün kartındaki
+  // tarihli/dövizli fiyat tanımları fiyat seçicide listelenir (daha önce yalnız
+  // otomatik çözümlemede görünüyordu). Seçilince satıra o tutar yazılır.
+  const kindLabel = (kind: string) => kind === 'PURCHASE' ? 'Tanımlı satınalma fiyatı' : kind === 'SALE' ? 'Tanımlı satış fiyatı' : 'Fiziksel maliyet (elle tanımlı)';
+  const definitions = (data?.priceDefinitions || []);
   return <dialog className="unit-price-dialog" ref={dialog} aria-labelledby={title}
     onKeyDown={event => event.stopPropagation()} onCancel={close}
     onClick={event => { event.stopPropagation(); if (event.target === event.currentTarget) close(); }}>
@@ -111,6 +116,10 @@ function PriceDialog({ item, customerId, currency = 'TRY', onSelect, close }: Om
             {option('Satış fiyatı', data.salePrice, data.unit, data.currency)}
             {data.salePrices.map(entry => option(entry.name, entry.salePrice, data.unit, 'TRY', undefined, entry.priceListId, entry.discountRate))}
           </section>
+          {definitions.length > 0 && <section aria-label="Tanımlı fiyatlar">
+            <h3>Tanımlı fiyatlar</h3>
+            {definitions.map(d => option(kindLabel(d.kind), d.amount, data.unit, d.currency, `Geçerlilik: ${d.validFrom.slice(0, 10).split('-').reverse().join('.')} · ${d.currency}`, undefined, 0, d.id))}
+          </section>}
           {data.history ? <>
             {customerId ? history('Bu müşteri', data.history.customer)
               : <p>Bu müşterinin son fiyatlarını görmek için önce bir cari seçin.</p>}

@@ -8,7 +8,7 @@ import { filterOwned, assertOwnedWarehouse, writableWarehouses, isOwnedBy } from
 import { allowedWarehouseIds, inWarehouseScope } from '../../security/warehouseAccess';
 import { hasStockOutsideScope, preserveOpeningStock, productsInWarehouses } from '../../services/warehouseStock';
 import { StockService } from '../../services/stockService';
-import { buildSerialLotReport } from '../../services/serialLotService';
+import { buildSerialLotReport, buildSerialLotMovements, buildSerialLotQuantitySummary, buildExpirySchedule } from '../../services/serialLotService';
 import { reservedStockSummary, computeReservations, reservationKey } from '../../services/reservedStock';
 
 export const v1ProductsRouter = Router();
@@ -152,6 +152,84 @@ v1ProductsRouter.get('/serial-lot-report', requirePermission(PERMISSIONS.PRODUCT
     today: q.today || undefined, search: q.search || undefined,
   });
   res.json({ success: true, ...report });
+});
+
+/**
+ * GET /api/v1/products/serial-lot-movements
+ * SERİ / LOT HAREKETLERİ DÖKÜMÜ (2026-12-17 — Logo Cloud "Lot / Seri
+ * Hareketleri Dökümü" uyarlaması). Seri/lot izi taşıyan stok hareketleri;
+ * filtre: productId, variantId, lotNo, serial, direction=ALL|IN|OUT, from, to,
+ * search. Salt okunur.
+ */
+v1ProductsRouter.get('/serial-lot-movements', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req: Request, res: Response) => {
+  const tenantId = resolveRequestTenantId(req);
+  const q = req.query as Record<string, string>;
+  const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+  if (q.direction !== undefined && !['ALL', 'IN', 'OUT'].includes(q.direction)) {
+    return res.status(400).json({ success: false, message: 'direction filtresi ALL, IN veya OUT olmalıdır.' });
+  }
+  if ((q.from && !dateRe.test(q.from)) || (q.to && !dateRe.test(q.to))) {
+    return res.status(400).json({ success: false, message: 'Tarih filtresi YYYY-AA-GG biçiminde olmalıdır.' });
+  }
+  if (q.from && q.to && q.from > q.to) {
+    return res.status(400).json({ success: false, message: 'Başlangıç tarihi bitiş tarihinden sonra olamaz.' });
+  }
+  const db = storage.getState();
+  const result = buildSerialLotMovements(db, tenantId, {
+    productId: q.productId || undefined, variantId: q.variantId || undefined,
+    lotNo: q.lotNo || undefined, serial: q.serial || undefined,
+    direction: (q.direction as 'ALL' | 'IN' | 'OUT' | undefined) || 'ALL',
+    from: q.from || undefined, to: q.to || undefined, search: q.search || undefined,
+    excludeTransfers: q.excludeTransfers === '1' || q.excludeTransfers === 'true',
+    limit: q.limit ? Number(q.limit) : undefined,
+  });
+  res.json({ success: true, ...result });
+});
+
+/**
+ * GET /api/v1/products/serial-lot-quantity-summary
+ * SERİ / LOT NO MİKTAR ÖZETİ (2026-12-17 — Logo Cloud "Seri/Lot No Miktar
+ * Özeti" uyarlaması). Takip bayrağı açık ürünler için lot sayısı, kalan lot
+ * bakiyesi, stoktaki seri sayısı ve SKT uyarıları. Salt okunur.
+ */
+v1ProductsRouter.get('/serial-lot-quantity-summary', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req: Request, res: Response) => {
+  const tenantId = resolveRequestTenantId(req);
+  const q = req.query as Record<string, string>;
+  if (q.today !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(q.today)) {
+    return res.status(400).json({ success: false, message: 'today tarihi YYYY-AA-GG biçiminde olmalıdır.' });
+  }
+  const result = buildSerialLotQuantitySummary(storage.getState(), tenantId, {
+    today: q.today || undefined, search: q.search || undefined,
+  });
+  res.json({ success: true, ...result });
+});
+
+/**
+ * GET /api/v1/products/serial-lot-expiry-schedule
+ * SON KULLANIM TARİHLERİ DÖKÜMÜ (2026-12-17 — Logo Cloud "Son Kullanım
+ * Tarihleri Dökümü (gün artırımı)" uyarlaması). SKT'si bugünden itibaren
+ * `withinDays` gün içinde olan lotlar; `stepDays` günlük bantlara ayrılır.
+ * Salt okunur.
+ */
+v1ProductsRouter.get('/serial-lot-expiry-schedule', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req: Request, res: Response) => {
+  const tenantId = resolveRequestTenantId(req);
+  const q = req.query as Record<string, string>;
+  if (q.today !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(q.today)) {
+    return res.status(400).json({ success: false, message: 'today tarihi YYYY-AA-GG biçiminde olmalıdır.' });
+  }
+  if (q.withinDays !== undefined && (!Number.isFinite(Number(q.withinDays)) || Number(q.withinDays) < 0)) {
+    return res.status(400).json({ success: false, message: 'withinDays negatif olmayan bir sayı olmalıdır.' });
+  }
+  if (q.stepDays !== undefined && (!Number.isFinite(Number(q.stepDays)) || Number(q.stepDays) <= 0)) {
+    return res.status(400).json({ success: false, message: 'stepDays pozitif bir sayı olmalıdır.' });
+  }
+  const result = buildExpirySchedule(storage.getState(), tenantId, {
+    today: q.today || undefined,
+    withinDays: q.withinDays !== undefined ? Number(q.withinDays) : undefined,
+    stepDays: q.stepDays !== undefined ? Number(q.stepDays) : undefined,
+    search: q.search || undefined,
+  });
+  res.json({ success: true, ...result });
 });
 
 /**

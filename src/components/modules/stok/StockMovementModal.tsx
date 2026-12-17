@@ -31,11 +31,21 @@ export const StockMovementModal: React.FC<StockMovementModalProps> = ({ isOpen, 
   const [quantity, setQuantity] = useState<number | string>('');
   const [unitPrice, setUnitPrice] = useState<number | string>('');
   const [notes, setNotes] = useState('');
+  // 2026-12-17: SERİ / LOT — manuel giriş/çıkış da takipli üründe seri/lot ister
+  // (Logo Cloud "sarf, fire, sayım fazlası/eksiği" seri/lot ile kaydedilir).
+  const [lotNo, setLotNo] = useState('');
+  const [serialInput, setSerialInput] = useState('');
+  const [expiryDate, setExpiryDate] = useState('');
+  const [productionDate, setProductionDate] = useState('');
 
   useEffect(() => {
     if (isOpen) {
       loadMeta();
       setVariantId('');
+      setLotNo('');
+      setSerialInput('');
+      setExpiryDate('');
+      setProductionDate('');
       if (product) {
         setProductId(product.id);
         setUnitPrice(product.purchasePrice);
@@ -79,6 +89,7 @@ export const StockMovementModal: React.FC<StockMovementModalProps> = ({ isOpen, 
     }
 
     try {
+      const serialNumbers = serialInput.split(/[,\n;]+/).map(v => v.trim()).filter(Boolean);
       const res = await api.adjustStock({
         productId,
         variantId: variantId || undefined,
@@ -87,6 +98,11 @@ export const StockMovementModal: React.FC<StockMovementModalProps> = ({ isOpen, 
         quantity: qty,
         unitPrice: Number(unitPrice) || selectedProduct?.purchasePrice || 0,
         notes,
+        // 2026-12-17: takipli ürünlerde seri/lot alanları sunucuya taşınır.
+        ...(selectedProduct?.trackLot ? { lotNo: lotNo.trim() || undefined } : {}),
+        ...(selectedProduct?.trackSerial ? { serialNumbers } : {}),
+        ...(expiryDate ? { expiryDate } : {}),
+        ...(productionDate ? { productionDate } : {}),
       });
 
       if (res.success) {
@@ -190,6 +206,39 @@ export const StockMovementModal: React.FC<StockMovementModalProps> = ({ isOpen, 
             />
           </div>
         </div>
+
+        {/* 2026-12-17: SERİ / LOT — takipli ürünlerde manuel fişte zorunlu. */}
+        {(selectedProduct?.trackLot || selectedProduct?.trackSerial) && (
+          <div style={{ background: 'var(--bg-surface-secondary)', border: '1px solid var(--border-color)', borderRadius: '6px', padding: '10px 12px', marginBottom: '12px', display: 'grid', gap: '10px' }}>
+            <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--primary)' }}>Seri / Lot Bilgileri</div>
+            {selectedProduct?.trackLot && (
+              <div className="form-group" style={{ margin: 0 }}>
+                <label className="form-label required">Lot No</label>
+                <input type="text" className="form-input" aria-label="Lot numarası" placeholder="Örn. LOT-2026-A"
+                  value={lotNo} onChange={e => setLotNo(e.target.value)} />
+              </div>
+            )}
+            {selectedProduct?.trackSerial && (
+              <div className="form-group" style={{ margin: 0 }}>
+                <label className="form-label required">Seri Numaraları ({Number(quantity) || 0} adet)</label>
+                <textarea className="form-input" aria-label="Seri numaraları" rows={2}
+                  placeholder="Seri numaralarını virgülle veya satır satır ayırın"
+                  value={serialInput} onChange={e => setSerialInput(e.target.value)} />
+                <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Her birim için benzersiz seri no; {direction === 'OUT' ? 'stokta bulunan' : 'yeni'} seri numaraları girin.</span>
+              </div>
+            )}
+            <div className="form-grid-2">
+              <div className="form-group" style={{ margin: 0 }}>
+                <label className="form-label">Son Kullanma Tarihi</label>
+                <input type="date" className="form-input" aria-label="Son kullanma tarihi" value={expiryDate} onChange={e => setExpiryDate(e.target.value)} />
+              </div>
+              <div className="form-group" style={{ margin: 0 }}>
+                <label className="form-label">Üretim Tarihi</label>
+                <input type="date" className="form-input" aria-label="Üretim tarihi" value={productionDate} onChange={e => setProductionDate(e.target.value)} />
+              </div>
+            </div>
+          </div>
+        )}
 
         <div className="form-group">
           <label className="form-label required">Depo</label>

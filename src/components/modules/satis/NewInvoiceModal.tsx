@@ -295,7 +295,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
       const hasDefinition=!(priceBasis==='AUTO' && variantHasPrice) && product.priceDefinitions?.some(p=>p.currency===currency && p.validFrom<=date && p.kind===(invoiceType==='PURCHASE'?'PURCHASE':'SALE'));
       if (priceBasis==='AUTO' && !hasDefinition && !resolved.unitPrice && product.priceDefinitions?.length) throw new Error('Ürünün dövizli fiyatı için uygun belge para birimini seçin.');
       if (priceBasis !== 'AUTO' || hasDefinition || (product.currency && product.currency !== 'TRY')) {
-        const quote=await api.getProductPrice(product.id,{basis:priceBasis,currency,date,exchangeRate,warehouseId,variantId:variant?.id,purchase:invoiceType==='PURCHASE'});
+        const quote=await api.getProductPrice(product.id,{basis:priceBasis,currency,date,exchangeRate,warehouseId,variantId:variant?.id,purchase:invoiceType==='PURCHASE',customerId:selectedCustomer?.id});
         unitPrice=quote.unitPrice;origin=quote.origin;
       } else if (currency !== 'TRY') {
         origin={basis:'AUTO',amount:unitPrice,currency:'TRY'};unitPrice=Math.round(unitPrice/exchangeRate*1e6)/1e6;
@@ -399,7 +399,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
     if(!item.priceOrigin || pricingProducts)return;
     const epoch=priceEpoch.current;setPricingProducts(true);
     try {
-      const quote=await api.getProductPrice(item.productId,{basis:item.priceOrigin.basis,currency,date,exchangeRate,quantity:item.quantity,warehouseId,variantId:item.variantId,purchase:invoiceType==='PURCHASE'});
+      const quote=await api.getProductPrice(item.productId,{basis:item.priceOrigin.basis,currency,date,exchangeRate,quantity:item.quantity,warehouseId,variantId:item.variantId,purchase:invoiceType==='PURCHASE',customerId});
       if(epoch!==priceEpoch.current)throw new Error('Fiyat bilgileri değişti; yeniden hesaplayın.');
       setItems(rows=>rows.map((row,i)=>i===index && row===item ? {...row,unitPrice:quote.unitPrice,priceOrigin:quote.origin}:row));
     }catch(error){showToast((error as Error).message,'warning');}
@@ -1041,6 +1041,18 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
                             rows={1} style={{ marginTop: '4px', width: '100%', padding: '3px 6px', fontSize: '11px', resize: 'vertical' }}
                             value={(item.serialNumbers || []).join(', ')}
                             onChange={e => updateItem(idx, 'serialNumbers', e.target.value.split(/[,\n;]+/).map(v => v.trim()).filter(Boolean))} />
+                        )}
+                        {/* 2026-12-17: SERİ / LOT — son kullanma ve üretim tarihi
+                            (Logo Cloud "Son Kullanma / Üretim Tarihi"; rapor SKT'sini bunlardan alır). */}
+                        {(item.trackLot || item.trackSerial) && (
+                          <div style={{ display: 'flex', gap: '4px', marginTop: '4px' }}>
+                            <input type="date" className="form-input" aria-label={`${item.productName} son kullanma tarihi`} title="Son kullanma tarihi"
+                              style={{ flex: 1, padding: '2px 4px', fontSize: '10px' }}
+                              value={item.expiryDate || ''} onChange={e => updateItem(idx, 'expiryDate', e.target.value || undefined)} />
+                            <input type="date" className="form-input" aria-label={`${item.productName} üretim tarihi`} title="Üretim tarihi"
+                              style={{ flex: 1, padding: '2px 4px', fontSize: '10px' }}
+                              value={item.productionDate || ''} onChange={e => updateItem(idx, 'productionDate', e.target.value || undefined)} />
+                          </div>
                         )}
                       </td>
                       <td>

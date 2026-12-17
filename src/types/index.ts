@@ -504,6 +504,8 @@ export interface Product {
   categoryName?: string;
   trackSerial?: boolean;
   trackLot?: boolean;
+  /** 2026-12-17: raf ömrü (gün) — SKT önerisi = üretim tarihi + raf ömrü. */
+  shelfLifeDays?: number;
   /** 2026-12-17: ürün oranları (Logo Cloud "Oranlar" uyarlaması; opsiyonel). */
   withholdingRate?: number;
   discount1?: number;
@@ -966,6 +968,11 @@ export interface WaybillItem {
   vatRate: number;
   /** 2026-10-12: Satırın fiyatlandığı fiyat listesi (iz kaydı). */
   priceListId?: string;
+  /** 2026-12-17: SERİ / LOT izi (irsaliye kaleminden faturaya taşınır). */
+  lotNo?: string;
+  serialNumbers?: string[];
+  expiryDate?: string;
+  productionDate?: string;
   lineTotal: number;
   lineGrandTotal: number;
 }

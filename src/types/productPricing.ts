@@ -37,7 +37,7 @@ export const priceBases = [
   ['LAST_PURCHASE_NET', 'Son Satınalma Fiyatı (Net)'], ['LAST_SALE_NET', 'Son Satış Fiyatı (Net)'],
 ] as const;
 export type PriceBasis = typeof priceBases[number][0];
-export interface PriceOrigin { basis: PriceBasis; amount: number; currency: PriceCurrency; definitionId?: string }
+export interface PriceOrigin { basis: PriceBasis; amount: number; currency: PriceCurrency; definitionId?: string; customerTitle?: string; invoiceNo?: string; date?: string }
 export interface LastUnitPrice {
   unitPrice: number;
   unit: string;
@@ -60,5 +60,7 @@ export interface ProductPricing {
   purchasePrice: number;
   salePrice: number;
   salePrices: { priceListId: string; name: string; salePrice: number; discountRate?: number }[];
+  /** 2026-12-17: tarihli/dövizli "tanımlı satış/satınalma fiyatı" tanımları (seçicide listelenir). */
+  priceDefinitions?: { id: string; kind: 'SALE' | 'PURCHASE' | 'PHYSICAL'; amount: number; currency: PriceCurrency; validFrom: string }[];
   history: { all: LastPrices; customer: LastPrices } | null;
 }

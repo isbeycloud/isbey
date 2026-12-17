@@ -2,6 +2,8 @@ import { defaultWarehouseId } from '../../utils/defaultWarehouse';
 import React, { useState, useEffect } from 'react';
 import { Modal } from './Modal';
 import { useProductSalePrices } from './ProductSalePrices';
+import { ProductPriceDefinitions } from './ProductPriceDefinitions';
+import { validatePriceDefinitions, type ProductPriceDefinition } from '../../types/productPricing';
 import type { Product, ProductGroup, Warehouse } from '../../types';
 import { api } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
@@ -41,6 +43,9 @@ export const QuickProductCreateModal: React.FC<QuickProductCreateModalProps> = (
   const [warehouseId, setWarehouseId] = useState('');
   const [description, setDescription] = useState('');
   const [imageUrl, setImageUrl] = useState('');
+  // 2026-12-17: Logo Cloud "Tanımlı satış/satınalma fiyatı" — fatura/irsaliyede
+  // ürün tanımlanırken tarihli/dövizli fiyat tanımı girilebilir (opsiyonel).
+  const [priceDefinitions, setPriceDefinitions] = useState<ProductPriceDefinition[]>([]);
 
   const [groups, setGroups] = useState<ProductGroup[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
@@ -56,6 +61,7 @@ export const QuickProductCreateModal: React.FC<QuickProductCreateModalProps> = (
       setVatRate(20);
       setCriticalStock(5);
       setDescription('');
+      setPriceDefinitions([]);
       loadMeta();
     }
   }, [isOpen, initialBarcode, initialName]);
@@ -88,6 +94,18 @@ export const QuickProductCreateModal: React.FC<QuickProductCreateModalProps> = (
 
     const payloadPrices = prices.build(salePrice);
     if (!payloadPrices) return;
+    // 2026-12-17: tanımlı fiyatlar — yalnız girildiyse gönderilir; doğrulama
+    // sunucudaki kuralla aynı (validatePriceDefinitions).
+    let validatedDefinitions: ProductPriceDefinition[] = [];
+    try { validatedDefinitions = validatePriceDefinitions(priceDefinitions); }
+    catch (error) { showToast((error as Error).message, 'warning'); return; }
+    // Taban fiyat zorunluluğu: satış fiyatı/listesi yoksa "tanımlı satış fiyatı"
+    // varsa yeterli (sunucu da aynı kuralı uygular).
+    if (!payloadPrices.salePrice && !payloadPrices.salePrices.length && !payloadPrices.newSalePrices.length
+      && !validatedDefinitions.some(d => d.kind === 'SALE')) {
+      showToast('En az bir satış fiyatı girin (taban fiyat, liste ya da tanımlı satış fiyatı).', 'warning');
+      return;
+    }
     setSubmitting(true);
     try {
       const payload = {
@@ -98,6 +116,7 @@ export const QuickProductCreateModal: React.FC<QuickProductCreateModalProps> = (
         unit,
         purchasePrice: Number(purchasePrice) || 0,
         ...payloadPrices,
+        ...(validatedDefinitions.length ? { priceDefinitions: validatedDefinitions } : {}),
         vatRate,
         criticalStock: Number(criticalStock) || 5,
         // Depo seçilmemişse `warehouseId` GÖNDERİLMEZ (undefined) — sunucu
@@ -279,6 +298,8 @@ export const QuickProductCreateModal: React.FC<QuickProductCreateModalProps> = (
         </div>
 
         {prices.editor}
+        {/* 2026-12-17: Tanımlı satış/satınalma fiyatları (tarihli/dövizli) — opsiyonel. */}
+        <ProductPriceDefinitions value={priceDefinitions} onChange={setPriceDefinitions} />
         <div className="form-group">
           <label className="form-label">Giriş Yapılacak Varsayılan Depo</label>
           <select

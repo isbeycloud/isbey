@@ -20,11 +20,58 @@ import {
 } from '../security/tenantOwnership';
 import { inWarehouseScope } from '../security/warehouseAccess';
 import { hasStockOutsideScope, preserveOpeningStock, productsInWarehouses, selectStockVariant, stockAtWarehouse } from '../services/warehouseStock';
+// 2026-12-17: SERİ / LOT — manuel stok fişleri ve transferler de seri/lot izi taşır
+// (Logo Cloud "Malzeme Fişlerinde Seri/Lot Bilgileri" uyarlaması). Doğrulama
+// fatura/irsaliye ile AYNI saf servisten gelir.
+import {
+  validateSerialLotLine,
+  cleanSerialLotFields,
+  deriveSerialLotLedger,
+  availableSerialNumbers,
+  lotBalanceMap,
+  suggestExpiryDate,
+  type SerialLotFields,
+} from '../services/serialLotService';
 
 export const productsRouter = Router();
 
 productsRouter.use(requireAuth);
 productsRouter.use(resolveTenant);
+
+/**
+ * 2026-12-17: Manuel stok fişi / transfer için satırın seri/lot alanlarını
+ * doğrular ve harekete yazılacak temiz alanları döner.
+ *  - Takipsiz ürün: verilen varsa temizlenip taşınır (zorunluluk YOK).
+ *  - Takip açık: `validateSerialLotLine` — girişte mükerrer seri reddedilir,
+ *    çıkışta stokta olan seri ve yeterli lot bakiyesi gerekir.
+ *  - Raf ömrü tanımlıysa ve SKT verilmediyse SKT önerisi üretilir.
+ */
+function serialLotMovementFields(
+  draft: import('../db/schema').DatabaseState,
+  tenantId: string,
+  product: Product,
+  variantId: string | undefined,
+  input: SerialLotFields & { quantity: number },
+  direction: 'IN' | 'OUT',
+): SerialLotFields {
+  const tracked = product.trackSerial === true || product.trackLot === true;
+  if (!tracked) return cleanSerialLotFields(input);
+  const ledger = deriveSerialLotLedger(draft.stockMovements || [], tenantId);
+  const available = product.trackSerial ? availableSerialNumbers(ledger, product.id, variantId) : [];
+  const lotBalances = product.trackLot ? lotBalanceMap(ledger, product.id, variantId) : undefined;
+  const check = validateSerialLotLine(product, input, available, direction, lotBalances);
+  if (!check.ok) throw new Error(check.issues[0].message);
+  const normalized: SerialLotFields = { ...check.normalized };
+  if (!normalized.expiryDate && product.shelfLifeDays) {
+    const suggested = suggestExpiryDate({
+      productionDate: normalized.productionDate,
+      today: new Date().toISOString().slice(0, 10),
+      shelfLifeDays: product.shelfLifeDays,
+    });
+    if (suggested) normalized.expiryDate = suggested;
+  }
+  return cleanSerialLotFields(normalized);
+}
 
 // List all products (Tenant Isolated)
 productsRouter.get('/', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req, res) => {
@@ -233,7 +280,7 @@ productsRouter.post('/:id/price-quote', requirePermission(PERMISSIONS.PRODUCTS_V
   const tenantId = resolveRequestTenantId(req);
   const product = productsInWarehouses(db, tenantId).find(p => p.id === req.params.id);
   if (!product) return res.status(404).json({ success: false, message: 'Ürün bulunamadı.' });
-  const { basis, currency, date, exchangeRate, quantity, warehouseId, variantId, periodStart, purchase } = req.body;
+  const { basis, currency, date, exchangeRate, quantity, warehouseId, variantId, periodStart, purchase, customerId } = req.body;
   if (!priceBases.some(p => p[0] === basis) || !priceCurrencies.includes(currency) || typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)
     || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0,10)!==date
     || !Number.isFinite(Number(exchangeRate)) || Number(exchangeRate) <= 0 || (quantity !== undefined && (!Number.isFinite(Number(quantity)) || !(Number(quantity)>0)))) {
@@ -242,7 +289,12 @@ productsRouter.post('/:id/price-quote', requirePermission(PERMISSIONS.PRODUCTS_V
   try {
     if(variantId && !product.variants?.some(v=>v.id===variantId && v.active!==false))return res.status(404).json({success:false,message:'Varyant bulunamadı.'});
     if(warehouseId) assertOwnedWarehouse(db.warehouses, warehouseId, tenantId);
-    const quote=resolveProductPrice(db,tenantId,product,{basis:basis as PriceBasis,currency:currency as PriceCurrency,date,exchangeRate:Number(exchangeRate),quantity:Number(quantity)||1,warehouseId,variantId,periodStart,purchase:purchase===true});
+    // 2026-12-17: `customerId` verilirse LAST_* yalnız o carinin faturalarından
+    // hesaplanır. Sahiplik: cari KENDİ firmasına ait değilse yok sayılır (IDOR yok).
+    const scopedCustomerId = typeof customerId === 'string' && customerId.trim()
+      ? (db.customers || []).find(c => c.id === customerId.trim() && isOwnedBy(c, tenantId))?.id
+      : undefined;
+    const quote=resolveProductPrice(db,tenantId,product,{basis:basis as PriceBasis,currency:currency as PriceCurrency,date,exchangeRate:Number(exchangeRate),quantity:Number(quantity)||1,warehouseId,variantId,periodStart,purchase:purchase===true,customerId:scopedCustomerId});
     return res.json({success:true,...quote});
   } catch(error:any){return res.status(error.statusCode||422).json({success:false,message:error.message});}
 });
@@ -328,6 +380,9 @@ productsRouter.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async (
         ...(typeof req.body.categoryId === 'string' && req.body.categoryId.trim() ? { categoryId: req.body.categoryId.trim() } : {}),
         ...(req.body.trackSerial === true ? { trackSerial: true } : {}),
         ...(req.body.trackLot === true ? { trackLot: true } : {}),
+        // 2026-12-17: raf ömrü (gün) — Logo Cloud "Raf Ömrü (gün)" (eklemeli).
+        ...(Number.isFinite(Number(req.body.shelfLifeDays)) && Number(req.body.shelfLifeDays) > 0
+          ? { shelfLifeDays: Math.round(Number(req.body.shelfLifeDays)) } : {}),
         // 2026-12-17: ürün oranları (eklemeli; yalnız verilmişse yazılır).
         ...(['withholdingRate', 'discount1', 'discount2', 'discount3', 'discount4', 'discount5'].reduce((acc, key) => {
           const v = req.body[key];
@@ -531,6 +586,12 @@ productsRouter.put('/:id', requirePermission(PERMISSIONS.PRODUCTS_UPDATE), async
         categoryId: updateData.categoryId !== undefined ? (typeof updateData.categoryId === 'string' && updateData.categoryId.trim() ? updateData.categoryId.trim() : undefined) : product.categoryId,
         trackSerial: updateData.trackSerial !== undefined ? updateData.trackSerial === true : product.trackSerial,
         trackLot: updateData.trackLot !== undefined ? updateData.trackLot === true : product.trackLot,
+        // 2026-12-17: raf ömrü (gün) — verilmişse sayıya çevrilir; boş/null temizler.
+        shelfLifeDays: updateData.shelfLifeDays === undefined
+          ? product.shelfLifeDays
+          : (updateData.shelfLifeDays === null || updateData.shelfLifeDays === '' ? undefined
+            : (Number.isFinite(Number(updateData.shelfLifeDays)) && Number(updateData.shelfLifeDays) > 0
+              ? Math.round(Number(updateData.shelfLifeDays)) : product.shelfLifeDays)),
         // 2026-12-17: ürün oranları (eklemeli; verilmemişse mevcut korunur).
         ...(['withholdingRate', 'discount1', 'discount2', 'discount3', 'discount4', 'discount5'].reduce((acc, key) => {
           if (updateData[key] === undefined) return acc;
@@ -644,6 +705,16 @@ productsRouter.post('/adjust', requirePermission(PERMISSIONS.WAREHOUSES_UPDATE),
       const available = isOut ? stockAtWarehouse(draft, tenantId, product, warehouse.id, variant?.id) : 0;
       if (isOut && available < qty) throw new Error(`Seçilen depoda yetersiz stok. Mevcut: ${available} ${product.unit}.`);
       preserveOpeningStock(draft, tenantId, product, req.user.id);
+
+      // 2026-12-17: SERİ / LOT — takipli üründe manuel giriş/çıkış da seri/lot
+      // zorunluluğuna tabidir (Logo Cloud "sarf, fire, sayım fazlası/eksiği").
+      // Takipsiz üründe no-op: mevcut davranış birebir korunur.
+      const serialLot = serialLotMovementFields(draft, tenantId, product, variant?.id, {
+        lotNo: req.body.lotNo, serialNumbers: req.body.serialNumbers,
+        expiryDate: req.body.expiryDate, productionDate: req.body.productionDate,
+        quantity: qty,
+      }, isOut ? 'OUT' : 'IN');
+
       const docNo = `DUZ-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`;
 
       const sm: StockMovement = {
@@ -662,6 +733,7 @@ productsRouter.post('/adjust', requirePermission(PERMISSIONS.WAREHOUSES_UPDATE),
         unitPrice: Number(unitPrice) || product.purchasePrice,
         totalAmount: qty * (Number(unitPrice) || product.purchasePrice),
         date: new Date().toISOString().split('T')[0],
+        ...serialLot,
         notes: notes || (isOut ? 'Manuel Stok Çıkışı' : 'Manuel Stok Girişi'),
         userId: req.user?.id || 'admin',
         createdAt: new Date().toISOString(),
@@ -718,6 +790,16 @@ productsRouter.post('/transfer', requirePermission(PERMISSIONS.WAREHOUSES_UPDATE
       if (available < qty) throw new Error(`Kaynak depoda yetersiz stok. Mevcut: ${available} ${product.unit}.`);
       preserveOpeningStock(draft, tenantId, product, req.user.id);
 
+      // 2026-12-17: SERİ / LOT — transferde seri/lot ÇIKIŞ yönüyle doğrulanır
+      // (stokta olan seri / yeterli lot bakiyesi) ve iki harekete de taşınır.
+      // Defter TRANSFER satırlarını atlar (çift sayım yok) — bu yüzden aynı
+      // seri hedefte "yeni" sayılmaz.
+      const transferSerialLot = serialLotMovementFields(draft, tenantId, product, variant?.id, {
+        lotNo: req.body.lotNo, serialNumbers: req.body.serialNumbers,
+        expiryDate: req.body.expiryDate, productionDate: req.body.productionDate,
+        quantity: qty,
+      }, 'OUT');
+
       const docNo = `TRF-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`;
       const dateStr = new Date().toISOString().split('T')[0];
 
@@ -738,6 +820,7 @@ productsRouter.post('/transfer', requirePermission(PERMISSIONS.WAREHOUSES_UPDATE
         unitPrice: product.purchasePrice,
         totalAmount: qty * product.purchasePrice,
         date: dateStr,
+        ...transferSerialLot,
         notes: `Transfer: ${fromWh.name} -> ${toWh.name}. ${notes || ''}`,
         userId: req.user?.id || 'admin',
         createdAt: new Date().toISOString(),
@@ -760,6 +843,7 @@ productsRouter.post('/transfer', requirePermission(PERMISSIONS.WAREHOUSES_UPDATE
         unitPrice: product.purchasePrice,
         totalAmount: qty * product.purchasePrice,
         date: dateStr,
+        ...transferSerialLot,
         notes: `Transfer: ${fromWh.name} -> ${toWh.name}. ${notes || ''}`,
         userId: req.user?.id || 'admin',
         createdAt: new Date().toISOString(),

@@ -70,6 +70,8 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
     sku: '',
     trackSerial: false,
     trackLot: false,
+    // 2026-12-17: raf ömrü (gün) — SKT önerisi = üretim tarihi + raf ömrü.
+    shelfLifeDays: '' as string | number,
     // 2026-12-17: Ürün oranları (Logo Cloud "Oranlar" sekmesi uyarlaması) — boş = uygulanmaz.
     withholdingRate: '' as string | number,
     discount1: '' as string | number,
@@ -106,6 +108,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
           sku: productToEdit.sku || '',
           trackSerial: productToEdit.trackSerial === true,
           trackLot: productToEdit.trackLot === true,
+          shelfLifeDays: productToEdit.shelfLifeDays ?? '',
           withholdingRate: productToEdit.withholdingRate ?? '',
           discount1: productToEdit.discount1 ?? '',
           discount2: productToEdit.discount2 ?? '',
@@ -354,6 +357,8 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
       ...(rateOrUndef(formData.discount4) !== undefined ? { discount4: rateOrUndef(formData.discount4) } : {}),
       ...(rateOrUndef(formData.discount5) !== undefined ? { discount5: rateOrUndef(formData.discount5) } : {}),
       ...(formData.vatExempt ? { vatExempt: true } : {}),
+      // 2026-12-17: raf ömrü (gün). Boş = öneri yok; düzenlemede boşaltmak için null.
+      shelfLifeDays: rateOrUndef(formData.shelfLifeDays) !== undefined ? rateOrUndef(formData.shelfLifeDays) : (productToEdit ? null : undefined),
       priceDefinitions: validatedDefinitions,
       ...payloadPrices,
       // 2026-10-12: Varyantlar. Özellik seçilmediyse alanlar gönderilmez —
@@ -506,6 +511,16 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
                 <option value="HAYIR">Hayır</option>
                 <option value="EVET">Evet — lot no zorunlu, lot bakiyesi izlenir</option>
               </select>
+            </div>
+            <div className="form-group">
+              {/* 2026-12-17: Raf ömrü (gün) — Logo Cloud "Raf Ömrü (gün)":
+                  SKT önerisi = üretim tarihi + raf ömrü. Yalnız seri/lot takipli
+                  ürünlerde anlamlı; boş bırakılırsa öneri üretilmez. */}
+              <label className="form-label">Raf Ömrü (gün)</label>
+              <input type="number" min={0} step={1} className="form-input" aria-label="Raf ömrü (gün)"
+                placeholder="örn. 365 — boş: öneri yok"
+                value={formData.shelfLifeDays}
+                onChange={e => setFormData({ ...formData, shelfLifeDays: e.target.value === '' ? '' : Number(e.target.value) })} />
             </div>
           </div>
 

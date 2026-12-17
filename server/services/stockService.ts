@@ -10,6 +10,49 @@ import {
 import { isOwnedBy, assertOwnedWarehouse, stockMovementOwnedFields, writableWarehouses } from '../security/tenantOwnership';
 import { allowedWarehouseIds } from '../security/warehouseAccess';
 import { preserveOpeningStock, selectStockVariant, stockAtWarehouse } from './warehouseStock';
+import { validatePriceDefinitions } from '../../src/types/productPricing';
+import {
+  validateSerialLotLine,
+  cleanSerialLotFields,
+  deriveSerialLotLedger,
+  availableSerialNumbers,
+  lotBalanceMap,
+  suggestExpiryDate,
+  type SerialLotFields,
+} from './serialLotService';
+
+/**
+ * 2026-12-17: Stok fişi (sayım/manuel düzeltme/transfer) için seri/lot alanlarını
+ * doğrular. Takipsiz üründe verilen alanlar taşınır; takipli üründe kurallar
+ * fatura ile aynıdır (girişte mükerrer seri red, çıkışta stokta olan seri ve
+ * yeterli lot bakiyesi). Raf ömrü varsa SKT boşsa öneri üretilir.
+ */
+function movementSerialLot(
+  db: import('../db/schema').DatabaseState,
+  tenantId: string,
+  product: Product,
+  variantId: string | undefined,
+  input: SerialLotFields & { quantity: number },
+  direction: 'IN' | 'OUT',
+): SerialLotFields {
+  const tracked = product.trackSerial === true || product.trackLot === true;
+  if (!tracked) return cleanSerialLotFields(input);
+  const ledger = deriveSerialLotLedger(db.stockMovements || [], tenantId);
+  const available = product.trackSerial ? availableSerialNumbers(ledger, product.id, variantId) : [];
+  const lots = product.trackLot ? lotBalanceMap(ledger, product.id, variantId) : undefined;
+  const check = validateSerialLotLine(product, input, available, direction, lots);
+  if (!check.ok) throw new Error(check.issues[0].message);
+  const normalized: SerialLotFields = { ...check.normalized };
+  if (!normalized.expiryDate && product.shelfLifeDays) {
+    const suggested = suggestExpiryDate({
+      productionDate: normalized.productionDate,
+      today: new Date().toISOString().slice(0, 10),
+      shelfLifeDays: product.shelfLifeDays,
+    });
+    if (suggested) normalized.expiryDate = suggested;
+  }
+  return cleanSerialLotFields(normalized);
+}
 
 export interface CreateProductParams {
   tenantId: string;
@@ -36,6 +79,8 @@ export interface CreateProductParams {
   sku?: string;
   trackSerial?: boolean;
   trackLot?: boolean;
+  /** 2026-12-17: raf ömrü (gün) — SKT önerisi. */
+  shelfLifeDays?: number;
   /** 2026-12-17: ürün oranları (eklemeli, opsiyonel). */
   withholdingRate?: number;
   discount1?: number;
@@ -44,6 +89,8 @@ export interface CreateProductParams {
   discount4?: number;
   discount5?: number;
   vatExempt?: boolean;
+  /** 2026-12-17: tarihli/dövizli fiyat tanımları (v1 POST gövdesinden). */
+  priceDefinitions?: unknown;
   userId: string;
   username?: string;
 }
@@ -58,6 +105,11 @@ export interface AdjustStockParams {
   unitPrice?: number;
   documentNo?: string;
   date?: string;
+  /** 2026-12-17: SERİ / LOT — takipli üründe zorunlu (opsiyonel alanlar). */
+  lotNo?: string;
+  serialNumbers?: string[];
+  expiryDate?: string;
+  productionDate?: string;
   userId: string;
   username?: string;
 }
@@ -71,6 +123,11 @@ export interface WarehouseTransferParams {
   quantity: number;
   date?: string;
   notes?: string;
+  /** 2026-12-17: SERİ / LOT — takipli üründe çıkış yönüyle doğrulanır. */
+  lotNo?: string;
+  serialNumbers?: string[];
+  expiryDate?: string;
+  productionDate?: string;
   userId: string;
   username?: string;
 }
@@ -104,6 +161,7 @@ export class StockService {
       sku,
       trackSerial,
       trackLot,
+      shelfLifeDays,
       withholdingRate,
       discount1,
       discount2,
@@ -111,6 +169,7 @@ export class StockService {
       discount4,
       discount5,
       vatExempt,
+      priceDefinitions,
       userId,
       username = 'Sistem',
     } = params;
@@ -165,6 +224,7 @@ export class StockService {
       ...(typeof sku === 'string' && sku.trim() ? { sku: sku.trim() } : {}),
       ...(trackSerial === true ? { trackSerial: true } : {}),
       ...(trackLot === true ? { trackLot: true } : {}),
+      ...(Number.isFinite(Number(shelfLifeDays)) && Number(shelfLifeDays) > 0 ? { shelfLifeDays: Math.round(Number(shelfLifeDays)) } : {}),
       // 2026-12-17: ürün oranları — yalnız VERİLMİŞSE yazılır (boşsa alan yok).
       ...(withholdingRate !== undefined && Number.isFinite(Number(withholdingRate)) ? { withholdingRate: Number(withholdingRate) } : {}),
       ...(discount1 !== undefined && Number.isFinite(Number(discount1)) ? { discount1: Number(discount1) } : {}),
@@ -173,6 +233,9 @@ export class StockService {
       ...(discount4 !== undefined && Number.isFinite(Number(discount4)) ? { discount4: Number(discount4) } : {}),
       ...(discount5 !== undefined && Number.isFinite(Number(discount5)) ? { discount5: Number(discount5) } : {}),
       ...(vatExempt !== undefined ? { vatExempt: Boolean(vatExempt) } : {}),
+      // 2026-12-17: tarihli/dövizli fiyat tanımları — yalnız geçerliyse yazılır.
+      ...(Array.isArray(priceDefinitions) && priceDefinitions.length
+        ? { priceDefinitions: validatePriceDefinitions(priceDefinitions) } : {}),
       status: 'ACTIVE',
       active: true,
       createdBy: username,
@@ -292,6 +355,12 @@ export class StockService {
     const absQty = Math.abs(quantity);
     const price = unitPrice !== undefined ? unitPrice : product.purchasePrice || 0;
     const docNo = documentNo || `ADJ-${Date.now()}`;
+    // 2026-12-17: SERİ / LOT — manuel düzeltme de seri/lot taşır (v1 yol).
+    const serialLot = movementSerialLot(db, tenantId, product, variant?.id, {
+      lotNo: params.lotNo, serialNumbers: params.serialNumbers,
+      expiryDate: params.expiryDate, productionDate: params.productionDate,
+      quantity: absQty,
+    }, isIncrease ? 'IN' : 'OUT');
 
     const movement: StockMovement = {
       id: `sm-adj-${Date.now()}`,
@@ -311,6 +380,7 @@ export class StockService {
       totalAmount: absQty * price,
       currency: product.currency || 'TRY',
       date: date || now.slice(0, 10),
+      ...serialLot,
       notes: reason || 'Sayım Stok Düzeltmesi',
       userId,
       createdBy: username,
@@ -378,6 +448,13 @@ export class StockService {
     const now = new Date().toISOString();
     const docNo = `WH-TRF-${Date.now()}`;
     const price = product.purchasePrice || 0;
+    // 2026-12-17: SERİ / LOT — transfer ÇIKIŞ yönüyle doğrulanır, iki harekete
+    // de taşınır (defter TRANSFER satırlarını atlar; çift sayım yok).
+    const transferSerial = movementSerialLot(db, tenantId, product, variant?.id, {
+      lotNo: params.lotNo, serialNumbers: params.serialNumbers,
+      expiryDate: params.expiryDate, productionDate: params.productionDate,
+      quantity,
+    }, 'OUT');
 
     const outMove: StockMovement = {
       id: `sm-out-${Date.now()}`,
@@ -397,6 +474,7 @@ export class StockService {
       totalAmount: quantity * price,
       currency: product.currency || 'TRY',
       date: date || now.slice(0, 10),
+      ...transferSerial,
       notes: notes || `Depo Transferi: ${fromWh.name} ➔ ${toWh.name}`,
       userId,
       createdBy: username,
@@ -421,6 +499,7 @@ export class StockService {
       totalAmount: quantity * price,
       currency: product.currency || 'TRY',
       date: date || now.slice(0, 10),
+      ...transferSerial,
       notes: notes || `Depo Transferi: ${fromWh.name} ➔ ${toWh.name}`,
       userId,
       createdBy: username,

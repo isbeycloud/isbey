@@ -13,7 +13,7 @@ import { FinancialTransactionService } from './financialTransactionService';
 import { ProviderFactory } from './providers/providerFactory';
 import { isOwnedBy, assertOwnedWarehouse, stockMovementOwnedFields } from '../security/tenantOwnership';
 import { assertZeroTotalAllowed, type ZeroPriceLineInput } from './zeroPriceGate';
-import { validateSerialLotLine, cleanSerialLotFields, deriveSerialLotLedger, availableSerialNumbers } from './serialLotService';
+import { validateSerialLotLine, cleanSerialLotFields, deriveSerialLotLedger, availableSerialNumbers, lotBalanceMap } from './serialLotService';
 import { allocateInvoiceNumber, resolveInvoiceChoices } from './invoicePreferences';
 import { fulfillOrder, isWaybillInvoiced } from './orderFulfillmentService';
 import { randomUUID } from 'node:crypto';
@@ -180,11 +180,18 @@ export class DocumentConversionService {
 
       const qty = Number(it.quantity) || 1;
       let lineSerialLot: ReturnType<typeof cleanSerialLotFields> = {};
-      if (product.trackSerial || product.trackLot) {
+      // 2026-12-17: İrsaliyeden dönüşen faturada stok hareketi irsaliyede
+      // yapılmıştır; seri/lot STOK KONTROLÜ orada yapıldı — burada tekrar
+      // doğrulamak çıkışta SERIAL_NOT_IN_STOCK hatası verir (seri zaten
+      // stoktan düşmüş). Alanlar tempize edilerek taşınır.
+      if (sourceWaybillId) {
+        lineSerialLot = cleanSerialLotFields(it);
+      } else if (product.trackSerial || product.trackLot) {
         const available = serialLedger && product.trackSerial ? availableSerialNumbers(serialLedger, product.id, it.variantId) : [];
+        const lots = serialLedger && product.trackLot ? lotBalanceMap(serialLedger, product.id, it.variantId) : undefined;
         const check = validateSerialLotLine(product, { ...it, quantity: qty },
           // SATIŞ = stoktan çıkış (seri stokta olmalı); ALIŞ = giriş (seri yeni olmalı)
-          available, isSalesFlow ? 'OUT' : 'IN');
+          available, isSalesFlow ? 'OUT' : 'IN', lots);
         if (!check.ok) throw new Error(check.issues[0].message);
         lineSerialLot = check.normalized;
       } else if (it.lotNo || it.serialNumbers?.length || it.expiryDate || it.productionDate) {
@@ -578,6 +585,13 @@ export class DocumentConversionService {
             : (Number(item.totalAmount) || 0) - (Number(item.vatAmount) || 0),
           currency: 'TRY',
           date: now.slice(0, 10),
+          // 2026-12-17: SERİ / LOT — iptal ters hareketi de seri/lot izini taşır;
+          // aksi hâlde satılan seri numarası stokta geri görünmez (ledger IN
+          // hareketi arar) ve lot bakiyesi yanlış kalır.
+          ...(item.lotNo ? { lotNo: item.lotNo } : {}),
+          ...(item.serialNumbers?.length ? { serialNumbers: item.serialNumbers } : {}),
+          ...(item.expiryDate ? { expiryDate: item.expiryDate } : {}),
+          ...((item as { productionDate?: string }).productionDate ? { productionDate: (item as { productionDate?: string }).productionDate } : {}),
           notes: `Fatura İptali: ${invoice.invoiceNo} (Sebep: ${reason})`,
           userId,
           createdBy: username,
@@ -809,6 +823,11 @@ export class DocumentConversionService {
         vatRate: it.vatRate,
         discount1: it.discount1,
         discount2: it.discount2,
+        // 2026-12-17: SERİ / LOT — irsaliye kalemindeki iz faturaya taşınır.
+        ...(it.lotNo ? { lotNo: it.lotNo } : {}),
+        ...(it.serialNumbers?.length ? { serialNumbers: it.serialNumbers } : {}),
+        ...(it.expiryDate ? { expiryDate: it.expiryDate } : {}),
+        ...((it as { productionDate?: string }).productionDate ? { productionDate: (it as { productionDate?: string }).productionDate } : {}),
       })),
       sourceWaybillId: waybill.id,
       sourceOrderId: waybill.sourceOrderId,

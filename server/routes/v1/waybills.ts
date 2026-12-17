@@ -4,6 +4,9 @@ import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../.
 import { Waybill, StockMovement } from '../../db/schema';
 import { isOwnedBy, assertOwnedWarehouse, stockMovementOwnedFields } from '../../security/tenantOwnership';
 import { DocumentConversionService } from '../../services/documentConversionService';
+// 2026-12-17: SERİ / LOT — irsaliye kalemleri de seri/lot izi taşır (Logo Cloud
+// "Malzeme Fişlerinde Seri/Lot Bilgileri" uyarlaması). Doğrulama fatura ile AYNI.
+import { validateSerialLotLine, cleanSerialLotFields, deriveSerialLotLedger, availableSerialNumbers, lotBalanceMap } from '../../services/serialLotService';
 import {
   parseDateRange,
   normalizeTaxNumber,
@@ -174,6 +177,12 @@ function createWaybillV1(req: Request, res: Response) {
   // Transaction ÖNCESİ hızlı reddetme (kapı transaction içinde yeniden doğrulanır).
   const preWh = assertOwnedWarehouse(db.warehouses, requestedWhId, tenantId);
   const whId = preWh.id;
+  const isSalesDespatch = type === 'SALES_DESPATCH';
+  // 2026-12-17: SERİ / LOT — irsaliyede de fatura ile AYNI kural (girişte yeni
+  // seri, çıkışta stokta olan seri ve yeterli lot bakiyesi). Takipsiz üründe
+  // no-op; eski davranış birebir korunur.
+  const anyTracked = (db.products || []).some(p => isOwnedBy(p, tenantId) && (p.trackSerial || p.trackLot));
+  const serialLotLedger = anyTracked ? deriveSerialLotLedger(db.stockMovements || [], tenantId) : null;
 
   const formattedItems = items.map((it: any, i: number) => {
     const qty = Number(it.quantity) || 1;
@@ -190,6 +199,24 @@ function createWaybillV1(req: Request, res: Response) {
     const net = raw - disc;
     const vat = net * (vatR / 100);
 
+    // Ürün + varyant sahiplikle bulunur (ürün yoksa takip yokmuş gibi davranılmaz;
+    // bilgi amaçlı alanlar yine taşınır).
+    const prod = (db.products || []).find(p => p.id === it.productId && isOwnedBy(p, tenantId));
+    const variantId = typeof it.variantId === 'string' && it.variantId.trim() ? it.variantId.trim() : undefined;
+    let serialLot: ReturnType<typeof cleanSerialLotFields> = {};
+    if (prod && (prod.trackSerial || prod.trackLot)) {
+      const available = serialLotLedger && prod.trackSerial ? availableSerialNumbers(serialLotLedger, prod.id, variantId) : [];
+      const lots = serialLotLedger && prod.trackLot ? lotBalanceMap(serialLotLedger, prod.id, variantId) : undefined;
+      const check = validateSerialLotLine(prod, {
+        lotNo: it.lotNo, serialNumbers: it.serialNumbers,
+        expiryDate: it.expiryDate, productionDate: it.productionDate, quantity: qty,
+      }, available, isSalesDespatch ? 'OUT' : 'IN', lots);
+      if (!check.ok) throw Object.assign(new Error(check.issues[0].message), { statusCode: 400 });
+      serialLot = check.normalized;
+    } else if (it.lotNo || it.serialNumbers?.length || it.expiryDate || it.productionDate) {
+      serialLot = cleanSerialLotFields(it);
+    }
+
     return {
       id: `wbi-${Date.now()}-${i}`,
       productId: it.productId,
@@ -201,6 +228,10 @@ function createWaybillV1(req: Request, res: Response) {
       discount1: d1,
       discount2: d2,
       vatRate: vatR,
+      ...(serialLot.lotNo ? { lotNo: serialLot.lotNo } : {}),
+      ...(serialLot.serialNumbers?.length ? { serialNumbers: serialLot.serialNumbers } : {}),
+      ...(serialLot.expiryDate ? { expiryDate: serialLot.expiryDate } : {}),
+      ...(serialLot.productionDate ? { productionDate: serialLot.productionDate } : {}),
       lineTotal: net,
       lineGrandTotal: net + vat,
     };
@@ -276,6 +307,10 @@ function createWaybillV1(req: Request, res: Response) {
           totalAmount: item.lineTotal,
           currency: 'TRY',
           date: now.slice(0, 10),
+          ...(item.lotNo ? { lotNo: item.lotNo } : {}),
+          ...(item.serialNumbers?.length ? { serialNumbers: item.serialNumbers } : {}),
+          ...(item.expiryDate ? { expiryDate: item.expiryDate } : {}),
+          ...(item.productionDate ? { productionDate: item.productionDate } : {}),
           userId: user.id,
           createdBy: user.fullName || user.username,
           createdAt: now,

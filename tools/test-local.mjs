@@ -307,6 +307,12 @@ const suites = [
   // çıkışta stokta olmayan seri red), lot bakiyesi, seri/lot raporu (expired/
   // expiringSoon/arama), tenant izolasyonu, HTTP yetki ve fatura entegrasyonu.
   'serialLotServiceTest.ts',
+  // 2026-12-17: SERİ / LOT GENİŞLETME (Logo Cloud ek özellikleri). Manuel
+  // stok düzeltme ve depo transferinde seri/lot zorunluluğu; irsaliyede
+  // seri/lot doğrulaması ve faturalaşmaya taşınması; fatura iptalinde serinin
+  // stoğa dönmesi; hareket dökümü / miktar özeti / SKT dökümü uçları; seri
+  // üretimi + SKT önerisi; tanımlı ve "bu müşteri" son fiyat kapsamı. Ağa ÇIKMAZ.
+  'serialLotExtendedTest.ts',
   // 2026-12-16: ÜRÜN SINIFLANDIRMA (Logo Cloud uyarlaması). Kategori/grup CRUD,
   // hiyerarşi döngü koruması, ürün sayısı, groupName eşitleme, marka/model/SKU +
   // seri/lot bayrakları, tenant izolasyonu ve HTTP yetki. Ağa ÇIKMAZ.

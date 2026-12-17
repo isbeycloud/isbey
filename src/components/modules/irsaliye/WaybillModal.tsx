@@ -12,6 +12,7 @@ import { ProductSelectorModal } from '../../common/ProductSelectorModal';
 import { QuickCustomerCreateModal } from '../../common/QuickCustomerCreateModal';
 import { UnitPricePicker } from '../../common/UnitPricePicker';
 import { calculateDocumentLine } from '../../../utils/priceResolver';
+import { priceBases, type PriceBasis } from '../../../types/productPricing';
 import { QuantityInput } from '../../common/QuantityInput';
 import { validQuantity } from '../../../utils/quantityUnits';
 import { QuickProductCreateModal } from '../../common/QuickProductCreateModal';
@@ -51,13 +52,21 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
   const [trailerPlate, setTrailerPlate] = useState('');
   const [driverPhone, setDriverPhone] = useState('');
   const [notes, setNotes] = useState('');
-  const [items, setItems] = useState<(WaybillItem & { priceLocked?: boolean })[]>([]);
+  const [items, setItems] = useState<(WaybillItem & { priceLocked?: boolean; trackSerial?: boolean; trackLot?: boolean })[]>([]);
+  // 2026-12-17: SERİ / LOT — seçilen ürünlerin takip bayrakları (satırda giriş
+  // alanlarını göstermek için). Ürün listesi ürün seçicide tazelenir.
+  const [trackingByProduct, setTrackingByProduct] = useState<Map<string, { trackSerial?: boolean; trackLot?: boolean }>>(new Map());
   // 2026-10-17: Depo seçimi. Eski hâlde irsaliye ekranı `warehouseId`
   // GÖNDERMİYORDU; sunucu sabit `'wh-1'` varsayıyordu — canlıda var olmayan
   // bir kimlik. Sunucu artık depoyu zorunlu tutuyor, bu yüzden seçim buraya
   // eklenmiştir. Liste firmanın KENDİ depolarıyla sınırlıdır (sunucu süzer).
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [warehouseId, setWarehouseId] = useState('');
+  // 2026-12-17: Logo Cloud "Birim fiyat seçenekleri" — irsaliyede de yeni
+  // eklenecek ürünler için fiyat kaynağı seçilebilir (tanımlı satış/satınalma,
+  // son satış/satınalma, ortalama, FIFO/LIFO…). Varsayılan AUTO = eski davranış.
+  const [priceBasis, setPriceBasis] = useState<PriceBasis>('AUTO');
+  const [pricingItems, setPricingItems] = useState(false);
   const resumedCustomerId = useRef<string | undefined>(undefined);
   const customerId = selectedCustomer?.id ?? resumedCustomerId.current;
   const today = new Date().toISOString().slice(0, 10);
@@ -139,24 +148,51 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
   };
 
   const handleAddProductToItems = (p: Product, variant?: import('../../../types').ProductVariant) => {
+    // 2026-12-17: takip bayrakları satır bazında hatırlanır (seri/lot girişi).
+    if (p.trackSerial || p.trackLot) {
+      setTrackingByProduct(prev => new Map(prev).set(p.id, { trackSerial: p.trackSerial === true, trackLot: p.trackLot === true }));
+    }
     // 2026-10-12: Fiyat carinin listesine + VARYANTA göre çözülür.
     const resolved = resolvePrice(p, variant);
-    const unitPrice = resolved.unitPrice;
+    let unitPrice = resolved.unitPrice;
+    let discount1 = resolved.discountRate;
     const label = variant ? `${p.name} (${variant.name})` : p.name;
-
-    const newItem = calculateDocumentLine({
-      productId: p.id, variantId: variant?.id, variantName: variant?.name,
-      productCode: p.code, productName: label, quantity: 1, unit: p.unit,
-      unitPrice, discount1: resolved.discountRate, discount2: 0, vatRate: p.vatRate ?? 20,
-      priceListId: resolved.priceListId,
-    });
-    setItems(prev => {
-      const existing = prev.find(row => row.productId === p.id && row.variantId === variant?.id);
-      if (!existing) return [...prev, newItem];
-      return prev.map(row => row === existing ? calculateDocumentLine({ ...row, quantity: Number(row.quantity) + 1 }) : row);
-    });
-    trackProduct(p);
-    showToast(`"${label}" irsaliyeye eklendi.`, 'success');
+    const push = () => {
+      const newItem = calculateDocumentLine({
+        productId: p.id, variantId: variant?.id, variantName: variant?.name,
+        productCode: p.code, productName: label, quantity: 1, unit: p.unit,
+        unitPrice, discount1, discount2: 0, vatRate: p.vatRate ?? 20,
+        priceListId: resolved.priceListId,
+      });
+      setItems(prev => {
+        const existing = prev.find(row => row.productId === p.id && row.variantId === variant?.id);
+        if (!existing) return [...prev, newItem];
+        return prev.map(row => row === existing ? calculateDocumentLine({ ...row, quantity: Number(row.quantity) + 1 }) : row);
+      });
+      trackProduct(p);
+    };
+    // 2026-12-17: fiyat kaynağı AUTO değilse sunucudan fiyat teklifi alınır
+    // (tanımlı satış/satınalma, son satış/satınalma, ortalama, FIFO/LIFO…).
+    // İrsaliye TL'dir: kur 1, para birimi TRY. Teklif alınamazsa satır eklenmez;
+    // kullanıcıya açık uyarı gösterilir (sessiz düşüş yok).
+    if (priceBasis === 'AUTO') {
+      push();
+      showToast(`"${label}" irsaliyeye eklendi.`, 'success');
+      return;
+    }
+    setPricingItems(true);
+    api.getProductPrice(p.id, {
+      basis: priceBasis, currency: 'TRY', date, exchangeRate: 1,
+      quantity: 1, warehouseId: warehouseId || undefined, variantId: variant?.id,
+      purchase: waybillType === 'PURCHASE_DESPATCH', customerId,
+    }).then(quote => {
+      unitPrice = quote.unitPrice;
+      discount1 = 0;
+      push();
+      showToast(`"${label}" irsaliyeye eklendi (${priceBases.find(([id]) => id === priceBasis)?.[1] || priceBasis}).`, 'success');
+    }).catch(err => {
+      showToast(err instanceof Error ? err.message : 'Fiyat alınamadı.', 'warning');
+    }).finally(() => setPricingItems(false));
   };
 
   useEffect(() => {
@@ -429,10 +465,19 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
 
           {/* Kalemler Tablosu */}
           <div style={{ border: '1px solid var(--border-color)', borderRadius: '8px', overflow: 'hidden' }}>
-            <div style={{ padding: '8px 14px', background: 'var(--bg-surface-secondary)', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ padding: '8px 14px', background: 'var(--bg-surface-secondary)', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
               <span style={{ fontWeight: 700, fontSize: '13px' }}>Sevk Kalemleri ({items.length})</span>
-              <div style={{ display: 'flex', gap: '6px' }}>
-                <button type="button" className="btn btn-primary btn-sm" onClick={() => setIsProductSelectorOpen(true)}>
+              <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
+                {/* 2026-12-17: Logo Cloud "Birim Fiyat Seçenekleri" — yeni eklenecek
+                    ürünlerin fiyat kaynağı (tanımlı/son alış-satış/ortalama…). */}
+                <label style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                  Fiyat kaynağı
+                  <select className="form-select" aria-label="İrsaliye fiyat kaynağı" style={{ padding: '2px 6px', fontSize: '11px', width: 'auto' }}
+                    value={priceBasis} disabled={pricingItems} onChange={e => setPriceBasis(e.target.value as PriceBasis)}>
+                    {priceBases.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                  </select>
+                </label>
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => setIsProductSelectorOpen(true)} disabled={pricingItems}>
                   <Package size={14} />
                   <span>Ürünler Penceresinden Ekle</span>
                 </button>
@@ -470,7 +515,22 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
                       <td style={{ fontWeight: 600, color: 'var(--primary)', fontFamily: 'var(--font-mono)' }}>
                         {item.productCode}
                       </td>
-                      <td style={{ fontWeight: 600 }}>{item.productName}</td>
+                      <td style={{ fontWeight: 600 }}>
+                        {item.productName}
+                        {/* 2026-12-17: SERİ / LOT — takipli üründe irsaliye satırı da
+                            lot/seri taşır (Logo Cloud "Malzeme Fişlerinde Seri/Lot"). */}
+                        {(trackingByProduct.get(item.productId)?.trackLot) && (
+                          <input type="text" className="form-input" aria-label={`${item.productName} lot numarası`} placeholder="Lot No (zorunlu)"
+                            style={{ marginTop: '4px', width: '100%', padding: '3px 6px', fontSize: '11px' }}
+                            value={item.lotNo || ''} onChange={e => handleUpdateItem(idx, 'lotNo', e.target.value)} />
+                        )}
+                        {(trackingByProduct.get(item.productId)?.trackSerial) && (
+                          <textarea className="form-input" aria-label={`${item.productName} seri numaraları`} placeholder={`Seri No (${Number(item.quantity) || 1} adet, virgülle ayırın)`}
+                            rows={1} style={{ marginTop: '4px', width: '100%', padding: '3px 6px', fontSize: '11px', resize: 'vertical' }}
+                            value={(item.serialNumbers || []).join(', ')}
+                            onChange={e => handleUpdateItem(idx, 'serialNumbers', e.target.value.split(/[,\n;]+/).map(v => v.trim()).filter(Boolean))} />
+                        )}
+                      </td>
                       <td>
                         <QuantityInput
                           key={`${item.productId}:${item.variantId || ''}`}
