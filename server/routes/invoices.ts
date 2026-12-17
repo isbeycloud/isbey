@@ -1,5 +1,7 @@
 import { fiscalInvoice } from '../services/fiscalInvoice';
 import { priceBases, priceCurrencies } from '../../src/types/productPricing';
+import { isInvoiceSubType } from '../../src/types/invoiceSubType';
+import { assertPeriodOpen } from '../services/periodLock';
 import { runFinancialWrite } from '../services/financialWrite';
 import { Router, type RequestHandler } from 'express';
 import { storage } from '../db/storage';
@@ -144,6 +146,8 @@ export const createInvoice: RequestHandler = async (req, res) => {
     exchangeRate = 1,
     invoiceProfile = 'TICARIFATURA',
     invoiceCategory = 'SATIS',
+    // 2026-12-17: niş belge türü (bilgi amaçlı sınıflandırma; hesap/KDV değişmez).
+    invoiceSubType,
     withholdingCode,
     exemptionCode,
     recipientTaxNumber,
@@ -183,6 +187,10 @@ export const createInvoice: RequestHandler = async (req, res) => {
   if (invoiceCategory !== undefined && !VALID_CATEGORIES.includes(String(invoiceCategory))) {
     return res.status(400).json({ success: false, message: `Geçersiz GİB fatura tipi: ${invoiceCategory}.` });
   }
+  // 2026-12-17: niş belge türü kapısı — yalnız bilinen değerler; boş/undefined serbest.
+  if (invoiceSubType !== undefined && invoiceSubType !== null && invoiceSubType !== '' && !isInvoiceSubType(String(invoiceSubType))) {
+    return res.status(400).json({ success: false, message: `Geçersiz belge alt türü: ${invoiceSubType}.` });
+  }
 
   try {
     // 2026-10-17: Firma ve işlemi yapan kullanıcı sunucu tarafında sabitlenir.
@@ -218,6 +226,8 @@ export const createInvoice: RequestHandler = async (req, res) => {
         storage.nextSequenceInTransaction(draft, isPurchase ? 'PURCHASE_INVOICE' : 'SALES_INVOICE'));
 
       const invoiceDate = date || new Date().toISOString().split('T')[0];
+      // 2026-12-17: DÖNEM KİLİDİ — kilitli aya fatura yazılamaz (409 PERIOD_LOCKED).
+      assertPeriodOpen(draft, tenantId, invoiceDate);
       const invMaturity = maturityDate || (
         new Date(new Date(invoiceDate).getTime() + (customer.maturityDays || 30) * 24 * 3600 * 1000).toISOString().split('T')[0]
       );
@@ -488,6 +498,8 @@ export const createInvoice: RequestHandler = async (req, res) => {
         exchangeRate: Number(exchangeRate) || 1,
         invoiceProfile: recipient?.profile || invoiceProfile as any,
         invoiceCategory: invoiceCategory as any,
+        // 2026-12-17: niş belge türü — yalnız bilinen değer yazılır (bilgi amaçlı).
+        ...(isInvoiceSubType(invoiceSubType) ? { invoiceSubType: invoiceSubType as Invoice['invoiceSubType'] } : {}),
         withholdingCode: singleWithholdingCode,
         withholdingRate: singleWithholdingCode ? (findWithholding(singleWithholdingCode)?.Orani ?? 0) / 100 : undefined,
         withholdingAmount: totalWithholding > 0 ? totalWithholding : undefined,

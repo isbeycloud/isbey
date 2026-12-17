@@ -545,6 +545,21 @@ export type InvoiceProfile = 'TICARIFATURA' | 'TEMELFATURA' | 'EARSIVFATURA' | '
  * SGK eklendi). `InvoiceTypeCode` alanına doğrudan yazılır.
  */
 export type InvoiceCategory = 'SATIS' | 'IADE' | 'TEVKIFAT' | 'ISTISNA' | 'OZELMATRAH' | 'IHRACKAYITLI' | 'KONAKLAMA' | 'SGK';
+/** 2026-12-17: niş belge türü (bilgi amaçlı; GİB tipini ve hesabı DEĞİŞTİRMEZ). */
+export type InvoiceSubType =
+  | 'NORMAL'
+  | 'IHRAC_KAYITLI'
+  | 'TESVIKLI_ITHALAT'
+  | 'TESVIKLI_IHRACAT'
+  | 'FASON'
+  | 'KONSINYE'
+  | 'NUMUNE'
+  | 'PROFORMA'
+  | 'DAHILI_SEVK'
+  | 'KUR_FARKI'
+  | 'YATIRIM_TESVIK'
+  | 'ILAC_TIBBI_CIHAZ'
+  | 'TEKNOLOJIK_DESTEK';
 
 export interface InvoiceItem {
   priceOrigin?: import('./productPricing').PriceOrigin;
@@ -621,6 +636,8 @@ export interface Invoice {
   exchangeRate?: number;
   invoiceProfile?: InvoiceProfile;
   invoiceCategory?: InvoiceCategory;
+  /** 2026-12-17: niş belge türü (bilgi amaçlı; hesabı DEĞİŞTİRMEZ). */
+  invoiceSubType?: InvoiceSubType;
   withholdingCode?: string;
   withholdingRate?: number;
   withholdingAmount?: number;

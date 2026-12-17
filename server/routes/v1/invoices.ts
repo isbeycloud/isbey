@@ -4,6 +4,7 @@ import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../.
 import { DocumentConversionService } from '../../services/documentConversionService';
 import { resolveInvoiceRecipient } from '../../services/invoiceRecipientService';
 import { isOwnedBy } from '../../security/tenantOwnership';
+import { isInvoiceSubType } from '../../../src/types/invoiceSubType';
 import { invoicePreferencesRouter } from './invoicePreferences';
 import {
   parseDateRange,
@@ -192,12 +193,19 @@ v1InvoicesRouter.post('/', requirePermission(PERMISSIONS.INVOICES_CREATE), async
     const customer = storage.getState().customers.find(c => c.id === req.body.customerId && isOwnedBy(c, tenantId));
     if (!customer) throw new Error('Cari hesap bulunamadı.');
     const recipient = (req.body.type || 'SALES') === 'SALES' ? await resolveInvoiceRecipient(customer.taxNumber || '', tenantId, req.body.invoiceProfile) : undefined;
+    // 2026-12-17: niş belge türü kapısı — gövdeden geçen bilinmeyen değer reddedilir
+    // (bilgi amaçlı alan; hesap/KDV değişmez).
+    const subTypeRaw = req.body?.invoiceSubType;
+    if (subTypeRaw !== undefined && subTypeRaw !== null && subTypeRaw !== '' && !isInvoiceSubType(String(subTypeRaw))) {
+      throw Object.assign(new Error(`Geçersiz belge alt türü: ${subTypeRaw}.`), { statusCode: 400 });
+    }
     // NOT: `...req.body` ÖNCE yayılır, sahiplik alanları SONRA yazılır — gövde
     // `tenantId`/`userId` EZEMEZ. Depo ise `createInvoice` içindeki depo
     // kapısından geçer (`assertOwnedWarehouse`); gövdeden gelen `warehouseId`
     // sahiplik kanıtı sayılmaz.
     const invoice = await DocumentConversionService.createInvoice({
       ...req.body,
+      ...(isInvoiceSubType(String(subTypeRaw)) ? { invoiceSubType: subTypeRaw } : {}),
       applyUserInvoicePreferences: true,
       // 2026-10-20: Sıfır tutarlı satışta zorunlu gerekçe. Gövdeden gelir ama
       // kapı SUNUCUDA (`services/zeroPriceGate.ts`) — istemciye güvenilmez.

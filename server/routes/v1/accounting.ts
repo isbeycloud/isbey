@@ -23,8 +23,9 @@
 
 import { Router, type Request, type Response } from 'express';
 import { storage } from '../../db/storage';
-import type { AccountingAccount, AccountingTemplate, FxDifferenceNote, FixedAsset } from '../../db/schema';
+import type { AccountingAccount, AccountingTemplate, FxDifferenceNote, FixedAsset, PeriodLock } from '../../db/schema';
 import { validateFixedAssetInput, ownedFixedAssets, decorateFixedAssets, FixedAssetError } from '../../services/fixedAsset';
+import { isRealPeriod, listPeriodLocks, validatePeriodLockInput, PeriodLockError } from '../../services/periodLock';
 import { PERMISSIONS, requireAuth, resolveTenant } from '../../middleware/authGuards';
 import { resolveRequestTenantId } from '../../security/policies';
 import { moduleGate } from '../../middleware/moduleGate';
@@ -459,5 +460,63 @@ v1AccountingRouter.delete('/fixed-assets/:id', requireAccountingWrite, async (re
     res.json({ success: true, message: 'Sabit kıymet silindi.' });
   } catch (err: any) {
     res.status(err instanceof FixedAssetError ? err.statusCode : 400).json({ success: false, message: err?.message || 'Silinemedi.' });
+  }
+});
+
+// ─── DÖNEM KİLİDİ (2026-12-17 — eklemeli) ────────────────────────────────────
+// Kilitli ay (YYYY-MM) için fatura/gider yazımı 409 PERIOD_LOCKED ile reddedilir
+// (bkz. services/periodLock.ts). Kilit kayıtları yalnız bu uçlardan yönetilir.
+//   GET    /api/v1/accounting/period-locks            (liste)
+//   POST   /api/v1/accounting/period-locks            (kilitle)
+//   DELETE /api/v1/accounting/period-locks/:period    (kilidi aç)
+v1AccountingRouter.get('/period-locks', (req: Request, res: Response) => {
+  const tenantId = resolveRequestTenantId(req);
+  const db = storage.getState();
+  res.json({ success: true, locks: listPeriodLocks(db, tenantId), today: new Date().toISOString().slice(0, 10) });
+});
+
+v1AccountingRouter.post('/period-locks', requireAccountingWrite, async (req: Request, res: Response) => {
+  const tenantId = resolveRequestTenantId(req);
+  const user = req.user!;
+  try {
+    const created = await storage.runTransaction(draft => {
+      const v = validatePeriodLockInput(req.body || {}, draft, tenantId);
+      if (!v.ok || !v.normalized) throw new PeriodLockError(400, 'INVALID_PERIOD', v.message || 'Geçersiz dönem.');
+      const now = new Date().toISOString();
+      const lock: PeriodLock = {
+        id: `plk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        tenantId, period: v.normalized.period, ...(v.normalized.note ? { note: v.normalized.note } : {}),
+        lockedBy: user.fullName || user.username, lockedAt: now,
+      };
+      draft.accountingPeriodLocks = [...(draft.accountingPeriodLocks || []), lock];
+      storage.addAuditLog({ userId: user.id, username: user.fullName || user.username, companyId: tenantId,
+        action: 'UPDATE', module: 'ACCOUNTING', documentNo: lock.period, ipAddress: req.ip || '127.0.0.1',
+        details: `Muhasebe dönemi kilitlendi: ${lock.period}${lock.note ? ` — ${lock.note}` : ''}` });
+      return lock;
+    });
+    res.status(201).json({ success: true, lock: created, message: `${created.period} dönemi kilitlendi.` });
+  } catch (err: any) {
+    res.status(err instanceof PeriodLockError ? err.statusCode : 400).json({ success: false, code: err?.code, message: err?.message || 'Dönem kilitlenemedi.' });
+  }
+});
+
+v1AccountingRouter.delete('/period-locks/:period', requireAccountingWrite, async (req: Request, res: Response) => {
+  const tenantId = resolveRequestTenantId(req);
+  const user = req.user!;
+  const period = Array.isArray(req.params.period) ? req.params.period[0] : String(req.params.period || '');
+  if (!isRealPeriod(period)) return res.status(400).json({ success: false, message: 'Dönem YYYY-AA biçiminde olmalıdır.' });
+  try {
+    await storage.runTransaction(draft => {
+      const locks = draft.accountingPeriodLocks || [];
+      const existing = locks.find(l => (l.tenantId || '') === tenantId && l.period === period);
+      if (!existing) throw new PeriodLockError(404, 'NOT_FOUND', `${period} dönemi kilitli değil.`);
+      draft.accountingPeriodLocks = locks.filter(l => l.id !== existing.id);
+      storage.addAuditLog({ userId: user.id, username: user.fullName || user.username, companyId: tenantId,
+        action: 'UPDATE', module: 'ACCOUNTING', documentNo: period, ipAddress: req.ip || '127.0.0.1',
+        details: `Muhasebe dönemi kilidi açıldı: ${period}` });
+    });
+    res.json({ success: true, message: `${period} döneminin kilidi açıldı.` });
+  } catch (err: any) {
+    res.status(err instanceof PeriodLockError ? err.statusCode : 400).json({ success: false, code: err?.code, message: err?.message || 'Kilit açılamadı.' });
   }
 });

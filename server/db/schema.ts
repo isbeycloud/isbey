@@ -581,6 +581,27 @@ export type InvoiceProfile = 'TICARIFATURA' | 'TEMELFATURA' | 'EARSIVFATURA' | '
  * kabul ettiği kodlar dışında değer depoya GİRMEZ (sunucu kapısı doğrular).
  */
 export type InvoiceCategory = 'SATIS' | 'IADE' | 'TEVKIFAT' | 'ISTISNA' | 'OZELMATRAH' | 'IHRACKAYITLI' | 'KONAKLAMA' | 'SGK';
+/**
+ * 2026-12-17: NİŞ BELGE TÜRLERİ (Logo Cloud "ihraç kayıtlı, teşvikli ithalat,
+ * fason, konsinye, numune, proforma, kur farkı faturaları" uyarlaması).
+ * SADECE BİLGİ AMAÇLI SINIFLANDIRMADIR: GİB `InvoiceTypeCode`'u DEĞİŞTİRMEZ
+ * (`invoiceCategory` ayrı kalır), KDV/stok/cari hesap formülüne GİRMEZ.
+ * OPSİYONEL; boşsa davranış birebir eskisi gibidir.
+ */
+export type InvoiceSubType =
+  | 'NORMAL'
+  | 'IHRAC_KAYITLI'
+  | 'TESVIKLI_ITHALAT'
+  | 'TESVIKLI_IHRACAT'
+  | 'FASON'
+  | 'KONSINYE'
+  | 'NUMUNE'
+  | 'PROFORMA'
+  | 'DAHILI_SEVK'
+  | 'KUR_FARKI'
+  | 'YATIRIM_TESVIK'
+  | 'ILAC_TIBBI_CIHAZ'
+  | 'TEKNOLOJIK_DESTEK';
 
 export interface InvoiceItem {
   priceOrigin?: import('../../src/types/productPricing').PriceOrigin;
@@ -669,6 +690,8 @@ export interface Invoice {
   exchangeRate?: number;
   invoiceProfile?: InvoiceProfile;
   invoiceCategory?: InvoiceCategory;
+  /** 2026-12-17: niş belge türü (bilgi amaçlı; GİB tipini ve hesabı DEĞİŞTİRMEZ). */
+  invoiceSubType?: InvoiceSubType;
   withholdingCode?: string;
   withholdingRate?: number;
   withholdingAmount?: number;
@@ -2405,6 +2428,8 @@ export interface DatabaseState {
   accountingAccounts?: AccountingAccount[];
   accountingTemplates?: AccountingTemplate[];
   fxDifferenceNotes?: FxDifferenceNote[];
+  /** 2026-12-17: kilitli muhasebe dönemleri (ay) — kilitli aya belge yazılamaz. Opsiyonel. */
+  accountingPeriodLocks?: PeriodLock[];
   /** 2026-12-17: Sabit kıymet / demirbaş kayıtları (Logo Cloud uyarlaması). Opsiyonel. */
   fixedAssets?: FixedAsset[];
   /** 2026-12-16: Teminat mektupları (alınan/verilen). Opsiyonel; eski DB'lerde yoktur. */
@@ -2578,6 +2603,19 @@ export interface FixedAsset {
   userId?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+/**
+ * 2026-12-17: KİLİTLİ MUHASEBE DÖNEMİ (ay). Kilitli aya (period 'YYYY-MM')
+ * yeni fatura/gider yazılamaz — kapanmış dönemin defteri sonradan değişmez.
+ */
+export interface PeriodLock {
+  id: string;
+  tenantId: string;
+  period: string;
+  note?: string;
+  lockedBy?: string;
+  lockedAt: string;
 }
 
 export interface FxDifferenceNote {

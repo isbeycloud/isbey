@@ -14,6 +14,7 @@ import { ProviderFactory } from './providers/providerFactory';
 import { isOwnedBy, assertOwnedWarehouse, stockMovementOwnedFields } from '../security/tenantOwnership';
 import { assertZeroTotalAllowed, type ZeroPriceLineInput } from './zeroPriceGate';
 import { validateSerialLotLine, cleanSerialLotFields, deriveSerialLotLedger, availableSerialNumbers, lotBalanceMap } from './serialLotService';
+import { assertPeriodOpen } from './periodLock';
 import { allocateInvoiceNumber, resolveInvoiceChoices } from './invoicePreferences';
 import { fulfillOrder, isWaybillInvoiced } from './orderFulfillmentService';
 import { randomUUID } from 'node:crypto';
@@ -55,6 +56,8 @@ export interface CreateInvoiceParams {
   userId: string;
   username?: string;
   invoiceProfile?: Invoice['invoiceProfile'];
+  /** 2026-12-17: niş belge türü (bilgi amaçlı; hesabı DEĞİŞTİRMEZ). */
+  invoiceSubType?: Invoice['invoiceSubType'];
   recipientTaxNumber?: string;
   recipientAliasGB?: string;
   invoiceSeriesId?: string | null;
@@ -148,6 +151,9 @@ export class DocumentConversionService {
 
     const now = new Date().toISOString();
     const invoiceDate = date || now.slice(0, 10);
+    // 2026-12-17: DÖNEM KİLİDİ — kilitli aya fatura yazılamaz (409 PERIOD_LOCKED).
+    // İrsaliyeden dönüşen fatura da belge tarihiyle aynı kurala tabidir.
+    assertPeriodOpen(db, tenantId, invoiceDate);
     const invoiceId = `inv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const usePreferences = params.applyUserInvoicePreferences && (type === 'SALES' || type === 'PURCHASE');
     const { series, design } = resolveInvoiceChoices(db, tenantId, type === 'PURCHASE' ? 'PURCHASE' : 'SALES', params, usePreferences ? userId : undefined);
@@ -356,6 +362,7 @@ export class DocumentConversionService {
       sourceWaybillId,
       currency: 'TRY',
       invoiceProfile: params.invoiceProfile,
+      ...(params.invoiceSubType ? { invoiceSubType: params.invoiceSubType } : {}),
       recipientTaxNumber: params.recipientTaxNumber,
       recipientAliasGB: params.recipientAliasGB,
       // 2026-12-06: aktarım izi (mükerrer aktarım kapısı). Mali hesaba girmez.

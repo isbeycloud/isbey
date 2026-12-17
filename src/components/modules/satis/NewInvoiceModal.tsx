@@ -5,7 +5,8 @@ import { defaultWarehouseId } from '../../../utils/defaultWarehouse';
 import { formatUnitLabel } from '../../../utils/unitDisplay';
 import React, { useState, useEffect, useRef } from 'react';
 import { Modal } from '../../common/Modal';
-import type { Customer, Product, InvoiceItem, InvoiceProfile, InvoiceCategory, InvoiceFormOptions, InvoicePreferenceSelection, Warehouse } from '../../../types';
+import type { Customer, Product, InvoiceItem, InvoiceProfile, InvoiceCategory, InvoiceSubType, InvoiceFormOptions, InvoicePreferenceSelection, Warehouse } from '../../../types';
+import { invoiceSubTypes } from '../../../types/invoiceSubType';
 import { usePriceListPricing } from '../../../hooks/usePriceListPricing';
 import { loadDraftCustomer, useWorkspaceDraft } from '../../../hooks/useWorkspaceDraft';
 import { api, FinancialStatusUncertainError } from '../../../services/api';
@@ -63,6 +64,9 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
   // Advanced E-Invoice / E-Transformation state
   const [invoiceProfile, setInvoiceProfile] = useState<InvoiceProfile>('TICARIFATURA');
   const [invoiceCategory, setInvoiceCategory] = useState<InvoiceCategory>('SATIS');
+  // 2026-12-17: niş belge türü (Logo Cloud "ihraç kayıtlı, konsinye, fason,
+  // numune, proforma…") — bilgi amaçlı; GİB tipini ve hesabı DEĞİŞTİRMEZ.
+  const [invoiceSubType, setInvoiceSubType] = useState<InvoiceSubType>('NORMAL');
   // 2026-10-12: Sekmeli vergi seçimi (Genel / e-Devlet / Diğer) + Diğer sekmesi alanları.
   const [taxTab, setTaxTab] = useState<'GENEL' | 'EDEVLET' | 'DIGER'>('GENEL');
   const [replacesDespatch, setReplacesDespatch] = useState(false);
@@ -86,6 +90,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
     currency !== 'TRY' || exchangeRate !== 1 || invoiceCategory !== 'SATIS' || maturityDate || date !== new Date().toISOString().slice(0, 10));
   const draft = useWorkspaceDraft(`invoice-${invoiceType}-${initialCustomer?.id ?? ''}`, isOpen, {
     customerId, date, maturityDate, paymentType, warehouseId, notes, items, invoiceProfile, invoiceCategory,
+    invoiceSubType,
     taxTab, replacesDespatch, ettnNo, invoiceSelection, currency, exchangeRate, priceBasis, pricingVersion: 1,
   }, hasDraft);
   // 2026-09-12: Üç değerli mükellefiyet alanları için açık tip (isEInvoiceUser: boolean | null)
@@ -129,6 +134,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
         resumedProfile.current = saved.invoiceProfile;
         setInvoiceProfile(saved.invoiceProfile);
         setInvoiceCategory(saved.invoiceCategory);
+        setInvoiceSubType(saved.invoiceSubType || 'NORMAL');
         setTaxTab(saved.taxTab);
         setReplacesDespatch(saved.replacesDespatch);
         setEttnNo(saved.ettnNo);
@@ -262,6 +268,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
     setQuickBarcode('');
     setInvoiceProfile('TICARIFATURA');
     setInvoiceCategory('SATIS');
+    setInvoiceSubType('NORMAL');
     setCurrency('TRY');
     setExchangeRate(1);
     setTaxpayerInfo(null);
@@ -550,6 +557,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
         exchangeRate,
         invoiceProfile,
         invoiceCategory,
+        ...(invoiceSubType && invoiceSubType !== 'NORMAL' ? { invoiceSubType } : {}),
         recipientTaxNumber: selectedCustomer.taxNumber,
         recipientAliasGB: taxpayerInfo?.aliases?.find((a: any) => a.type === 'GB')?.alias,
         zeroTotalReason,
@@ -810,6 +818,19 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
                         <option value="EUR">EUR (Euro)</option>
                         <option value="GBP">GBP (İngiliz Sterlini)</option>
                       </select>
+                    </div>
+                    {/* 2026-12-17: NİŞ BELGE TÜRÜ (Logo Cloud: ihraç kayıtlı, teşvikli
+                        ithalat/ihracat, fason, konsinye, numune, proforma, kur farkı…).
+                        YALNIZ SINIFLANDIRMA — GİB tipini ve KDV/tutar hesabını DEĞİŞTİRMEZ. */}
+                    <div style={{ gridColumn: 'span 2' }}>
+                      <label className="form-label" htmlFor="invoice-sub-type">Belge Alt Türü (bilgi)</label>
+                      <select id="invoice-sub-type" className="form-select" aria-label="Belge alt türü"
+                        value={invoiceSubType} onChange={e => setInvoiceSubType(e.target.value as InvoiceSubType)}>
+                        {invoiceSubTypes.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+                      </select>
+                      <span style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text-muted)' }}>
+                        Yalnız sınıflandırma içindir; GİB fatura tipini ve hesaplamayı değiştirmez.
+                      </span>
                     </div>
                   </div>
                 )}

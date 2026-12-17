@@ -313,6 +313,14 @@ const suites = [
   // stoğa dönmesi; hareket dökümü / miktar özeti / SKT dökümü uçları; seri
   // üretimi + SKT önerisi; tanımlı ve "bu müşteri" son fiyat kapsamı. Ağa ÇIKMAZ.
   'serialLotExtendedTest.ts',
+  // 2026-12-17: NİŞ BELGE TÜRLERİ (Logo Cloud: ihraç kayıtlı, fason, konsinye,
+  // numune, proforma, kur farkı…). Bilgi amaçlı sınıflandırma: GİB tipi ve hesap
+  // DEĞİŞMEZ; bilinmeyen değer 400; verilmezse alan yok. Ağa ÇIKMAZ.
+  'invoiceSubTypeTest.ts',
+  // 2026-12-17: DÖNEM KİLİDİ (eklemeli). Kilitli aya fatura (legacy + v1 motor)
+  // ve gider yazımı 409 PERIOD_LOCKED; başka ay açık; tenant izole; RAPOR 403.
+  // Kilit POST/DELETE /api/v1/accounting/period-locks. Ağa ÇIKMAZ.
+  'periodLockTest.ts',
   // 2026-12-16: ÜRÜN SINIFLANDIRMA (Logo Cloud uyarlaması). Kategori/grup CRUD,
   // hiyerarşi döngü koruması, ürün sayısı, groupName eşitleme, marka/model/SKU +
   // seri/lot bayrakları, tenant izolasyonu ve HTTP yetki. Ağa ÇIKMAZ.

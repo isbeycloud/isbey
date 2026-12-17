@@ -4,6 +4,7 @@ import { storage } from '../db/storage';
 import { Expense, ExpenseCategory } from '../db/schema';
 import { requireAuth, resolveTenant, requirePermission, PERMISSIONS } from '../middleware/authGuards';
 import { cashRegisterIdOf, bankAccountIdOf, isOwnedBy, isOwnedByParent, ownedFields } from '../security/tenantOwnership';
+import { assertPeriodOpen, PeriodLockError } from '../services/periodLock';
 
 const router = Router();
 const userScope = (db: ReturnType<typeof storage.getState>, req: Request) =>
@@ -54,6 +55,7 @@ function resolveAssignment(db: ReturnType<typeof storage.getState>, req: Request
   return { employeeId: employee?.id, employeeName: employee?.fullName, costCenterId: center?.id, costCenterName: center?.name };
 }
 function fail(res: Response, error: unknown) {
+  if (error instanceof PeriodLockError) return res.status(error.statusCode).json({ success: false, code: error.code, message: error.message });
   return res.status(error instanceof ExpenseError ? error.status : 500).json({ success: false, message: error instanceof ExpenseError ? error.message : 'Masraf işlemi tamamlanamadı. Lütfen tekrar deneyin.' });
 }
 
@@ -188,6 +190,8 @@ router.post('/', requirePermission(PERMISSIONS.EXPENSES_CREATE), async (req: Req
       const vatAmt = numAmt * (numVat / 100);
       const totalAmt = numAmt + vatAmt;
       if (!Number.isFinite(totalAmt) || totalAmt > Number.MAX_SAFE_INTEGER || (cash && (!Number.isFinite(cash.balance) || !Number.isFinite(cash.balance - totalAmt))) || (bank && (!Number.isFinite(bank.balance) || !Number.isFinite(bank.balance - totalAmt)))) throw new ExpenseError('Tutar veya hesap bakiyesi geçersiz.');
+      // 2026-12-17: DÖNEM KİLİDİ — kilitli aya gider yazılamaz (409 PERIOD_LOCKED).
+      assertPeriodOpen(draft, req.tenantId!, date);
       const documentNo = storage.getNextSequence('EXPENSE');
 
       let cashName = '';
