@@ -1,5 +1,6 @@
 import { normalizeCurrency } from '../../src/utils/financeCurrency';
 import { runFinancialWrite } from '../services/financialWrite';
+import { assertDocumentApproved } from '../services/approvalFlow';
 import { Router } from 'express';
 import { storage } from '../db/storage';
 import { BankTransaction, CurrentTransaction } from '../db/schema';
@@ -98,6 +99,18 @@ banksRouter.post('/transaction', async (req, res) => {
 
       const docNo = storage.getNextSequence('BANK_TX');
       const txDate = date || new Date().toISOString().split('T')[0];
+
+      // 2026-12-18: ONAY KAPISI — banka tahsilatı (HAVALE_EFT_IN/POS_COLLECTION/
+      // CHECK_COLLECTION) ve ödemesi (HAVALE_EFT_OUT/CHECK_PAYMENT) belgeleri.
+      // Kural yoksa hiçbir şey istemez; kural eşleşip APPROVED talep yoksa
+      // 409 APPROVAL_REQUIRED — hiçbir banka/cari kaydı yazılmaz.
+      const approvalType = isOut
+        ? (type === 'HAVALE_EFT_OUT' || type === 'CHECK_PAYMENT' ? 'PAYMENT' : null)
+        : (type === 'HAVALE_EFT_IN' || type === 'POS_COLLECTION' || type === 'CHECK_COLLECTION' ? 'COLLECTION' : null);
+      if (approvalType) {
+        assertDocumentApproved(draft, tenantId, approvalType, Math.round(amt * 100) / 100,
+          { approvalRequestId: typeof req.body?.approvalRequestId === 'string' ? req.body.approvalRequestId : undefined, documentNo: docNo });
+      }
 
       let customerTitle = '';
       if (customerId) {

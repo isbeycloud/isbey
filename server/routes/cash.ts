@@ -1,5 +1,6 @@
 import { normalizeCurrency } from '../../src/utils/financeCurrency';
 import { runFinancialWrite } from '../services/financialWrite';
+import { assertDocumentApproved } from '../services/approvalFlow';
 import { Router } from 'express';
 import { storage } from '../db/storage';
 import { CashTransaction, CurrentTransaction } from '../db/schema';
@@ -96,6 +97,16 @@ cashRouter.post('/transaction', async (req, res) => {
 
       const docNo = storage.getNextSequence('CASH_TX');
       const txDate = date || new Date().toISOString().split('T')[0];
+
+      // 2026-12-18: ONAY KAPISI (tutar tabanlı kural) — yalnız TAHSİLAT/ÖDEME
+      // belgeleri için. Kural yoksa hiçbir şey istemez (eski davranış birebir).
+      // Kural eşleşiyor ve APPROVED talep yoksa 409 APPROVAL_REQUIRED; hiçbir
+      // kasa/cari kaydı yazılmaz (transaction geri alınır).
+      const approvalType = type === 'COLLECTION' ? 'COLLECTION' : type === 'PAYMENT' ? 'PAYMENT' : null;
+      if (approvalType) {
+        assertDocumentApproved(draft, tenantId, approvalType, Math.round(amt * 100) / 100,
+          { approvalRequestId: typeof req.body?.approvalRequestId === 'string' ? req.body.approvalRequestId : undefined, documentNo: docNo });
+      }
 
       let customerTitle = '';
       if (customerId) {

@@ -12,6 +12,7 @@ import { registerOrderFulfillmentRoutes } from './orderFulfillmentRoutes';
 import { orderFulfillment } from '../services/orderFulfillmentService';
 import { DocumentConversionService } from '../services/documentConversionService';
 import { suggestReplenishment } from '../services/autoReplenishment';
+import { assertDocumentApproved } from '../services/approvalFlow';
 import {
   isOwnedBy,
   filterOwned,
@@ -434,6 +435,14 @@ router.post('/orders', requirePermission(PERMISSIONS.QUOTES_CREATE), async (req:
         return { id: 'oi-' + randomUUID(), productId: product.id, productCode: product.code, productName: variant ? `${product.name} (${variant.name})` : product.name, variantId: variant?.id, variantName: variant?.name, orderedQuantity: qty, shippedQuantity: 0, remainingQuantity: qty, unit: item.unit || product.unit || 'Adet', unitPrice, discount1: disc1, discount2: disc2, vatRate, vatAmount, lineTotal, lineGrandTotal, priceListId: typeof item.priceListId === 'string' && item.priceListId.trim() ? item.priceListId.trim() : undefined };
       });
       const grandTotal = Math.round((subTotal + totalVat) * 100) / 100;
+      // 2026-12-18: ONAY KAPISI — SATINALMA SİPARİŞİ (PURCHASE_ORDER) için
+      // tutar tabanlı kural. Kural yoksa hiçbir şey istemez (eski davranış).
+      // Kural eşleşip APPROVED talep yoksa 409 APPROVAL_REQUIRED; sipariş
+      // YAZILMAZ (transaction geri alınır). Satış siparişi kapı dışıdır.
+      if (type === 'PURCHASE_ORDER') {
+        assertDocumentApproved(draft, tenantId, 'PURCHASE_ORDER', grandTotal,
+          { approvalRequestId: typeof req.body?.approvalRequestId === 'string' ? req.body.approvalRequestId : undefined, documentNo: orderNo });
+      }
       const newOrder: Order = { id: 'ord-' + randomUUID(), tenantId, orderNo, type, customerId, customerCode: customer.code, customerTitle: customer.title, date, deliveryDate: deliveryDate || new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0], subTotal: Math.round(subTotal * 100) / 100, totalDiscount: Math.round(totalDiscount * 100) / 100, totalVat: Math.round(totalVat * 100) / 100, grandTotal, status: 'PENDING', warehouseId: warehouse.id, notes, items: processedItems, userId: actingUserId, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
       draft.orders.unshift(newOrder);
       storage.addAuditLog({ userId: actingUserId, username: req.user?.username || 'system', action: 'CREATE', module: 'SIPARIS', documentNo: orderNo, ipAddress: req.ip || '127.0.0.1', details: orderNo + ' - ' + customer.title });
