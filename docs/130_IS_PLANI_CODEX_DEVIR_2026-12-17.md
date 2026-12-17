@@ -187,3 +187,27 @@ Giriş HEAD `1ffde44` (origin/main = 1ffde44, 0/0). Kullanıcı "Codex çalışm
 - §2 ADIM 3.1'de onay akışı SİPARİŞ (PURCHASE_ORDER) ve ödeme (PAYMENT/COLLECTION) belgelerine bağlanmadı; yalnız INVOICE + EXPENSE kapısı var (motor tür listesinde diğerleri hazır: `matchApprovalRules` türe göre çalışır).
 - Reçete: üretim emri / stok düşümü YOK (yalnız hesaplayıcı; "karar ister" notu geçerli).
 - e-Mutabakat: e-posta gönderimi YOK; public bağlantı elle paylaşılır.
+
+### 7.3 KALAN İŞLER TURU (2026-12-18) — tamamlananlar
+
+Giriş HEAD `48902ab` (origin/main = `bc54dd7`, 3 commit ileride, PUSH YOK). Kullanıcı "kalan işleri yap ve codex'e iş planı yap" dedi.
+
+| # | Commit | İş | Test |
+|---|---|---|---|
+| F | `aa1fe99` | **e-Mutabakat bildirim e-postası + public onay sayfası**: `send` sırasında cari e-postası VARSA `RECONCILIATION` kuyruğu (`emailOutboxService`) ve GERÇEK durum beyana yazılır (`emailStatus` SENT/QUEUED/FAILED; SMTP yoksa QUEUED — sahte başarı YOK). `src/pages/PublicReconciliationPage.tsx` — `/mutabakat/:token` oturumsuz onay/itiraz sayfası; panel e-posta durumunu gösterir, bağlantıyı SPA yoluna çevirir | `kalanIslerTest` |
+| G | `72db0e7` | **Onay kapısı uzantıları**: `PURCHASE_ORDER` (manuel sipariş; satış siparişi kapsam dışı), kasa `COLLECTION`/`PAYMENT`, banka `HAVALE_EFT_IN`/`HAVALE_EFT_OUT`/`POS_COLLECTION`/`CHECK_COLLECTION`/`CHECK_PAYMENT`, `/api/v1/collections` — kural eşleşip APPROVED talep yoksa **409 APPROVAL_REQUIRED**, hiçbir şey yazılmaz; kural yoksa eski davranış | `kalanIslerTest`, `approvalFlowTest` |
+| H | `a5dcedf` | **Faz8 güvenlik**: mesaj geçmişi konuşma firma sahipliğine bakılmadan `conversationId` ile süzülüyordu → başka firmanın konuşması **404**; mesaj gönderimi ve görev oluşturma/durum değiştirmede gövdedeki senderId/createdBy/userId YOK SAYILIR, oturumdaki kullanıcı yazılır | `kalanIslerTest` |
+
+Doğrulama (ölçüldü): `npx tsc -b` 0 hata · `oxlint src server` 0 hata (914 uyarı, mevcut) · filtreli süitler: `kalanIslerTest`, `reconciliationTest`, `approvalFlowTest`, `mailSenderIdentityTest`, `autoReplenishmentTest`, `financialReliabilityTest`, `cashBankTenantIsolationTest`, `crossTenantIdorTest`, `salesReadinessTest`, `publicSurfaceSecurityTest`, `productionProvisioningTest`, `faz252bPermissionRegistryTest`, `faz252dFrontendMatrixAlignmentTest`, `expenseReportsTest`, `expenseTenantIsolationTest`, `approvalsAuthTest`, `paymentOrderSlipTest`, `transferInvoiceImportTest` → hepsi PASS. `vite build` (/tmp kopya) OK, yeni sayfa bundle'da ("Onay Portalı", "mutabakat/"). **TAM süit tek seferde koşulmadı** — push öncesi `release:gate` şart.
+
+### 7.4 Açık kalan (bu turda YAPILMADI — karar gerektirir)
+
+- `db.plans` (eski katalog) ↔ `db.subscriptionPlans` (kanonik): hangisi esas alınacak?
+- Pazarlama kiti (docs/05–06) kapsamı: yalnız metin mi, landing değişecek mi?
+- 5 kademe iskonto / ÖTV / tevkifat alanlarının fatura HESABINA girmesi: CLAUDE.md md.3 gereği ayrı onay ister (şu an yalnız bilgi/ön dolgu).
+- Reçete: üretim emri + stok düşümü tasarımı (şu an yalnız hesaplayıcı).
+- Kalıcı yevmiye / dönem sonu / e-Defter berat entegrasyonu tasarımı.
+- Rakip fiyat yenileme takvimi (docs/128 ölçümü 2026-12-17).
+- `v1/collections` dışındaki diğer "ödeme" girişleri (ör. POS/saha tahsilatı, fatura peşinatının iç `FinancialTransactionService` çağrıları) onay kapısına bağlanmadı — bilinçli: iç çağrılar kendi belge akışının parçasıdır.
+- Faz8 görev/mesaj/belge uçlarına AYRI permission kodu yok (katalog 39 kod sabit; eklemek registry testlerini ve rol matrisini değiştirir). Şimdilik oturum + kiracı + sahiplik var; ayrı `tasks.*` kodları istenirse katalog sonuna eklenmeli.
+
