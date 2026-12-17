@@ -10,7 +10,7 @@ import type {
   LedgerAccount, IncomeStatement, BalanceSheet, FxDifferenceNote,
 } from '../../../types/accounting';
 
-type TabId = 'mizan' | 'fisler' | 'yevmiye' | 'kebir' | 'gelir' | 'bilanco' | 'kurfarki' | 'yansitma' | 'sabitkiymet';
+type TabId = 'mizan' | 'fisler' | 'yevmiye' | 'kebir' | 'gelir' | 'bilanco' | 'kurfarki' | 'yansitma' | 'sabitkiymet' | 'donemkilit';
 
 const fmt = (n: number) => (Number.isFinite(n) ? n : 0).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -66,6 +66,34 @@ export const MuhasebeDefterView: React.FC = () => {
   const [showFaForm, setShowFaForm] = useState(false);
   const [faForm, setFaForm] = useState({ name: '', code: '', category: '', cost: '', salvageValue: '', usefulLifeMonths: '60', acquiredAt: new Date().toISOString().slice(0, 10), notes: '' });
   const [faSaving, setFaSaving] = useState(false);
+  // 2026-12-17: Dönem kilidi (kilitli aya fatura/gider yazılamaz — 409 PERIOD_LOCKED).
+  const [periodLocks, setPeriodLocks] = useState<Array<{ id: string; period: string; note?: string; lockedBy?: string; lockedAt: string }>>([]);
+  const [lockPeriod, setLockPeriod] = useState(() => new Date().toISOString().slice(0, 7));
+  const [lockNote, setLockNote] = useState('');
+  const [lockSaving, setLockSaving] = useState(false);
+  useEffect(() => {
+    if (activeTab !== 'donemkilit') return;
+    let alive = true;
+    api.getPeriodLocks().then(res => { if (alive) setPeriodLocks(res.locks || []); }).catch(e => { if (alive) showToast((e as Error).message, 'error'); });
+    return () => { alive = false; };
+  }, [activeTab, refresh, showToast]);
+  const createPeriodLock = async () => {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(lockPeriod)) { showToast('Dönem YYYY-AA biçiminde olmalıdır (ör. 2026-11).', 'warning'); return; }
+    setLockSaving(true);
+    try {
+      const res = await api.createPeriodLock({ period: lockPeriod, ...(lockNote.trim() ? { note: lockNote.trim() } : {}) });
+      showToast(res.message || 'Dönem kilitlendi.', 'success');
+      setLockNote(''); setRefresh(r => r + 1);
+    } catch (e) { showToast((e as Error).message || 'Dönem kilitlenemedi.', 'error'); }
+    finally { setLockSaving(false); }
+  };
+  const deletePeriodLock = async (period: string) => {
+    try {
+      const res = await api.deletePeriodLock(period);
+      showToast(res.message || 'Kilit açıldı.', 'success');
+      setRefresh(r => r + 1);
+    } catch (e) { showToast((e as Error).message || 'Kilit açılamadı.', 'error'); }
+  };
 
   const range = useMemo(() => ({ from: from || undefined, to: to || undefined }), [from, to]);
 
@@ -212,6 +240,7 @@ export const MuhasebeDefterView: React.FC = () => {
     { id: 'kurfarki', label: 'Kur Farkı Dekontları', icon: Coins, badge: 'DÖVİZ' },
     { id: 'yansitma', label: 'Yansıtma Şablonları', icon: SlidersHorizontal, badge: 'AYAR' },
     { id: 'sabitkiymet', label: 'Sabit Kıymetler', icon: Coins, badge: 'AMORTİSMAN' },
+    { id: 'donemkilit', label: 'Dönem Kilitleri', icon: Calendar, badge: 'KİLİT' },
   ];
 
   return (
@@ -648,6 +677,43 @@ export const MuhasebeDefterView: React.FC = () => {
               </div>
             </div>
           )}
+        </div>
+      )}
+      {/* 2026-12-17: DÖNEM KİLİDİ (eklemeli) — kilitli aya fatura/gider yazılamaz (409). */}
+      {activeTab === 'donemkilit' && (
+        <div style={{ display: 'grid', gap: '14px' }}>
+          <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '12px 14px', display: 'flex', gap: '10px', alignItems: 'flex-end', flexWrap: 'wrap' }}>
+            <label style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'grid', gap: '4px' }}>Dönem (YYYY-AA)
+              <input type="month" aria-label="Kilitlenecek dönem" value={lockPeriod} onChange={e => setLockPeriod(e.target.value)} style={inputStyle} />
+            </label>
+            <label style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'grid', gap: '4px', minWidth: '200px' }}>Not (opsiyonel)
+              <input type="text" aria-label="Dönem kilidi notu" value={lockNote} onChange={e => setLockNote(e.target.value)} placeholder="ör. Kasım kapanışı" style={inputStyle} />
+            </label>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => void createPeriodLock()} disabled={lockSaving}>{lockSaving ? 'Kilitleniyor…' : 'Dönemi Kilitle'}</button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setRefresh(r => r + 1)}><RefreshCw size={13} /> Yenile</button>
+          </div>
+          <p role="note" style={{ margin: 0, fontSize: '12px', color: 'var(--text-muted)' }}>
+            Kilitli döneme fatura (satış/alış) ve gider kaydı yazılamaz (409 PERIOD_LOCKED). Kilit yalnız o ayı etkiler; kilidi açmak yeniden yazıma izin verir.
+          </p>
+          <div style={cardStyle}>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <thead><tr style={{ background: 'var(--bg-surface-secondary)' }}>
+                <th style={thStyle}>Dönem</th><th style={thStyle}>Not</th><th style={thStyle}>Kilitleyen</th><th style={thStyle}>Kilit Tarihi</th><th style={thStyle}>İşlem</th>
+              </tr></thead>
+              <tbody>
+                {periodLocks.map(l => (
+                  <tr key={l.id}>
+                    <td style={{ ...tdStyle, fontWeight: 700, fontFamily: 'monospace' }}>{l.period}</td>
+                    <td style={tdStyle}>{l.note || '—'}</td>
+                    <td style={tdStyle}>{l.lockedBy || '—'}</td>
+                    <td style={tdStyle}>{String(l.lockedAt || '').slice(0, 16).replace('T', ' ')}</td>
+                    <td style={tdStyle}><button type="button" className="btn btn-secondary btn-sm" onClick={() => void deletePeriodLock(l.period)}>Kilidi Aç</button></td>
+                  </tr>
+                ))}
+                {periodLocks.length === 0 && <tr><td colSpan={5} style={{ ...tdStyle, textAlign: 'center', color: 'var(--text-muted)', padding: '24px' }}>Kilitli dönem yok — tüm aylara belge yazılabilir.</td></tr>}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
         </div>

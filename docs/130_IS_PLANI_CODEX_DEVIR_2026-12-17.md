@@ -159,3 +159,31 @@ Süit parçaları: 13+13+13+13+13+13+15+1 (eski 94) + 19 (yeni testler) = 113. K
 - `/api/health` → 200 healthy 2.0.0; ana sayfa → 200.
 
 ### 6.4 Origin/main = 1218fe3; yerel = 1218fe3 (0/0).
+
+---
+
+## 7. CLAUDE EK TURU (2026-12-17 19:00–20:00 İstanbul) — Logo Cloud P2 kapanışı (commit yerel, PUSH YOK)
+
+Giriş HEAD `1ffde44` (origin/main = 1ffde44, 0/0). Kullanıcı "Codex çalışmaya hazır tüm yapılacakları yap" dedi → §2 ADIM 3 sırası uygulandı.
+**PUSH YAPILMADI**: 5 commit yerel (`origin` 1ffde44, ahead 5).
+
+| # | Commit | İş | Test |
+|---|---|---|---|
+| A | `a1f2322` | **Seri/lot + fiyat kaynağı genişletmesi**: manuel giriş/çıkış ve transferde seri/lot zorunluluğu; irsaliye (legacy+v1) seri/lot doğrular + faturalaşmaya taşır; fatura iptali serisi stoğa döndürür; lot çıkışı bakiye kontrolü; raf ömrü → SKT önerisi; hareket dökümü / miktar özeti / SKT dökümü uçları + `SerialLotReportTab` sekmeleri; Hızlı Ürüne tanımlı fiyatlar, `UnitPricePicker` "Tanımlı fiyatlar", irsaliyede fiyat kaynağı; `price-quote` customerId kapsamı | `serialLotExtendedTest` PASS |
+| B | `7e319ab` | **3.6 Niş belge türleri** (`InvoiceSubType`: ihraç kayıtlı, teşvikli ithalat/ihracat, fason, konsinye, numune, proforma, dahili sevk, kur farkı, …) — YALNIZ SINIFLANDIRMA; GİB tipi ve KDV/tutar DEĞİŞMEZ. Legacy + v1 kapı + `NewInvoiceModal` "Belge Alt Türü". **3.8 Dönem kilidi**: `accountingPeriodLocks`, `GET/POST/DELETE /api/v1/accounting/period-locks`, kilitli aya fatura (legacy+v1 motor) ve gider yazımı **409 PERIOD_LOCKED**; `MuhasebeDefterView` "Dönem Kilitleri" sekmesi | `invoiceSubTypeTest` PASS, `periodLockTest` PASS |
+| C | `38e8fb6` | **3.4 Reçete (BOM)**: saf `services/recipe.ts` (çok seviyeli patlatma, fire %, toplama, döngü koruması) + `routes/v1/recipes.ts` + Stok → "Reçete (BOM)" sekmesi (`RecipeTab.tsx`) + komut paleti. **YALNIZ HESAPLAYICI** — stok/muhasebe yazmaz | `recipeTest` PASS |
+| D | `2731b7b` | **3.5 e-Mutabakat**: `services/reconciliation.ts` + `routes/v1/reconciliation.ts` (DRAFT→SENT→CONFIRMED/DISPUTED→CANCELLED) + **public token** uçları (`/api/v1/reconciliation-public/:token`, securityGate allowlist'e eklendi) + Nakit Yönetimi → "Mutabakat Beyanları" (`ReconciliationPanel.tsx`). Cari bakiye/hareket DEĞİŞMEZ | `reconciliationTest` PASS |
+| E | `60bda68` | **3.1 Onay akışı**: `services/approvalFlow.ts` (kural eşleşmesi + tutar aralığı + sıra) + `POST/PUT/DELETE /api/v1/approvals/rules` + `GET /api/v1/approvals/check`; fatura (legacy + v1 motor) ve giderde **409 APPROVAL_REQUIRED** kapısı (yalnız kural eşleşirse; APPROVED talep `approvalRequestId` ile geçirir). `ApprovalCenterView` "Onay Kuralları" sekmesine Yeni Kural + Sil | `approvalFlowTest` PASS |
+
+### 7.1 Doğrulama (ölçüldü)
+- `tsc -b` → 0 hata · `oxlint src server` → 0 hata (uyarılar mevcut; yeni dosyalarda 0).
+- Filtreli koşumlar: yeni 5 süit + `serialLotService`, `priceListContract` (22/0), `zeroPriceGate` (25/0), `accountingLedger`, `fixedAsset`, `expenseReports`, `expenseTenantIsolation`, `transferInvoiceImport` (31/0), `transferInvoiceScope` (17/0), `invoiceTaxType` (4/0), `invoiceRecipient`, `invoicePreferences`, `invoiceSeries` (11/0), `publicSurfaceSecurity`, `warehouseTenantIsolation`, `faz252bPermissionRegistry` (37/0), `faz252dFrontendMatrixAlignment` (20/0), `logoCloudNavigation`, `productTaxonomy`, `productRates`, `customerWorkTerms`, `approvalsAuth`, `waybillCarrierFields`, `openWaybillsReport`, `reportsTenantIsolation`, `crossTenantIdor` → hepsi PASS.
+- `vite build` (`/tmp/vb3`) → OK; yeni stringler bundle'da ("Reçete (BOM)", "Mutabakat Beyanları", "Belge Alt Türü", "Yeni Kural", "Dönem Kilitleri").
+- `tools/test-local.mjs` süit sayısı: 122 → **128** (eksik dosya yok, mükerrer yok).
+- **TAM 128 süit tek seferde koşulmadı** (VM ~178 sn sınırı) — parçalı koşuldu; push öncesi `release:gate` şart.
+
+### 7.2 Açık kalan (bu turda YAPILMADI)
+- §2 ADIM 2 kullanıcı kararı bekleyen 4 konu (push, iki plan kataloğu, pazarlama kiti kapsamı, 5 kademe iskontonun hesaba girmesi) — değişmedi.
+- §2 ADIM 3.1'de onay akışı SİPARİŞ (PURCHASE_ORDER) ve ödeme (PAYMENT/COLLECTION) belgelerine bağlanmadı; yalnız INVOICE + EXPENSE kapısı var (motor tür listesinde diğerleri hazır: `matchApprovalRules` türe göre çalışır).
+- Reçete: üretim emri / stok düşümü YOK (yalnız hesaplayıcı; "karar ister" notu geçerli).
+- e-Mutabakat: e-posta gönderimi YOK; public bağlantı elle paylaşılır.

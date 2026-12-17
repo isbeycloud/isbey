@@ -3195,6 +3195,13 @@ export const api = {
     request<{ success: boolean; asset: any; message: string }>(`/v1/accounting/fixed-assets/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) }),
   deleteFixedAsset: (id: string) =>
     request<{ success: boolean; message: string }>(`/v1/accounting/fixed-assets/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  // ─── Dönem Kilidi (2026-12-17 — eklemeli) ────────────────────────────────
+  getPeriodLocks: () =>
+    request<{ success: boolean; locks: Array<{ id: string; period: string; note?: string; lockedBy?: string; lockedAt: string }>; today: string }>('/v1/accounting/period-locks'),
+  createPeriodLock: (data: { period: string; note?: string }) =>
+    request<{ success: boolean; lock: any; message: string }>('/v1/accounting/period-locks', { method: 'POST', body: JSON.stringify(data) }),
+  deletePeriodLock: (period: string) =>
+    request<{ success: boolean; message: string }>(`/v1/accounting/period-locks/${encodeURIComponent(period)}`, { method: 'DELETE' }),
 
   // ─── Maliyet Katmanı Raporları (2026-12-16 — Logo Cloud uyarlaması) ──────
   // FIFO / LIFO / hareketli ortalama / son alış — stok hareketlerinden türetilir.
