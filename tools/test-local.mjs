@@ -373,6 +373,10 @@ const suites = [
   // Doğrusal takvim (son ay kalanı kapatır, kalıntı tabanı), asOf özet, elden
   // çıkışta kesme, doğrulama 400, API CRUD, RAPOR 403, tenant izolasyonu. Ağa ÇIKMAZ.
   'fixedAssetTest.ts',
+  // 2026-12-17: ONAY MERKEZİ YETKİSİ (güvenlik). Yazma uçları (talep + karar)
+  // artık cash.create izni ister; RAPOR yazamaz (403) ama okuyabilir; token yok
+  // 401; tenant izolasyonu. Ağa ÇIKMAZ.
+  'approvalsAuthTest.ts',
 ];
 // 2026-12-17: isteğe bağlı süit filtresi — `--filter=anahtar` (virgülle çoklu).
 // Örn: `node tools/test-local.mjs --filter=balance,payment` yalnız eşleşenleri koşar.

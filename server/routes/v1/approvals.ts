@@ -3,8 +3,18 @@ import { storage } from '../../db/storage';
 import { ApprovalEngine } from '../../services/faz8/approvalEngine';
 // FAZ 25.2-C: tenantId yalnızca token'dan çözümlenir (query/body/header kaynağı yasak)
 import { resolveRequestTenantId } from '../../security/policies';
+import { requirePermission, PERMISSIONS } from '../../middleware/authGuards';
 
 const router = Router();
+
+/**
+ * 2026-12-17 GÜVENLİK: onay İSTEĞİ oluşturmak ve KARAR vermek artık izne bağlı.
+ * Eski hâlde yalnız defaultDeny (oturum) vardı: herhangi bir oturumlu kullanıcı
+ * onay talebi açıp kendi talebine APPROVE verebiliyordu. Karar, mali işlemin
+ * statüsünü değiştirdiği için `cash.create` (finansal işlem yetkisi) istiyoruz.
+ * Okuma (listeler) oturumla açık kalır; karar/oluşturma yazma sayılır.
+ */
+const approvalWrite = requirePermission(PERMISSIONS.CASH_CREATE);
 
 /**
  * GET /api/v1/approvals/requests
@@ -41,7 +51,7 @@ router.get('/rules', (req, res) => {
  * POST /api/v1/approvals/requests
  * Yeni onay talebi oluşturur
  */
-router.post('/requests', async (req, res) => {
+router.post('/requests', approvalWrite, async (req, res) => {
   try {
     const tenantId = resolveRequestTenantId(req);
     const { entityType = 'EXPENSE', entityId, documentNo, title, amount, currency, requestedByUserId = 'usr-user', requestedByName = 'Personel' } = req.body;
@@ -72,7 +82,7 @@ router.post('/requests', async (req, res) => {
  * POST /api/v1/approvals/requests/:id/decision
  * Onay veya Red işlemi
  */
-router.post('/requests/:id/decision', async (req, res) => {
+router.post('/requests/:id/decision', approvalWrite, async (req, res) => {
   try {
     const tenantId = resolveRequestTenantId(req);
     const { decision, approverUserId = 'usr-admin', approverName = 'Yönetici', rejectReason } = req.body;
@@ -83,7 +93,7 @@ router.post('/requests/:id/decision', async (req, res) => {
 
     const request = await ApprovalEngine.processApproval({
       tenantId,
-      requestId: req.params.id,
+      requestId: Array.isArray(req.params.id) ? req.params.id[0] : String(req.params.id || ''),
       decision,
       approverUserId,
       approverName,
