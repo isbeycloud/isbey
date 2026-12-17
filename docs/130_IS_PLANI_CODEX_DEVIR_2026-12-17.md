@@ -1,7 +1,7 @@
 # İŞBEY CLOUD — 18:00 İŞ PLANI VE CODEX DEVİR BELGESİ (2026-12-17)
 
 > **Yazan:** Claude (oturum: 2026-12-17, 14:30 İstanbul) · **Devralacak:** Codex (18:00 İstanbul) · **Başlangıç HEAD:** `25a6f6b` (yerel `main`), `origin/main` = `324e1c7` (push edilmedi).
-> **15:05 güncellemesi:** 4 commit daha eklendi (`8f81376` docs+satış, `cd12171` cari çalışma koşulları, `c76fc2b` ürün oranları, `daf7d08` açık irsaliye raporu). HEAD=`ae04e16`, origin'den 11 commit önde. Süit: 112.
+> **15:05 güncellemesi:** 4 commit daha eklendi (`8f81376` docs+satış, `cd12171` cari çalışma koşulları, `c76fc2b` ürün oranları, `daf7d08` açık irsaliye raporu). HEAD=`ed60621`, origin'den 13 commit önde. Süit: 113.
 > **Okuma sırası:** `docs/126` §4–§8 (kapatılan işler) → `docs/128` (rakip analizi) → `docs/129` (satış stratejisi) → bu belge.
 
 ---
@@ -116,5 +116,12 @@ Her adımın sonunda commit + kısa kanıt satırı. Push YOK.
 | 14:59 | `daf7d08` | Açık irsaliye raporu: `GET /api/v1/reports/open-waybills` + panel "Açık İrsaliye" sekmesi | `openWaybillsReportTest` PASS; filtreli 3/3; tsc 0 |
 | 15:10 | `408c0a0` | İrsaliye taşıyıcı VKN / dorse plakası / şoför telefonu (eklemeli) + WaybillModal | `waybillCarrierFieldsTest` PASS; filtreli 3/3; tsc 0 |
 | 15:22 | `ae04e16` | Sabit kıymet / amortisman: saf `fixedAsset.ts` + `/api/v1/accounting/fixed-assets` CRUD + Muhasebe "Sabit Kıymetler" sekmesi | `fixedAssetTest` PASS; ledger regresyon PASS; tsc 0; vite build OK |
+| 15:30 | `ed60621` | GÜVENLİK: onay merkezi yazma uçlarına `cash.create` izni (talep + karar); RAPOR yazamaz, okuyabilir | `approvalsAuthTest` PASS; faz252b 37/0; tsc 0 |
 
 **Sonraki adımlar (Claude 18:00'e kadar):** kargo/şoför/dorse alanları (Waybill'e eklemeli: `carrierTaxNumber?`, `trailerPlate?`, `driverPhone?`) veya niş belge tipleri (proforma/konsinye/fason enum) ya da 5 kademe iskontonun **bilgi** olarak fatura satırında ön dolgu (hesap değişmeden). Codex devralırsa `docs/130` §2 sıralı listeyi izler; push YOK.
+
+
+### Claude 15:35 ara durum
+- Yerel `main` = `ed60621`, origin/main (`324e1c7`) ile 13 commit fark (0/13) — **push yok**.
+- Süit: 113. Tracked çalışma ağacı temiz.
+- Sonraki aday işler: (1) `faz8` diğer route'larında da (tasks/messages/documents) permission sıkılaştırması — **RAPOR/rol etkisi test edilmeli**, (2) niş belge türleri enum + UI (proforma/konsinye/fason), (3) e-Mutabakat tasarımı, (4) Codex devrine kadar night-build/kod incelemesi.
