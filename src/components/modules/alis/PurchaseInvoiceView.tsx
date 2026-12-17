@@ -4,19 +4,20 @@ import type { Column } from '../../common/DataGrid';
 import type { Invoice } from '../../../types';
 import { api } from '../../../services/api';
 import { useApp } from '../../../context/AppContext';
+import { useAuth } from '../../../context/AuthContext';
 import { useToast } from '../../../context/ToastContext';
+import { allowsElectronicService } from '../../../data/serviceAccess';
 import { NewInvoiceModal } from '../satis/NewInvoiceModal';
 import { OfficialEInvoiceViewerModal } from '../edonusum/OfficialEInvoiceViewerModal';
+import { InvoiceImportModal } from '../edonusum/ElectronicDocumentRegistryView';
 import {
   Plus,
   Printer,
   Trash2,
   Eye,
   ShoppingBag,
-  ArrowDownLeft,
   Copy,
   RotateCcw,
-  RefreshCw,
   CheckCircle2,
   DownloadCloud,
   FileDown,
@@ -33,6 +34,8 @@ export const PurchaseInvoiceView: React.FC = () => {
     openPrintModal,
   } = useApp();
   const { showToast } = useToast();
+  const { user, canAccessModule } = useAuth();
+  const canImportIncoming = canAccessModule('edonusum') && allowsElectronicService(user?.serviceModuleIds, 'EFATURA');
 
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
@@ -41,10 +44,7 @@ export const PurchaseInvoiceView: React.FC = () => {
   const [viewingInvoice, setViewingInvoice] = useState<Invoice | null>(null);
   const [isViewerModalOpen, setIsViewerModalOpen] = useState(false);
 
-  // Incoming e-Invoice Import Modal
   const [isIncomingModalOpen, setIsIncomingModalOpen] = useState(false);
-  const [incomingList, setIncomingList] = useState<Invoice[]>([]);
-  const [importingId, setImportingId] = useState<string | null>(null);
 
   useEffect(() => {
     loadInvoices();
@@ -196,34 +196,6 @@ export const PurchaseInvoiceView: React.FC = () => {
       }
     } catch (err: any) {
       showToast(err.message || 'İade faturası oluşturulamadı.', 'error');
-    }
-  };
-
-  const handleOpenIncomingModal = async () => {
-    setIsIncomingModalOpen(true);
-    try {
-      const res = await api.getIncomingEInvoices();
-      if (res.success) {
-        setIncomingList(res.incomingInvoices);
-      }
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  const handleImportIncoming = async (inv: Invoice) => {
-    setImportingId(inv.id);
-    try {
-      const res = await api.convertIncomingToPurchase(inv.id, { updateStock: true });
-      if (res.success) {
-        showToast(res.message, 'success');
-        triggerRefresh();
-        setIsIncomingModalOpen(false);
-      }
-    } catch (err: any) {
-      showToast(err.message || 'Gelen fatura aktarılamadı.', 'error');
-    } finally {
-      setImportingId(null);
     }
   };
 
@@ -387,15 +359,15 @@ export const PurchaseInvoiceView: React.FC = () => {
             <FileDown size={14} />
             <span>Taslak Raporu</span>
           </button>
-          <button
+          {canImportIncoming && <button
             type="button"
             className="btn btn-secondary"
-            onClick={handleOpenIncomingModal}
+            onClick={() => setIsIncomingModalOpen(true)}
             style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
           >
             <DownloadCloud size={16} color="var(--info)" />
             <span>Gelen e-Faturalardan Aktar</span>
-          </button>
+          </button>}
 
           <button
             className="btn btn-primary"
@@ -431,106 +403,7 @@ export const PurchaseInvoiceView: React.FC = () => {
         invoice={viewingInvoice}
       />
 
-      {/* Gelen e-Fatura Aktarım Penceresi */}
-      {isIncomingModalOpen && (
-        <div
-          style={{
-            position: 'fixed',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: 'rgba(23, 32, 51, 0.45)',
-            // 2026-09-13 (tasarım sadeleştirmesi): backdropFilter: blur(3px) kaldırıldı
-            // (glassmorphism yasak). Düz karartma perde olarak korunuyor.
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 9999,
-            padding: '20px',
-          }}
-        >
-          <div
-            style={{
-              backgroundColor: 'var(--bg-surface)',
-              borderRadius: 'var(--radius-lg, 10px)',
-              maxWidth: '850px',
-              width: '100%',
-              maxHeight: '85vh',
-              display: 'flex',
-              flexDirection: 'column',
-              boxShadow: 'var(--shadow-xl)',
-            }}
-          >
-            <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <DownloadCloud size={20} color="var(--info)" />
-                <h3 style={{ margin: 0, fontSize: 'var(--fs-base, 13px)', fontWeight: 700 }}>Gelen e-Faturaları İçe Aktar</h3>
-              </div>
-              <button
-                onClick={() => setIsIncomingModalOpen(false)}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 'var(--fs-lg, 16px)', color: 'var(--text-muted)' }}
-              >
-                ✕
-              </button>
-            </div>
-
-            <div style={{ padding: '16px', overflowY: 'auto', flex: 1 }}>
-              {incomingList.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '30px', color: 'var(--text-muted)' }}>
-                  Henüz gelen kutusunda aktarılmamış fatura bulunmuyor.
-                </div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  {incomingList.map(item => (
-                    <div
-                      key={item.id}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        padding: '12px',
-                        border: '1px solid var(--border-color)',
-                        borderRadius: 'var(--radius-md, 8px)',
-                        background: 'var(--bg-surface-secondary)',
-                      }}
-                    >
-                      <div>
-                        <div style={{ fontWeight: 700, color: 'var(--primary)' }}>{item.invoiceNo}</div>
-                        <div style={{ fontSize: 'var(--fs-sm, 12px)', fontWeight: 600 }}>{item.customerTitle}</div>
-                        <div style={{ fontSize: 'var(--fs-xs, 11px)', color: 'var(--text-muted)' }}>
-                          Tarih: {item.date} | Kalem: {item.items?.length || 0} Adet
-                        </div>
-                      </div>
-
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                        <div style={{ textAlign: 'right' }}>
-                          <div style={{ fontSize: 'var(--fs-md, 14px)', fontWeight: 700, color: 'var(--text-main)' }}>
-                            {(item.grandTotal || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
-                          </div>
-                          <span className="badge badge-success">
-                            e-Fatura
-                          </span>
-                        </div>
-
-                        <button
-                          type="button"
-                          className="btn btn-primary btn-sm"
-                          disabled={importingId === item.id}
-                          onClick={() => handleImportIncoming(item)}
-                        >
-                          {importingId === item.id ? <RefreshCw size={13} className="animate-spin" /> : <ArrowDownLeft size={13} />}
-                          <span>Stoğa ve Alışa Aktar</span>
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      {canImportIncoming && isIncomingModalOpen && <InvoiceImportModal section="incoming-invoice" onClose={() => setIsIncomingModalOpen(false)} />}
     </div>
   );
 };

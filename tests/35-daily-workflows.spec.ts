@@ -173,6 +173,46 @@ test('ana sayfadaki vade kartı filtreli listeyi ve tam belgeyi açar', async ({
   await expect(page.getByRole('button', { name: 'VADE-001' })).toBeVisible();
 });
 
+test('alış faturası aktarım penceresi ERP gelen kutusu boşken entegratördeki faturayı gösterir', async ({ page, adminSession }) => {
+  const uuid = 'aa58f0cc-4128-46d9-aa2d-e81bd9f38b7e';
+  const number = 'TEST-GELEN-ALIS-01';
+  let syncCalls = 0;
+  let legacyCalls = 0;
+  await page.addInitScript(token => localStorage.setItem('isbey_token', token), adminSession.token);
+  await page.route('**/api/efatura/incoming', route => {
+    legacyCalls++;
+    return route.fulfill({ json: { success: true, incomingInvoices: [] } });
+  });
+  await page.route('**/api/v1/e-documents/provider-list/incoming-invoice?*', route => {
+    const date = new URL(route.request().url()).searchParams.get('endDate');
+    return route.fulfill({ json: { success: true, environment: 'PRODUCTION', transferEnabled: true, documents: [
+      { uuid, number, counterparty: 'Test tedarikçisi', date, status: 'RECEIVED', transfer: syncCalls
+        ? { state: 'ready', incomingId: 'incoming-purchase' }
+        : { state: 'missing', issue: 'Önce gelen faturaları eşitleyin.' } },
+    ] } });
+  });
+  await page.route('**/api/v1/e-documents/incoming/sync', route => {
+    syncCalls++;
+    expect(route.request().postDataJSON()).toMatchObject({ preset: 'CUSTOM', startDate: expect.any(String), endDate: expect.any(String) });
+    return route.fulfill({ json: { success: true, result: { foundCount: 1, newCount: 1 } } });
+  });
+
+  await page.goto('/');
+  await page.getByRole('navigation', { name: 'Üst menü' }).getByRole('button', { name: 'Alışlar', exact: true }).click();
+  await page.getByRole('button', { name: 'Gelen e-Faturalardan Aktar', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Gelen e-Faturaları İçe Aktar' });
+  const invoice = dialog.getByRole('row').filter({ hasText: number });
+  await expect(invoice).toContainText('Eşitleme gerekli');
+  await expect(invoice.getByRole('button', { name: 'ERP’ye aktar', exact: true })).toHaveCount(0);
+  expect(legacyCalls).toBe(0);
+  expect(syncCalls).toBe(0);
+
+  await dialog.getByRole('button', { name: 'Gelen faturaları eşitle', exact: true }).click();
+  await expect(invoice).toContainText('Aktarıma hazır');
+  await expect(invoice.getByRole('button', { name: 'ERP’ye aktar', exact: true })).toBeEnabled();
+  expect(syncCalls).toBeGreaterThan(0);
+});
+
 test('gelen fatura listesindeki toplu aktarım yalnız doğrulanan seçimi kuyruğa alır', async ({ page, adminSession }) => {
   const uuid = 'aa58f0cc-4128-46d9-aa2d-e81bd9f38b7e';
   const reviewUuid = 'b7bc17e3-682e-4795-a96d-8b88340a8ced';

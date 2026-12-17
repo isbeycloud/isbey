@@ -47,10 +47,12 @@ export function ElectronicDocumentRegistryView({ section, inWorkspace = false, o
     openMatching={openMatching} matchingOpen={matchingOpen} />;
 }
 
-export function OutgoingInvoiceImportModal({ onClose }: { onClose: () => void }) {
+export function InvoiceImportModal({ section, onClose }: {
+  section: 'incoming-invoice' | 'outgoing-invoice'; onClose: () => void;
+}) {
   const { activeTenantId } = useApp();
   const { user } = useAuth();
-  return <ElectronicDocumentList key={`${activeTenantId}:${user?.id}`} section="outgoing-invoice" inWorkspace onClose={onClose} />;
+  return <ElectronicDocumentList key={`${activeTenantId}:${user?.id}:${section}`} section={section} inWorkspace onClose={onClose} />;
 }
 
 export function DespatchTransferWorkspace() {
@@ -520,7 +522,7 @@ function ElectronicDocumentList({ section, inWorkspace, onClose, openMatching, m
     </div>
   );
   return <>
-      {onClose ? <Modal isOpen size="large" title="Giden e-Faturaları İçe Aktar"
+      {onClose ? <Modal isOpen size="large" title={direction === 'incoming' ? 'Gelen e-Faturaları İçe Aktar' : 'Giden e-Faturaları İçe Aktar'}
         onClose={() => { if (!connectionPrompt?.open && !preview && !confirmation && !matchingOpen && !erpInvoice && !erpWaybill && operation !== 'queue') onClose(); }}>{list}</Modal> : list}
       {connectionPrompt?.open && <Modal isOpen title="Hızlı Bilişim portal bağlantısı"
         onClose={() => setConnectionPrompt({ open: false })}

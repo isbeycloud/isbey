@@ -11,7 +11,7 @@ import { useToast } from '../../../context/ToastContext';
 import { allowsElectronicService } from '../../../data/serviceAccess';
 import { NewInvoiceModal } from './NewInvoiceModal';
 import { OfficialEInvoiceViewerModal } from '../edonusum/OfficialEInvoiceViewerModal';
-import { OutgoingInvoiceImportModal } from '../edonusum/ElectronicDocumentRegistryView';
+import { InvoiceImportModal } from '../edonusum/ElectronicDocumentRegistryView';
 import {
   Plus,
   Printer,
@@ -664,7 +664,7 @@ export const InvoiceListView: React.FC = () => {
         invoice={viewingInvoice}
         onInvoiceSent={() => triggerRefresh()}
       />
-      {canImportOutgoing && isOutgoingImportOpen && <OutgoingInvoiceImportModal onClose={() => setIsOutgoingImportOpen(false)} />}
+      {canImportOutgoing && isOutgoingImportOpen && <InvoiceImportModal section="outgoing-invoice" onClose={() => setIsOutgoingImportOpen(false)} />}
     </div>
   );
 };
