@@ -1,21 +1,22 @@
 {
-  "generatedAt": "2026-09-18T21:42:02.634Z",
+  "generatedAt": "2026-12-16T17:03:02.770Z",
   "registrySource": "server/security/roles.ts (PLATFORM_ROLE_TO_SLUG + ROLE_PERMISSIONS statik kopya)",
   "totals": {
-    "files": 90,
-    "endpoints": 445,
+    "files": 121,
+    "endpoints": 626,
     "byGuard": {
-      "role": 57,
-      "auth-only": 178,
-      "auth (dosya-genel requireAuth)": 105,
-      "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN, MUHASEBE)": 17,
-      "permission": 69,
-      "role (dosya-genel: SUPER_ADMIN, ADMIN)": 15,
-      "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN)": 4
+      "role": 84,
+      "auth-only": 164,
+      "auth (dosya-genel requireAuth)": 94,
+      "permission-unknown": 6,
+      "permission": 206,
+      "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN)": 22,
+      "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN, MUHASEBE)": 27,
+      "role (dosya-genel: SUPER_ADMIN, ADMIN)": 23
     },
-    "unknownGuards": 0,
+    "unknownGuards": 6,
     "publicCandidates": 0,
-    "securityGatePublicRoutes": 13
+    "securityGatePublicRoutes": 23
   },
   "endpoints": [
     {
@@ -126,7 +127,7 @@
       "permission": null,
       "roles": {
         "SUPER_ADMIN": "ALLOW",
-        "COMPANY_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "DENY",
         "MUHASEBE": "DENY",
         "SATIS": "DENY",
         "KASA": "DENY",
@@ -146,7 +147,7 @@
       "permission": null,
       "roles": {
         "SUPER_ADMIN": "ALLOW",
-        "COMPANY_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "DENY",
         "MUHASEBE": "DENY",
         "SATIS": "DENY",
         "KASA": "DENY",
@@ -166,7 +167,7 @@
       "permission": null,
       "roles": {
         "SUPER_ADMIN": "ALLOW",
-        "COMPANY_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "DENY",
         "MUHASEBE": "DENY",
         "SATIS": "DENY",
         "KASA": "DENY",
@@ -279,6 +280,106 @@
       "fileWideRoles": null
     },
     {
+      "method": "POST",
+      "file": "auth.ts",
+      "path": "/register-by-vkn",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "auth.ts",
+      "path": "/email-verification/verify",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "auth.ts",
+      "path": "/email-verification/resend",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "auth.ts",
+      "path": "/email-verification/status",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "auth.ts",
+      "path": "/recent-logins",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
       "method": "GET",
       "file": "auth.ts",
       "path": "/me",
@@ -314,46 +415,6 @@
         "PERSONEL": "ALLOW",
         "SAHA": "ALLOW",
         "RAPOR": "ALLOW"
-      },
-      "fileWideAuth": false,
-      "fileWideRoles": null
-    },
-    {
-      "method": "GET",
-      "file": "auth.ts",
-      "path": "/users",
-      "guard": "role",
-      "permission": null,
-      "roles": {
-        "SUPER_ADMIN": "ALLOW",
-        "COMPANY_ADMIN": "ALLOW",
-        "MUHASEBE": "DENY",
-        "SATIS": "DENY",
-        "KASA": "DENY",
-        "DEPO": "DENY",
-        "PERSONEL": "DENY",
-        "SAHA": "DENY",
-        "RAPOR": "DENY"
-      },
-      "fileWideAuth": false,
-      "fileWideRoles": null
-    },
-    {
-      "method": "POST",
-      "file": "auth.ts",
-      "path": "/users",
-      "guard": "role",
-      "permission": null,
-      "roles": {
-        "SUPER_ADMIN": "ALLOW",
-        "COMPANY_ADMIN": "ALLOW",
-        "MUHASEBE": "DENY",
-        "SATIS": "DENY",
-        "KASA": "DENY",
-        "DEPO": "DENY",
-        "PERSONEL": "DENY",
-        "SAHA": "DENY",
-        "RAPOR": "DENY"
       },
       "fileWideAuth": false,
       "fileWideRoles": null
@@ -522,18 +583,18 @@
       "method": "GET",
       "file": "checks.ts",
       "path": "/",
-      "guard": "auth-only",
-      "permission": null,
+      "guard": "permission-unknown",
+      "permission": "PERMISSIONS.CASH_VIEW, PERMISSIONS.BANK_VIEW, PERMISSIONS.REPORTS_VIEW",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
-        "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
       },
       "fileWideAuth": false,
       "fileWideRoles": null
@@ -542,8 +603,8 @@
       "method": "POST",
       "file": "checks.ts",
       "path": "/",
-      "guard": "auth-only",
-      "permission": null,
+      "guard": "permission",
+      "permission": "cash.create",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
@@ -553,7 +614,7 @@
         "DEPO": "ALLOW",
         "PERSONEL": "ALLOW",
         "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "RAPOR": "DENY"
       },
       "fileWideAuth": false,
       "fileWideRoles": null
@@ -562,8 +623,8 @@
       "method": "PATCH",
       "file": "checks.ts",
       "path": "/:id/status",
-      "guard": "auth-only",
-      "permission": null,
+      "guard": "permission",
+      "permission": "cash.create",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
@@ -573,16 +634,76 @@
         "DEPO": "ALLOW",
         "PERSONEL": "ALLOW",
         "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "RAPOR": "DENY"
       },
       "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "companies.ts",
+      "path": "/:id/package",
+      "guard": "role",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "DENY",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "PUT",
+      "file": "companies.ts",
+      "path": "/:id/package",
+      "guard": "role",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "DENY",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "PUT",
+      "file": "companies.ts",
+      "path": "/:id/erp-subscription",
+      "guard": "role",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "DENY",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
       "method": "GET",
       "file": "companies.ts",
       "path": "/",
-      "guard": "auth-only",
+      "guard": "auth (dosya-genel requireAuth)",
       "permission": null,
       "roles": {
         "SUPER_ADMIN": "ALLOW",
@@ -595,27 +716,67 @@
         "SAHA": "ALLOW",
         "RAPOR": "ALLOW"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
       "method": "GET",
       "file": "companies.ts",
       "path": "/:id",
-      "guard": "auth-only",
+      "guard": "role",
       "permission": null,
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
-        "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "companies.ts",
+      "path": "/:id/hizli-ws-connection",
+      "guard": "role",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "DENY",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "companies.ts",
+      "path": "/:id/hizli-portfolio-sync",
+      "guard": "role",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "DENY",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
@@ -635,7 +796,7 @@
         "SAHA": "DENY",
         "RAPOR": "DENY"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
@@ -655,7 +816,7 @@
         "SAHA": "DENY",
         "RAPOR": "DENY"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
@@ -675,7 +836,7 @@
         "SAHA": "DENY",
         "RAPOR": "DENY"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
@@ -695,7 +856,7 @@
         "SAHA": "DENY",
         "RAPOR": "DENY"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
@@ -715,14 +876,14 @@
         "SAHA": "DENY",
         "RAPOR": "DENY"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
       "method": "POST",
       "file": "companies.ts",
       "path": "/:id/switch",
-      "guard": "auth-only",
+      "guard": "auth (dosya-genel requireAuth)",
       "permission": null,
       "roles": {
         "SUPER_ADMIN": "ALLOW",
@@ -735,7 +896,7 @@
         "SAHA": "ALLOW",
         "RAPOR": "ALLOW"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
@@ -755,7 +916,7 @@
         "SAHA": "DENY",
         "RAPOR": "DENY"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
@@ -775,24 +936,144 @@
         "SAHA": "DENY",
         "RAPOR": "DENY"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "companyCards.ts",
+      "path": "/",
+      "guard": "permission",
+      "permission": "bank.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN"
+      ]
+    },
+    {
+      "method": "POST",
+      "file": "companyCards.ts",
+      "path": "/",
+      "guard": "permission",
+      "permission": "bank.create",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN"
+      ]
+    },
+    {
+      "method": "PUT",
+      "file": "companyCards.ts",
+      "path": "/:id",
+      "guard": "permission",
+      "permission": "bank.create",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN"
+      ]
+    },
+    {
+      "method": "POST",
+      "file": "companyCards.ts",
+      "path": "/:id/entries",
+      "guard": "permission",
+      "permission": "bank.create",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN"
+      ]
+    },
+    {
+      "method": "POST",
+      "file": "companyCards.ts",
+      "path": "/:id/entries/:entryId/void",
+      "guard": "permission",
+      "permission": "bank.create",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN"
+      ]
     },
     {
       "method": "GET",
       "file": "cost-centers.ts",
       "path": "/",
-      "guard": "auth-only",
-      "permission": null,
+      "guard": "permission",
+      "permission": "expenses.view",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
         "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
         "RAPOR": "ALLOW"
       },
       "fileWideAuth": false,
@@ -802,8 +1083,8 @@
       "method": "POST",
       "file": "cost-centers.ts",
       "path": "/",
-      "guard": "auth-only",
-      "permission": null,
+      "guard": "permission",
+      "permission": "expenses.create",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
@@ -813,7 +1094,7 @@
         "DEPO": "ALLOW",
         "PERSONEL": "ALLOW",
         "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "RAPOR": "DENY"
       },
       "fileWideAuth": false,
       "fileWideRoles": null
@@ -822,18 +1103,18 @@
       "method": "PUT",
       "file": "cost-centers.ts",
       "path": "/:id",
-      "guard": "auth-only",
-      "permission": null,
+      "guard": "permission",
+      "permission": "expenses.update",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
         "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
       },
       "fileWideAuth": false,
       "fileWideRoles": null
@@ -842,18 +1123,18 @@
       "method": "DELETE",
       "file": "cost-centers.ts",
       "path": "/:id",
-      "guard": "auth-only",
-      "permission": null,
+      "guard": "permission",
+      "permission": "expenses.delete",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
-        "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
       },
       "fileWideAuth": false,
       "fileWideRoles": null
@@ -862,28 +1143,68 @@
       "method": "GET",
       "file": "cost-centers.ts",
       "path": "/:id/expenses",
-      "guard": "auth-only",
-      "permission": null,
+      "guard": "permission",
+      "permission": "expenses.view",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
         "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
         "RAPOR": "ALLOW"
       },
       "fileWideAuth": false,
       "fileWideRoles": null
     },
     {
+      "method": "POST",
+      "file": "customers.ts",
+      "path": "/tax-id-lookup",
+      "guard": "permission-unknown",
+      "permission": "PERMISSIONS.CUSTOMERS_CREATE, PERMISSIONS.CUSTOMERS_UPDATE",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "customers.ts",
+      "path": "/tax-id-lookup/consent",
+      "guard": "permission-unknown",
+      "permission": "PERMISSIONS.CUSTOMERS_CREATE, PERMISSIONS.CUSTOMERS_UPDATE",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
       "method": "GET",
       "file": "customers.ts",
       "path": "/",
-      "guard": "auth (dosya-genel requireAuth)",
-      "permission": null,
+      "guard": "permission",
+      "permission": "customers.view",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
@@ -902,8 +1223,8 @@
       "method": "GET",
       "file": "customers.ts",
       "path": "/:id",
-      "guard": "auth (dosya-genel requireAuth)",
-      "permission": null,
+      "guard": "permission",
+      "permission": "customers.view",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
@@ -922,8 +1243,28 @@
       "method": "GET",
       "file": "customers.ts",
       "path": "/:id/statement",
-      "guard": "auth (dosya-genel requireAuth)",
-      "permission": null,
+      "guard": "permission",
+      "permission": "customers.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "customers.ts",
+      "path": "/vouchers",
+      "guard": "permission",
+      "permission": "customers.view",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
@@ -942,8 +1283,8 @@
       "method": "POST",
       "file": "customers.ts",
       "path": "/",
-      "guard": "auth (dosya-genel requireAuth)",
-      "permission": null,
+      "guard": "permission",
+      "permission": "customers.create",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
@@ -953,7 +1294,7 @@
         "DEPO": "ALLOW",
         "PERSONEL": "ALLOW",
         "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "RAPOR": "DENY"
       },
       "fileWideAuth": true,
       "fileWideRoles": null
@@ -962,18 +1303,18 @@
       "method": "PUT",
       "file": "customers.ts",
       "path": "/:id",
-      "guard": "auth (dosya-genel requireAuth)",
-      "permission": null,
+      "guard": "permission",
+      "permission": "customers.update",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
         "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
       },
       "fileWideAuth": true,
       "fileWideRoles": null
@@ -1000,6 +1341,78 @@
     },
     {
       "method": "GET",
+      "file": "debtTracking.ts",
+      "path": "/",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN)",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN"
+      ]
+    },
+    {
+      "method": "GET",
+      "file": "debtTracking.ts",
+      "path": "/summary",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN)",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN"
+      ]
+    },
+    {
+      "method": "PUT",
+      "file": "debtTracking.ts",
+      "path": "/:customerId",
+      "guard": "permission",
+      "permission": "customers.update",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN"
+      ]
+    },
+    {
+      "method": "GET",
       "file": "document-templates.ts",
       "path": "/",
       "guard": "auth-only",
@@ -1022,6 +1435,46 @@
       "method": "GET",
       "file": "document-templates.ts",
       "path": "/sample-xml/:documentType",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "document-templates.ts",
+      "path": "/test-scenarios",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "document-templates.ts",
+      "path": "/test-xml/:scenario",
       "guard": "auth-only",
       "permission": null,
       "roles": {
@@ -1300,6 +1753,381 @@
     },
     {
       "method": "GET",
+      "file": "dueAlerts.ts",
+      "path": "/",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "e-donusum.ts",
+      "path": "/applications",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "e-donusum.ts",
+      "path": "/applications",
+      "guard": "role",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "e-donusum.ts",
+      "path": "/choice",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "e-donusum.ts",
+      "path": "/choice",
+      "guard": "role",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "e-services.ts",
+      "path": "/payment-callback",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN, MUHASEBE)",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN",
+        "MUHASEBE"
+      ]
+    },
+    {
+      "method": "POST",
+      "file": "e-services.ts",
+      "path": "/select-plans",
+      "guard": "role",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN",
+        "MUHASEBE"
+      ]
+    },
+    {
+      "method": "GET",
+      "file": "e-services.ts",
+      "path": "/plan-requests",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN, MUHASEBE)",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN",
+        "MUHASEBE"
+      ]
+    },
+    {
+      "method": "POST",
+      "file": "e-services.ts",
+      "path": "/plan-requests",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN, MUHASEBE)",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN",
+        "MUHASEBE"
+      ]
+    },
+    {
+      "method": "GET",
+      "file": "e-services.ts",
+      "path": "/applications",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN, MUHASEBE)",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN",
+        "MUHASEBE"
+      ]
+    },
+    {
+      "method": "POST",
+      "file": "e-services.ts",
+      "path": "/applications",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN, MUHASEBE)",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN",
+        "MUHASEBE"
+      ]
+    },
+    {
+      "method": "POST",
+      "file": "e-services.ts",
+      "path": "/applications/:id/quote",
+      "guard": "role",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "DENY",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN",
+        "MUHASEBE"
+      ]
+    },
+    {
+      "method": "POST",
+      "file": "e-services.ts",
+      "path": "/applications/:id/checkout",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN, MUHASEBE)",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN",
+        "MUHASEBE"
+      ]
+    },
+    {
+      "method": "GET",
+      "file": "e-services.ts",
+      "path": "/invoice-history",
+      "guard": "permission",
+      "permission": "einvoice.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN",
+        "MUHASEBE"
+      ]
+    },
+    {
+      "method": "POST",
+      "file": "e-services.ts",
+      "path": "/invoice-history/import",
+      "guard": "permission",
+      "permission": "einvoice.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN",
+        "MUHASEBE"
+      ]
+    },
+    {
+      "method": "POST",
+      "file": "e-services.ts",
+      "path": "/invoice-history/bulk-import",
+      "guard": "permission",
+      "permission": "einvoice.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN",
+        "MUHASEBE"
+      ]
+    },
+    {
+      "method": "GET",
       "file": "efatura.ts",
       "path": "/templates/content",
       "guard": "auth (dosya-genel requireAuth)",
@@ -1402,6 +2230,46 @@
       "method": "POST",
       "file": "efatura.ts",
       "path": "/batch-status-sync",
+      "guard": "role",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "DENY",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "efatura.ts",
+      "path": "/reconcile-sending",
+      "guard": "role",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "DENY",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "efatura.ts",
+      "path": "/release-sending",
       "guard": "role",
       "permission": null,
       "roles": {
@@ -1902,8 +2770,8 @@
       "method": "POST",
       "file": "efatura.ts",
       "path": "/hizli/create-model-invoice",
-      "guard": "auth (dosya-genel requireAuth)",
-      "permission": null,
+      "guard": "permission",
+      "permission": "invoices.create",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
@@ -1913,7 +2781,7 @@
         "DEPO": "ALLOW",
         "PERSONEL": "ALLOW",
         "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "RAPOR": "DENY"
       },
       "fileWideAuth": true,
       "fileWideRoles": null
@@ -2300,19 +3168,59 @@
     },
     {
       "method": "GET",
-      "file": "expenses.ts",
-      "path": "/",
-      "guard": "auth-only",
-      "permission": null,
+      "file": "expenseReports.ts",
+      "path": "/expense-transactions",
+      "guard": "permission",
+      "permission": "reports.view",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
         "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "expenses.ts",
+      "path": "/",
+      "guard": "permission",
+      "permission": "expenses.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "expenses.ts",
+      "path": "/assignments",
+      "guard": "permission",
+      "permission": "expenses.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
         "RAPOR": "ALLOW"
       },
       "fileWideAuth": false,
@@ -2322,17 +3230,17 @@
       "method": "GET",
       "file": "expenses.ts",
       "path": "/categories",
-      "guard": "auth-only",
-      "permission": null,
+      "guard": "permission",
+      "permission": "expenses.view",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
         "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
         "RAPOR": "ALLOW"
       },
       "fileWideAuth": false,
@@ -2342,8 +3250,8 @@
       "method": "POST",
       "file": "expenses.ts",
       "path": "/categories",
-      "guard": "auth-only",
-      "permission": null,
+      "guard": "permission",
+      "permission": "expenses.create",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
@@ -2353,7 +3261,7 @@
         "DEPO": "ALLOW",
         "PERSONEL": "ALLOW",
         "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "RAPOR": "DENY"
       },
       "fileWideAuth": false,
       "fileWideRoles": null
@@ -2362,8 +3270,8 @@
       "method": "POST",
       "file": "expenses.ts",
       "path": "/",
-      "guard": "auth-only",
-      "permission": null,
+      "guard": "permission",
+      "permission": "expenses.create",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
@@ -2373,7 +3281,27 @@
         "DEPO": "ALLOW",
         "PERSONEL": "ALLOW",
         "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "PATCH",
+      "file": "expenses.ts",
+      "path": "/:id/assignment",
+      "guard": "permission",
+      "permission": "expenses.update",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
       },
       "fileWideAuth": false,
       "fileWideRoles": null
@@ -2382,6 +3310,26 @@
       "method": "DELETE",
       "file": "expenses.ts",
       "path": "/:id",
+      "guard": "permission",
+      "permission": "expenses.delete",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "financialOperationStatus.ts",
+      "path": "/:key",
       "guard": "auth-only",
       "permission": null,
       "roles": {
@@ -2879,6 +3827,106 @@
       ]
     },
     {
+      "method": "POST",
+      "file": "hizli-bilisim.ts",
+      "path": "/portal/connect",
+      "guard": "role",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "DENY",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "hizli-bilisim.ts",
+      "path": "/portal/verify",
+      "guard": "role",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "DENY",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "hizli-bilisim.ts",
+      "path": "/customers/dealer-portfolio",
+      "guard": "role",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "DENY",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "hizli-bilisim.ts",
+      "path": "/customers/dealer-import",
+      "guard": "role",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "DENY",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "hizli-bilisim.ts",
+      "path": "/customers/portfolio-preview",
+      "guard": "role",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "DENY",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
       "method": "GET",
       "file": "hizli-bilisim.ts",
       "path": "/customers",
@@ -2921,7 +3969,67 @@
     {
       "method": "POST",
       "file": "hizli-bilisim.ts",
+      "path": "/customers/:id/portfolio-sync",
+      "guard": "role",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "DENY",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "hizli-bilisim.ts",
       "path": "/sync",
+      "guard": "role",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "DENY",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "hizli-bilisim.ts",
+      "path": "/customers/sorgula",
+      "guard": "role",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "DENY",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "hizli-bilisim.ts",
+      "path": "/customers/ekle",
       "guard": "role",
       "permission": null,
       "roles": {
@@ -3426,8 +4534,48 @@
     {
       "method": "POST",
       "file": "import.ts",
+      "path": "/migration/customers/:action",
+      "guard": "permission",
+      "permission": "customers.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "import.ts",
+      "path": "/migration/products/:action",
+      "guard": "permission",
+      "permission": "products.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "import.ts",
       "path": "/customers",
-      "guard": "auth-only",
+      "guard": "auth (dosya-genel requireAuth)",
       "permission": null,
       "roles": {
         "SUPER_ADMIN": "ALLOW",
@@ -3440,14 +4588,14 @@
         "SAHA": "ALLOW",
         "RAPOR": "ALLOW"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
       "method": "POST",
       "file": "import.ts",
       "path": "/products",
-      "guard": "auth-only",
+      "guard": "auth (dosya-genel requireAuth)",
       "permission": null,
       "roles": {
         "SUPER_ADMIN": "ALLOW",
@@ -3460,7 +4608,7 @@
         "SAHA": "ALLOW",
         "RAPOR": "ALLOW"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
@@ -3547,8 +4695,8 @@
       "method": "GET",
       "file": "invoice-designs.ts",
       "path": "/",
-      "guard": "permission",
-      "permission": "company.update",
+      "guard": "permission-unknown",
+      "permission": "PERMISSIONS.COMPANY_UPDATE, PERMISSIONS.INVOICES_VIEW, PERMISSIONS.INVOICES_CREATE",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
@@ -3767,21 +4915,113 @@
       "method": "DELETE",
       "file": "invoices.ts",
       "path": "/:id",
-      "guard": "auth (dosya-genel requireAuth)",
-      "permission": null,
+      "guard": "permission",
+      "permission": "invoices.delete",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
         "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
       },
       "fileWideAuth": true,
       "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "managementReports.ts",
+      "path": "/management",
+      "guard": "permission",
+      "permission": "reports.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "memberships.ts",
+      "path": "/:id/memberships",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN)",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN"
+      ]
+    },
+    {
+      "method": "PUT",
+      "file": "memberships.ts",
+      "path": "/:id/memberships/:tenantId",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN)",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "file": "memberships.ts",
+      "path": "/:id/memberships/:tenantId",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN)",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN"
+      ]
     },
     {
       "method": "GET",
@@ -3805,10 +5045,70 @@
     },
     {
       "method": "GET",
+      "file": "platformNotices.ts",
+      "path": "/",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "platformNotices.ts",
+      "path": "/read-all",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "platformNotices.ts",
+      "path": "/:id/read",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
       "file": "products.ts",
       "path": "/",
-      "guard": "auth (dosya-genel requireAuth)",
-      "permission": null,
+      "guard": "permission",
+      "permission": "products.view",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
@@ -3827,8 +5127,8 @@
       "method": "GET",
       "file": "products.ts",
       "path": "/barcode/:barcode",
-      "guard": "auth (dosya-genel requireAuth)",
-      "permission": null,
+      "guard": "permission",
+      "permission": "products.view",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
@@ -3866,9 +5166,29 @@
     {
       "method": "GET",
       "file": "products.ts",
+      "path": "/:id/prices",
+      "guard": "permission",
+      "permission": "products.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "products.ts",
       "path": "/:id",
-      "guard": "auth (dosya-genel requireAuth)",
-      "permission": null,
+      "guard": "permission",
+      "permission": "products.view",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
@@ -3887,18 +5207,18 @@
       "method": "POST",
       "file": "products.ts",
       "path": "/",
-      "guard": "auth (dosya-genel requireAuth)",
-      "permission": null,
+      "guard": "permission",
+      "permission": "products.create",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
-        "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
       },
       "fileWideAuth": true,
       "fileWideRoles": null
@@ -3907,18 +5227,18 @@
       "method": "PUT",
       "file": "products.ts",
       "path": "/:id",
-      "guard": "auth (dosya-genel requireAuth)",
-      "permission": null,
+      "guard": "permission",
+      "permission": "products.update",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
-        "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
       },
       "fileWideAuth": true,
       "fileWideRoles": null
@@ -3927,18 +5247,18 @@
       "method": "POST",
       "file": "products.ts",
       "path": "/adjust",
-      "guard": "auth (dosya-genel requireAuth)",
-      "permission": null,
+      "guard": "permission",
+      "permission": "warehouses.update",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
-        "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
       },
       "fileWideAuth": true,
       "fileWideRoles": null
@@ -3947,6 +5267,26 @@
       "method": "POST",
       "file": "products.ts",
       "path": "/transfer",
+      "guard": "permission",
+      "permission": "warehouses.update",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "quotes.ts",
+      "path": "/",
       "guard": "auth (dosya-genel requireAuth)",
       "permission": null,
       "roles": {
@@ -3966,28 +5306,8 @@
     {
       "method": "GET",
       "file": "quotes.ts",
-      "path": "/",
-      "guard": "auth-only",
-      "permission": null,
-      "roles": {
-        "SUPER_ADMIN": "ALLOW",
-        "COMPANY_ADMIN": "ALLOW",
-        "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
-      },
-      "fileWideAuth": false,
-      "fileWideRoles": null
-    },
-    {
-      "method": "GET",
-      "file": "quotes.ts",
       "path": "/:id",
-      "guard": "auth-only",
+      "guard": "auth (dosya-genel requireAuth)",
       "permission": null,
       "roles": {
         "SUPER_ADMIN": "ALLOW",
@@ -4000,14 +5320,14 @@
         "SAHA": "ALLOW",
         "RAPOR": "ALLOW"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
       "method": "POST",
       "file": "quotes.ts",
       "path": "/",
-      "guard": "auth-only",
+      "guard": "auth (dosya-genel requireAuth)",
       "permission": null,
       "roles": {
         "SUPER_ADMIN": "ALLOW",
@@ -4020,55 +5340,55 @@
         "SAHA": "ALLOW",
         "RAPOR": "ALLOW"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
       "method": "PATCH",
       "file": "quotes.ts",
       "path": "/:id/status",
-      "guard": "auth-only",
-      "permission": null,
+      "guard": "permission",
+      "permission": "quotes.update",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
-        "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
       "method": "POST",
       "file": "quotes.ts",
       "path": "/:id/convert-to-order",
-      "guard": "auth-only",
-      "permission": null,
+      "guard": "permission",
+      "permission": "quotes.update",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
-        "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
       "method": "POST",
       "file": "quotes.ts",
       "path": "/:id/convert-to-invoice",
-      "guard": "auth-only",
-      "permission": null,
+      "guard": "permission",
+      "permission": "quotes.view",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
@@ -4080,15 +5400,15 @@
         "SAHA": "ALLOW",
         "RAPOR": "ALLOW"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
       "method": "GET",
       "file": "quotes.ts",
       "path": "/orders/list",
-      "guard": "auth-only",
-      "permission": null,
+      "guard": "permission",
+      "permission": "quotes.view",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
@@ -4100,15 +5420,15 @@
         "SAHA": "ALLOW",
         "RAPOR": "ALLOW"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
       "method": "GET",
       "file": "quotes.ts",
       "path": "/orders/:id",
-      "guard": "auth-only",
-      "permission": null,
+      "guard": "permission",
+      "permission": "quotes.view",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
@@ -4120,47 +5440,27 @@
         "SAHA": "ALLOW",
         "RAPOR": "ALLOW"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
       "method": "POST",
       "file": "quotes.ts",
       "path": "/orders",
-      "guard": "auth-only",
-      "permission": null,
+      "guard": "permission",
+      "permission": "quotes.create",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
-        "MUHASEBE": "ALLOW",
+        "MUHASEBE": "DENY",
         "SATIS": "ALLOW",
         "KASA": "ALLOW",
         "DEPO": "ALLOW",
         "PERSONEL": "ALLOW",
         "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "RAPOR": "DENY"
       },
-      "fileWideAuth": false,
-      "fileWideRoles": null
-    },
-    {
-      "method": "POST",
-      "file": "quotes.ts",
-      "path": "/orders/:id/convert-to-waybill",
-      "guard": "auth-only",
-      "permission": null,
-      "roles": {
-        "SUPER_ADMIN": "ALLOW",
-        "COMPANY_ADMIN": "ALLOW",
-        "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
-      },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
@@ -4267,140 +5567,140 @@
       "method": "GET",
       "file": "reports.ts",
       "path": "/profit-loss",
-      "guard": "auth-only",
-      "permission": null,
+      "guard": "permission",
+      "permission": "reports.view",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
         "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
         "RAPOR": "ALLOW"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
       "method": "GET",
       "file": "reports.ts",
       "path": "/aging",
-      "guard": "auth-only",
-      "permission": null,
+      "guard": "permission",
+      "permission": "reports.view",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
         "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
         "RAPOR": "ALLOW"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
       "method": "GET",
       "file": "reports.ts",
       "path": "/stock-valuation",
-      "guard": "auth-only",
-      "permission": null,
+      "guard": "permission",
+      "permission": "reports.view",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
         "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
         "RAPOR": "ALLOW"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
       "method": "GET",
       "file": "reports.ts",
       "path": "/cash-flow",
-      "guard": "auth-only",
-      "permission": null,
+      "guard": "permission",
+      "permission": "reports.view",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
         "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
         "RAPOR": "ALLOW"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
       "method": "GET",
       "file": "reports.ts",
       "path": "/vat-report",
-      "guard": "auth-only",
-      "permission": null,
+      "guard": "permission",
+      "permission": "reports.view",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
         "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
         "RAPOR": "ALLOW"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
       "method": "GET",
       "file": "reports.ts",
       "path": "/expense-report",
-      "guard": "auth-only",
-      "permission": null,
+      "guard": "permission",
+      "permission": "reports.view",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
         "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
         "RAPOR": "ALLOW"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
       "method": "GET",
       "file": "reports.ts",
       "path": "/collection-report",
-      "guard": "auth-only",
-      "permission": null,
+      "guard": "permission",
+      "permission": "reports.view",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
         "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
         "RAPOR": "ALLOW"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
@@ -4587,7 +5887,7 @@
       "method": "GET",
       "file": "settings.ts",
       "path": "/",
-      "guard": "auth-only",
+      "guard": "auth (dosya-genel requireAuth)",
       "permission": null,
       "roles": {
         "SUPER_ADMIN": "ALLOW",
@@ -4600,67 +5900,67 @@
         "SAHA": "ALLOW",
         "RAPOR": "ALLOW"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
       "method": "PUT",
       "file": "settings.ts",
       "path": "/company",
-      "guard": "auth-only",
+      "guard": "role",
       "permission": null,
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
-        "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
       "method": "PUT",
       "file": "settings.ts",
       "path": "/sequences",
-      "guard": "auth-only",
+      "guard": "role",
       "permission": null,
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
-        "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
       "method": "PUT",
       "file": "settings.ts",
       "path": "/system",
-      "guard": "auth-only",
+      "guard": "role",
       "permission": null,
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
-        "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
@@ -4680,13 +5980,53 @@
         "SAHA": "DENY",
         "RAPOR": "DENY"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
       "method": "GET",
       "file": "settings.ts",
       "path": "/audit-logs",
+      "guard": "role",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "support.ts",
+      "path": "/tickets",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "support.ts",
+      "path": "/tickets",
       "guard": "auth-only",
       "permission": null,
       "roles": {
@@ -4706,8 +6046,8 @@
     {
       "method": "GET",
       "file": "support.ts",
-      "path": "/tickets",
-      "guard": "auth (dosya-genel requireAuth)",
+      "path": "/tickets/:id",
+      "guard": "auth-only",
       "permission": null,
       "roles": {
         "SUPER_ADMIN": "ALLOW",
@@ -4720,34 +6060,14 @@
         "SAHA": "ALLOW",
         "RAPOR": "ALLOW"
       },
-      "fileWideAuth": true,
-      "fileWideRoles": null
-    },
-    {
-      "method": "POST",
-      "file": "support.ts",
-      "path": "/tickets",
-      "guard": "auth (dosya-genel requireAuth)",
-      "permission": null,
-      "roles": {
-        "SUPER_ADMIN": "ALLOW",
-        "COMPANY_ADMIN": "ALLOW",
-        "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
-      },
-      "fileWideAuth": true,
+      "fileWideAuth": false,
       "fileWideRoles": null
     },
     {
       "method": "GET",
       "file": "support.ts",
-      "path": "/tickets/:id",
-      "guard": "auth (dosya-genel requireAuth)",
+      "path": "/tickets/:id/attachments/:attachmentId",
+      "guard": "auth-only",
       "permission": null,
       "roles": {
         "SUPER_ADMIN": "ALLOW",
@@ -4760,14 +6080,14 @@
         "SAHA": "ALLOW",
         "RAPOR": "ALLOW"
       },
-      "fileWideAuth": true,
+      "fileWideAuth": false,
       "fileWideRoles": null
     },
     {
       "method": "POST",
       "file": "support.ts",
       "path": "/tickets/:id/responses",
-      "guard": "auth (dosya-genel requireAuth)",
+      "guard": "auth-only",
       "permission": null,
       "roles": {
         "SUPER_ADMIN": "ALLOW",
@@ -4780,14 +6100,14 @@
         "SAHA": "ALLOW",
         "RAPOR": "ALLOW"
       },
-      "fileWideAuth": true,
+      "fileWideAuth": false,
       "fileWideRoles": null
     },
     {
       "method": "PATCH",
       "file": "support.ts",
       "path": "/tickets/:id/status",
-      "guard": "auth (dosya-genel requireAuth)",
+      "guard": "auth-only",
       "permission": null,
       "roles": {
         "SUPER_ADMIN": "ALLOW",
@@ -4800,7 +6120,7 @@
         "SAHA": "ALLOW",
         "RAPOR": "ALLOW"
       },
-      "fileWideAuth": true,
+      "fileWideAuth": false,
       "fileWideRoles": null
     },
     {
@@ -5009,6 +6329,306 @@
     },
     {
       "method": "GET",
+      "file": "transfer.ts",
+      "path": "/invoices/options",
+      "guard": "permission",
+      "permission": "invoices.create",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "transfer.ts",
+      "path": "/invoices/preview",
+      "guard": "permission-unknown",
+      "permission": "PERMISSIONS.INVOICES_CREATE, PERMISSIONS.INVOICES_VIEW",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "transfer.ts",
+      "path": "/invoices/apply",
+      "guard": "permission",
+      "permission": "invoices.create",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "transfer.ts",
+      "path": "/jobs/:id",
+      "guard": "permission",
+      "permission": "invoices.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "transfer.ts",
+      "path": "/statement/options",
+      "guard": "permission",
+      "permission": "bank.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "transfer.ts",
+      "path": "/statement/preview",
+      "guard": "permission",
+      "permission": "bank.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "transfer.ts",
+      "path": "/statement/apply",
+      "guard": "permission",
+      "permission": "bank.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "transferJobs.ts",
+      "path": "/invoice-preview",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "transferJobs.ts",
+      "path": "/",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "transferJobs.ts",
+      "path": "/",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "userAccounts.ts",
+      "path": "/me",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "userAccounts.ts",
+      "path": "/",
+      "guard": "role",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "userAccounts.ts",
+      "path": "/:id",
+      "guard": "role",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "PUT",
+      "file": "userAccounts.ts",
+      "path": "/",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "userAccounts.ts",
+      "path": "/",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
       "file": "users.ts",
       "path": "/",
       "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN)",
@@ -5107,86 +6727,106 @@
       "method": "GET",
       "file": "v1/accountant.ts",
       "path": "/clients",
-      "guard": "auth (dosya-genel requireAuth)",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN, MUHASEBE)",
       "permission": null,
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
         "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
       },
-      "fileWideAuth": true,
-      "fileWideRoles": null
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN",
+        "MUHASEBE"
+      ]
     },
     {
       "method": "GET",
       "file": "v1/accountant.ts",
       "path": "/clients/:id/monthly-report",
-      "guard": "auth (dosya-genel requireAuth)",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN, MUHASEBE)",
       "permission": null,
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
         "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
       },
-      "fileWideAuth": true,
-      "fileWideRoles": null
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN",
+        "MUHASEBE"
+      ]
     },
     {
       "method": "GET",
       "file": "v1/accountant.ts",
       "path": "/requests",
-      "guard": "auth (dosya-genel requireAuth)",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN, MUHASEBE)",
       "permission": null,
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
         "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
       },
-      "fileWideAuth": true,
-      "fileWideRoles": null
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN",
+        "MUHASEBE"
+      ]
     },
     {
       "method": "POST",
       "file": "v1/accountant.ts",
       "path": "/requests",
-      "guard": "auth (dosya-genel requireAuth)",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN, MUHASEBE)",
       "permission": null,
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
         "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
       },
-      "fileWideAuth": true,
-      "fileWideRoles": null
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN",
+        "MUHASEBE"
+      ]
     },
     {
       "method": "GET",
-      "file": "v1/activity-logs.ts",
-      "path": "/",
+      "file": "v1/accounting.ts",
+      "path": "/accounts",
       "guard": "auth-only",
       "permission": null,
       "roles": {
@@ -5202,6 +6842,290 @@
       },
       "fileWideAuth": false,
       "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "v1/accounting.ts",
+      "path": "/accounts",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/accounting.ts",
+      "path": "/templates",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "PUT",
+      "file": "v1/accounting.ts",
+      "path": "/templates/:source",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "DELETE",
+      "file": "v1/accounting.ts",
+      "path": "/templates/:source",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/accounting.ts",
+      "path": "/journal",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/accounting.ts",
+      "path": "/trial-balance",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/accounting.ts",
+      "path": "/ledger",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/accounting.ts",
+      "path": "/income-statement",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/accounting.ts",
+      "path": "/balance-sheet",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/accounting.ts",
+      "path": "/fx-notes",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "v1/accounting.ts",
+      "path": "/fx-notes",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/accounting.ts",
+      "path": "/fx-notes/:id/journal",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/accounting.ts",
+      "path": "/summary",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/activity-logs.ts",
+      "path": "/",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN)",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN"
+      ]
     },
     {
       "method": "GET",
@@ -5499,6 +7423,26 @@
         "DEPO": "ALLOW",
         "PERSONEL": "ALLOW",
         "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "v1/ai.ts",
+      "path": "/operations-chat",
+      "guard": "permission",
+      "permission": "reports.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
         "RAPOR": "ALLOW"
       },
       "fileWideAuth": false,
@@ -5948,7 +7892,7 @@
       "method": "GET",
       "file": "v1/billing.ts",
       "path": "/portal",
-      "guard": "auth-only",
+      "guard": "auth (dosya-genel requireAuth)",
       "permission": null,
       "roles": {
         "SUPER_ADMIN": "ALLOW",
@@ -5961,67 +7905,67 @@
         "SAHA": "ALLOW",
         "RAPOR": "ALLOW"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
       "method": "POST",
       "file": "v1/billing.ts",
       "path": "/upgrade",
-      "guard": "auth-only",
-      "permission": null,
+      "guard": "permission",
+      "permission": "company.update",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
-        "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
       "method": "POST",
       "file": "v1/billing.ts",
       "path": "/buy-credits",
-      "guard": "auth-only",
-      "permission": null,
+      "guard": "permission",
+      "permission": "company.update",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
-        "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
       "method": "POST",
       "file": "v1/billing.ts",
       "path": "/cancel",
-      "guard": "auth-only",
-      "permission": null,
+      "guard": "permission",
+      "permission": "company.update",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
-        "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
@@ -6228,18 +8172,18 @@
       "method": "POST",
       "file": "v1/credits.ts",
       "path": "/purchase",
-      "guard": "auth (dosya-genel requireAuth)",
-      "permission": null,
+      "guard": "permission",
+      "permission": "company.update",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
-        "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
       },
       "fileWideAuth": true,
       "fileWideRoles": null
@@ -6745,9 +8689,9 @@
       "fileWideRoles": null
     },
     {
-      "method": "POST",
+      "method": "GET",
       "file": "v1/document-ai.ts",
-      "path": "/upload",
+      "path": "/jobs/:id",
       "guard": "auth-only",
       "permission": null,
       "roles": {
@@ -6765,9 +8709,9 @@
       "fileWideRoles": null
     },
     {
-      "method": "GET",
+      "method": "POST",
       "file": "v1/document-ai.ts",
-      "path": "/jobs/:id",
+      "path": "/upload",
       "guard": "auth-only",
       "permission": null,
       "roles": {
@@ -6880,6 +8824,246 @@
         "PERSONEL": "ALLOW",
         "SAHA": "ALLOW",
         "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "v1/documents.ts",
+      "path": "/public-share/:token",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/draftPdfs.ts",
+      "path": "/report",
+      "guard": "permission",
+      "permission": "invoices.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/draftPdfs.ts",
+      "path": "/outgoing/:id/html",
+      "guard": "permission",
+      "permission": "invoices.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/draftPdfs.ts",
+      "path": "/incoming/:id/html",
+      "guard": "permission",
+      "permission": "einvoice.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/e-documents.ts",
+      "path": "/provider-list/:section/:uuid/visual",
+      "guard": "permission",
+      "permission": "einvoice.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/e-documents.ts",
+      "path": "/provider-list/:section",
+      "guard": "permission",
+      "permission": "einvoice.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/e-documents.ts",
+      "path": "/registry/:section",
+      "guard": "permission",
+      "permission": "einvoice.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/e-documents.ts",
+      "path": "/incoming/bulk-preview",
+      "guard": "permission",
+      "permission": "einvoice.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "v1/e-documents.ts",
+      "path": "/incoming/bulk-transfer",
+      "guard": "permission",
+      "permission": "einvoice.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/e-documents.ts",
+      "path": "/erp-invoices/:id/visual",
+      "guard": "permission",
+      "permission": "invoices.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/e-documents.ts",
+      "path": "/erp-waybills/:id/visual",
+      "guard": "permission",
+      "permission": "waybills.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "v1/e-documents.ts",
+      "path": "/erp-invoices/:id/original-xml",
+      "guard": "permission",
+      "permission": "invoices.update",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
       },
       "fileWideAuth": false,
       "fileWideRoles": null
@@ -7045,6 +9229,146 @@
       "fileWideRoles": null
     },
     {
+      "method": "GET",
+      "file": "v1/e-documents.ts",
+      "path": "/incoming/:id/detail",
+      "guard": "permission",
+      "permission": "einvoice.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/e-documents.ts",
+      "path": "/incoming/:id/xml",
+      "guard": "permission",
+      "permission": "einvoice.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/e-documents.ts",
+      "path": "/incoming/:id/visual",
+      "guard": "permission",
+      "permission": "einvoice.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/e-documents.ts",
+      "path": "/incoming/:id/plan",
+      "guard": "permission",
+      "permission": "einvoice.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/e-documents.ts",
+      "path": "/incoming/:id/exchange-rate",
+      "guard": "permission",
+      "permission": "einvoice.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "v1/e-documents.ts",
+      "path": "/incoming/:id/reviewed",
+      "guard": "permission",
+      "permission": "einvoice.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "v1/e-documents.ts",
+      "path": "/incoming-despatches/:id/reviewed",
+      "guard": "permission",
+      "permission": "waybills.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
       "method": "POST",
       "file": "v1/e-documents.ts",
       "path": "/incoming/:id/convert",
@@ -7065,11 +9389,211 @@
       "fileWideRoles": null
     },
     {
+      "method": "GET",
+      "file": "v1/e-documents.ts",
+      "path": "/incoming-despatches/list",
+      "guard": "permission",
+      "permission": "waybills.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "v1/e-documents.ts",
+      "path": "/incoming-despatches/sync",
+      "guard": "permission",
+      "permission": "waybills.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/e-documents.ts",
+      "path": "/incoming-despatches/:id/detail",
+      "guard": "permission",
+      "permission": "waybills.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/e-documents.ts",
+      "path": "/incoming-despatches/:id/xml",
+      "guard": "permission",
+      "permission": "waybills.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/e-documents.ts",
+      "path": "/incoming-despatches/:id/visual",
+      "guard": "permission",
+      "permission": "waybills.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/e-documents.ts",
+      "path": "/incoming-despatches/:id/plan",
+      "guard": "permission",
+      "permission": "waybills.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "v1/e-documents.ts",
+      "path": "/incoming-despatches/:id/approve",
+      "guard": "permission",
+      "permission": "waybills.approve",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "v1/e-documents.ts",
+      "path": "/incoming-despatches/:id/reject",
+      "guard": "permission",
+      "permission": "waybills.approve",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
       "method": "POST",
       "file": "v1/e-documents.ts",
       "path": "/incoming/:id/respond",
       "guard": "permission",
       "permission": "einvoice.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/e-invoice-settings.ts",
+      "path": "/settings/hizli-connection",
+      "guard": "permission",
+      "permission": "company.update",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "v1/e-invoice-settings.ts",
+      "path": "/settings/hizli-connection",
+      "guard": "permission",
+      "permission": "company.update",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
@@ -7100,6 +9624,26 @@
         "PERSONEL": "DENY",
         "SAHA": "DENY",
         "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "v1/e-invoice-settings.ts",
+      "path": "/settings/portfolio-sync",
+      "guard": "permission",
+      "permission": "company.update",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
       },
       "fileWideAuth": false,
       "fileWideRoles": null
@@ -7208,18 +9752,18 @@
       "method": "POST",
       "file": "v1/field-collections.ts",
       "path": "/:id/approve",
-      "guard": "auth-only",
-      "permission": null,
+      "guard": "permission",
+      "permission": "cash.update",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
         "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
       },
       "fileWideAuth": false,
       "fileWideRoles": null
@@ -7228,18 +9772,18 @@
       "method": "POST",
       "file": "v1/field-collections.ts",
       "path": "/:id/cancel",
-      "guard": "auth-only",
-      "permission": null,
+      "guard": "permission-unknown",
+      "permission": "PERMISSIONS.COLLECTIONS_CANCEL, PERMISSIONS.CASH_DELETE",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
-        "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
       },
       "fileWideAuth": false,
       "fileWideRoles": null
@@ -7283,6 +9827,126 @@
       },
       "fileWideAuth": false,
       "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/fiscal-devices.ts",
+      "path": "/",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN)",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN"
+      ]
+    },
+    {
+      "method": "POST",
+      "file": "v1/fiscal-devices.ts",
+      "path": "/",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN)",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN"
+      ]
+    },
+    {
+      "method": "PUT",
+      "file": "v1/fiscal-devices.ts",
+      "path": "/:id",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN)",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "file": "v1/fiscal-devices.ts",
+      "path": "/:id",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN)",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN"
+      ]
+    },
+    {
+      "method": "GET",
+      "file": "v1/fiscal-devices.ts",
+      "path": "/:id/readiness",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN)",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN"
+      ]
     },
     {
       "method": "GET",
@@ -7366,6 +10030,186 @@
     },
     {
       "method": "GET",
+      "file": "v1/invoicePreferences.ts",
+      "path": "/",
+      "guard": "permission",
+      "permission": "invoices.create",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "PUT",
+      "file": "v1/invoicePreferences.ts",
+      "path": "/",
+      "guard": "permission",
+      "permission": "invoices.create",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/invoicePreferences.ts",
+      "path": "/:userId",
+      "guard": "permission",
+      "permission": "users.update",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "PUT",
+      "file": "v1/invoicePreferences.ts",
+      "path": "/:userId",
+      "guard": "permission",
+      "permission": "users.update",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/invoiceSeries.ts",
+      "path": "/",
+      "guard": "permission",
+      "permission": "invoices.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "v1/invoiceSeries.ts",
+      "path": "/",
+      "guard": "permission",
+      "permission": "invoices.create",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "PUT",
+      "file": "v1/invoiceSeries.ts",
+      "path": "/:id",
+      "guard": "permission",
+      "permission": "invoices.update",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "DELETE",
+      "file": "v1/invoiceSeries.ts",
+      "path": "/:id",
+      "guard": "permission",
+      "permission": "invoices.update",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "PATCH",
+      "file": "v1/invoices.ts",
+      "path": "/:id/recipient-address",
+      "guard": "permission",
+      "permission": "invoices.update",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
       "file": "v1/invoices.ts",
       "path": "/",
       "guard": "permission",
@@ -7442,6 +10286,146 @@
         "RAPOR": "DENY"
       },
       "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/kontor.ts",
+      "path": "/ozet",
+      "guard": "auth (dosya-genel requireAuth)",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "v1/kontor.ts",
+      "path": "/saglayici/yenile",
+      "guard": "permission",
+      "permission": "company.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "v1/kontor.ts",
+      "path": "/saglayici/hareketler/yenile",
+      "guard": "permission",
+      "permission": "company.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/kontor.ts",
+      "path": "/hareketler",
+      "guard": "permission",
+      "permission": "company.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/kontor.ts",
+      "path": "/ayarlar",
+      "guard": "permission",
+      "permission": "company.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "PUT",
+      "file": "v1/kontor.ts",
+      "path": "/ayarlar",
+      "guard": "permission",
+      "permission": "company.update",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/kontor.ts",
+      "path": "/uzlastirma",
+      "guard": "auth (dosya-genel requireAuth)",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
@@ -7726,6 +10710,75 @@
     },
     {
       "method": "GET",
+      "file": "v1/monitoring.ts",
+      "path": "/metrics",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN)",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "DENY",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN"
+      ]
+    },
+    {
+      "method": "GET",
+      "file": "v1/monitoring.ts",
+      "path": "/logs",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN)",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "DENY",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN"
+      ]
+    },
+    {
+      "method": "GET",
+      "file": "v1/monitoring.ts",
+      "path": "/health",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN)",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "DENY",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN"
+      ]
+    },
+    {
+      "method": "GET",
       "file": "v1/onboarding.ts",
       "path": "/progress",
       "guard": "auth-only",
@@ -7805,11 +10858,11 @@
       "fileWideRoles": null
     },
     {
-      "method": "POST",
-      "file": "v1/orders.ts",
-      "path": "/:id/convert-to-waybill",
-      "guard": "permission",
-      "permission": "waybills.create",
+      "method": "GET",
+      "file": "v1/package-checkout.ts",
+      "path": "/documents",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN)",
+      "permission": null,
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
@@ -7822,47 +10875,179 @@
         "RAPOR": "DENY"
       },
       "fileWideAuth": false,
-      "fileWideRoles": null
-    },
-    {
-      "method": "GET",
-      "file": "v1/payment-links.ts",
-      "path": "/",
-      "guard": "auth-only",
-      "permission": null,
-      "roles": {
-        "SUPER_ADMIN": "ALLOW",
-        "COMPANY_ADMIN": "ALLOW",
-        "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
-      },
-      "fileWideAuth": false,
-      "fileWideRoles": null
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN"
+      ]
     },
     {
       "method": "POST",
-      "file": "v1/payment-links.ts",
-      "path": "/",
-      "guard": "auth-only",
+      "file": "v1/package-checkout.ts",
+      "path": "/garanti/callback",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN)",
       "permission": null,
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
-        "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
       },
       "fileWideAuth": false,
-      "fileWideRoles": null
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN"
+      ]
+    },
+    {
+      "method": "GET",
+      "file": "v1/package-checkout.ts",
+      "path": "/status",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN)",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN"
+      ]
+    },
+    {
+      "method": "GET",
+      "file": "v1/package-checkout.ts",
+      "path": "/admin/readiness",
+      "guard": "role",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "DENY",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN"
+      ]
+    },
+    {
+      "method": "POST",
+      "file": "v1/package-checkout.ts",
+      "path": "/preview",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN)",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN"
+      ]
+    },
+    {
+      "method": "POST",
+      "file": "v1/package-checkout.ts",
+      "path": "/start",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN)",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN"
+      ]
+    },
+    {
+      "method": "GET",
+      "file": "v1/package-checkout.ts",
+      "path": "/orders/:id",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN)",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN"
+      ]
+    },
+    {
+      "method": "POST",
+      "file": "v1/package-checkout.ts",
+      "path": "/orders/:id/reconcile",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN, COMPANY_ADMIN)",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "COMPANY_ADMIN"
+      ]
     },
     {
       "method": "GET",
@@ -7888,6 +11073,46 @@
       "method": "POST",
       "file": "v1/payment-links.ts",
       "path": "/pay",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/payment-links.ts",
+      "path": "/",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "v1/payment-links.ts",
+      "path": "/",
       "guard": "auth-only",
       "permission": null,
       "roles": {
@@ -8028,8 +11253,123 @@
       "method": "GET",
       "file": "v1/platform-admin.ts",
       "path": "/metrics",
-      "guard": "auth-only",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN)",
       "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "DENY",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN"
+      ]
+    },
+    {
+      "method": "GET",
+      "file": "v1/platform-admin.ts",
+      "path": "/tenants",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN)",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "DENY",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN"
+      ]
+    },
+    {
+      "method": "POST",
+      "file": "v1/platform-admin.ts",
+      "path": "/impersonate",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN)",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "DENY",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN"
+      ]
+    },
+    {
+      "method": "GET",
+      "file": "v1/platform-admin.ts",
+      "path": "/announcement-recipients",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN)",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "DENY",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN"
+      ]
+    },
+    {
+      "method": "POST",
+      "file": "v1/platform-admin.ts",
+      "path": "/announcements",
+      "guard": "role (dosya-genel: SUPER_ADMIN, ADMIN)",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "DENY",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": [
+        "SUPER_ADMIN",
+        "ADMIN"
+      ]
+    },
+    {
+      "method": "GET",
+      "file": "v1/pos.ts",
+      "path": "/catalog",
+      "guard": "permission",
+      "permission": "products.view",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
@@ -8040,16 +11380,36 @@
         "PERSONEL": "ALLOW",
         "SAHA": "ALLOW",
         "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "v1/pos.ts",
+      "path": "/sales",
+      "guard": "permission",
+      "permission": "invoices.create",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "DENY"
       },
       "fileWideAuth": false,
       "fileWideRoles": null
     },
     {
       "method": "GET",
-      "file": "v1/platform-admin.ts",
-      "path": "/tenants",
-      "guard": "auth-only",
-      "permission": null,
+      "file": "v1/pos.ts",
+      "path": "/payment-accounts",
+      "guard": "permission",
+      "permission": "invoices.create",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
@@ -8059,47 +11419,27 @@
         "DEPO": "ALLOW",
         "PERSONEL": "ALLOW",
         "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "RAPOR": "DENY"
       },
       "fileWideAuth": false,
       "fileWideRoles": null
     },
     {
       "method": "POST",
-      "file": "v1/platform-admin.ts",
-      "path": "/impersonate",
-      "guard": "auth-only",
+      "file": "v1/pos.ts",
+      "path": "/payment-accounts",
+      "guard": "role",
       "permission": null,
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
-        "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
-      },
-      "fileWideAuth": false,
-      "fileWideRoles": null
-    },
-    {
-      "method": "POST",
-      "file": "v1/platform-admin.ts",
-      "path": "/announcements",
-      "guard": "auth-only",
-      "permission": null,
-      "roles": {
-        "SUPER_ADMIN": "ALLOW",
-        "COMPANY_ADMIN": "ALLOW",
-        "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
       },
       "fileWideAuth": false,
       "fileWideRoles": null
@@ -8108,8 +11448,28 @@
       "method": "POST",
       "file": "v1/pos.ts",
       "path": "/charge",
-      "guard": "auth-only",
-      "permission": null,
+      "guard": "permission",
+      "permission": "collections.create",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/pos.ts",
+      "path": "/transactions",
+      "guard": "permission",
+      "permission": "cash.view",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
@@ -8126,10 +11486,10 @@
     },
     {
       "method": "GET",
-      "file": "v1/pos.ts",
-      "path": "/transactions",
-      "guard": "auth-only",
-      "permission": null,
+      "file": "v1/priceLists.ts",
+      "path": "/",
+      "guard": "permission",
+      "permission": "products.view",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
@@ -8140,6 +11500,106 @@
         "PERSONEL": "ALLOW",
         "SAHA": "ALLOW",
         "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "v1/priceLists.ts",
+      "path": "/",
+      "guard": "permission",
+      "permission": "products.create",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "PUT",
+      "file": "v1/priceLists.ts",
+      "path": "/:id",
+      "guard": "permission",
+      "permission": "products.update",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "DELETE",
+      "file": "v1/priceLists.ts",
+      "path": "/:id",
+      "guard": "permission",
+      "permission": "products.update",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "v1/productImages.ts",
+      "path": "/",
+      "guard": "permission",
+      "permission": "products.update",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "DELETE",
+      "file": "v1/productImages.ts",
+      "path": "/",
+      "guard": "permission",
+      "permission": "products.update",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
       },
       "fileWideAuth": false,
       "fileWideRoles": null
@@ -8249,7 +11709,7 @@
       "file": "v1/products.ts",
       "path": "/adjust",
       "guard": "permission",
-      "permission": "products.update",
+      "permission": "warehouses.update",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
@@ -8330,6 +11790,26 @@
       "path": "/warehouses",
       "guard": "permission",
       "permission": "warehouses.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "v1/products.ts",
+      "path": "/warehouses",
+      "guard": "role",
+      "permission": null,
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
@@ -8446,6 +11926,86 @@
     },
     {
       "method": "GET",
+      "file": "v1/report-detail.ts",
+      "path": "/detail/customer",
+      "guard": "permission",
+      "permission": "reports.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/report-detail.ts",
+      "path": "/detail/stock",
+      "guard": "permission",
+      "permission": "reports.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/report-detail.ts",
+      "path": "/detail/cash-bank",
+      "guard": "permission",
+      "permission": "reports.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/report-detail.ts",
+      "path": "/filter-options",
+      "guard": "permission",
+      "permission": "reports.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
       "file": "v1/reports.ts",
       "path": "/customer-aging",
       "guard": "permission",
@@ -8506,6 +12066,46 @@
     },
     {
       "method": "GET",
+      "file": "v1/stockCounts.ts",
+      "path": "/",
+      "guard": "permission",
+      "permission": "products.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/stockCounts.ts",
+      "path": "/:id/html",
+      "guard": "permission",
+      "permission": "products.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
       "file": "v1/subscriptions.ts",
       "path": "/current",
       "guard": "auth (dosya-genel requireAuth)",
@@ -8548,18 +12148,18 @@
       "method": "POST",
       "file": "v1/subscriptions.ts",
       "path": "/change",
-      "guard": "auth (dosya-genel requireAuth)",
-      "permission": null,
+      "guard": "permission",
+      "permission": "company.update",
       "roles": {
         "SUPER_ADMIN": "ALLOW",
         "COMPANY_ADMIN": "ALLOW",
-        "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
       },
       "fileWideAuth": true,
       "fileWideRoles": null
@@ -8786,6 +12386,166 @@
     },
     {
       "method": "GET",
+      "file": "v1/userScopes.ts",
+      "path": "/me",
+      "guard": "auth-only",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/userScopes.ts",
+      "path": "/",
+      "guard": "permission",
+      "permission": "users.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "PUT",
+      "file": "v1/userScopes.ts",
+      "path": "/:userId",
+      "guard": "permission",
+      "permission": "users.update",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "DELETE",
+      "file": "v1/userScopes.ts",
+      "path": "/:userId",
+      "guard": "permission",
+      "permission": "users.update",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "v1/variantOptions.ts",
+      "path": "/",
+      "guard": "permission",
+      "permission": "products.view",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "v1/variantOptions.ts",
+      "path": "/",
+      "guard": "permission",
+      "permission": "products.create",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "PUT",
+      "file": "v1/variantOptions.ts",
+      "path": "/:id",
+      "guard": "permission",
+      "permission": "products.update",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "DELETE",
+      "file": "v1/variantOptions.ts",
+      "path": "/:id",
+      "guard": "permission",
+      "permission": "products.update",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": false,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
       "file": "v1/visits.ts",
       "path": "/",
       "guard": "auth-only",
@@ -8968,7 +12728,7 @@
       "method": "GET",
       "file": "waybills.ts",
       "path": "/",
-      "guard": "auth-only",
+      "guard": "auth (dosya-genel requireAuth)",
       "permission": null,
       "roles": {
         "SUPER_ADMIN": "ALLOW",
@@ -8981,14 +12741,14 @@
         "SAHA": "ALLOW",
         "RAPOR": "ALLOW"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
       "method": "GET",
       "file": "waybills.ts",
       "path": "/:id",
-      "guard": "auth-only",
+      "guard": "auth (dosya-genel requireAuth)",
       "permission": null,
       "roles": {
         "SUPER_ADMIN": "ALLOW",
@@ -9001,12 +12761,92 @@
         "SAHA": "ALLOW",
         "RAPOR": "ALLOW"
       },
-      "fileWideAuth": false,
+      "fileWideAuth": true,
       "fileWideRoles": null
     },
     {
       "method": "POST",
       "file": "waybills.ts",
+      "path": "/",
+      "guard": "auth (dosya-genel requireAuth)",
+      "permission": null,
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "ALLOW"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "waybills.ts",
+      "path": "/from-quote",
+      "guard": "permission",
+      "permission": "waybills.create",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "DENY",
+        "SATIS": "DENY",
+        "KASA": "DENY",
+        "DEPO": "DENY",
+        "PERSONEL": "DENY",
+        "SAHA": "DENY",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "waybills.ts",
+      "path": "/:id/convert-to-invoice",
+      "guard": "permission",
+      "permission": "invoices.create",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "POST",
+      "file": "waybills.ts",
+      "path": "/bulk-invoice",
+      "guard": "permission",
+      "permission": "invoices.create",
+      "roles": {
+        "SUPER_ADMIN": "ALLOW",
+        "COMPANY_ADMIN": "ALLOW",
+        "MUHASEBE": "ALLOW",
+        "SATIS": "ALLOW",
+        "KASA": "ALLOW",
+        "DEPO": "ALLOW",
+        "PERSONEL": "ALLOW",
+        "SAHA": "ALLOW",
+        "RAPOR": "DENY"
+      },
+      "fileWideAuth": true,
+      "fileWideRoles": null
+    },
+    {
+      "method": "GET",
+      "file": "whatsapp.ts",
       "path": "/",
       "guard": "auth-only",
       "permission": null,
@@ -9026,28 +12866,8 @@
     },
     {
       "method": "POST",
-      "file": "waybills.ts",
-      "path": "/:id/convert-to-invoice",
-      "guard": "auth-only",
-      "permission": null,
-      "roles": {
-        "SUPER_ADMIN": "ALLOW",
-        "COMPANY_ADMIN": "ALLOW",
-        "MUHASEBE": "ALLOW",
-        "SATIS": "ALLOW",
-        "KASA": "ALLOW",
-        "DEPO": "ALLOW",
-        "PERSONEL": "ALLOW",
-        "SAHA": "ALLOW",
-        "RAPOR": "ALLOW"
-      },
-      "fileWideAuth": false,
-      "fileWideRoles": null
-    },
-    {
-      "method": "POST",
-      "file": "waybills.ts",
-      "path": "/bulk-invoice",
+      "file": "whatsapp.ts",
+      "path": "/",
       "guard": "auth-only",
       "permission": null,
       "roles": {
