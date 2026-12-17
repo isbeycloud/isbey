@@ -29,6 +29,14 @@ const newCustomerForm = {
   priceListId: '',
   riskLimit: 100000,
   maturityDays: 30,
+  // 2026-12-17: Çalışma koşulları (Logo Cloud uyarlaması). Boş = uygulanmaz.
+  withholdingRate: '' as string | number,
+  discount1: '' as string | number,
+  discount2: '' as string | number,
+  discount3: '' as string | number,
+  discount4: '' as string | number,
+  discount5: '' as string | number,
+  vatExempt: false,
   notes: '',
 };
 
@@ -71,6 +79,13 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
         priceListId: customerToEdit.priceListId || '',
         riskLimit: customerToEdit.riskLimit || 100000,
         maturityDays: customerToEdit.maturityDays || 30,
+        withholdingRate: customerToEdit.withholdingRate ?? '',
+        discount1: customerToEdit.discount1 ?? '',
+        discount2: customerToEdit.discount2 ?? '',
+        discount3: customerToEdit.discount3 ?? '',
+        discount4: customerToEdit.discount4 ?? '',
+        discount5: customerToEdit.discount5 ?? '',
+        vatExempt: !!customerToEdit.vatExempt,
         notes: customerToEdit.notes || '',
       });
     } else {
@@ -96,7 +111,23 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
       taxNumber = validation.value;
     }
 
-    const payload = { ...formData, taxNumber, city: formData.city.trim(), district: formData.district.trim() };
+    // 2026-12-17: Çalışma koşulları — boş bırakılan alan GÖNDERİLMEZ (mevcut
+    // kayıtta değer varsa temizlemek için boş string yerine null gönderilir).
+    const rate = (v: string | number) => (v === '' || v === undefined ? null : Number(v));
+    const workTerms = {
+      withholdingRate: rate(formData.withholdingRate),
+      discount1: rate(formData.discount1),
+      discount2: rate(formData.discount2),
+      discount3: rate(formData.discount3),
+      discount4: rate(formData.discount4),
+      discount5: rate(formData.discount5),
+      vatExempt: formData.vatExempt,
+    };
+    const { withholdingRate: _w, discount1: _d1, discount2: _d2, discount3: _d3, discount4: _d4, discount5: _d5, vatExempt: _ve, ...baseForm } = formData;
+    const payload: Partial<Customer> = {
+      ...baseForm, taxNumber, city: formData.city.trim(), district: formData.district.trim(),
+      ...Object.fromEntries(Object.entries(workTerms).filter(([, v]) => v !== null)) as Pick<Customer, 'withholdingRate' | 'discount1' | 'discount2' | 'discount3' | 'discount4' | 'discount5' | 'vatExempt'>,
+    };
     setSubmitting(true);
     try {
       const res = customerToEdit
@@ -313,6 +344,52 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
               value={formData.district}
               onChange={e => setFormData({ ...formData, district: e.target.value })}
             />
+          </div>
+        </div>
+
+        {/* 2026-12-17: Çalışma koşulları — Logo Cloud "Çalışma Koşulları" sekmesi uyarlaması.
+            Boş bırakılırsa hiçbir davranış değişmez; alanlar yalnız bilgi taşır. */}
+        <div style={{ marginTop: '14px', paddingTop: '10px', borderTop: '1px solid var(--border-light)' }}>
+          <div style={{ fontWeight: 700, fontSize: '13px', marginBottom: '8px' }}>Çalışma Koşulları</div>
+          <div className="form-grid-3">
+            <div className="form-group">
+              <label className="form-label" htmlFor={`${formId}-withholding`}>Tevkifat Oranı (%)</label>
+              <input id={`${formId}-withholding`} type="number" min="0" max="100" step="any" className="form-input"
+                placeholder="Örn: 20" value={formData.withholdingRate}
+                onChange={e => setFormData({ ...formData, withholdingRate: e.target.value })} />
+            </div>
+            <div className="form-group">
+              <label className="form-label" htmlFor={`${formId}-disc1`}>Cari İskonto 1 (%)</label>
+              <input id={`${formId}-disc1`} type="number" min="0" max="100" step="any" className="form-input"
+                value={formData.discount1} onChange={e => setFormData({ ...formData, discount1: e.target.value })} />
+            </div>
+            <div className="form-group">
+              <label className="form-label" htmlFor={`${formId}-disc2`}>Cari İskonto 2 (%)</label>
+              <input id={`${formId}-disc2`} type="number" min="0" max="100" step="any" className="form-input"
+                value={formData.discount2} onChange={e => setFormData({ ...formData, discount2: e.target.value })} />
+            </div>
+            <div className="form-group">
+              <label className="form-label" htmlFor={`${formId}-disc3`}>Cari İskonto 3 (%)</label>
+              <input id={`${formId}-disc3`} type="number" min="0" max="100" step="any" className="form-input"
+                value={formData.discount3} onChange={e => setFormData({ ...formData, discount3: e.target.value })} />
+            </div>
+            <div className="form-group">
+              <label className="form-label" htmlFor={`${formId}-disc4`}>Cari İskonto 4 (%)</label>
+              <input id={`${formId}-disc4`} type="number" min="0" max="100" step="any" className="form-input"
+                value={formData.discount4} onChange={e => setFormData({ ...formData, discount4: e.target.value })} />
+            </div>
+            <div className="form-group">
+              <label className="form-label" htmlFor={`${formId}-disc5`}>Cari İskonto 5 (%)</label>
+              <input id={`${formId}-disc5`} type="number" min="0" max="100" step="any" className="form-input"
+                value={formData.discount5} onChange={e => setFormData({ ...formData, discount5: e.target.value })} />
+            </div>
+          </div>
+          <div className="form-group" style={{ marginTop: '8px' }}>
+            <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
+              <input type="checkbox" checked={formData.vatExempt}
+                onChange={e => setFormData({ ...formData, vatExempt: e.target.checked })} />
+              <span>KDV Uygulanmaz (bilgi)</span>
+            </label>
           </div>
         </div>
 

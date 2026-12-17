@@ -214,6 +214,21 @@ export interface Customer {
   creditLimit?: number;
   riskLimit?: number;
   maturityDays?: number;
+  /**
+   * 2026-12-17: Cari ÇALIŞMA KOŞULLARI (Logo Cloud "Çalışma Koşulları" sekmesi
+   * uyarlaması). OPSİYONEL: boşsa mevcut davranış AYNEN sürer — hiçbir hesap
+   * bu alanları zorunlu okumaz; fatura varsayılanı yalnız alan DOLUYSA uygular.
+   *  - `withholdingRate`: tevkifat oranı % (0-100; 0/boş = tevkifat yok)
+   *  - `discount1..5`: cari iskonto kademeleri % (0-100)
+   *  - `vatExempt`: KDV uygulanmaz bayrağı (mevcut KDV hesabını DEĞİŞTİRMEZ; yalnız işaret)
+   */
+  withholdingRate?: number;
+  discount1?: number;
+  discount2?: number;
+  discount3?: number;
+  discount4?: number;
+  discount5?: number;
+  vatExempt?: boolean;
   openingDebit?: number;
   openingCredit?: number;
   notes?: string;

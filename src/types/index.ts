@@ -362,6 +362,14 @@ export interface Customer {
   priceListId?: string;
   riskLimit: number;
   maturityDays: number;
+  /** 2026-12-17: Cari çalışma koşulları (Logo Cloud "Çalışma Koşulları" uyarlaması). */
+  withholdingRate?: number;
+  discount1?: number;
+  discount2?: number;
+  discount3?: number;
+  discount4?: number;
+  discount5?: number;
+  vatExempt?: boolean;
   notes?: string;
   balance: number;
   totalDebit: number;

@@ -258,7 +258,7 @@ customersRouter.post('/vouchers', requirePermission(PERMISSIONS.CUSTOMERS_VIEW),
 
 // Create Customer
 customersRouter.post('/', requirePermission(PERMISSIONS.CUSTOMERS_CREATE), async (req, res) => {
-  const { title, contactName, taxNumber, taxOffice, phone, email, address, city, district, iban, type, riskLimit, maturityDays, notes, priceListId } = req.body;
+  const { title, contactName, taxNumber, taxOffice, phone, email, address, city, district, iban, type, riskLimit, maturityDays, notes, priceListId, withholdingRate, discount1, discount2, discount3, discount4, discount5, vatExempt } = req.body;
 
   if (!title || !phone) {
     return res.status(400).json({ success: false, message: 'Ünvan ve Telefon alanları zorunludur.' });
@@ -294,6 +294,14 @@ customersRouter.post('/', requirePermission(PERMISSIONS.CUSTOMERS_CREATE), async
         priceListId: priceListId || undefined,
         riskLimit: Number(riskLimit) || 100000,
         maturityDays: Number(maturityDays) || 30,
+        // 2026-12-17: Çalışma koşulları — yalnız verilmişse yazılır (boşsa alan yok).
+        ...(withholdingRate !== undefined ? { withholdingRate: Number(withholdingRate) } : {}),
+        ...(discount1 !== undefined ? { discount1: Number(discount1) } : {}),
+        ...(discount2 !== undefined ? { discount2: Number(discount2) } : {}),
+        ...(discount3 !== undefined ? { discount3: Number(discount3) } : {}),
+        ...(discount4 !== undefined ? { discount4: Number(discount4) } : {}),
+        ...(discount5 !== undefined ? { discount5: Number(discount5) } : {}),
+        ...(vatExempt !== undefined ? { vatExempt: Boolean(vatExempt) } : {}),
         notes: notes || '',
         balance: 0,
         totalDebit: 0,
@@ -326,7 +334,7 @@ customersRouter.post('/', requirePermission(PERMISSIONS.CUSTOMERS_CREATE), async
 // Update Customer
 customersRouter.put('/:id', requirePermission(PERMISSIONS.CUSTOMERS_UPDATE), async (req, res) => {
   const { id } = req.params;
-  const fields = ['title', 'contactName', 'taxNumber', 'taxOffice', 'phone', 'email', 'address', 'city', 'district', 'iban', 'type', 'priceListId', 'riskLimit', 'maturityDays', 'notes', 'active'];
+  const fields = ['title', 'contactName', 'taxNumber', 'taxOffice', 'phone', 'email', 'address', 'city', 'district', 'iban', 'type', 'priceListId', 'riskLimit', 'maturityDays', 'notes', 'active', 'withholdingRate', 'discount1', 'discount2', 'discount3', 'discount4', 'discount5', 'vatExempt'];
   const updateData = Object.fromEntries(fields.filter(key => Object.prototype.hasOwnProperty.call(req.body, key)).map(key => [key, req.body[key]]));
   if (!storage.getState().customers.some(c => c.id === id && c.tenantId === resolveRequestTenantId(req))) {
     return res.status(404).json({ success: false, message: 'Cari kart bulunamadı.' });
