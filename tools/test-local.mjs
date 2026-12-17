@@ -325,6 +325,10 @@ const suites = [
   // Doğrulama, çok seviyeli patlatma (fire + toplama), döngü koruması,
   // HTTP CRUD + tenant izolasyonu; YALNIZ HESAPLAYICI (stok/fatura değişmez). Ağa ÇIKMAZ.
   'recipeTest.ts',
+  // 2026-12-17: CARİ MUTABAKAT BEYANI / e-MUTABAKAT (Logo Cloud "Online Mutabakat").
+  // Snapshot (para birimi ayrı), DRAFT→SENT→CONFIRMED|DISPUTED→CANCELLED geçişleri,
+  // public token (yalnız SENT görünür), tenant izolasyonu, authz. Bakiye DEĞİŞMEZ. Ağa ÇIKMAZ.
+  'reconciliationTest.ts',
   // 2026-12-16: ÜRÜN SINIFLANDIRMA (Logo Cloud uyarlaması). Kategori/grup CRUD,
   // hiyerarşi döngü koruması, ürün sayısı, groupName eşitleme, marka/model/SKU +
   // seri/lot bayrakları, tenant izolasyonu ve HTTP yetki. Ağa ÇIKMAZ.

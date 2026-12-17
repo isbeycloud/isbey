@@ -3227,6 +3227,17 @@ export const api = {
     request<{ success: boolean; message: string }>(`/v1/recipes/${encodeURIComponent(productId)}`, { method: 'DELETE' }),
   explodeRecipe: (productId: string, quantity: number) =>
     request<{ success: boolean; productId: string; quantity: number; lines: any[]; intermediates: any[]; warning?: string }>(`/v1/recipes/${encodeURIComponent(productId)}/explode${buildQuery({ quantity })}`),
+  // 2026-12-17: Cari mutabakat beyanı / e-Mutabakat (Logo Cloud "Online Mutabakat").
+  getReconciliationStatements: () =>
+    request<{ success: boolean; statements: any[]; summary: { total: number; byStatus: Record<string, number>; confirmedAmountByCurrency: any[] } }>('/v1/reconciliation'),
+  createReconciliationStatement: (data: { customerId: string; from: string; to: string; notes?: string; message?: string }) =>
+    request<{ success: boolean; statement: any; message: string }>('/v1/reconciliation', { method: 'POST', body: JSON.stringify(data) }),
+  getReconciliationStatement: (id: string) =>
+    request<{ success: boolean; statement: any; snapshot: any | null }>(`/v1/reconciliation/${encodeURIComponent(id)}`),
+  sendReconciliationStatement: (id: string) =>
+    request<{ success: boolean; statement: any; publicPath: string; message: string }>(`/v1/reconciliation/${encodeURIComponent(id)}/send`, { method: 'POST', body: '{}' }),
+  cancelReconciliationStatement: (id: string) =>
+    request<{ success: boolean; statement: any; message: string }>(`/v1/reconciliation/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: '{}' }),
   // ─── Ürün Sınıflandırma: Kategori / Grup CRUD (2026-12-16 — Logo Cloud) ──
   getProductCategories: () =>
     request<{ success: boolean; categories: any[] }>('/v1/product-categories'),

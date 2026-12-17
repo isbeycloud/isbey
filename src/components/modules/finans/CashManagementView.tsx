@@ -13,6 +13,7 @@ import { ExpenseListView } from '../gider/ExpenseListView';
 import type { LedgerMovement } from '../../../hooks/useFinancialLedger';
 import { FinanceAccountModal } from './FinanceAccountModal';
 import { LettersOfGuaranteePanel } from './LettersOfGuaranteePanel';
+import { ReconciliationPanel } from './ReconciliationPanel';
 import { InstallmentsPanel } from './InstallmentsPanel';
 import { PaymentOrderSlipsPanel } from './PaymentOrderSlipsPanel';
 import { BankStatementMigrationPanel } from '../ayarlar/BankStatementMigrationPanel';
@@ -40,6 +41,8 @@ const workflows = [
   { id: 'letters', label: 'Teminat Mektupları' },
   { id: 'installments', label: 'Taksit Planları' },
   { id: 'payment-orders', label: 'Ödeme Emri Fişleri' },
+  // 2026-12-17: e-Mutabakat — cari mutabakat beyanları (Logo Cloud "Online Mutabakat").
+  { id: 'reconciliation', label: 'Mutabakat Beyanları' },
 ] as const;
 type Workflow = (typeof workflows)[number]['id'];
 type View = { section: 'overview' | Section | Workflow; account?: Account; createCard?: boolean };
@@ -116,6 +119,7 @@ function CashManagementWorkspace({ initialSection }: { initialSection: 'overview
     collections: cash || bank, payments: cash || bank, statement: bank,
     checks: instruments, notes: instruments,
     expenses, employees: expenses, projects: expenses, letters: cash || bank, installments: cash || bank, 'payment-orders': cash || bank,
+    reconciliation: cash || bank,
   })[workflow.id]);
   const canCreate = (permission: 'cash' | 'bank') => user?.role === 'SUPER_ADMIN' ||
     user?.permissionCodes?.some(code => ['*', `${permission}.*`, `${permission}.create`].includes(code));
@@ -223,6 +227,7 @@ function CashManagementWorkspace({ initialSection }: { initialSection: 'overview
         {workflow.id === 'letters' && <LettersOfGuaranteePanel />}
         {workflow.id === 'installments' && <InstallmentsPanel />}
         {workflow.id === 'payment-orders' && <PaymentOrderSlipsPanel />}
+        {workflow.id === 'reconciliation' && <ReconciliationPanel />}
         {workflow.id === 'expenses' && <ExpenseListView />}
         {workflow.id === 'employees' && <ExpenseListView assignment="employee" />}
         {workflow.id === 'projects' && <ExpenseListView assignment="project" />}

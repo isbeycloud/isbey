@@ -2432,6 +2432,8 @@ export interface DatabaseState {
   accountingPeriodLocks?: PeriodLock[];
   /** 2026-12-17: ürün reçeteleri / BOM (Logo Cloud "Hızlı Üretim" uyarlaması). Opsiyonel. */
   productRecipes?: ProductRecipe[];
+  /** 2026-12-17: cari mutabakat beyanları / e-Mutabakat (Logo Cloud uyarlaması). Opsiyonel. */
+  reconciliationStatements?: ReconciliationStatement[];
   /** 2026-12-17: Sabit kıymet / demirbaş kayıtları (Logo Cloud uyarlaması). Opsiyonel. */
   fixedAssets?: FixedAsset[];
   /** 2026-12-16: Teminat mektupları (alınan/verilen). Opsiyonel; eski DB'lerde yoktur. */
@@ -2639,6 +2641,37 @@ export interface ProductRecipe {
   lines: ProductRecipeLine[];
   active?: boolean;
   notes?: string;
+  userId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * 2026-12-17: CARİ MUTABAKAT BEYANI / e-Mutabakat (Logo Cloud "Online Mutabakat"
+ * uyarlaması). Takip kaydıdır: cari bakiye/hareket DEĞİŞMEZ; tutarlar beyan
+ * oluşturulduğu andaki anlık görüntüdür (snapshot). `publicToken` karşı tarafın
+ * onay/itiraz bağlantısıdır.
+ */
+export type ReconciliationStatus = 'DRAFT' | 'SENT' | 'CONFIRMED' | 'DISPUTED' | 'CANCELLED';
+
+export interface ReconciliationStatement {
+  id: string;
+  tenantId: string;
+  customerId: string;
+  customerTitle: string;
+  from: string;
+  to: string;
+  /** Para birimi bazında bakiye anlık görüntüsü (TL/USD ayrı). */
+  balances: Array<{ currency: string; debit: number; credit: number; balance: number }>;
+  movementCount: number;
+  status: ReconciliationStatus;
+  publicToken: string;
+  notes?: string;
+  message?: string;
+  sentAt?: string;
+  respondedAt?: string;
+  responseNote?: string;
+  respondedByName?: string;
   userId?: string;
   createdAt: string;
   updatedAt: string;

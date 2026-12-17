@@ -80,6 +80,11 @@ const PUBLIC_ROUTES: PublicRoute[] = [
   { method: 'POST', pattern: /^\/api\/v1\/documents\/public-share\/[^/]+$/ },
   { method: 'GET', pattern: /^\/api\/v1\/payment-links\/resolve\/[^/]+$/ },
   { method: 'POST', pattern: '/api/v1/payment-links/pay' },
+  // 2026-12-17: e-Mutabakat karşı-taraf uçları — oturum YOK, yalnız 192-bit
+  // rastgele `publicToken` bilen erişir (documents/public-share ile aynı desen).
+  // Yalnız SENT durumundaki beyan görünür; DRAFT/CANCELLED 404.
+  { method: 'GET', pattern: /^\/api\/v1\/reconciliation-public\/[^/]+$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/reconciliation-public\/[^/]+\/respond$/ },
 ];
 
 /**
