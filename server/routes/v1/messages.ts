@@ -24,8 +24,19 @@ router.get('/conversations', (req, res) => {
  * Belirli konuşmanın mesaj geçmişi
  */
 router.get('/conversations/:id/messages', (req, res) => {
+  // 2026-12-18 GÜVENLİK (IDOR): eski hâlde yalnız `conversationId` ile
+  // süzülüyordu → başka firmanın konuşma kimliğini bilen her oturumlu
+  // kullanıcı o konuşmanın mesajlarını okuyabiliyordu. Artık konuşma ÖNCE
+  // bu firmaya ait mi diye bakılır; değilse boş liste + 404 döner.
+  const tenantId = resolveRequestTenantId(req);
   const db = storage.getState();
-  const list = (db.topicMessages || []).filter(m => m.conversationId === req.params.id);
+  const conversation = (db.topicConversations || []).find(
+    c => c.id === req.params.id && (c.tenantId === tenantId || (!c.tenantId && tenantId === 'tnt-isbey'))
+  );
+  if (!conversation) return res.status(404).json({ success: false, message: 'Konuşma bulunamadı.' });
+  const list = (db.topicMessages || []).filter(
+    m => m.conversationId === conversation.id && (m.tenantId === tenantId || (!m.tenantId && tenantId === 'tnt-isbey'))
+  );
   return res.json({ success: true, count: list.length, messages: list });
 });
 
@@ -42,8 +53,6 @@ router.post('/send', async (req, res) => {
       clientCompanyName = 'İŞBEY Teknoloji A.Ş.',
       accountantUserId = 'usr-accountant',
       accountantName = 'SMMM Yetkilisi',
-      senderId = 'usr-admin',
-      senderName = 'Firma Sahibi',
       senderRole = 'CLIENT',
       content,
       attachments,
@@ -52,6 +61,11 @@ router.post('/send', async (req, res) => {
     if (!content || !content.trim()) {
       return res.status(400).json({ success: false, message: 'Mesaj içeriği boş olamaz.' });
     }
+
+    // 2026-12-18 GÜVENLİK: gönderen kimliği GÖVDEDEN ALINMAZ — oturumdaki
+    // kullanıcıdan gelir (başkasının adına mesaj yazma/aldatma yok).
+    const senderId = String(req.user?.id || '');
+    const senderName = String(req.user?.fullName || req.user?.username || 'Kullanıcı');
 
     const result = await MessagingService.sendMessage({
       tenantId,

@@ -36,8 +36,6 @@ router.post('/', async (req, res) => {
       description,
       assignedToUserId,
       assignedToName,
-      createdByUserId = 'usr-admin',
-      createdByName = 'Yönetici',
       priority,
       dueDate,
       tags,
@@ -46,6 +44,11 @@ router.post('/', async (req, res) => {
     if (!title || !assignedToUserId) {
       return res.status(400).json({ success: false, message: 'Görev başlığı ve atanan kişi zorunludur.' });
     }
+
+    // 2026-12-18 GÜVENLİK: oluşturan kimliği GÖVDEDEN ALINMAZ; oturumdaki
+    // kullanıcıdan gelir (başka adına görev açma izi yok).
+    const createdByUserId = String(req.user?.id || '');
+    const createdByName = String(req.user?.fullName || req.user?.username || 'Kullanıcı');
 
     const task = await TaskService.createTask({
       tenantId,
@@ -73,9 +76,13 @@ router.post('/', async (req, res) => {
 router.patch('/:id/status', async (req, res) => {
   try {
     const tenantId = resolveRequestTenantId(req);
-    const { status, userId = 'usr-admin', userName = 'Yönetici' } = req.body;
+    const { status } = req.body;
 
     if (!status) return res.status(400).json({ success: false, message: 'Yeni durum zorunludur.' });
+
+    // 2026-12-18 GÜVENLİK: işlemi yapan kimliği gövdeden değil oturumdan gelir.
+    const userId = String(req.user?.id || '');
+    const userName = String(req.user?.fullName || req.user?.username || 'Kullanıcı');
 
     const task = await TaskService.updateTaskStatus({
       tenantId,
