@@ -13,8 +13,8 @@
  *   GET    /api/v1/reconciliation/:id                (detay: snapshot satırları dahil)
  *   POST   /api/v1/reconciliation/:id/send           (DRAFT → SENT; public bağlantı)
  *   POST   /api/v1/reconciliation/:id/cancel         (→ CANCELLED)
- *   GET    /api/v1/reconciliation/public/:token      (karşı taraf: beyanı gör)
- *   POST   /api/v1/reconciliation/public/:token/respond (karşı taraf: onay/itiraz)
+ *   GET    /api/v1/reconciliation-public/:token      (karşı taraf: beyanı gör)
+ *   POST   /api/v1/reconciliation-public/:token/respond (karşı taraf: onay/itiraz)
  */
 import { Router, type Request, type Response } from 'express';
 import { randomUUID } from 'node:crypto';
@@ -102,7 +102,7 @@ v1ReconciliationRouter.post('/:id/send', write, async (req: Request, res: Respon
         details: `Mutabakat beyanı gönderildi: ${row.customerTitle} (${row.from}–${row.to})` });
       return next;
     });
-    res.json({ success: true, statement: updated, publicPath: `/api/v1/reconciliation/public/${updated.publicToken}`, message: 'Mutabakat beyanı gönderildi.' });
+    res.json({ success: true, statement: updated, publicPath: `/api/v1/reconciliation-public/${updated.publicToken}`, message: 'Mutabakat beyanı gönderildi.' });
   } catch (err: any) {
     res.status(err instanceof ReconciliationError ? err.statusCode : 400).json({ success: false, code: err?.code, message: err?.message || 'Gönderilemedi.' });
   }

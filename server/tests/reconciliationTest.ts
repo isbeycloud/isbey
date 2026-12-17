@@ -135,13 +135,14 @@ try {
   r = await call(`/api/v1/reconciliation/${st.id}/send`, admin, 'POST', {});
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.statement.status, 'SENT');
-  assert.ok(r.body.publicPath.includes(st.publicToken));
+  const publicPath = r.body.publicPath;
+  assert.equal(publicPath, `/api/v1/reconciliation-public/${st.publicToken}`);
   // ikinci kez gönderilemez
   r = await call(`/api/v1/reconciliation/${st.id}/send`, admin, 'POST', {});
   assert.equal(r.status, 409, 'SENT iken tekrar gönderim 409');
 
   // Public görünür
-  r = await call(`/api/v1/reconciliation-public/${st.publicToken}`, null);
+  r = await call(publicPath, null);
   assert.equal(r.status, 200);
   assert.equal(r.body.statement.status, 'SENT');
   assert.equal(r.body.statement.customerTitle, 'Cari A');
@@ -151,7 +152,7 @@ try {
   assert.equal(r.status, 404);
 
   // Karşı taraf onaylar → CONFIRMED; ikinci yanıt 409
-  r = await call(`/api/v1/reconciliation-public/${st.publicToken}/respond`, null, 'POST', { decision: 'CONFIRM', name: 'Ali Veli', note: 'uygun' });
+  r = await call(`${publicPath}/respond`, null, 'POST', { decision: 'CONFIRM', name: 'Ali Veli', note: 'uygun' });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.status, 'CONFIRMED');
   r = await call(`/api/v1/reconciliation-public/${st.publicToken}/respond`, null, 'POST', { decision: 'DISPUTE' });
