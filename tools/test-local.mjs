@@ -334,6 +334,10 @@ const suites = [
   // (legacy + v1) ve giderde 409 APPROVAL_REQUIRED kapısı; APPROVED talep
   // geçirir, PENDING/yabancı firma talebi geçmez; kural yokken eski davranış. Ağa ÇIKMAZ.
   'approvalFlowTest.ts',
+  // 2026-12-17: GÖNDERİCİ KİMLİĞİ. Tüm giden mailler sabit
+  // "İŞBEY CLOUD" <noreply@isbey.com.tr> ile gider; MAIL_FROM/MAIL_FROM_NAME
+  // sabiti ezemez; eksik SMTP davranışı değişmez. Ağa ÇIKMAZ.
+  'mailSenderIdentityTest.ts',
   // 2026-12-16: ÜRÜN SINIFLANDIRMA (Logo Cloud uyarlaması). Kategori/grup CRUD,
   // hiyerarşi döngü koruması, ürün sayısı, groupName eşitleme, marka/model/SKU +
   // seri/lot bayrakları, tenant izolasyonu ve HTTP yetki. Ağa ÇIKMAZ.

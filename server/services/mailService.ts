@@ -13,7 +13,10 @@
  *  - Şifre ve SMTP parolası loglanmaz.
  *
  * Yapılandırma anahtarları:
- *   SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASS, MAIL_FROM, MAIL_FROM_NAME
+ *   SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASS
+ * 2026-12-17: Görünen gönderici artık .env'den DEĞİL, `MAIL_SENDER` sabitinden
+ * gelir: `"İŞBEY CLOUD" <noreply@isbey.com.tr>`. MAIL_FROM / MAIL_FROM_NAME
+ * değişkenleri bu sabiti EZEMEZ (kullanıcı kararı).
  */
 import nodemailer from 'nodemailer';
 import type { Transporter } from 'nodemailer';
@@ -65,15 +68,34 @@ interface SmtpConfig {
 }
 
 /**
+ * 2026-12-17 — GÖNDERİCİ KİMLİĞİ SABİT (kullanıcı kararı):
+ * "giden maillerin hepsi noreply@isbey.com.tr'den gitsin, gönderici adı da
+ * hepsi İŞBEY CLOUD olarak yazsın".
+ * TÜM giden e-postalar (kayıt doğrulama, şifre bağlantısı, 2FA kodu, hesap
+ * kurulumu, kuyruk) bu tek sabitten geçer — SMTP_USER/MAIL_FROM farklı olsa
+ * bile. Kullanıcı adı (auth) yine SMTP_USER'dan gelir; yalnız GÖRÜNEN
+ * gönderici (from) sabittir.
+ */
+export const MAIL_SENDER = {
+  address: 'noreply@isbey.com.tr',
+  name: 'İŞBEY CLOUD',
+} as const;
+
+/** Görünen gönderici başlığı: `"İŞBEY CLOUD" <noreply@isbey.com.tr>`. */
+export function mailFromHeader(): string {
+  return `"${MAIL_SENDER.name}" <${MAIL_SENDER.address}>`;
+}
+
+/**
  * `.env`'den SMTP yapılandırmasını okur. Eksikse `null` döner —
  * varsayılan/fallback sunucu ASLA uydurulmaz.
+ * NOT: `from`/`fromName` .env'den DEĞİL, `MAIL_SENDER` sabitinden gelir.
  */
 export function readSmtpConfig(env: NodeJS.ProcessEnv = process.env): SmtpConfig | null {
   const host = (env.SMTP_HOST || '').trim();
   const user = (env.SMTP_USER || '').trim();
   const pass = env.SMTP_PASS || '';
-  const from = (env.MAIL_FROM || user).trim();
-  if (!host || !user || !pass || !from) return null;
+  if (!host || !user || !pass) return null;
 
   const port = Number(env.SMTP_PORT || 465);
   if (!Number.isInteger(port) || port <= 0 || port > 65535) return null;
@@ -84,7 +106,7 @@ export function readSmtpConfig(env: NodeJS.ProcessEnv = process.env): SmtpConfig
     ? env.SMTP_SECURE === 'true'
     : port === 465;
 
-  return { host, port, secure, user, pass, from, fromName: (env.MAIL_FROM_NAME || 'İŞBEY CLOUD').trim() };
+  return { host, port, secure, user, pass, from: MAIL_SENDER.address, fromName: MAIL_SENDER.name };
 }
 
 let cachedTransporter: { key: string; pass: string; transporter: Transporter } | null = null;
@@ -161,7 +183,7 @@ export async function sendMail(message: MailMessage, env: NodeJS.ProcessEnv = pr
 
   try {
     const result = await getTransporter(config).sendMail({
-      from: `"${config.fromName}" <${config.from}>`,
+      from: mailFromHeader(),
       to: message.to,
       subject: message.subject,
       text: message.text,
