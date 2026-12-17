@@ -210,6 +210,66 @@ v1ReportsRouter.get('/costing/cogs', requirePermission(PERMISSIONS.REPORTS_VIEW)
   res.json({ success: true, methodLabel: COSTING_METHOD_LABELS[method], ...cogsSummary(db, tenantId, method, range) });
 });
 
+// ─── AÇIK İRSALİYE RAPORU (2026-12-17 — Logo Cloud "Açık İrsaliye Raporu") ─────
+// Faturalanmamış (PENDING) satış/alış irsaliyeleri; cari bazlı özet.
+// Salt okunur; tutar satır `lineGrandTotal` (yoksa `lineTotal + KDV`) toplamı.
+v1ReportsRouter.get('/open-waybills', requirePermission(PERMISSIONS.REPORTS_VIEW), (req: Request, res: Response) => {
+  const tenantId = req.tenantId!;
+  const db = storage.getState();
+  const q = req.query as Record<string, string>;
+  const { type, customerId, search, from, to } = q;
+  if (type !== undefined && type !== '' && type !== 'SALES_DESPATCH' && type !== 'PURCHASE_DESPATCH') {
+    return res.status(400).json({ success: false, message: 'type SALES_DESPATCH veya PURCHASE_DESPATCH olmalıdır.' });
+  }
+  const okDate = (v?: string) => !v || (/^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(new Date(`${v}T00:00:00Z`).getTime()) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v);
+  if (!okDate(from) || !okDate(to)) return res.status(400).json({ success: false, message: 'Tarih YYYY-AA-GG biçiminde olmalıdır.' });
+  const sq = (search || '').trim().toLocaleLowerCase('tr-TR');
+
+  const rows = (db.waybills || []).filter(w =>
+    isOwnedBy(w as { tenantId?: string; companyId?: string }, tenantId)
+    && w.status === 'PENDING'
+    && (!type || w.type === type)
+    && (!customerId || w.customerId === customerId)
+    && (!from || String(w.shipmentDate || w.date || '') >= from)
+    && (!to || String(w.shipmentDate || w.date || '') <= to)
+    && (!sq || `${w.waybillNo} ${w.customerTitle || ''} ${w.carrierTitle || ''} ${w.plateNumber || ''}`.toLocaleLowerCase('tr-TR').includes(sq))
+  ).map(w => {
+    const items = w.items || [];
+    const amount = r2(items.reduce((s, it) => {
+      const g = (it as { lineGrandTotal?: number }).lineGrandTotal;
+      if (typeof g === 'number' && Number.isFinite(g)) return s + g;
+      const vat = r2((Number(it.lineTotal) || 0) * (Number(it.vatRate) || 0) / 100);
+      return s + (Number(it.lineTotal) || 0) + vat;
+    }, 0));
+    const qty = r2(items.reduce((s, it) => s + (Number(it.quantity) || 0), 0));
+    return {
+      id: w.id, waybillNo: w.waybillNo, type: w.type, customerId: w.customerId, customerTitle: w.customerTitle,
+      shipmentDate: w.shipmentDate || w.date, warehouseId: w.warehouseId, status: w.status,
+      itemCount: items.length, quantity: qty, amount, currency: 'TRY',
+      carrierTitle: w.carrierTitle, plateNumber: w.plateNumber, driverName: w.driverName,
+      sourceOrderNo: w.sourceOrderNo, notes: w.notes,
+    };
+  }).sort((a, b) => String(a.shipmentDate || '').localeCompare(String(b.shipmentDate || '')) || String(a.waybillNo).localeCompare(String(b.waybillNo)));
+
+  const byCustomer = new Map<string, { customerId: string; customerTitle: string; count: number; amount: number }>();
+  for (const r of rows) {
+    const cur = byCustomer.get(r.customerId) || { customerId: r.customerId, customerTitle: r.customerTitle, count: 0, amount: 0 };
+    cur.count += 1; cur.amount = r2(cur.amount + r.amount); byCustomer.set(r.customerId, cur);
+  }
+  const totals = {
+    count: rows.length,
+    quantity: r2(rows.reduce((s, r) => s + r.quantity, 0)),
+    amount: r2(rows.reduce((s, r) => s + r.amount, 0)),
+    salesCount: rows.filter(r => r.type === 'SALES_DESPATCH').length,
+    purchaseCount: rows.filter(r => r.type === 'PURCHASE_DESPATCH').length,
+    customerCount: byCustomer.size,
+  };
+  res.json({
+    success: true, from: from || undefined, to: to || undefined,
+    rows, byCustomer: [...byCustomer.values()].sort((a, b) => b.amount - a.amount), totals,
+  });
+});
+
 // ─── EK RAPORLAR (2026-12-17 — Logo Cloud uyarlaması) ─────────────────────────
 // Üç eksik rapor; hepsi SALT OKUNUR ve tenant kapsamlı:
 //   GET /api/v1/reports/inventory             — Stok Envanteri Raporu

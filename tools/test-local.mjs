@@ -361,6 +361,10 @@ const suites = [
   // alanlar (tevkifat, iskonto 1-5, KDV uygulanmaz); verilmezse kayıtta yok;
   // GET/PUT round-trip; vatRate değişmez; tenant izolasyonu. Ağa ÇIKMAZ.
   'productRatesTest.ts',
+  // 2026-12-17: AÇIK İRSALİYE RAPORU (Logo Cloud "Açık İrsaliye Raporu"). Yalnız
+  // PENDING; lineGrandTotal öncelikli / yoksa lineTotal+KDV; tür/cari/arama/tarih
+  // filtreleri; cari özet; tenant izolasyonu; yetki; geçersiz → 400. Ağa ÇIKMAZ.
+  'openWaybillsReportTest.ts',
 ];
 // 2026-12-17: isteğe bağlı süit filtresi — `--filter=anahtar` (virgülle çoklu).
 // Örn: `node tools/test-local.mjs --filter=balance,payment` yalnız eşleşenleri koşar.

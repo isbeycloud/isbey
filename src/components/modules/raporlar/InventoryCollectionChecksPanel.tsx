@@ -1,15 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { RefreshCw, Package, Wallet, FileText, AlertTriangle } from 'lucide-react';
+import { RefreshCw, Package, Wallet, FileText, AlertTriangle, Truck } from 'lucide-react';
 import { api } from '../../../services/api';
 import { useApp } from '../../../context/AppContext';
 
 /**
  * EK RAPOR PANELİ (2026-12-17 — Logo Cloud uyarlaması)
- * Üç eksik rapor: Stok Envanteri, Tahsilat Analizi, Çek-Senet Durum Listesi.
+ * Dört ek rapor: Stok Envanteri, Tahsilat Analizi, Çek-Senet Durum Listesi, Açık İrsaliyeler.
  * Tüm veriler salt okunur API'lerden gelir; tutar hesabı istemcide YAPILMAZ.
  */
 
-type Tab = 'inventory' | 'collection' | 'checks';
+type Tab = 'inventory' | 'collection' | 'checks' | 'openwaybills';
 const fmt = (n: number) => (Number.isFinite(Number(n)) ? Number(n) : 0).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const num = (n: number) => (Number.isFinite(Number(n)) ? Number(n) : 0).toLocaleString('tr-TR', { maximumFractionDigits: 3 });
 const inp: React.CSSProperties = { padding: '6px 10px', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'var(--bg-surface)', color: 'var(--text-main)', fontSize: '12px' };
@@ -39,6 +39,8 @@ export const InventoryCollectionChecksPanel: React.FC = () => {
   const [inv, setInv] = useState<any>(null);
   const [col, setCol] = useState<any>(null);
   const [chk, setChk] = useState<any>(null);
+  const [owb, setOwb] = useState<any>(null);
+  const [owbType, setOwbType] = useState<'ALL' | 'SALES_DESPATCH' | 'PURCHASE_DESPATCH'>('ALL');
   const [checkStatus, setCheckStatus] = useState('ALL');
   const [checkKind, setCheckKind] = useState<'ALL' | 'CHECK' | 'PROMISSORY'>('ALL');
   const [checkDirection, setCheckDirection] = useState<'ALL' | 'INCOMING' | 'OUTGOING'>('ALL');
@@ -54,13 +56,16 @@ export const InventoryCollectionChecksPanel: React.FC = () => {
       } else if (tab === 'collection') {
         const res = await api.getCollectionAnalysis({ from: from || undefined, to: to || undefined });
         setCol(res);
-      } else {
+      } else if (tab === 'checks') {
         const res = await api.getChecksStatusReport({ from: from || undefined, to: to || undefined, search: search || undefined, status: checkStatus === 'ALL' ? undefined : checkStatus, kind: checkKind, direction: checkDirection, overdue: overdueOnly ? '1' : undefined });
         setChk(res);
+      } else {
+        const res = await api.getOpenWaybillsReport({ from: from || undefined, to: to || undefined, search: search || undefined, type: owbType === 'ALL' ? undefined : owbType });
+        setOwb(res);
       }
     } catch (e) { setError((e as Error).message || 'Rapor yüklenemedi.'); }
     finally { setLoading(false); }
-  }, [tab, from, to, search, onlyCritical, checkStatus, checkKind, checkDirection, overdueOnly, tick]);
+  }, [tab, from, to, search, onlyCritical, checkStatus, checkKind, checkDirection, overdueOnly, owbType, tick]);
 
   useEffect(() => { void load(); }, [load, refreshKey, activeTenantId]);
 
@@ -75,6 +80,9 @@ export const InventoryCollectionChecksPanel: React.FC = () => {
     } else if (tab === 'checks' && chk) {
       rows.push('Belge No;Tür;Yön;Banka;Keşideci;Cari;Tutar;Tahsil;Kalan;Vade;Durum;Gecikme Gün');
       chk.rows.forEach((r: any) => rows.push([r.documentNo, CHECK_TYPE[r.type] || r.type, r.direction, r.bankName || '', r.drawer, r.customerTitle, r.amount, r.collectedAmount, r.remainingAmount, r.maturityDate, CHECK_STATUS[r.status] || r.status, r.overdueDays].join(';')));
+    } else if (tab === 'openwaybills' && owb) {
+      rows.push('İrsaliye No;Tür;Cari;Sevk Tarihi;Kalem;Miktar;Tutar;Taşıyıcı;Plaka');
+      owb.rows.forEach((r: any) => rows.push([r.waybillNo, r.type === 'SALES_DESPATCH' ? 'Satış' : 'Alış', r.customerTitle, r.shipmentDate, r.itemCount, r.quantity, r.amount, r.carrierTitle || '', r.plateNumber || ''].join(';')));
     }
     const blob = new Blob(['﻿' + rows.join('\n')], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `rapor-${tab}.csv`; a.click(); URL.revokeObjectURL(url);
@@ -84,6 +92,7 @@ export const InventoryCollectionChecksPanel: React.FC = () => {
     if (tab === 'inventory' && inv) openPrintModal('REPORT', 'Stok Envanteri Raporu', { rows: inv.rows });
     else if (tab === 'collection' && col) openPrintModal('REPORT', 'Tahsilat Analizi Raporu', { rows: col.byCustomer });
     else if (tab === 'checks' && chk) openPrintModal('REPORT', 'Çek / Senet Durum Listesi', { rows: chk.rows });
+    else if (tab === 'openwaybills' && owb) openPrintModal('REPORT', 'Açık İrsaliye Raporu', { rows: owb.rows });
   };
 
   return (
@@ -92,6 +101,7 @@ export const InventoryCollectionChecksPanel: React.FC = () => {
         <button type="button" className={`btn ${tab === 'inventory' ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={tab === 'inventory'} onClick={() => setTab('inventory')}><Package size={14} /> Stok Envanteri</button>
         <button type="button" className={`btn ${tab === 'collection' ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={tab === 'collection'} onClick={() => setTab('collection')}><Wallet size={14} /> Tahsilat Analizi</button>
         <button type="button" className={`btn ${tab === 'checks' ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={tab === 'checks'} onClick={() => setTab('checks')}><FileText size={14} /> Çek-Senet Durum</button>
+        <button type="button" className={`btn ${tab === 'openwaybills' ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={tab === 'openwaybills'} onClick={() => setTab('openwaybills')}><Truck size={14} /> Açık İrsaliye</button>
         <button type="button" className="btn btn-secondary btn-sm" onClick={() => setTick(t => t + 1)} disabled={loading}><RefreshCw size={13} /> Yenile</button>
         <button type="button" className="btn btn-secondary btn-sm" onClick={exportCsv}><span>CSV</span></button>
         <button type="button" className="btn btn-secondary btn-sm" onClick={print}><span>Yazdır</span></button>
@@ -100,8 +110,11 @@ export const InventoryCollectionChecksPanel: React.FC = () => {
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
         <label style={{ fontSize: '12px' }}>Başlangıç <input aria-label="Başlangıç tarihi" type="date" value={from} onChange={e => setFrom(e.target.value)} style={inp} /></label>
         <label style={{ fontSize: '12px' }}>Bitiş <input aria-label="Bitiş tarihi" type="date" value={to} onChange={e => setTo(e.target.value)} style={inp} /></label>
-        {(tab === 'inventory' || tab === 'checks') && <label style={{ fontSize: '12px' }}>Ara <input aria-label="Arama" type="search" value={search} onChange={e => setSearch(e.target.value)} style={inp} /></label>}
+        {(tab === 'inventory' || tab === 'checks' || tab === 'openwaybills') && <label style={{ fontSize: '12px' }}>Ara <input aria-label="Arama" type="search" value={search} onChange={e => setSearch(e.target.value)} style={inp} /></label>}
         {tab === 'inventory' && <label style={{ fontSize: '12px', display: 'flex', gap: '4px', alignItems: 'center' }}><input type="checkbox" checked={onlyCritical} onChange={e => setOnlyCritical(e.target.checked)} /> Yalnız kritik stok</label>}
+        {tab === 'openwaybills' && <select aria-label="İrsaliye türü" value={owbType} onChange={e => setOwbType(e.target.value as any)} style={inp}>
+          <option value="ALL">Satış + Alış</option><option value="SALES_DESPATCH">Satış İrsaliyesi</option><option value="PURCHASE_DESPATCH">Alış İrsaliyesi</option>
+        </select>}
         {tab === 'checks' && <>
           <select aria-label="Çek/senet türü" value={checkKind} onChange={e => setCheckKind(e.target.value as any)} style={inp}><option value="ALL">Çek + Senet</option><option value="CHECK">Çek</option><option value="PROMISSORY">Senet</option></select>
           <select aria-label="Yön" value={checkDirection} onChange={e => setCheckDirection(e.target.value as any)} style={inp}><option value="ALL">Alınan + Verilen</option><option value="INCOMING">Alınan</option><option value="OUTGOING">Verilen</option></select>
@@ -206,6 +219,44 @@ export const InventoryCollectionChecksPanel: React.FC = () => {
                 </tr>
               ))}
               {chk.rows.length === 0 && <tr><td colSpan={11} style={{ ...td, textAlign: 'center', color: 'var(--text-muted)', padding: '24px' }}>Bu filtrede çek/senet kaydı yok.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </>}
+
+      {!loading && tab === 'openwaybills' && owb && <>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '10px' }}>
+          <div style={kpi}><div style={kpiLabel}>AÇIK İRSALİYE</div><div style={kpiValue}>{num(owb.totals.count)}</div></div>
+          <div style={kpi}><div style={kpiLabel}>SATIŞ / ALIŞ</div><div style={kpiValue}>{num(owb.totals.salesCount)} / {num(owb.totals.purchaseCount)}</div></div>
+          <div style={kpi}><div style={kpiLabel}>TOPLAM TUTAR</div><div style={kpiValue}>{fmt(owb.totals.amount)} ₺</div></div>
+          <div style={kpi}><div style={kpiLabel}>TOPLAM MİKTAR</div><div style={kpiValue}>{num(owb.totals.quantity)}</div></div>
+          <div style={kpi}><div style={kpiLabel}>CARİ SAYISI</div><div style={kpiValue}>{num(owb.totals.customerCount)}</div></div>
+        </div>
+        <div style={card}><div style={{ padding: '8px 12px', fontWeight: 700, fontSize: '12px', background: 'var(--bg-surface-secondary)' }}>Cariye Göre</div>
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}><thead><tr><th style={th}>Cari</th><th style={{ ...th, textAlign: 'right' }}>Adet</th><th style={{ ...th, textAlign: 'right' }}>Tutar</th></tr></thead>
+            <tbody>{owb.byCustomer.map((c: any) => <tr key={c.customerId}><td style={td}>{c.customerTitle}</td><td style={numCell}>{num(c.count)}</td><td style={numCell}>{fmt(c.amount)} ₺</td></tr>)}</tbody></table></div>
+        <div style={card}>
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead><tr style={{ background: 'var(--bg-surface-secondary)' }}>
+              <th style={th}>İrsaliye No</th><th style={th}>Tür</th><th style={th}>Cari</th><th style={th}>Sevk Tarihi</th>
+              <th style={{ ...th, textAlign: 'right' }}>Kalem</th><th style={{ ...th, textAlign: 'right' }}>Miktar</th><th style={{ ...th, textAlign: 'right' }}>Tutar</th>
+              <th style={th}>Taşıyıcı / Plaka</th><th style={th}>Kaynak Sipariş</th>
+            </tr></thead>
+            <tbody>
+              {owb.rows.map((r: any) => (
+                <tr key={r.id}>
+                  <td style={{ ...td, fontWeight: 700 }}>{r.waybillNo}</td>
+                  <td style={td}>{r.type === 'SALES_DESPATCH' ? 'Satış' : 'Alış'}</td>
+                  <td style={td}>{r.customerTitle}</td>
+                  <td style={td}>{r.shipmentDate}</td>
+                  <td style={numCell}>{num(r.itemCount)}</td>
+                  <td style={numCell}>{num(r.quantity)}</td>
+                  <td style={{ ...numCell, fontWeight: 700 }}>{fmt(r.amount)} ₺</td>
+                  <td style={td}>{[r.carrierTitle, r.plateNumber].filter(Boolean).join(' · ') || '—'}</td>
+                  <td style={td}>{r.sourceOrderNo || '—'}</td>
+                </tr>
+              ))}
+              {owb.rows.length === 0 && <tr><td colSpan={9} style={{ ...td, textAlign: 'center', color: 'var(--text-muted)', padding: '24px' }}>Faturalanmamış irsaliye yok.</td></tr>}
             </tbody>
           </table>
         </div>
