@@ -2,6 +2,7 @@ import { fiscalInvoice } from '../services/fiscalInvoice';
 import { priceBases, priceCurrencies } from '../../src/types/productPricing';
 import { isInvoiceSubType } from '../../src/types/invoiceSubType';
 import { assertPeriodOpen } from '../services/periodLock';
+import { assertDocumentApproved } from '../services/approvalFlow';
 import { runFinancialWrite } from '../services/financialWrite';
 import { Router, type RequestHandler } from 'express';
 import { storage } from '../db/storage';
@@ -158,6 +159,8 @@ export const createInvoice: RequestHandler = async (req, res) => {
     invoiceDesignId,
     // 2026-10-20: sıfır tutarlı satışta zorunlu gerekçe (bkz. zeroPriceGate).
     zeroTotalReason,
+    // 2026-12-17: onay akışı — kural eşleşiyorsa bu talep numarasının APPROVED olması gerekir.
+    approvalRequestId,
   } = req.body;
 
   if (!customerId || !items || !Array.isArray(items) || items.length === 0) {
@@ -425,6 +428,13 @@ export const createInvoice: RequestHandler = async (req, res) => {
       totalVat = Math.round(totalVat * 100) / 100;
       totalWithholding = Math.round(totalWithholding * 100) / 100;
       const payableVat = Math.round((totalVat - totalWithholding) * 100) / 100;
+
+      // ── 2026-12-17: ONAY KAPISI (kural tabanlı) ──────────────────────────
+      // KURAL YOKSA hiçbir şey istemez (eski davranış birebir). Kural varsa ve
+      // bu fatura için APPROVED onay talebi yoksa 409 APPROVAL_REQUIRED.
+      // Çağıran onaylı talebin kimliğini `approvalRequestId` ile verir.
+      assertDocumentApproved(draft, tenantId, 'INVOICE', Math.round(grandTotal * 100) / 100,
+        { approvalRequestId: typeof approvalRequestId === 'string' ? approvalRequestId : undefined, entityId: invoiceId, documentNo: invoiceNo });
 
       if (isRetail && tenderedAmount !== undefined
         && (typeof tenderedAmount !== 'number' || !Number.isFinite(tenderedAmount) || tenderedAmount < 0

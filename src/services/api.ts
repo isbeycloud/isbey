@@ -2902,6 +2902,16 @@ export const api = {
   getApprovalRules: () =>
     request<{ success: boolean; count: number; rules: ApprovalRule[] }>('/v1/approvals/rules'),
 
+  // 2026-12-17: onay kuralları CRUD (Logo Cloud "Bildirim ve Onay Yönetimi").
+  createApprovalRule: (data: { documentType: string; minAmount: number; maxAmount: number; approverRole: string; approvalOrder?: number; isActive?: boolean }) =>
+    request<{ success: boolean; rule: ApprovalRule; message: string }>('/v1/approvals/rules', { method: 'POST', body: JSON.stringify(data) }),
+  updateApprovalRule: (id: string, data: { documentType: string; minAmount: number; maxAmount: number; approverRole: string; approvalOrder?: number; isActive?: boolean }) =>
+    request<{ success: boolean; rule: ApprovalRule; message: string }>(`/v1/approvals/rules/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteApprovalRule: (id: string) =>
+    request<{ success: boolean; message: string }>(`/v1/approvals/rules/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  checkApprovalRule: (params: { documentType: string; amount: number }) =>
+    request<{ success: boolean; required: boolean; rules: ApprovalRule[]; requiredRole?: string }>(`/v1/approvals/check${buildQuery(params as Record<string, unknown>)}`),
+
   createApprovalRequest: (data: any) =>
     request<{ success: boolean; message: string; request: ApprovalRequest }>('/v1/approvals/requests', {
       method: 'POST',

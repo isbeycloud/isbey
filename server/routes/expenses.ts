@@ -5,6 +5,7 @@ import { Expense, ExpenseCategory } from '../db/schema';
 import { requireAuth, resolveTenant, requirePermission, PERMISSIONS } from '../middleware/authGuards';
 import { cashRegisterIdOf, bankAccountIdOf, isOwnedBy, isOwnedByParent, ownedFields } from '../security/tenantOwnership';
 import { assertPeriodOpen, PeriodLockError } from '../services/periodLock';
+import { assertDocumentApproved, ApprovalFlowError } from '../services/approvalFlow';
 
 const router = Router();
 const userScope = (db: ReturnType<typeof storage.getState>, req: Request) =>
@@ -56,6 +57,7 @@ function resolveAssignment(db: ReturnType<typeof storage.getState>, req: Request
 }
 function fail(res: Response, error: unknown) {
   if (error instanceof PeriodLockError) return res.status(error.statusCode).json({ success: false, code: error.code, message: error.message });
+  if (error instanceof ApprovalFlowError) return res.status(error.statusCode).json({ success: false, code: error.code, message: error.message });
   return res.status(error instanceof ExpenseError ? error.status : 500).json({ success: false, message: error instanceof ExpenseError ? error.message : 'Masraf işlemi tamamlanamadı. Lütfen tekrar deneyin.' });
 }
 
@@ -193,6 +195,10 @@ router.post('/', requirePermission(PERMISSIONS.EXPENSES_CREATE), async (req: Req
       // 2026-12-17: DÖNEM KİLİDİ — kilitli aya gider yazılamaz (409 PERIOD_LOCKED).
       assertPeriodOpen(draft, req.tenantId!, date);
       const documentNo = storage.getNextSequence('EXPENSE');
+      // 2026-12-17: ONAY KAPISI — kural yoksa no-op; kural eşleşiyorsa APPROVED
+      // onay talebi olmadan gider yazılamaz (409 APPROVAL_REQUIRED).
+      assertDocumentApproved(draft, req.tenantId!, 'EXPENSE', Math.round(totalAmt * 100) / 100,
+        { approvalRequestId: typeof req.body?.approvalRequestId === 'string' ? req.body.approvalRequestId : undefined, entityId: undefined, documentNo });
 
       let cashName = '';
       let bankName = '';

@@ -329,6 +329,11 @@ const suites = [
   // Snapshot (para birimi ayrı), DRAFT→SENT→CONFIRMED|DISPUTED→CANCELLED geçişleri,
   // public token (yalnız SENT görünür), tenant izolasyonu, authz. Bakiye DEĞİŞMEZ. Ağa ÇIKMAZ.
   'reconciliationTest.ts',
+  // 2026-12-17: ONAY AKIŞI (Logo Cloud "Bildirim ve Onay Yönetimi"). Kural CRUD
+  // (belge türü + tutar aralığı → onaycı rolü + sıra), tutar eşleşmesi, fatura
+  // (legacy + v1) ve giderde 409 APPROVAL_REQUIRED kapısı; APPROVED talep
+  // geçirir, PENDING/yabancı firma talebi geçmez; kural yokken eski davranış. Ağa ÇIKMAZ.
+  'approvalFlowTest.ts',
   // 2026-12-16: ÜRÜN SINIFLANDIRMA (Logo Cloud uyarlaması). Kategori/grup CRUD,
   // hiyerarşi döngü koruması, ürün sayısı, groupName eşitleme, marka/model/SKU +
   // seri/lot bayrakları, tenant izolasyonu ve HTTP yetki. Ağa ÇIKMAZ.

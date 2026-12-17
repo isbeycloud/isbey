@@ -37,6 +37,45 @@ export const ApprovalCenterView: React.FC = () => {
     currency: 'TRY',
   });
 
+  // 2026-12-17: Onay kuralı ekleme (Logo Cloud "Bildirim ve Onay Yönetimi") —
+  // kural CRUD uçları: POST/PUT/DELETE /v1/approvals/rules.
+  const [showRuleForm, setShowRuleForm] = useState(false);
+  const [savingRule, setSavingRule] = useState(false);
+  const [ruleForm, setRuleForm] = useState({
+    documentType: 'INVOICE' as ApprovalRule['documentType'],
+    minAmount: '' as string | number,
+    maxAmount: '' as string | number,
+    approverRole: 'MANAGER' as ApprovalRule['approverRole'],
+    approvalOrder: 1 as string | number,
+  });
+
+  const handleCreateRule = async () => {
+    const minAmount = Number(ruleForm.minAmount);
+    const maxAmount = Number(ruleForm.maxAmount);
+    if (!Number.isFinite(minAmount) || !Number.isFinite(maxAmount) || maxAmount <= 0 || maxAmount < minAmount) {
+      showToast('Geçerli bir tutar aralığı girin (üst tutar alt tutardan küçük olamaz).', 'warning');
+      return;
+    }
+    setSavingRule(true);
+    try {
+      const res = await api.createApprovalRule({ documentType: ruleForm.documentType, minAmount, maxAmount, approverRole: ruleForm.approverRole, approvalOrder: Number(ruleForm.approvalOrder) || 1 });
+      showToast(res.message || 'Onay kuralı eklendi.', 'success');
+      setShowRuleForm(false);
+      setRuleForm({ documentType: 'INVOICE', minAmount: '', maxAmount: '', approverRole: 'MANAGER', approvalOrder: 1 });
+      loadData();
+    } catch (err: any) {
+      showToast(err.message || 'Onay kuralı eklenemedi.', 'error');
+    } finally { setSavingRule(false); }
+  };
+
+  const handleDeleteRule = async (id: string) => {
+    try {
+      const res = await api.deleteApprovalRule(id);
+      showToast(res.message || 'Kural silindi.', 'success');
+      loadData();
+    } catch (err: any) { showToast(err.message || 'Kural silinemedi.', 'error'); }
+  };
+
   useEffect(() => {
     loadData();
   }, []);
@@ -235,35 +274,74 @@ export const ApprovalCenterView: React.FC = () => {
 
         {/* ── 2. SEKME: ONAY KURALLARI ── */}
         {activeTab === 'rules' && (
-          <div style={{ background: 'var(--bg-surface)', borderRadius: 'var(--radius-md, 8px)', border: '1px solid var(--border-color)', overflow: 'hidden' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--fs-base, 13px)', textAlign: 'left' }}>
-              <thead>
-                <tr style={{ background: 'var(--bg-surface-secondary)', color: 'var(--text-muted)', borderBottom: '1px solid var(--border-color)' }}>
-                  <th style={{ padding: '14px 18px' }}>Belge Türü</th>
-                  <th style={{ padding: '14px 18px' }}>Tutar Aralığı</th>
-                  <th style={{ padding: '14px 18px' }}>Gerekli Onay Yetkilisi</th>
-                  <th style={{ padding: '14px 18px' }}>Onay Sırası</th>
-                  <th style={{ padding: '14px 18px' }}>Durum</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rules.map(r => (
-                  <tr key={r.id} style={{ borderBottom: '1px solid var(--border-light)' }}>
-                    <td style={{ padding: '14px 18px', fontWeight: 700, color: 'var(--info)' }}>{r.documentType}</td>
-                    <td style={{ padding: '14px 18px', fontWeight: 700 }}>
-                      {r.minAmount.toLocaleString('tr-TR')} TL — {r.maxAmount >= 999999 ? 'Limitsiz' : `${r.maxAmount.toLocaleString('tr-TR')} TL`}
-                    </td>
-                    <td style={{ padding: '14px 18px', color: 'var(--warning-text)', fontWeight: 700 }}>{r.approverRole}</td>
-                    <td style={{ padding: '14px 18px' }}>{r.approvalOrder}. Aşama</td>
-                    <td style={{ padding: '14px 18px' }}>
-                      <span className="badge badge-success">
-                        Aktif
-                      </span>
-                    </td>
+          <div style={{ display: 'grid', gap: '12px' }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowRuleForm(s => !s)}><Plus size={14} /> Yeni Kural</button>
+            </div>
+            {showRuleForm && (
+              <div style={{ background: 'var(--bg-surface)', borderRadius: 'var(--radius-md, 8px)', border: '1px solid var(--border-color)', padding: '14px', display: 'grid', gap: '10px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '10px' }}>
+                  <label className="form-label" style={{ display: 'grid', gap: '4px' }}>Belge türü
+                    <select className="form-select" aria-label="Kural belge türü" value={ruleForm.documentType} onChange={e => setRuleForm(f => ({ ...f, documentType: e.target.value as ApprovalRule['documentType'] }))}>
+                      {(['INVOICE', 'EXPENSE', 'COLLECTION', 'PAYMENT', 'PURCHASE_ORDER'] as const).map(t => <option key={t} value={t}>{t}</option>)}
+                    </select>
+                  </label>
+                  <label className="form-label" style={{ display: 'grid', gap: '4px' }}>Alt tutar (TL)
+                    <input type="number" min={0} className="form-input" aria-label="Kural alt tutar" value={ruleForm.minAmount} onChange={e => setRuleForm(f => ({ ...f, minAmount: e.target.value }))} />
+                  </label>
+                  <label className="form-label" style={{ display: 'grid', gap: '4px' }}>Üst tutar (TL)
+                    <input type="number" min={0} className="form-input" aria-label="Kural üst tutar" value={ruleForm.maxAmount} onChange={e => setRuleForm(f => ({ ...f, maxAmount: e.target.value }))} />
+                  </label>
+                  <label className="form-label" style={{ display: 'grid', gap: '4px' }}>Onaycı rolü
+                    <select className="form-select" aria-label="Kural onaycı rolü" value={ruleForm.approverRole} onChange={e => setRuleForm(f => ({ ...f, approverRole: e.target.value as ApprovalRule['approverRole'] }))}>
+                      {(['MANAGER', 'GENERAL_MANAGER', 'OWNER', 'ACCOUNTANT'] as const).map(r => <option key={r} value={r}>{r}</option>)}
+                    </select>
+                  </label>
+                  <label className="form-label" style={{ display: 'grid', gap: '4px' }}>Sıra
+                    <input type="number" min={1} max={99} className="form-input" aria-label="Kural sırası" value={ruleForm.approvalOrder} onChange={e => setRuleForm(f => ({ ...f, approvalOrder: e.target.value }))} />
+                  </label>
+                </div>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => void handleCreateRule()} disabled={savingRule}>Kuralı Kaydet</button>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowRuleForm(false)}>Vazgeç</button>
+                </div>
+              </div>
+            )}
+            <div style={{ background: 'var(--bg-surface)', borderRadius: 'var(--radius-md, 8px)', border: '1px solid var(--border-color)', overflow: 'hidden' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--fs-base, 13px)', textAlign: 'left' }}>
+                <thead>
+                  <tr style={{ background: 'var(--bg-surface-secondary)', color: 'var(--text-muted)', borderBottom: '1px solid var(--border-color)' }}>
+                    <th style={{ padding: '14px 18px' }}>Belge Türü</th>
+                    <th style={{ padding: '14px 18px' }}>Tutar Aralığı</th>
+                    <th style={{ padding: '14px 18px' }}>Gerekli Onay Yetkilisi</th>
+                    <th style={{ padding: '14px 18px' }}>Onay Sırası</th>
+                    <th style={{ padding: '14px 18px' }}>Durum</th>
+                    <th style={{ padding: '14px 18px' }}></th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {rules.map(r => (
+                    <tr key={r.id} style={{ borderBottom: '1px solid var(--border-light)' }}>
+                      <td style={{ padding: '14px 18px', fontWeight: 700, color: 'var(--info)' }}>{r.documentType}</td>
+                      <td style={{ padding: '14px 18px', fontWeight: 700 }}>
+                        {r.minAmount.toLocaleString('tr-TR')} TL — {r.maxAmount >= 999999 ? 'Limitsiz' : `${r.maxAmount.toLocaleString('tr-TR')} TL`}
+                      </td>
+                      <td style={{ padding: '14px 18px', color: 'var(--warning-text)', fontWeight: 700 }}>{r.approverRole}</td>
+                      <td style={{ padding: '14px 18px' }}>{r.approvalOrder}. Aşama</td>
+                      <td style={{ padding: '14px 18px' }}>
+                        <span className="badge badge-success">
+                          {r.isActive === false ? 'Pasif' : 'Aktif'}
+                        </span>
+                      </td>
+                      <td style={{ padding: '14px 18px' }}>
+                        <button type="button" className="btn btn-secondary btn-sm" aria-label={`${r.documentType} kuralını sil`} onClick={() => void handleDeleteRule(r.id)}><X size={13} /></button>
+                      </td>
+                    </tr>
+                  ))}
+                  {rules.length === 0 && <tr><td colSpan={6} style={{ padding: '18px', textAlign: 'center', color: 'var(--text-muted)' }}>Onay kuralı yok — belgeler talep gerekmeden yazılır.</td></tr>}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </div>

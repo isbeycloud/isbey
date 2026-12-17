@@ -15,6 +15,7 @@ import { isOwnedBy, assertOwnedWarehouse, stockMovementOwnedFields } from '../se
 import { assertZeroTotalAllowed, type ZeroPriceLineInput } from './zeroPriceGate';
 import { validateSerialLotLine, cleanSerialLotFields, deriveSerialLotLedger, availableSerialNumbers, lotBalanceMap } from './serialLotService';
 import { assertPeriodOpen } from './periodLock';
+import { assertDocumentApproved } from './approvalFlow';
 import { allocateInvoiceNumber, resolveInvoiceChoices } from './invoicePreferences';
 import { fulfillOrder, isWaybillInvoiced } from './orderFulfillmentService';
 import { randomUUID } from 'node:crypto';
@@ -58,6 +59,8 @@ export interface CreateInvoiceParams {
   invoiceProfile?: Invoice['invoiceProfile'];
   /** 2026-12-17: niş belge türü (bilgi amaçlı; hesabı DEĞİŞTİRMEZ). */
   invoiceSubType?: Invoice['invoiceSubType'];
+  /** 2026-12-17: onay akışı — kural eşleşiyorsa bu talep numarasının APPROVED olması gerekir. */
+  approvalRequestId?: string;
   recipientTaxNumber?: string;
   recipientAliasGB?: string;
   invoiceSeriesId?: string | null;
@@ -311,6 +314,11 @@ export class DocumentConversionService {
 
     const payableVat = totalVat - totalWithholding;
     const grandTotal = subTotal + payableVat;
+
+    // 2026-12-17: ONAY KAPISI (kural tabanlı) — kural yoksa no-op (eski davranış).
+    // Kural eşleşiyor ve bu fatura için APPROVED talep yoksa 409 APPROVAL_REQUIRED.
+    assertDocumentApproved(db, tenantId, 'INVOICE', Math.round(grandTotal * 100) / 100,
+      { ...(params.approvalRequestId ? { approvalRequestId: params.approvalRequestId } : {}), entityId: invoiceId, documentNo: invoiceNo });
 
     // ── SIFIR TUTAR KAPISI (2026-10-20) ──────────────────────────────────────
     // Sıfır tutarlı satış YASAK DEĞİL (numune/promosyon meşru) ama SESSİZ de
