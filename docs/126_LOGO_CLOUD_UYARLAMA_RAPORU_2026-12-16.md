@@ -273,3 +273,28 @@ Menü düzeni DEĞİŞMEDİ; yeni ekranlar mevcut ekranların **sekmesi/butonu**
 - İsteğe bağlı süit filtresi eklendi: `node tools/test-local.mjs --filter=balance,payment` (virgülle çoklu, ad içinde eşleşme). Filtre yoksa davranış aynen eskisi gibi tüm süitleri koşar.
 - Örnek: `--filter=balanceClosing,extraReports,paymentOrderSlip,stockCountVariance,reservedStock,logoCloudNavigation` → 6 PASS / 0 FAIL.
 - Süit sayısı: 102.
+
+---
+
+## 8. YAYIN ÖNCESİ EK DÜZELTME (2026-12-17) — Alış faturası gelen e-fatura aktarımı
+
+`main` HEAD `324e1c7` sonrası çalışma ağacında kalan 7 dosyalık değişiklik doğrulandı:
+
+### 8.1 Kapsam
+- `src/components/modules/alis/PurchaseInvoiceView.tsx`: eski "Gelen e-Faturalardan Aktar" akışı (legacy `getIncomingEInvoices` + kendi el yapımı modalı) kaldırıldı; artık e-Dönüşüm **entegratör gelen kutusu** (`InvoiceImportModal section="incoming-invoice"`) açılıyor. Buton `canAccessModule('edonusum') && allowsElectronicService(serviceModuleIds,'EFATURA')` koşuluna bağlandı; `handleOpenIncomingModal` / `handleImportIncoming` ve 100 satırlık kopya modal KALDIRILDI.
+- `src/components/modules/edonusum/ElectronicDocumentRegistryView.tsx`: `OutgoingInvoiceImportModal` → `InvoiceImportModal({ section })` iki yönlü (incoming/outgoing); modal başlığı yöne göre "Gelen/Giden e-Faturaları İçe Aktar".
+- `src/components/modules/satis/InvoiceListView.tsx`: yeni `InvoiceImportModal` ismiyle kullanır.
+- `tests/35-daily-workflows.spec.ts`: yeni E2E — "alış faturası aktarım penceresi ERP gelen kutusu boşken entegratördeki faturayı gösterir" (legacy `/api/efatura/incoming` çağrısı 0; `provider-list/incoming-invoice` + `incoming/sync` akışı; "Eşitleme gerekli" → "Gelen faturaları eşitle" → "Aktarıma hazır" → ERP'ye aktar).
+- `package.json` + `package-lock.json`: axios ^1.19→^1.22, nodemailer ^10.1.7→^10.6.6, override `axios: { form-data: ^4.0.7 }`.
+- `server/tests/output/authz-matrix.json`: yetki matrisi çıktısı yenilendi (90→121 dosya, 445→626 uç).
+
+### 8.2 Doğrulama (ölçüldü)
+- `tsc -b` 0 hata · değişen 4 kaynak dosyada oxlint yeni uyarı yok (InvoiceListView 3 önceden var olan uyarı).
+- `vite build` OK (`/tmp/vite6`) · tam `npm run build` OK (tsc + vite + prerender; "Public landing page pre-rendered").
+- `npx playwright test tests/35-daily-workflows.spec.ts` → **10/10 PASS** (1.6 dk; yeni test dahil). VM tarayıcı ortamı: `npx playwright install chromium` + `apt-get download libxdamage1` + `LD_LIBRARY_PATH`; `ISBEY_DIST_DIR=/tmp/vite6`.
+- Yerel süitler (filtreli): `transferInvoiceImport`, `transferInvoiceScope`, `invoiceSeriesContract`, `invoiceTaxTypeContract`, `invoicePreferencesContract`, `invoiceRecipientContract` → **6/6 PASS**.
+- `npm audit` 0 açık (HEAD ve worktree lock ayrı ayrı 0).
+
+### 8.3 Not
+- Değişiklikler **commit** edildi; **PUSH EDİLMEDİ** (push = canlı dağıtım; `release:gate` 7 adım + onay). Depo `origin/main` hâlâ `324e1c7`.
+- Bu değişikliklerdeki `InvoiceImportModal` testi yalnız bu oturumda koşulmuştur; tam Playwright paketi (222 test) tek çağrıda koşulmadı.
