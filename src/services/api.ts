@@ -1937,6 +1937,10 @@ export const api = {
     request<{ success: boolean; list: Array<{ code: string; name: string }> }>(`/efatura/hizli/code-list?type=${type}`),
   getHizliTcmbRate: (currency: string = 'USD', type: 'SatisKur' | 'AlisKur' = 'SatisKur') =>
     request<{ success: boolean; rate: number; currency: string }>(`/efatura/hizli/tcmb-rate?currency=${currency}&type=${type}`),
+  // 2026-12-19: GÜNLÜK DÖVİZ KURU (dövizli stok fiyatının TL'ye çevrilmesi için).
+  // Sadece oturum ister; kur UYDURULMAZ (başarısızsa rate:null döner).
+  getDailyExchangeRate: (currency: string, type: 'SatisKur' | 'AlisKur' = 'SatisKur') =>
+    request<{ success: boolean; currency: string; rate: number | null; rateType: string; rateDate?: string; source?: string; message?: string }>(`/exchange-rates/daily?currency=${encodeURIComponent(currency)}&type=${type}`),
   getHizliPrefixList: (type: number = 1) =>
     request<{ success: boolean; list: any[] }>(`/efatura/hizli/prefix-list?type=${type}`),
   saveHizliPrefix: (data: any) =>

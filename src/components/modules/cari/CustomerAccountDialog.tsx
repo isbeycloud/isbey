@@ -5,7 +5,7 @@ import type { Customer, CurrentTransaction } from '../../../types';
 import type { DueAlertResponse } from '../../../types/dueAlerts';
 import { Modal } from '../../common/Modal';
 
-export type CustomerAccountAction = 'sale' | 'purchase' | 'quote' | 'collection' | 'payment' | 'voucher' | 'statement';
+export type CustomerAccountAction = 'sale' | 'purchase' | 'quote' | 'collection' | 'payment' | 'voucher' | 'statement' | 'transfer';
 
 const amount = (value: number, currency: string) =>
   `${value.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`;
@@ -28,6 +28,9 @@ export function CustomerAccountDialog({ customer, close, onAction, refreshKey }:
     { id: 'collection', label: 'Tahsilat Al', available: canPostPayment },
     { id: 'payment', label: 'Ödeme Yap', available: canPostPayment },
     { id: 'voucher', label: 'Cari Fişi', available: canAccessModule('cari') && permitted('customers', 'CARI', 'update') &&
+      customer.active !== false && customer.status !== 'PASSIVE' && !customer.deletedAt },
+    // 2026-12-19: cari penceresinden DOĞRUDAN virman (çift yönlü cari transferi).
+    { id: 'transfer', label: 'Virman Yap', available: canAccessModule('cari') && permitted('customers', 'CARI', 'update') &&
       customer.active !== false && customer.status !== 'PASSIVE' && !customer.deletedAt },
     { id: 'statement', label: 'Ekstre', available: true },
   ];

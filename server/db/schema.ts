@@ -1,4 +1,4 @@
-import type { ProductPriceDefinition } from '../../src/types/productPricing';
+import type { ProductPriceDefinition, PriceBasis } from '../../src/types/productPricing';
 import type { PackageCheckoutResult } from '../../src/types/packageCheckout';
 import type { PosPaymentAccount } from '../../src/types/posPaymentAccounts';
 
@@ -211,6 +211,13 @@ export interface Customer {
    * listenin fiyatını otomatik getirir; boşsa ürünün `salePrice`'ı kullanılır.
    */
   priceListId?: string;
+  /**
+   * 2026-12-19: Cari kartının VARSAYILAN FİYAT TİPİ (fiyat kaynağı).
+   * Belge ekranında cari seçilince "Yeni eklenecek ürünlerin fiyat kaynağı"
+   * bu değerle başlar (örn. LAST_SALE = son satış, DEFINED_SALE = tanımlı
+   * satış…). OPSİYONEL: boşsa davranış eskisi gibi AUTO'dur.
+   */
+  defaultPriceBasis?: PriceBasis;
   creditLimit?: number;
   riskLimit?: number;
   maturityDays?: number;

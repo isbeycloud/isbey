@@ -596,7 +596,7 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
       <CustomerSelectorModal
         isOpen={isCustomerSelectorOpen}
         onClose={() => setIsCustomerSelectorOpen(false)}
-        onSelect={cust => setSelectedCustomer(cust)}
+        onSelect={cust => { setSelectedCustomer(cust); if (cust.defaultPriceBasis) setPriceBasis(cust.defaultPriceBasis); }}
         filterType={waybillType === 'PURCHASE_DESPATCH' ? 'SUPPLIER' : 'CUSTOMER'}
       />
 

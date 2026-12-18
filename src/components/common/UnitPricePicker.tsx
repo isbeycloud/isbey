@@ -33,7 +33,7 @@ export function UnitPricePicker({ children, ...props }: Props) {
       aria-haspopup="dialog" disabled={props.disabled} onClick={() => setOpen(true)}>
       <ChevronDown size={15} />
     </button>
-    {open && createPortal(<PriceDialog {...props} key={JSON.stringify([props.item.productId, props.item.variantId, props.customerId])}
+    {open && createPortal(<PriceDialog {...props} key={JSON.stringify([props.item.productId, props.item.variantId, props.customerId, props.currency])}
       close={() => setOpen(false)} />, document.body)}
   </div>;
 }
@@ -44,6 +44,13 @@ function PriceDialog({ item, customerId, currency = 'TRY', onSelect, close }: Om
   const [data, setData] = useState<ProductPricing>();
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
+  // 2026-12-19: GÜNLÜK DÖVİZ KURU — farklı para birimindeki fiyat seçenekleri
+  // (örn. USD tanımlı satış fiyatı, TL belge) günlük TCMB kuruyla çevrilebilir.
+  // Kur alınamazsa seçenek KİLİTLİ kalır (kur UYDURULMAZ).
+  const [rates, setRates] = useState<Record<string, number | null>>({});
+  const loadedRef = useRef<Record<string, number | null>>({});
+  const targetCurrency = (currency || 'TRY').toUpperCase();
+
   useEffect(() => {
     const element = dialog.current!;
     element.showModal();
@@ -58,18 +65,61 @@ function PriceDialog({ item, customerId, currency = 'TRY', onSelect, close }: Om
     return () => controller.abort();
   }, [item.productId, item.variantId, customerId, attempt]);
 
+  // Fiyat verisindeki döviz cinsleri + hedef para birimi (TRY değilse) için günlük kur.
+  useEffect(() => {
+    if (!data) return;
+    const needed = new Set<string>();
+    if (targetCurrency !== 'TRY') needed.add(targetCurrency);
+    const add = (c?: string) => { const u = (c || '').toUpperCase(); if (u && u !== 'TRY') needed.add(u); };
+    add(data.currency);
+    (data.priceDefinitions || []).forEach(d => add(d.currency));
+    if (data.history) for (const scope of [data.history.all, data.history.customer]) {
+      add(scope.purchase?.currency); add(scope.sale?.currency);
+    }
+    const todo = [...needed].filter(c => !(c in loadedRef.current));
+    if (!todo.length) return;
+    let active = true;
+    Promise.allSettled(todo.map(async c => ({ c, rate: await api.getDailyExchangeRate(c, 'SatisKur').then(r => r.success && typeof r.rate === 'number' ? r.rate : null).catch(() => null) })))
+      .then(results => {
+        if (!active) return;
+        setRates(prev => {
+          const next = { ...prev };
+          for (const r of results) if (r.status === 'fulfilled') { next[r.value.c] = r.value.rate; loadedRef.current[r.value.c] = r.value.rate; }
+          return next;
+        });
+      });
+    return () => { active = false; };
+  }, [data, targetCurrency]);
+
+  const rateOf = (code: string): number | null | undefined => {
+    const u = code.toUpperCase();
+    if (u === 'TRY') return 1;
+    return rates[u];
+  };
   const unit = formatUnitLabel(item.unit, '');
   const option = (label: string, value: number, sourceUnit: string, sourceCurrency: string,
     details?: string, priceListId?: string, discount = 0, key?: string) => {
     const differentUnit = !sourceUnit || formatUnitLabel(sourceUnit, '').toLocaleLowerCase('tr') !== unit.toLocaleLowerCase('tr');
-    const reason = sourceCurrency !== currency ? 'Farklı para birimi' : differentUnit ? 'Farklı birim'
-      : !Number.isFinite(value) || value < 0 || discount < 0 || discount > 100 ? 'Geçersiz fiyat' : '';
+    const src = (sourceCurrency || 'TRY').toUpperCase();
+    const sameCurrency = src === targetCurrency;
+    let converted: number | null = null;
+    let reason = '';
+    if (differentUnit) reason = 'Farklı birim';
+    else if (!Number.isFinite(value) || value < 0 || discount < 0 || discount > 100) reason = 'Geçersiz fiyat';
+    else if (!sameCurrency) {
+      const fromRate = rateOf(src); const toRate = rateOf(targetCurrency);
+      if (fromRate === undefined || toRate === undefined) reason = 'Kur yükleniyor…';
+      else if (fromRate == null || toRate == null) reason = 'Günlük kur alınamadı';
+      else converted = Math.round(value * fromRate / toRate * 1e6) / 1e6;
+    }
+    const finalValue = sameCurrency ? value : converted ?? value;
     return <button type="button" key={key || priceListId || label} disabled={!!reason} className="price-option" onClick={() => {
-      onSelect({ unitPrice: value, priceListId, discount1: discount, priceLocked: true });
+      onSelect({ unitPrice: finalValue, priceListId, discount1: discount, priceLocked: true });
       close();
     }}>
       <span>{label}{details && <small>{details}</small>}{reason && <small>{reason}</small>}</span>
-      <strong>{Number.isFinite(value) ? money(value, sourceCurrency) : '—'}
+      <strong>{Number.isFinite(value) ? money(value, src) : '—'}
+        {!sameCurrency && converted != null && <small>≈ {money(converted, targetCurrency)} (günlük kur)</small>}
         {differentUnit && <small>{formatUnitLabel(sourceUnit, 'Birim yok')}</small>}
         {!!discount && <small>%{discount} iskonto</small>}
       </strong>
@@ -103,7 +153,7 @@ function PriceDialog({ item, customerId, currency = 'TRY', onSelect, close }: Om
     <div className="modal-header">
       <div>
         <h2 className="modal-title" id={title}>{item.productName} · Fiyat seç</h2>
-        <small>{currency === 'TRY' ? 'TL' : currency} / {unit} · KDV {item.vatIncluded ? 'dahil' : 'hariç'} · İskonto öncesi</small>
+        <small>{targetCurrency === 'TRY' ? 'TL' : targetCurrency} / {unit} · KDV {item.vatIncluded ? 'dahil' : 'hariç'} · İskonto öncesi</small>
       </div>
       <button type="button" className="modal-close-btn" onClick={close} aria-label="Fiyatları kapat"><X size={18} /></button>
     </div>
@@ -125,7 +175,7 @@ function PriceDialog({ item, customerId, currency = 'TRY', onSelect, close }: Om
               : <p>Bu müşterinin son fiyatlarını görmek için önce bir cari seçin.</p>}
             {history('Tüm müşteriler', data.history.all)}
           </> : <p>Fiyat geçmişi için fatura görüntüleme yetkisi gerekir.</p>}
-          <small>Seçilen fiyat ve varsa liste iskontosu satıra uygulanır. Geçmiş faturaların iskontoları aktarılmaz.</small>
+          <small>Seçilen fiyat ve varsa liste iskontosu satıra uygulanır. Geçmiş faturaların iskontoları aktarılmaz. Farklı para birimindeki fiyat, günlük TCMB kuruyla belge para birimine çevrilir.</small>
         </>}
     </div>
   </dialog>;

@@ -1,6 +1,48 @@
 export const DEFAULT_CUSTOMER_CITY = 'Adana';
 export const DEFAULT_CUSTOMER_TYPE = 'BOTH';
 
+/**
+ * 2026-12-19: Cari kartı FİYAT TİPİ (varsayılan fiyat kaynağı) ve PARA BİRİMİ
+ * için ortak sabitler + doğrulama. Cari `defaultPriceBasis` alanı belge
+ * ekranında fiyat kaynağı seçimine başlangıç değeri olur.
+ */
+export const CUSTOMER_PRICE_BASIS_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
+  { value: '', label: 'Varsayılan (cari / fiyat listesi)' },
+  { value: 'DEFINED_SALE', label: 'Tanımlı Satış Fiyatı' },
+  { value: 'DEFINED_PURCHASE', label: 'Tanımlı Satınalma Fiyatı' },
+  { value: 'LAST_SALE', label: 'Son Satış Fiyatı' },
+  { value: 'LAST_PURCHASE', label: 'Son Satınalma Fiyatı' },
+  { value: 'LAST_SALE_NET', label: 'Son Satış Fiyatı (Net)' },
+  { value: 'LAST_PURCHASE_NET', label: 'Son Satınalma Fiyatı (Net)' },
+  { value: 'AVERAGE', label: 'Ortalama Fiyat' },
+  { value: 'PERIOD_AVERAGE', label: 'Dönemsel Ortalama' },
+  { value: 'FIFO', label: 'FIFO Maliyet' },
+  { value: 'LIFO', label: 'LIFO Maliyet' },
+  { value: 'PHYSICAL', label: 'Fiziksel Maliyet' },
+  { value: 'HISTORICAL', label: 'Tarihsel Birim Fiyatlar' },
+];
+export const CUSTOMER_CURRENCY_OPTIONS = ['TRY', 'USD', 'EUR', 'GBP'] as const;
+export type CustomerCurrency = (typeof CUSTOMER_CURRENCY_OPTIONS)[number];
+
+/** Cari fiyat tipi: boş/AUTO → undefined (eski davranış), bilinen taban → değer, değilse hata. */
+export function normalizeCustomerPriceBasis(raw: unknown): { value?: import('../types/productPricing').PriceBasis; error?: string } {
+  if (raw == null || raw === '' || raw === 'AUTO') return { value: undefined };
+  if (typeof raw !== 'string' || !CUSTOMER_PRICE_BASIS_OPTIONS.some(o => o.value === raw)) {
+    return { error: 'Geçersiz fiyat tipi seçimi.' };
+  }
+  return { value: raw as import('../types/productPricing').PriceBasis };
+}
+
+/** Cari para birimi: boş → undefined (eski davranış varsayılanı), küçük harf büyütülür, bilinmeyen reddedilir. */
+export function normalizeCustomerCurrency(raw: unknown): { value?: CustomerCurrency; error?: string } {
+  if (raw == null || (typeof raw === 'string' && !raw.trim())) return { value: undefined };
+  const code = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
+  if (!(CUSTOMER_CURRENCY_OPTIONS as readonly string[]).includes(code)) {
+    return { error: `Geçersiz para birimi. Şunlardan biri olmalı: ${CUSTOMER_CURRENCY_OPTIONS.join(', ')}.` };
+  }
+  return { value: code as CustomerCurrency };
+}
+
 export function validateCustomerTaxId(raw: unknown, onlyNationalId = false): { value: string; error?: string } {
   if (raw == null || (typeof raw === 'string' && !raw.trim())) return { value: '' };
 

@@ -11,7 +11,7 @@ import { onayBelirteciUret, onayBelirteciniDogrula } from '../services/taxLookup
 import { persistentTaxProfileCache } from '../services/taxProfileCacheStore';
 import { kilidiAl } from '../services/kilit/fileLock';
 import path from 'node:path';
-import { DEFAULT_CUSTOMER_CITY, DEFAULT_CUSTOMER_TYPE, validateCustomerTaxId } from '../../src/utils/customerRegistration';
+import { DEFAULT_CUSTOMER_CITY, DEFAULT_CUSTOMER_TYPE, validateCustomerTaxId, normalizeCustomerPriceBasis, normalizeCustomerCurrency } from '../../src/utils/customerRegistration';
 import { runFinancialWrite } from '../services/financialWrite';
 import { parseCustomerVoucher, recordCustomerVoucher } from '../services/customerVoucher';
 
@@ -260,6 +260,12 @@ customersRouter.post('/vouchers', requirePermission(PERMISSIONS.CUSTOMERS_VIEW),
 customersRouter.post('/', requirePermission(PERMISSIONS.CUSTOMERS_CREATE), async (req, res) => {
   const { title, contactName, taxNumber, taxOffice, phone, email, address, city, district, iban, type, riskLimit, maturityDays, notes, priceListId, withholdingRate, discount1, discount2, discount3, discount4, discount5, vatExempt } = req.body;
 
+  // 2026-12-19: cari fiyat tipi + para birimi (ikisi de opsiyonel; geçersiz → 400).
+  const priceBasis = normalizeCustomerPriceBasis(req.body.defaultPriceBasis);
+  if (priceBasis.error) return res.status(400).json({ success: false, message: priceBasis.error });
+  const customerCurrency = normalizeCustomerCurrency(req.body.currency);
+  if (customerCurrency.error) return res.status(400).json({ success: false, message: customerCurrency.error });
+
   if (!title || !phone) {
     return res.status(400).json({ success: false, message: 'Ünvan ve Telefon alanları zorunludur.' });
   }
@@ -292,6 +298,8 @@ customersRouter.post('/', requirePermission(PERMISSIONS.CUSTOMERS_CREATE), async
         // 2026-10-12: Carinin satış fiyat listesi. Boş/verilmemişse belge satırı
         // ürünün taban `salePrice`'ına düşer (mevcut davranış korunur).
         priceListId: priceListId || undefined,
+        ...(priceBasis.value ? { defaultPriceBasis: priceBasis.value } : {}),
+        ...(customerCurrency.value ? { currency: customerCurrency.value } : {}),
         riskLimit: Number(riskLimit) || 100000,
         maturityDays: Number(maturityDays) || 30,
         // 2026-12-17: Çalışma koşulları — yalnız verilmişse yazılır (boşsa alan yok).
@@ -334,8 +342,19 @@ customersRouter.post('/', requirePermission(PERMISSIONS.CUSTOMERS_CREATE), async
 // Update Customer
 customersRouter.put('/:id', requirePermission(PERMISSIONS.CUSTOMERS_UPDATE), async (req, res) => {
   const { id } = req.params;
-  const fields = ['title', 'contactName', 'taxNumber', 'taxOffice', 'phone', 'email', 'address', 'city', 'district', 'iban', 'type', 'priceListId', 'riskLimit', 'maturityDays', 'notes', 'active', 'withholdingRate', 'discount1', 'discount2', 'discount3', 'discount4', 'discount5', 'vatExempt'];
+  const fields = ['title', 'contactName', 'taxNumber', 'taxOffice', 'phone', 'email', 'address', 'city', 'district', 'iban', 'type', 'priceListId', 'currency', 'defaultPriceBasis', 'riskLimit', 'maturityDays', 'notes', 'active', 'withholdingRate', 'discount1', 'discount2', 'discount3', 'discount4', 'discount5', 'vatExempt'];
   const updateData = Object.fromEntries(fields.filter(key => Object.prototype.hasOwnProperty.call(req.body, key)).map(key => [key, req.body[key]]));
+  // 2026-12-19: fiyat tipi + para birimi doğrulaması (boş = temizle, geçersiz → 400).
+  if (Object.prototype.hasOwnProperty.call(req.body, 'defaultPriceBasis')) {
+    const basis = normalizeCustomerPriceBasis(req.body.defaultPriceBasis);
+    if (basis.error) return res.status(400).json({ success: false, message: basis.error });
+    updateData.defaultPriceBasis = basis.value;
+  }
+  if (Object.prototype.hasOwnProperty.call(req.body, 'currency')) {
+    const cur = normalizeCustomerCurrency(req.body.currency);
+    if (cur.error) return res.status(400).json({ success: false, message: cur.error });
+    updateData.currency = cur.value;
+  }
   if (!storage.getState().customers.some(c => c.id === id && c.tenantId === resolveRequestTenantId(req))) {
     return res.status(404).json({ success: false, message: 'Cari kart bulunamadı.' });
   }

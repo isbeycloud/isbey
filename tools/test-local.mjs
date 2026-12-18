@@ -395,6 +395,13 @@ const suites = [
   // Eklemeli alanlar (tevkifat oranı, cari iskonto 1-5, KDV uygulanmaz); verilmezse
   // kayıtta yok; PUT allowlist mass-assignment kapısı; bakiye dokunulmaz; tenant izolasyonu. Ağa ÇIKMAZ.
   'customerWorkTermsTest.ts',
+  // 2026-12-19: CARİ FİYAT TİPİ + PARA BİRİMİ + GÜNLÜK KUR ÇEVİRİMİ. Cari kartı
+  // defaultPriceBasis/currency (legacy+v1 POST/PUT, 400 geçersiz, tenant);
+  // GET /api/exchange-rates/daily (401/400/önbellek/sahte kur yok);
+  // price-quote dövizli tanımlı fiyatı günlük TCMB kuruyla TRY'ye / çapraz
+  // dövize çevirir (USD 100×40=4000 TL; EUR→USD 45/40=112.5); kur yoksa
+  // 422 RATE_UNAVAILABLE. Ağa ÇIKMAZ (TCMB sağlayıcı taklit).
+  'customerPriceCurrencyTest.ts',
   // 2026-12-17: ÜRÜN ORANLARI (Logo Cloud "Oranlar" sekmesi uyarlaması). Eklemeli
   // alanlar (tevkifat, iskonto 1-5, KDV uygulanmaz); verilmezse kayıtta yok;
   // GET/PUT round-trip; vatRate değişmez; tenant izolasyonu. Ağa ÇIKMAZ.

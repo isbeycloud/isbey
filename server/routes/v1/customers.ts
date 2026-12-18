@@ -4,7 +4,7 @@ import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../.
 import { resolveRequestTenantId } from '../../security/policies';
 import { Customer, AccountTransaction } from '../../db/schema';
 import { FinancialTransactionService } from '../../services/financialTransactionService';
-import { DEFAULT_CUSTOMER_CITY, DEFAULT_CUSTOMER_TYPE, validateCustomerTaxId } from '../../../src/utils/customerRegistration';
+import { DEFAULT_CUSTOMER_CITY, DEFAULT_CUSTOMER_TYPE, validateCustomerTaxId, normalizeCustomerPriceBasis, normalizeCustomerCurrency } from '../../../src/utils/customerRegistration';
 import { parseClosureInput, openItems, planBalanceClosure, recordBalanceClosure, cancelBalanceClosure, listBalanceClosures, closureLines, BalanceClosureError } from '../../services/balanceClosing';
 
 const sortTurkish = new Intl.Collator('tr').compare;
@@ -160,6 +160,17 @@ v1CustomersRouter.post('/', requirePermission(PERMISSIONS.CUSTOMERS_CREATE), (re
     return res.status(400).json({ success: false, message: 'Cari ünvanı veya Ad/Soyad zorunludur.' });
   }
 
+  // 2026-12-19: cari fiyat tipi (varsayılan fiyat kaynağı) — opsiyonel, geçersiz → 400.
+  const priceBasis = normalizeCustomerPriceBasis(req.body.defaultPriceBasis);
+  if (priceBasis.error) {
+    return res.status(400).json({ success: false, message: priceBasis.error });
+  }
+  const customerCurrency = normalizeCustomerCurrency(currency);
+  // Para birimi verilmediyse eski varsayılan 'TRY' korunur (v1 sözleşmesi).
+  if (customerCurrency.error) {
+    return res.status(400).json({ success: false, message: customerCurrency.error });
+  }
+
   const taxId = validateCustomerTaxId(taxNumber);
   const identity = validateCustomerTaxId(nationalId, true);
   const taxIdError = taxId.error || identity.error;
@@ -211,7 +222,8 @@ v1CustomersRouter.post('/', requirePermission(PERMISSIONS.CUSTOMERS_CREATE), (re
     postalCode,
     country,
     iban,
-    currency,
+    currency: customerCurrency.value || 'TRY',
+    ...(priceBasis.value ? { defaultPriceBasis: priceBasis.value } : {}),
     creditLimit,
     riskLimit,
     maturityDays,
@@ -402,6 +414,18 @@ v1CustomersRouter.put('/:id', requirePermission(PERMISSIONS.CUSTOMERS_UPDATE), (
   delete updates.balance;
   delete updates.totalDebit;
   delete updates.totalCredit;
+
+  // 2026-12-19: fiyat tipi + para birimi doğrulaması (boş = temizle, geçersiz → 400).
+  if (Object.prototype.hasOwnProperty.call(updates, 'defaultPriceBasis')) {
+    const basis = normalizeCustomerPriceBasis(updates.defaultPriceBasis);
+    if (basis.error) return res.status(400).json({ success: false, message: basis.error });
+    updates.defaultPriceBasis = basis.value;
+  }
+  if (Object.prototype.hasOwnProperty.call(updates, 'currency')) {
+    const cur = normalizeCustomerCurrency(updates.currency);
+    if (cur.error) return res.status(400).json({ success: false, message: cur.error });
+    updates.currency = cur.value;
+  }
 
   for (const field of ['taxNumber', 'nationalId'] as const) {
     if (updates[field] === undefined || updates[field] === customer[field]) continue;

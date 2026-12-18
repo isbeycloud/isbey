@@ -9,16 +9,37 @@ export function resolveProductPrice(state: DatabaseState, tenantId: string, prod
   basis: PriceBasis; currency: PriceCurrency; date: string; exchangeRate: number; quantity?: number; variantId?: string; warehouseId?: string; periodStart?: string; purchase?: boolean;
   /** 2026-12-17: "bu müşteri/bu satıcı" son fiyat kapsamı (yalnız LAST_* için). */
   customerId?: string;
+  /**
+   * 2026-12-19: KAYNAK DÖVİZ KURLARI — 1 birim kaynak döviz = kaç TL.
+   * Belge para birimi TRY iken USD/EUR/GBP fiyatın TL'ye çevrilebilmesi (veya
+   * çapraz döviz çevrimi) için günlük TCMB kuru burada verilir. Verilmezse
+   * dönüşüm `RATE_REQUIRED` + `currency` bilgisiyle açık hata verir (kur
+   * UYDURULMAZ; çağıran gerçek kuru sağlayıcıdan alıp yeniden dener).
+   */
+  sourceRates?: Partial<Record<string, number>>;
 }): { unitPrice: number; origin: PriceOrigin } {
   const { currency, basis, date } = options;
   const convert = (amount: number, source: string) => {
     const from=normalizeCurrency(source);
     if (!Number.isFinite(amount) || amount < 0) throw new Error('Kaynak fiyat geçersiz.');
     if (from === currency) return amount;
-    if (!(options.exchangeRate > 0) || !Number.isFinite(options.exchangeRate)) throw new Error('Geçerli döviz kuru gereklidir.');
-    if (from === 'TRY') return amount / options.exchangeRate;
-    if (currency === 'TRY') throw new Error('Kaynak döviz için kur seçin; çapraz döviz fiyatı otomatik çevrilmez.');
-    throw new Error('Fiyat ile belge para birimi uyuşmuyor. Uygun dövizde fiyat tanımlayın.');
+    // 1 birim para birimi = kaç TL. TRY=1; belge dövizi=exchangeRate; diğer
+    // kaynak dövizler `sourceRates`ten (günlük TCMB kuru).
+    const rateOf = (code: string): number | undefined => {
+      if (code === 'TRY') return 1;
+      if (code === currency) return Number.isFinite(options.exchangeRate) && options.exchangeRate > 0 ? options.exchangeRate : undefined;
+      const r = options.sourceRates?.[code];
+      return Number.isFinite(r) && (r as number) > 0 ? Number(r) : undefined;
+    };
+    const fromRate = rateOf(from);
+    const toRate = rateOf(currency);
+    if (fromRate === undefined || toRate === undefined) {
+      const missing = fromRate === undefined ? from : currency;
+      const err = new Error(`${missing} için günlük döviz kuru gereklidir.`) as Error & { code?: string; currency?: string };
+      err.code = 'RATE_REQUIRED'; err.currency = missing;
+      throw err;
+    }
+    return amount * fromRate / toRate;
   };
   const done = (amount: number, from: string, definitionId?: string, extra?: { customerTitle?: string; invoiceNo?: string; date?: string }) => ({
     unitPrice: Math.round(convert(amount, from) * 1e6) / 1e6,
@@ -26,6 +47,16 @@ export function resolveProductPrice(state: DatabaseState, tenantId: string, prod
   });
   const definitions = (product.priceDefinitions || []).filter(p => p.validFrom <= date && p.currency === currency)
     .sort((a,b) => b.validFrom.localeCompare(a.validFrom));
+  // 2026-12-19: BELGE PARA BİRİMİNDE TANIM YOKSA ama ürünün BAŞKA dövizde
+  // geçerli bir tanımı varsa, o tanım günlük kurla çevrilecek (aşağıda
+  // `done(...)` convert). Aynı para birimindeki tanım HER ZAMAN önceliklidir.
+  // Fiyat tanımları tür başına en fazla bir para birimi tanımı taşıyabilir
+  // (validatePriceDefinitions anahtarı kind+currency+validFrom); birden çok
+  // yabancı döviz varsa en güncel validFrom'lı, eşitse kod sırasına göre seçilir
+  // (belirsizlik sessizce kabul edilmez).
+  const foreignDefinitions = (kind: 'SALE' | 'PURCHASE') => (product.priceDefinitions || [])
+    .filter(p => p.kind === kind && p.validFrom <= date && p.currency !== currency)
+    .sort((a, b) => b.validFrom.localeCompare(a.validFrom) || String(a.currency).localeCompare(String(b.currency)));
   if (['AUTO','DEFINED_SALE','DEFINED_PURCHASE','HISTORICAL'].includes(basis)) {
     const kind = basis === 'DEFINED_PURCHASE' || ((basis === 'AUTO' || basis === 'HISTORICAL') && options.purchase) ? 'PURCHASE' : 'SALE';
     const ownVariant=product.variants?.find(v=>v.id===options.variantId);
@@ -33,6 +64,14 @@ export function resolveProductPrice(state: DatabaseState, tenantId: string, prod
     if(basis==='AUTO' && variantValue!=null)return done(variantValue,product.currency||'TRY');
     const definition = definitions.find(p => p.kind === kind);
     if (definition) return done(definition.amount, definition.currency, definition.id);
+    // Aynı para biriminde tanım yok: farklı dövizdeki tanımı kullan (günlük kurla
+    // çevrilir). DEFİNED_* açıkça seçildiyse bu her zaman istenir; AUTO'da da
+    // belge para biriminde taban fiyat yoksa yabancı döviz tanımı yol gösterir.
+    const foreign = foreignDefinitions(kind)[0];
+    if (foreign && (basis === 'DEFINED_SALE' || basis === 'DEFINED_PURCHASE' || basis === 'HISTORICAL' || basis === 'AUTO')) {
+      if (basis === 'HISTORICAL' && foreign.validFrom > date) throw new Error('Bu tarih ve para birimi için fiyat tanımı yok.');
+      return done(foreign.amount, foreign.currency, foreign.id);
+    }
     if (basis === 'HISTORICAL') throw new Error('Bu tarih ve para birimi için fiyat tanımı yok.');
     if (product.priceDefinitions?.some(p=>p.kind===kind && p.validFrom<=date) && !(kind==='SALE'?product.salePrice:product.purchasePrice)) throw new Error('Seçilen para biriminde geçerli fiyat tanımı yok.');
     const variant = product.variants?.find(v => v.id === options.variantId);

@@ -4,7 +4,7 @@ import { CustomerTaxIdField } from './CustomerTaxIdField';
 import type { Customer, CustomerType, PriceList } from '../../types';
 import { api } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
-import { DEFAULT_CUSTOMER_CITY, DEFAULT_CUSTOMER_TYPE, validateCustomerTaxId } from '../../utils/customerRegistration';
+import { DEFAULT_CUSTOMER_CITY, DEFAULT_CUSTOMER_TYPE, validateCustomerTaxId, CUSTOMER_PRICE_BASIS_OPTIONS, CUSTOMER_CURRENCY_OPTIONS } from '../../utils/customerRegistration';
 import { UserPlus, Save, Phone, Mail, Hash } from 'lucide-react';
 
 interface QuickCustomerCreateModalProps {
@@ -39,6 +39,9 @@ export const QuickCustomerCreateModal: React.FC<QuickCustomerCreateModalProps> =
   // 2026-10-12: Hızlı cari de fiyat listesine bağlanabilir; aksi hâlde buradan
   // açılan cariler liste seçeneğinden yoksun kalırdı (tutarsız davranış).
   const [priceListId, setPriceListId] = useState('');
+  // 2026-12-19: hızlı cari de fiyat tipi + para birimi seçebilir.
+  const [defaultPriceBasis, setDefaultPriceBasis] = useState('');
+  const [currency, setCurrency] = useState('TRY');
   const [priceLists, setPriceLists] = useState<PriceList[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
@@ -58,6 +61,8 @@ export const QuickCustomerCreateModal: React.FC<QuickCustomerCreateModalProps> =
       setMaturityDays(30);
       setRiskLimit(50000);
       setPriceListId('');
+      setDefaultPriceBasis('');
+      setCurrency('TRY');
       // Liste yükleme hatası hızlı cari oluşturmayı ENGELLEMEZ.
       api.getPriceLists({ activeOnly: true })
         .then(res => { if (res.success) setPriceLists(res.priceLists); })
@@ -93,6 +98,8 @@ export const QuickCustomerCreateModal: React.FC<QuickCustomerCreateModalProps> =
         city: city.trim(),
         district: district.trim(),
         priceListId: priceListId || undefined,
+        defaultPriceBasis: (defaultPriceBasis || undefined) as Customer['defaultPriceBasis'],
+        currency,
         maturityDays: Number(maturityDays) || 30,
         riskLimit: Number(riskLimit) || 50000,
         balance: 0,
@@ -173,6 +180,21 @@ export const QuickCustomerCreateModal: React.FC<QuickCustomerCreateModalProps> =
                   {list.name}{list.isDefault ? ' (Varsayılan)' : ''}
                 </option>
               ))}
+            </select>
+          </div>
+
+          {/* 2026-12-19: fiyat tipi (varsayılan fiyat kaynağı) + para birimi. */}
+          <div className="form-group">
+            <label className="form-label">Fiyat Tipi</label>
+            <select className="form-select" value={defaultPriceBasis} onChange={e => setDefaultPriceBasis(e.target.value)}>
+              {CUSTOMER_PRICE_BASIS_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+          </div>
+
+          <div className="form-group">
+            <label className="form-label">Para Birimi</label>
+            <select className="form-select" value={currency} onChange={e => setCurrency(e.target.value)}>
+              {CUSTOMER_CURRENCY_OPTIONS.map(code => <option key={code} value={code}>{code === 'TRY' ? 'TRY (₺)' : code}</option>)}
             </select>
           </div>
         </div>

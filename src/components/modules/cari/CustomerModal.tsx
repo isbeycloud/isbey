@@ -3,7 +3,7 @@ import { Modal } from '../../common/Modal';
 import { CustomerTaxIdField } from '../../common/CustomerTaxIdField';
 import type { Customer, CustomerType, PriceList } from '../../../types';
 import { api } from '../../../services/api';
-import { DEFAULT_CUSTOMER_CITY, DEFAULT_CUSTOMER_TYPE, validateCustomerTaxId } from '../../../utils/customerRegistration';
+import { DEFAULT_CUSTOMER_CITY, DEFAULT_CUSTOMER_TYPE, validateCustomerTaxId, CUSTOMER_PRICE_BASIS_OPTIONS, CUSTOMER_CURRENCY_OPTIONS } from '../../../utils/customerRegistration';
 
 import { useToast } from '../../../context/ToastContext';
 import { useApp } from '../../../context/AppContext';
@@ -27,6 +27,9 @@ const newCustomerForm = {
   district: '',
   iban: '',
   priceListId: '',
+  // 2026-12-19: Cari kartı fiyat tipi (varsayılan fiyat kaynağı) + para birimi.
+  defaultPriceBasis: '' as string,
+  currency: 'TRY',
   riskLimit: 100000,
   maturityDays: 30,
   // 2026-12-17: Çalışma koşulları (Logo Cloud uyarlaması). Boş = uygulanmaz.
@@ -77,6 +80,8 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
         district: customerToEdit.district || '',
         iban: customerToEdit.iban || '',
         priceListId: customerToEdit.priceListId || '',
+        defaultPriceBasis: customerToEdit.defaultPriceBasis || '',
+        currency: (customerToEdit.currency || 'TRY').toUpperCase(),
         riskLimit: customerToEdit.riskLimit || 100000,
         maturityDays: customerToEdit.maturityDays || 30,
         withholdingRate: customerToEdit.withholdingRate ?? '',
@@ -126,6 +131,9 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
     const { withholdingRate: _w, discount1: _d1, discount2: _d2, discount3: _d3, discount4: _d4, discount5: _d5, vatExempt: _ve, ...baseForm } = formData;
     const payload: Partial<Customer> = {
       ...baseForm, taxNumber, city: formData.city.trim(), district: formData.district.trim(),
+      // 2026-12-19: fiyat tipi (boş = AUTO) + para birimi (küçük harf → büyük).
+      defaultPriceBasis: (formData.defaultPriceBasis || undefined) as Customer['defaultPriceBasis'],
+      currency: (formData.currency || 'TRY').toUpperCase(),
       ...Object.fromEntries(Object.entries(workTerms).filter(([, v]) => v !== null)) as Pick<Customer, 'withholdingRate' | 'discount1' | 'discount2' | 'discount3' | 'discount4' | 'discount5' | 'vatExempt'>,
     };
     setSubmitting(true);
@@ -220,6 +228,36 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
                 <option key={list.id} value={list.id}>
                   {list.name}{list.isDefault ? ' (Varsayılan)' : ''}
                 </option>
+              ))}
+            </select>
+          </div>
+
+          {/* 2026-12-19: Cari FİYAT TİPİ (varsayılan fiyat kaynağı) — belge
+              ekranında cari seçilince fiyat kaynağı bu değerle başlar. */}
+          <div className="form-group">
+            <label className="form-label" htmlFor={`${formId}-price-type`}>Fiyat Tipi</label>
+            <select
+              id={`${formId}-price-type`}
+              className="form-select"
+              value={formData.defaultPriceBasis}
+              onChange={e => setFormData({ ...formData, defaultPriceBasis: e.target.value })}
+            >
+              {CUSTOMER_PRICE_BASIS_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+          </div>
+
+          {/* 2026-12-19: Cari PARA BİRİMİ — dövizli fiyatların bu cari için
+              hangi para birimi üzerinden işleneceğini belirler. */}
+          <div className="form-group">
+            <label className="form-label" htmlFor={`${formId}-currency`}>Para Birimi</label>
+            <select
+              id={`${formId}-currency`}
+              className="form-select"
+              value={formData.currency}
+              onChange={e => setFormData({ ...formData, currency: e.target.value })}
+            >
+              {CUSTOMER_CURRENCY_OPTIONS.map(code => (
+                <option key={code} value={code}>{code === 'TRY' ? 'TRY (₺)' : code}</option>
               ))}
             </select>
           </div>

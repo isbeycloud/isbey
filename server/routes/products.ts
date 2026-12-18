@@ -8,6 +8,10 @@ import { PERMISSIONS, hasRequestPermission, requireAuth, requirePermission, reso
 import { serviceAllowsView } from '../../src/data/serviceAccess';
 import { menuAllowsView } from '../../src/data/erpMenus';
 import { resolveProductPrice, addProductPrices, lastProductPrices, productCardPrices } from '../services/productPricing';
+// 2026-12-19: GÜNLÜK DÖVİZ KURU çözümleyici — dövizli stok fiyatının belge/cari
+// para birimine çevrilmesi (gerçek TCMB kuru; kur UYDURULMAZ).
+import { getRequiredRates } from '../services/exchangeRates';
+import { HizliConnectService } from '../services/hizliConnectService';
 // 2026-10-17: Depo sahipliği TEK KAYNAKTAN (bkz. security/tenantOwnership.ts).
 // `filterOwned` = okuma listesi; `requireOwnedWarehouse` = yazma kapısı (boş /
 // geçersiz / yabancı depo seçimini HATA yapar — sessiz fallback yok).
@@ -275,7 +279,7 @@ function sanitizeProductPrices(input: unknown): ProductPriceEntry[] {
 }
 
 // Read-only price quotes are always tenant/warehouse scoped.
-productsRouter.post('/:id/price-quote', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req, res) => {
+productsRouter.post('/:id/price-quote', requirePermission(PERMISSIONS.PRODUCTS_VIEW), async (req, res) => {
   const db = storage.getState();
   const tenantId = resolveRequestTenantId(req);
   const product = productsInWarehouses(db, tenantId).find(p => p.id === req.params.id);
@@ -294,8 +298,32 @@ productsRouter.post('/:id/price-quote', requirePermission(PERMISSIONS.PRODUCTS_V
     const scopedCustomerId = typeof customerId === 'string' && customerId.trim()
       ? (db.customers || []).find(c => c.id === customerId.trim() && isOwnedBy(c, tenantId))?.id
       : undefined;
-    const quote=resolveProductPrice(db,tenantId,product,{basis:basis as PriceBasis,currency:currency as PriceCurrency,date,exchangeRate:Number(exchangeRate),quantity:Number(quantity)||1,warehouseId,variantId,periodStart,purchase:purchase===true,customerId:scopedCustomerId});
-    return res.json({success:true,...quote});
+    // 2026-12-19: DÖVİZ DÖNÜŞÜMÜ + GÜNLÜK KUR. Kaynak fiyat dövizi belge
+    // para biriminden farklıysa (ör. tanımlı USD satış fiyatı, belge TRY) ve
+    // çağıran `sourceRates` vermemişse günlük TCMB kuru sağlayıcıdan alınır.
+    // Kur alınamazsa hesaplama YAPILMAZ: 422 RATE_REQUIRED + eksik döviz.
+    const quoteOptions = { basis: basis as PriceBasis, currency: currency as PriceCurrency, date, exchangeRate: Number(exchangeRate), quantity: Number(quantity)||1, warehouseId, variantId, periodStart, purchase: purchase===true, customerId: scopedCustomerId,
+      ...(req.body.sourceRates && typeof req.body.sourceRates === 'object' ? { sourceRates: req.body.sourceRates } : {}) } as Parameters<typeof resolveProductPrice>[3];
+    try {
+      const quote = resolveProductPrice(db, tenantId, product, quoteOptions);
+      return res.json({ success: true, ...quote });
+    } catch (error: any) {
+      if (error?.code !== 'RATE_REQUIRED' || !error.currency) throw error;
+      // Sağlayıcıdan günlük kuru iste ve kartı bir kez daha dene (kur UYDURULMAZ).
+      const needed = await getRequiredRates(HizliConnectService, [error.currency]);
+      if (!needed.ok) {
+        return res.status(422).json({ success: false, code: 'RATE_UNAVAILABLE', currency: needed.missing?.currency || error.currency, message: needed.missing?.message || 'Günlük döviz kuru alınamadı.' });
+      }
+      try {
+        const quote = resolveProductPrice(db, tenantId, product, { ...quoteOptions, sourceRates: needed.rates });
+        return res.json({ success: true, ...quote });
+      } catch (retry: any) {
+        if (retry?.code === 'RATE_REQUIRED') {
+          return res.status(422).json({ success: false, code: 'RATE_UNAVAILABLE', currency: retry.currency, message: 'Günlük döviz kuru bulunamadı.' });
+        }
+        throw retry;
+      }
+    }
   } catch(error:any){return res.status(error.statusCode||422).json({success:false,message:error.message});}
 });
 

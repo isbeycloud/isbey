@@ -1,4 +1,4 @@
-import type { ProductPriceDefinition } from './productPricing';
+import type { ProductPriceDefinition, PriceBasis } from './productPricing';
 export const APP_VERSION = '2.0.0';
 
 export type UserRole = 'SUPER_ADMIN' | 'ADMIN' | 'COMPANY_ADMIN' | 'MUHASEBE' | 'SATIS' | 'KASA' | 'DEPO' | 'PERSONEL' | 'SAHA' | 'RAPOR';
@@ -360,6 +360,8 @@ export interface Customer {
    * listenin fiyatını otomatik getirir; boşsa ürünün `salePrice`'ı kullanılır.
    */
   priceListId?: string;
+  /** 2026-12-19: Cari kartının varsayılan fiyat tipi (fiyat kaynağı). Boşsa AUTO. */
+  defaultPriceBasis?: PriceBasis;
   riskLimit: number;
   maturityDays: number;
   /** 2026-12-17: Cari çalışma koşulları (Logo Cloud "Çalışma Koşulları" uyarlaması). */

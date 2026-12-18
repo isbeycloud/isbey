@@ -246,6 +246,8 @@ function CustomerWorkspace() {
         mode={accountAction.id === 'collection' ? 'COLLECTION' : 'PAYMENT'} defaultCustomerId={accountAction.customer.id} onClose={closeAccountAction} />}
       {accountAction?.id === 'voucher' && <CustomerVoucherModal customer={accountAction.customer} onClose={closeAccountAction}
         onSaved={message => { showToast(message, 'success'); triggerRefresh(); closeAccountAction(); }} />}
+      {accountAction?.id === 'transfer' && <CustomerVoucherModal transferOnly customer={accountAction.customer} onClose={closeAccountAction}
+        onSaved={message => { showToast(message, 'success'); triggerRefresh(); closeAccountAction(); }} />}
       {accountAction?.id === 'statement' && <CustomerStatementModal isOpen customer={accountAction.customer} onClose={closeAccountAction} />}
       {communicationCustomer && communicationCustomer.tenantId === activeTenant?.id && <CustomerCommunicationModal key={`${activeTenant?.id}:${communicationCustomer.id}`} customer={communicationCustomer} onClose={() => setCommunicationCustomer(null)} />}
       <CustomerModal
