@@ -46,6 +46,26 @@ test('nakit yönetimi tahsilatı ve ödemeyi ayırır, portföydeki çek ve sene
   await expect(page.getByRole('row').filter({ hasText: 'ÇEK-2026-001' })).toHaveCount(0);
 });
 
+test('KDV ile onay eşiğini aşan gider, onay olmadan kasa hareketi oluşturmaz', async ({ request, adminSession }) => {
+  const headers = { Authorization: `Bearer ${adminSession.token}` };
+  const { categories } = await (await request.get('/api/expenses/categories', { headers })).json();
+  const transactions = async () => {
+    const response = await request.get('/api/cash/transactions', { headers });
+    expect(response.ok()).toBeTruthy();
+    const ledger = await response.json();
+    expect(Array.isArray(ledger.transactions)).toBeTruthy();
+    return ledger.transactions;
+  };
+  const before = await transactions();
+  const result = await request.post('/api/expenses', { headers, data: {
+    expenseCategoryId: categories[0].id, title: 'Onay bekleyen gider', paymentMethod: 'CASH',
+    amount: 900, vatRate: 20,
+  } });
+  expect(result.status()).toBe(409);
+  expect((await result.json()).code).toBe('APPROVAL_REQUIRED');
+  expect(await transactions()).toEqual(before);
+});
+
 test('çalışan ve proje aynı masraf fişine bağlanır ve bağlantı ödeme hareketi tekrarlanmadan düzenlenir', async ({ page, request, adminSession }) => {
   const headers = { Authorization: `Bearer ${adminSession.token}` };
   const assignments = await (await request.get('/api/expenses/assignments', { headers })).json();

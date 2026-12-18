@@ -53,7 +53,6 @@ router.post('/send', async (req, res) => {
       clientCompanyName = 'İŞBEY Teknoloji A.Ş.',
       accountantUserId = 'usr-accountant',
       accountantName = 'SMMM Yetkilisi',
-      senderRole = 'CLIENT',
       content,
       attachments,
     } = req.body;
@@ -66,6 +65,7 @@ router.post('/send', async (req, res) => {
     // kullanıcıdan gelir (başkasının adına mesaj yazma/aldatma yok).
     const senderId = String(req.user?.id || '');
     const senderName = String(req.user?.fullName || req.user?.username || 'Kullanıcı');
+    const senderRole = req.user.role === 'MUHASEBE' ? 'ACCOUNTANT' : 'CLIENT';
 
     const result = await MessagingService.sendMessage({
       tenantId,

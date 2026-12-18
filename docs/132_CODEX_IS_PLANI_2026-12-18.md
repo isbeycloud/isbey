@@ -1,6 +1,6 @@
 # İŞBEY CLOUD — CODEX İŞ PLANI (2026-12-18)
 
-> **Durum:** Yerel `main` = `a5dcedf` · `origin/main` = `bc54dd7` (4 commit ileride) · **PUSH YAPILMADI**; yayın kullanıcı onayı + `release:gate` yeşili ister.
+> **Başlangıç durumu** — Yerel `main` dalı `5a5c519` sürümünde. Bu planın kaydı dahil beş commit, `origin/main` üzerindeki `bc54dd7` sürümünün ilerisinde. Yayın için kullanıcı onayı ve başarılı `release:gate` sonucu gerekiyor.
 > **Kaynak:** docs/130 §7.3–7.4 (kalan işler turu) + docs/131 (yükleme planı) + docs/128 (rakip ölçümü).
 > **İlke:** "Önce incele → planla → uygula → test et → raporla". Başarısız testi PASS gösterme. CLAUDE.md kuralları (md.1 Hızlı Bilişim canlı kapalı, md.2 RBAC/tenant, md.3 muhasebe mantığı dokunulmaz) aynen geçerli.
 
@@ -9,10 +9,10 @@
 ## 0. BAŞLANGIÇTA ÖLÇ (5 dk, atlamak YOK)
 
 ```bash
-git rev-parse --short HEAD           # a5dcedf beklenir
+git rev-parse --short HEAD           # 5a5c519 beklenir
 git rev-parse --short origin/main    # bc54dd7 beklenir
 git status --porcelain               # tracked değişiklik = 0 beklenir
-git log --oneline origin/main..HEAD  # 48902ab, aa1fe99, 72db0e7, a5dcedf (4 commit)
+git log --oneline origin/main..HEAD  # 48902ab, aa1fe99, 72db0e7, a5dcedf, 5a5c519
 node -e "..." # veya: node tools/test-local.mjs --filter=zzz  -> hangi süit ile eşleşiyor
 ```
 
@@ -24,7 +24,7 @@ node -e "..." # veya: node tools/test-local.mjs --filter=zzz  -> hangi süit ile
 
 ---
 
-## 1. HENÜZ PUSH EDİLMEMİŞ 4 COMMIT (origin/main..HEAD)
+## 1. PLANIN BAŞLANGICINDAKİ 5 COMMIT (origin/main..HEAD)
 
 | # | Hash | Konu | Durum |
 |---|---|---|---|
@@ -32,6 +32,7 @@ node -e "..." # veya: node tools/test-local.mjs --filter=zzz  -> hangi süit ile
 | 2 | `aa1fe99` | feat(reconciliation): e-Mutabakat bildirim e-postası + public onay sayfası (`/mutabakat/:token`) | testli |
 | 3 | `72db0e7` | feat(approvals): onay kapısı sipariş + kasa/banka tahsilat-ödeme | testli |
 | 4 | `a5dcedf` | fix(faz8): mesaj geçmişi IDOR + gönderim/oluşturma kimliği oturumdan | testli |
+| 5 | `5a5c519` | İş planı ve devir notları | doküman |
 
 Bu turda ölçülen (commit'li): `tsc -b` 0 hata · `oxlint src server` 0 hata (914 uyarı, mevcut) · filtreli 18 süit PASS (docs/130 §7.3) · `vite build` OK (yeni sayfa bundle'da: "Onay Portalı", "mutabakat/").
 
@@ -85,7 +86,7 @@ Bugün `/api/v1/tasks`, `/api/v1/messages`, `/api/v1/documents` yalnız `default
 ### İş D — docs/128 rakip fiyat yenilemesi (D6 kararı verilirse)
 - Ölçüm tarihi 2026-12-17; 3 ayda bir yenileme istenirse **2027-03-17** civarı yeniden WebSearch/WebFetch (Logo help sayfaları Angular SPA; WebSearch snippet'i kullan — bkz. bellek `logo-cloud-referans`).
 
-### İş E — **Yayın (push) kapısı** — yukarıdaki 4 commit + bu turun doküman commit'i
+### İş E — Yayın kontrolü ve gönderim
 1. docs/131 §0–§2'yi tekrar ölç; fark varsa DUR.
 2. `npm run release:gate` (Windows) ya da 8 adımı ayrı koş (VM). **130/130 süit** hedef; herhangi bir kırmızı = DUR.
 3. docs/131 §3 canlı DB yedeği + SHA256.
@@ -132,5 +133,5 @@ Bugün `/api/v1/tasks`, `/api/v1/messages`, `/api/v1/documents` yalnız `default
 ## 7. BİLİNEN AÇIK KAYITLAR (bu turda bilinçli yapılmadı)
 
 - `docs/130` §7.4 listesi aynen geçerli (D1–D6 + POS/saha tahsilat onay kapsamı + faz8 ayrı permission kodları).
-- `docs/131` §8 `bc54dd7` canlı kanıtı; bu 4 commit'in kanıtı henüz yok (push sonrası eklenmeli).
-- `tools/test-local.mjs` 130 süit; **tam koşum** yapılmadı (olcum: parçalı 18 süit PASS). 
+- `docs/131` §8, önceki `bc54dd7` yayınının kaydıdır. Bu sürümün yayın kanıtı dağıtım doğrulandıktan sonra 6. bölüme eklenir.
+- Başlangıçta 130 test grubundan 18'i seçilerek çalıştırılmıştı. Yayın sonuçları için 6. bölüme bakın.

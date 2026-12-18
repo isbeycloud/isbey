@@ -5,6 +5,7 @@ import { membershipFor } from '../security/memberships';
 import { decryptSecret, encryptSecret, isEncrypted } from '../security/credentialVault';
 import { readSmtpConfig, sendMail, type MailMessage, type MailResult } from './mailService';
 import { userAccounts } from './userAccounts';
+import { isOwnedBy } from '../security/tenantOwnership';
 
 export interface QueueMailInput extends MailMessage {
   tenantId?: string;
@@ -67,6 +68,14 @@ function registrationMailIsCurrent(item: EmailOutboxItem) {
 }
 
 async function sendQueuedMail(item: EmailOutboxItem): Promise<MailResult> {
+  if (item.kind === 'RECONCILIATION') {
+    const db = storage.getState();
+    const statement = db.reconciliationStatements?.find(s => s.tenantId === item.tenantId && s.emailMessageId === item.id);
+    const customer = statement && db.customers.find(c => c.id === statement.customerId && isOwnedBy(c, statement.tenantId) && !c.deletedAt);
+    if (!statement || statement.status !== 'SENT' || customer?.email?.trim().toLowerCase() !== item.to) {
+      return { success: false, message: 'Beyan artık yanıt beklemiyor veya cari e-posta adresi değişti.' };
+    }
+  }
   if (!containsCredentials(item)) return sendMail(item);
   if (!credentialMailIsCurrent(item)) {
     return { success: false, message: 'Şifre e-postasının süresi doldu veya giriş bilgileri değişti.' };
@@ -107,7 +116,15 @@ async function deliver(id: string) {
     } else {
       target.status = 'FAILED';
     }
-    if (target.status !== 'QUEUED' && containsCredentials(target)) {
+    if (target.kind === 'RECONCILIATION') {
+      const statement = db.reconciliationStatements?.find(s => s.tenantId === target.tenantId && s.emailMessageId === id);
+      if (statement) {
+        statement.emailStatus = target.status;
+        statement.emailLastError = target.lastError;
+        statement.emailSentAt = target.sentAt;
+      }
+    }
+    if (target.status !== 'QUEUED' && (containsCredentials(target) || target.kind === 'RECONCILIATION')) {
       target.text = '';
       target.html = undefined;
     }

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Plus, RefreshCw, Send, XCircle, Copy } from 'lucide-react';
 import { api } from '../../../services/api';
 import { useApp } from '../../../context/AppContext';
@@ -36,16 +36,26 @@ export const ReconciliationPanel: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({ customerId: '', from: monthStart(), to: today(), message: '' });
 
-  const load = useCallback(async () => {
-    void tick;
-    setLoading(true); setError('');
-    try {
-      const res = await api.getReconciliationStatements();
-      setData({ statements: res.statements || [], summary: res.summary });
-    } catch (e) { setError((e as Error).message || 'Mutabakat beyanları yüklenemedi.'); }
-    finally { setLoading(false); }
-  }, [tick]);
-  useEffect(() => { void load(); }, [load, refreshKey, activeTenantId]);
+  useEffect(() => {
+    let active = true;
+    let timer: number | undefined;
+    const load = async () => {
+      try {
+        const res = await api.getReconciliationStatements();
+        if (!active) return;
+        const statements = res.statements || [];
+        setData({ statements, summary: res.summary });
+        if (statements.some(s => s.status === 'SENT' && s.emailStatus === 'QUEUED')) {
+          timer = window.setTimeout(load, 30_000);
+        }
+      } catch (e) {
+        if (active) setError((e as Error).message || 'Mutabakat beyanları yüklenemedi.');
+      } finally { if (active) setLoading(false); }
+    };
+    setData(null); setLoading(true); setError('');
+    void load();
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [tick, refreshKey, activeTenantId]);
 
   useEffect(() => {
     if (!showForm) return;
@@ -67,7 +77,7 @@ export const ReconciliationPanel: React.FC = () => {
   const send = async (id: string) => {
     try {
       const res = await api.sendReconciliationStatement(id);
-      showToast(res.message || 'Gönderildi.', res.statement?.emailStatus === 'FAILED' ? 'warning' : 'success');
+      showToast(res.message || 'Beyan yanıt bekliyor.', res.statement?.emailStatus === 'SENT' ? 'success' : 'warning');
       if (res.statement?.publicToken) {
         const url = `${window.location.origin}/mutabakat/${res.statement.publicToken}`;
         try { await navigator.clipboard.writeText(url); showToast('Karşı taraf bağlantısı panoya kopyalandı.', 'success'); } catch { /* pano yoksa sessiz */ }

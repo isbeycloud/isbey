@@ -50,6 +50,13 @@ const { initialDatabaseState } = await import('../server/db/seed.ts');
 const { adminStoredHash } = await import('../server/tests/fixtures/e2eCredentials.ts');
 const { migrateMemberships } = await import('../server/security/memberships.ts');
 const fixture = structuredClone(initialDatabaseState);
+// Yalnız izole tarayıcı verisi. Demo kuralları her gideri kapsar.
+// Burada hem normal masrafı hem KDV dahil eşik üstündeki onayı sınayabiliriz.
+fixture.approvalRules = [{
+  id: 'e2e-expense-approval', tenantId: 'tnt-isbey', documentType: 'EXPENSE',
+  minAmount: 1000, maxAmount: 999999999, approverRole: 'MANAGER',
+  approvalOrder: 1, isActive: true, createdAt: '2026-01-01T00:00:00Z',
+}];
 // Borç takip tarayıcı testleri için yalnız izole veritabanında açık net bakiyeler.
 for (const [suffix, debit, credit] of [['receivable', 125, 0], ['payable', 0, 75]]) {
   const id = `debt-e2e-${suffix}`;

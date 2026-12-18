@@ -92,7 +92,8 @@ banksRouter.post('/transaction', async (req, res) => {
       // IDOR: yalnız KENDİ firmasının hesabı hedeflenebilir.
       if (!bank || !isOwnedBy(bank, tenantId)) throw new Error('Banka hesabı bulunamadı.');
 
-      const isOut = type === 'HAVALE_EFT_OUT' || type === 'EXPENSE' || type === 'TRANSFER_TO_CASH';
+      const isPayment = type === 'HAVALE_EFT_OUT' || type === 'CHECK_PAYMENT';
+      const isOut = isPayment || type === 'EXPENSE' || type === 'TRANSFER_TO_CASH';
       if (isOut && draft.settings.allowNegativeBankBalance !== true && bank.balance < amt) {
         throw new Error(`Bankada yetersiz bakiye! Mevcut bakiye: ${bank.balance.toLocaleString('tr-TR')} ₺`);
       }
@@ -104,8 +105,7 @@ banksRouter.post('/transaction', async (req, res) => {
       // CHECK_COLLECTION) ve ödemesi (HAVALE_EFT_OUT/CHECK_PAYMENT) belgeleri.
       // Kural yoksa hiçbir şey istemez; kural eşleşip APPROVED talep yoksa
       // 409 APPROVAL_REQUIRED — hiçbir banka/cari kaydı yazılmaz.
-      const approvalType = isOut
-        ? (type === 'HAVALE_EFT_OUT' || type === 'CHECK_PAYMENT' ? 'PAYMENT' : null)
+      const approvalType = isPayment ? 'PAYMENT'
         : (type === 'HAVALE_EFT_IN' || type === 'POS_COLLECTION' || type === 'CHECK_COLLECTION' ? 'COLLECTION' : null);
       if (approvalType) {
         assertDocumentApproved(draft, tenantId, approvalType, Math.round(amt * 100) / 100,

@@ -66,6 +66,7 @@ export function approvedRequestFor(
   entityId: string | undefined,
   documentNo: string | undefined,
 ): ApprovalRequest | undefined {
+  if (!entityId && !documentNo) return undefined;
   return (db.approvalRequests || []).find(r =>
     owned(r, tenantId) && r.status === 'APPROVED' && r.entityType === documentType
     && (entityId ? r.entityId === entityId : true)
@@ -95,7 +96,9 @@ export function assertDocumentApproved(
   } else {
     approved = approvedRequestFor(db, tenantId, documentType, document.entityId, document.documentNo);
   }
-  if (!approved) {
+  const isOrderOrMoneyMovement = documentType === 'PURCHASE_ORDER' || documentType === 'COLLECTION' || documentType === 'PAYMENT';
+  if (!approved || (isOrderOrMoneyMovement && (approved.amount == null
+    || Math.round(Number(approved.amount) * 100) !== Math.round(amount * 100)))) {
     throw new ApprovalFlowError(409, 'APPROVAL_REQUIRED',
       `Bu belge (${document.documentNo || document.entityId || ''}) için onay gerekiyor (gereken onaycı: ${match.requiredRole || 'yönetici'}). Önce onay merkezinden onay alın.`);
   }

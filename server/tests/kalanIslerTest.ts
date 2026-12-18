@@ -31,6 +31,8 @@ fs.mkdirSync(process.env.ISBEY_DATA_DIR, { recursive: true });
 
 const { storage } = await import('../db/storage');
 const mailService = await import('../services/mailService');
+const { attemptDelivery } = await import('../services/emailOutboxService');
+const { v1CollectionsRouter } = await import('../routes/v1/collections');
 const { reconciliationPublicUrl, reconciliationEmailText, isEmailAddress } = await import('../services/reconciliation');
 const { v1ReconciliationRouter, v1ReconciliationPublicRouter } = await import('../routes/v1/reconciliation');
 const { default: quotesRouter } = await import('../routes/quotes');
@@ -69,7 +71,7 @@ storage.update(db => {
     { id: 'kasa-a', tenantId: A, name: 'Kasa A', code: 'K1', isDefault: true, balance: 1000000, currency: 'TRY', active: true, openingBalance: 1000000 } as never,
     { id: 'kasa-a2', tenantId: A, name: 'Kasa A2', code: 'K2', isDefault: false, balance: 1000000, currency: 'TRY', active: true, openingBalance: 1000000 } as never,
   ];
-  db.bankAccounts = [{ id: 'banka-a', tenantId: A, bankName: 'X Bank', accountName: 'TL', accountNo: '1', branchName: 'M', iban: 'TR00', currency: 'TRY', balance: 1000000, isDefault: true, active: true } as never];
+  db.bankAccounts = [{ id: 'banka-a', tenantId: A, bankName: 'X Bank', accountName: 'TL', accountNo: '1', branchName: 'M', iban: 'TR00', currency: 'TRY', balance: 1000000, openingBalance: 1000000, isDefault: true, active: true } as never];
   db.cashTransactions = []; db.bankTransactions = [];
   db.reconciliationStatements = []; db.emailOutbox = [];
   db.approvalRules = []; db.approvalRequests = [];
@@ -92,6 +94,7 @@ const app = express();
 app.use(express.json());
 app.use('/api/v1/reconciliation', v1ReconciliationRouter);
 app.use('/api/v1/reconciliation-public', v1ReconciliationPublicRouter);
+app.use('/api/v1/collections', v1CollectionsRouter);
 app.use('/api/quotes', quotesRouter);
 app.use('/api/cash', cashRouter);
 app.use('/api/banks', banksRouter);
@@ -119,6 +122,7 @@ try {
   r = await call(`/api/v1/reconciliation/${stNoMail.id}/send`, admin, 'POST', {});
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.statement.emailStatus, undefined, 'e-posta yoksa durum yazılmaz');
+  assert.doesNotMatch(r.body.message, /gönderildi/i);
   assert.equal((storage.getState().emailOutbox || []).length, 0, 'e-posta yoksa kuyruğa kayıt girmez');
 
   // E-postalı cari → kuyruk + gerçek durum SENT (test kancası başarılı).
@@ -151,6 +155,28 @@ try {
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.statement.emailStatus, 'QUEUED', 'SMTP yoksa QUEUED — sahte SENT yok');
   assert.match(r.body.message, /kuyrukta|gönderilemedi/i);
+  assert.doesNotMatch(r.body.message, /gönderildi/i);
+  const queuedId = r.body.statement.emailMessageId;
+  const queuedStatement = async () => {
+    const created = await call('/api/v1/reconciliation', admin, 'POST', { customerId: 'c-mail', from: '2026-09-01', to: '2026-09-30' });
+    const sent = await call(`/api/v1/reconciliation/${created.body.statement.id}/send`, admin, 'POST', {});
+    assert.equal(sent.body.statement.emailStatus, 'QUEUED');
+    return sent.body.statement;
+  };
+  const cancelled = await queuedStatement();
+  const changed = await queuedStatement();
+  assert.equal((await call(`/api/v1/reconciliation/${cancelled.id}/cancel`, admin, 'POST', {})).status, 200);
+  mailService.__setTestSendMail(async m => { sentMessages.push(m); return { success: true }; });
+  await Promise.all([attemptDelivery(queuedId), attemptDelivery(queuedId)]);
+  const afterRetry = (await call('/api/v1/reconciliation', admin)).body.statements.find((s: { id: string }) => s.id === stQueued.id);
+  assert.equal(afterRetry.emailStatus, 'SENT');
+  assert.ok(afterRetry.emailSentAt);
+  assert.equal(afterRetry.emailLastError, undefined);
+  assert.equal((await attemptDelivery(cancelled.emailMessageId))?.status, 'FAILED');
+  storage.update(d => { d.customers.find(c => c.id === 'c-mail')!.email = 'changed@example.test'; });
+  assert.equal((await attemptDelivery(changed.emailMessageId))?.status, 'FAILED');
+  assert.equal(sentMessages.length, 2, 'geçersiz ve yinelenen teslimler posta göndermemeli');
+  storage.update(d => { d.customers.find(c => c.id === 'c-mail')!.email = 'muhasebe@musteri.test'; });
   if (savedEnv.host !== undefined) process.env.SMTP_HOST = savedEnv.host;
   if (savedEnv.user !== undefined) process.env.SMTP_USER = savedEnv.user;
   if (savedEnv.pass !== undefined) process.env.SMTP_PASS = savedEnv.pass;
@@ -192,10 +218,17 @@ try {
   assert.equal(r.status, 200, JSON.stringify(r.body));
   // Banka COLLECTION kuralı → 409; banka bakiyesi değişmez.
   const bankBefore = (storage.getState().bankAccounts.find(b => b.id === 'banka-a') as any).balance;
+  for (const type of ['CHECK_PAYMENT', 'CHECK_COLLECTION', 'POS_COLLECTION', 'HAVALE_EFT_OUT']) {
+    const blocked = await call('/api/banks/transaction', admin, 'POST', { bankAccountId: 'banka-a', type, amount: 5000, customerId: 'c-mail', date: '2026-12-18' });
+    assert.equal(blocked.status, 409, type);
+    assert.equal(blocked.body.code, 'APPROVAL_REQUIRED');
+  }
   r = await call('/api/banks/transaction', admin, 'POST', { bankAccountId: 'banka-a', type: 'HAVALE_EFT_IN', amount: 5000, customerId: 'c-mail', date: '2026-12-18' });
   assert.equal(r.status, 409, JSON.stringify(r.body)); assert.equal(r.body.code, 'APPROVAL_REQUIRED');
   assert.equal((storage.getState().bankAccounts.find(b => b.id === 'banka-a') as any).balance, bankBefore);
   assert.equal(storage.getState().bankTransactions.length, bankTxBefore);
+  const collection = { customerId: 'c-mail', amount: 5000, targetType: 'CASH', targetId: 'kasa-a', date: '2026-12-18' };
+  assert.equal((await call('/api/v1/collections', admin, 'POST', collection)).status, 409);
   // APPROVED talep ile geçer (kasa COLLECTION).
   storage.update(d => {
     d.approvalRequests = [
@@ -207,12 +240,23 @@ try {
   assert.equal(r.status, 200, JSON.stringify(r.body));
   r = await call('/api/quotes/orders', admin, 'POST', poBody({ approvalRequestId: 'req-po' }));
   assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal((await call('/api/v1/collections', admin, 'POST', collection)).status, 409, 'belgesiz tahsilat başka onaya bağlanmaz');
+  assert.equal((await call('/api/v1/collections', admin, 'POST', { ...collection, amount: 5500, approvalRequestId: 'req-col' })).status, 409);
+  assert.equal((await call('/api/v1/collections', admin, 'POST', { ...collection, amount: 'nan' })).status, 400);
   // PENDING talep geçmez.
   storage.update(d => { d.approvalRequests.push({ id: 'req-pend-po', tenantId: A, entityType: 'PURCHASE_ORDER', entityId: 'e3', documentNo: 'D3', title: 't', requestedByUserId: 'u', requestedByName: 'U', amount: 2400, currency: 'TRY', status: 'PENDING', requiredRole: 'MANAGER', createdAt: now } as never); });
   r = await call('/api/quotes/orders', admin, 'POST', poBody({ approvalRequestId: 'req-pend-po' }));
   assert.equal(r.status, 409, 'PENDING talep geçmez');
   // Kural temizlenince eski davranış geri gelir.
   storage.update(d => { d.approvalRules = []; });
+  const check = await call('/api/banks/transaction', admin, 'POST', { bankAccountId: 'banka-a', type: 'CHECK_PAYMENT', amount: 1200, date: '2026-12-18' });
+  assert.equal(check.status, 200);
+  assert.equal(storage.getState().bankAccounts.find(b => b.id === 'banka-a')!.balance, bankBefore - 1200);
+  assert.equal(storage.getState().bankTransactions.at(-1)?.direction, 'OUT');
+  const receipt = await call('/api/v1/collections', admin, 'POST', { ...collection, tenantId: B, userId: 'ki-beta' });
+  assert.equal(receipt.status, 201, JSON.stringify(receipt.body));
+  assert.equal(receipt.body.cashTx.tenantId, A);
+  assert.equal(receipt.body.cashTx.userId, 'ki-admin');
   r = await call('/api/quotes/orders', admin, 'POST', poBody());
   assert.equal(r.status, 200, 'kural yokken satınalma siparişi serbest');
 
@@ -223,10 +267,11 @@ try {
   assert.equal(r.body.task.createdByUserId, 'ki-admin', 'gövdedeki kimlik yazılmaz');
   assert.equal(r.body.task.createdByName, 'Ki Admin');
   // mesaj: gövdeden sender yok sayılır; A konuşması B'ye 404.
-  r = await call('/api/v1/messages/send', admin, 'POST', { topicTitle: 'KDV Kasım', content: 'Merhaba', senderId: 'sahte', senderName: 'Sahte', senderRole: 'CLIENT' });
+  r = await call('/api/v1/messages/send', admin, 'POST', { topicTitle: 'KDV Kasım', content: 'Merhaba', senderId: 'sahte', senderName: 'Sahte', senderRole: 'ACCOUNTANT' });
   assert.equal(r.status, 201, JSON.stringify(r.body));
   assert.equal(r.body.message.senderId, 'ki-admin');
   assert.equal(r.body.message.senderName, 'Ki Admin');
+  assert.equal(r.body.message.senderRole, 'CLIENT');
   const convId = r.body.conversation.id;
   r = await call(`/api/v1/messages/conversations/${convId}/messages`, admin);
   assert.equal(r.status, 200); assert.equal(r.body.messages.length, 1, 'A kendi mesajını görür');

@@ -210,4 +210,3 @@ Doğrulama (ölçüldü): `npx tsc -b` 0 hata · `oxlint src server` 0 hata (914
 - Rakip fiyat yenileme takvimi (docs/128 ölçümü 2026-12-17).
 - `v1/collections` dışındaki diğer "ödeme" girişleri (ör. POS/saha tahsilatı, fatura peşinatının iç `FinancialTransactionService` çağrıları) onay kapısına bağlanmadı — bilinçli: iç çağrılar kendi belge akışının parçasıdır.
 - Faz8 görev/mesaj/belge uçlarına AYRI permission kodu yok (katalog 39 kod sabit; eklemek registry testlerini ve rol matrisini değiştirir). Şimdilik oturum + kiracı + sahiplik var; ayrı `tasks.*` kodları istenirse katalog sonuna eklenmeli.
-
