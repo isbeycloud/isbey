@@ -5,7 +5,7 @@ import { randomBytes, randomUUID, createHash, createHmac } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import nodemailer from 'nodemailer';
 import { getDatabasePath } from '../config/environment';
-import { passwordSetupUrl, readSmtpConfig } from './mailService';
+import { passwordSetupUrl, readSmtpConfig, smtpEnvelope } from './mailService';
 import { companySetupIsCurrent, companySetupTokenId } from './companyPasswordSetup';
 import type { PasswordResetToken, User, TenantUser } from '../db/schema';
 import { loadIdentitySnapshot, type AccountPrimary } from '../db/identitySnapshot';
@@ -434,7 +434,11 @@ export class UserAccountsStore {
             throw new UserAccountsError('E-posta sunucusu yapılandırılmamış.', 503);
         const transport = nodemailer.createTransport({ host: config.host, port: config.port, secure: config.secure, requireTLS: !config.secure, auth: { user: config.user, pass: config.pass }, connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 15000, logger: false, debug: false });
         try {
-            const result = await transport.sendMail({ from: { name: config.fromName, address: config.from }, to: message.to, subject: message.subject, text: message.text });
+            const result = await transport.sendMail({
+                from: { name: config.fromName, address: config.from },
+                envelope: smtpEnvelope(config, message.to),
+                to: message.to, subject: message.subject, text: message.text,
+            });
             return { accepted: (result.accepted || []).map(String), rejected: (result.rejected || []).map(String) };
         }
         finally {
@@ -480,8 +484,11 @@ export class UserAccountsStore {
             const result = await this.deliver({ to: prepared.to, subject: 'isbey.com.tr şifre oluşturma bağlantısı', text: `Kullanıcı adınız: ${prepared.user.username}\nŞifrenizi belirlemek için bu tek kullanımlık bağlantıyı açın. Bağlantı 30 dakika geçerlidir.\n${link.toString()}\nBu işlemi siz istemediyseniz bağlantıyı kullanmayın.` });
             status = result.rejected.length === 0 && result.accepted.some(email => normalized(email) === normalized(prepared.to)) ? 'SENT' : 'FAILED';
         }
-        catch {
-            status = 'UNKNOWN';
+        catch (error) {
+            // SMTP 4xx/5xx açık rettir. Sunucu yanıtı kaybolduysa teslim
+            // gerçekleşmiş olabilir. Bu durumda yeni bir bağlantı üretmeyiz.
+            const code = Number((error as { responseCode?: number } | null)?.responseCode);
+            status = Number.isInteger(code) && code >= 400 && code < 600 ? 'FAILED' : 'UNKNOWN';
         }
         try {
             return await this.transaction((db, s) => {

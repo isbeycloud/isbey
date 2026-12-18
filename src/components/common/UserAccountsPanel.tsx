@@ -52,7 +52,7 @@ export function UserAccountEditor({ initial, readiness, initialMode = 'PROFILE',
   {loginRequired ? <button className="btn btn-primary" onClick={() => { logout(); window.location.assign('/'); }}>Yeniden Giriş Yap</button> : <>
    {!emailOnly && <div className="account-tabs" aria-label="Hesap işlemleri">{([['PROFILE', 'İletişim Bilgileri', Pencil], ['PASSWORD', 'Yeni Şifre Belirle', KeyRound], ['EMAIL', 'Şifre E-postası', Mail]] as const).map(([id, label, Icon]) => <button key={id} type="button" className={`btn ${mode === id ? 'btn-primary' : 'btn-secondary'}`} disabled={busy} aria-pressed={mode === id} onClick={() => { setMode(id); setActingPassword(''); setNewPassword(''); setConfirmPassword(''); setError(''); setNotice(''); }}><Icon size={15} /> {label}</button>)}</div>}
    {account.restrictionReason && <p className="account-note">{account.restrictionReason}</p>}
-   {error && <p role="alert" className="account-error">{error} Girdileriniz korunuyor. Hesap değiştiyse yeniden yükleyin; doğrulanamayan e-posta gönderiminde önce alıcının gelen kutusunu kontrol edin.</p>}
+   {error && <p role="alert" className="account-error">{error}{mode !== 'EMAIL' && ' Girdileriniz korunuyor. Hesap değiştiyse yeniden yükleyin.'}</p>}
    <form onSubmit={submit}>
     <fieldset disabled={busy || !allowed}>
      {mode === 'PROFILE' && <><p className="account-note">Kullanıcı adı, ad soyad ve iletişim bilgileri ortak hesaba aittir. Değişiklikler hesabın bağlı olduğu tüm firmalarda görünür.</p><div className="account-form-grid">

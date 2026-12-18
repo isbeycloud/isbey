@@ -125,6 +125,48 @@ try {
     const latest = store.me('employee', 'a').user;
     await call('POST', '/api/user-accounts/employee/password-email', { ...mutation(), expectedRevision: latest.revision }, 503);
     await call('POST', '/api/user-accounts/employee/password-email', { ...mutation(), expectedRevision: latest.revision, to: 'attacker@example.test' }, 400);
+    // Canlı sunucudaki MAIL FROM 553 yanıtı. Ağ açılmadan HTTP, gerçek
+    // gönderim kodu, ret sonrası yeni istek ve eski isteğin tekrarı sınanır.
+    const nodemailer = (await import('nodemailer')).default;
+    const originalTransport = nodemailer.createTransport;
+    const mailbox = 'teknik@isbey.com.tr';
+    const mailPath = '/api/user-accounts/employee/password-email';
+    let attempts = 0;
+    let rejectedToken = '';
+    const previousPort = process.env.SMTP_PORT;
+    try {
+        Object.assign(process.env, { SMTP_HOST: 'smtp.example.test', SMTP_USER: mailbox, SMTP_PASS: randomUUID(), SMTP_PORT: '465' });
+        (nodemailer as any).createTransport = () => ({
+            close() {},
+            async sendMail(options: any) {
+                attempts++;
+                assert.deepEqual(options.from, { name: 'İŞBEY CLOUD', address: 'noreply@isbey.com.tr' });
+                assert.deepEqual(options.envelope, { from: mailbox, to: [profile.email] });
+                assert.equal(options.to, profile.email);
+                if (attempts === 1) {
+                    rejectedToken = options.text.split('#token=')[1].split('\n')[0];
+                    throw Object.assign(new Error('sensitive smtp diagnostic'), { responseCode: 553, command: 'MAIL FROM' });
+                }
+                return { accepted: [options.to], rejected: [] };
+            },
+        });
+        const attempt = { ...mutation(), expectedRevision: latest.revision };
+        const denied = await call('POST', mailPath, attempt, 503);
+        assert.equal(denied.mail.status, 'FAILED');
+        assert.equal(denied.code, 'PASSWORD_EMAIL_REJECTED');
+        assert.ok(!JSON.stringify(denied).includes('sensitive smtp diagnostic'));
+        assert.ok(rejectedToken);
+        await call('POST', '/api/account-password-reset', { token: rejectedToken, newPassword: 'Invalidated-123', confirmPassword: 'Invalidated-123' }, 400, '');
+        assert.equal((await call('POST', mailPath, attempt, 503)).mail.status, 'FAILED');
+        assert.equal(attempts, 1);
+        assert.equal((await call('POST', mailPath, { ...attempt, requestId: randomUUID() })).mail.status, 'SENT');
+        assert.equal(attempts, 2);
+    } finally {
+        nodemailer.createTransport = originalTransport;
+        for (const key of ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS']) delete process.env[key];
+        if (previousPort === undefined) delete process.env.SMTP_PORT;
+        else process.env.SMTP_PORT = previousPort;
+    }
     let now = Date.now();
     const messages: {
         to: string;

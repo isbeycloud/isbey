@@ -63,9 +63,23 @@ try {
   assert.equal(captured.length, 1);
   assert.equal(captured[0].from, '"İŞBEY CLOUD" <noreply@isbey.com.tr>', 'transport from sabit');
   assert.equal(captured[0].to, 'alici@example.test');
+  assert.deepEqual(captured[0].envelope, { from: MAIL_SENDER.address, to: ['alici@example.test'] });
+  const sameDomain = { ...env, SMTP_USER: 'gonderim@isbey.com.tr' } as NodeJS.ProcessEnv;
+  const delivered = await mailService.sendMail({ to: 'alici@example.test', subject: 'S', text: 'T' }, sameDomain);
+  assert.equal(delivered.success, true);
+  assert.deepEqual(captured[1].envelope, { from: sameDomain.SMTP_USER, to: ['alici@example.test'] });
+  assert.equal(captured[1].from, mailFromHeader());
+  assert.equal(mailService.smtpEnvelope({ user: 'a@example.test, b@isbey.com.tr' }, 'alici@example.test').from, MAIL_SENDER.address);
 } finally {
   (nodemailer as any).createTransport = originalCreateTransport;
   mailService.resetMailTransporter();
 }
 
-console.log('Mail sender identity: constant MAIL_SENDER (noreply@isbey.com.tr / İŞBEY CLOUD), env override ignored, transport header fixed, missing SMTP unchanged PASS.');
+// Gerçek Nodemailer ile ağsız MIME üretimi. Zarf adresi From başlığına sızmamalı.
+const local = nodemailer.createTransport({ streamTransport: true, buffer: true, newline: 'unix' });
+const message = await local.sendMail(captured[1]);
+assert.equal(message.envelope.from, 'gonderim@isbey.com.tr');
+assert.deepEqual(message.envelope.to, ['alici@example.test']);
+assert.match(message.message.toString(), /^From: .*<noreply@isbey\.com\.tr>/m);
+assert.ok(!message.message.toString().includes('gonderim@isbey.com.tr'));
+console.log('Mail sender identity: fixed visible sender, separate authenticated envelope, offline MIME and missing SMTP PASS.');

@@ -63,7 +63,17 @@ for (const route of ['me', ':id']) {
         try {
             const id = route === 'me' ? req.user.id : String(req.params.id);
             const result = await userAccounts.sendPasswordEmail(req.user.id, accountTenant(req), id, req.body);
-            res.status(result.mail.status === 'SENT' ? 200 : result.mail.status === 'PENDING' ? 202 : 503).json({ success: result.mail.status === 'SENT', ...result, code: result.mail.status === 'FAILED' ? 'PASSWORD_EMAIL_REJECTED' : undefined, message: result.mail.status === 'SENT' ? 'Şifre belirleme e-postası gönderildi.' : result.mail.status === 'FAILED' ? 'E-posta kabul edilmedi. Yeniden gönderebilirsiniz.' : 'Gönderim sonucu henüz doğrulanamadı. Aynı isteği yinelemek yeni e-posta göndermez.' });
+            const status = result.mail.status;
+            const messages = {
+                SENT: 'Şifre belirleme e-postasını gönderim sunucusu kabul etti.',
+                FAILED: 'E-posta sunucusu gönderimi reddetti. Yeniden gönderebilirsiniz.',
+                PENDING: 'Gönderim devam ediyor. Sonucu görmek için hesabı biraz sonra yeniden açın.',
+                UNKNOWN: 'Sunucudan kesin yanıt alınamadı. Alıcının gelen ve spam klasörlerini kontrol edin. E-posta ulaşmadıysa bu pencereyi kapatıp yeniden açarak yeni bağlantı gönderebilirsiniz.',
+            };
+            res.status(status === 'SENT' ? 200 : status === 'PENDING' ? 202 : 503).json({
+                success: status === 'SENT', ...result, message: messages[status],
+                code: status === 'FAILED' ? 'PASSWORD_EMAIL_REJECTED' : undefined,
+            });
         }
         catch (e) {
             fail(e, res);

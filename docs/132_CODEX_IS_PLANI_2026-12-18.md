@@ -116,7 +116,34 @@ Bugün `/api/v1/tasks`, `/api/v1/messages`, `/api/v1/documents` yalnız `default
 
 ---
 
-## 6. KANIT FORMATI (bu dosyaya eklenir)
+## 6. Yayın kaydı — 18 Aralık 2026
+
+### Gönderim ve kontroller
+
+Başlangıçta yerel dal `5a5c519`, uzak dal `bc54dd7` sürümündeydi. Kullanıcı yedeğin doğrulanmasını ve main dalına gönderimi onayladı. 1. bölümdeki beş commit ile mutabakat kuyruğu, ödeme onayları ve oturum kimliği düzeltmelerini içeren `b4b12a7` birlikte gönderildi. Uzak dalın tam kimliği `b4b12a7046905c3bedd68021918cea0ad2a64cc0` olarak doğrulandı. 23 yerel dosya gönderim dışında kaldı.
+
+Yayın kapısı 7/7, yerel test grupları 130/130 ve ayrıca seçilen Playwright senaryoları 22/22 geçti. TypeScript ve derleme başarılıydı. Oxlint 0 hata ve 914 uyarı, bağımlılık denetimi 0 açık bildirdi. İzole test verisinde eşik altındaki gider tek hareket oluşturdu. KDV dahil eşik aşılınca onaysız gider 409 döndürdü ve kasayı değiştirmedi.
+
+Mutabakatın oturumsuz onay ve itiraz akışları, tek yanıt sınırı, e-posta kuyruğu, iptal ve değişen alıcı denetlendi. Posta taşıyıcısı yerel testte taklit edildi. Canlı alıcıya test iletisi veya Hızlı Bilişim’e belge gönderilmedi.
+
+### Yedek ve dağıtım
+
+Canlı veritabanında 0 onay kuralı vardı. Sunucunun özel dizinindeki `database.prod.json.bak-20261218-062735Z` yedeği JSON olarak okundu. Kaynak ve yedek için hem Python hem de sha256sum aynı özeti verdi. Tam veritabanının bilgisayara indirilmesi otomatik incelemede reddedildi. Kontrol sunucuda tamamlandı.
+
+`335757a69d178afab6ebad48b43b78b3485376bf3af41bb83cad10595670a7ea`
+
+Saat 09.35’te (İstanbul) `/api/health` 200, `healthy` ve `2.0.0` döndürdü. Her iki canlı paket yerel üretim derlemesiyle, değişen 11 sunucu dosyası Git sürümüyle eşleşti.
+
+| Aşama | Dosya | SHA256 |
+|---|---|---|
+| Önce | `index-D-Y-8z-6.js` | `a34a23617862014fe31cee83bd6e8879187c0da864b6cfccc565122e14edaf98` |
+| Sonra | `index-6iTetTLr.js` | `39c1bbd14eaf7129b408d2acb9b003e2929d2819fdd3defda3daabbb9f88709b` |
+| Önce | `App-CYk8sVbC.js` | `bdcd36768c9581632ef5a31f680deafbf553fcc426252483bfb21aee4376eb3f` |
+| Sonra | `App-Cl0Xt2LS.js` | `c3057d12d0c1a93c94e79d3d00cace2168c2fcf1fddc55df567ce654ef84c7d1` |
+
+Oturumsuz GET isteklerinde mesaj konuşmaları, görevler, reçeteler, mutabakatlar ve dönem kilitleri 401 döndürdü. Geçersiz bağlantıda mobil tarayıcı portalı açtı, API 404 döndürdü ve onay veya itiraz düğmesi gösterilmedi.
+
+### Sonraki yayınlar için kayıt biçimi
 
 ```
 ## Codex uygulama — <tarih>

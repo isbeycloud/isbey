@@ -86,6 +86,15 @@ export function mailFromHeader(): string {
   return `"${MAIL_SENDER.name}" <${MAIL_SENDER.address}>`;
 }
 
+// Hostinger, MAIL FROM komutunda oturum açan posta kutusunu doğrular.
+// Alıcının gördüğü From başlığı sabittir. Teknik iade adresi yalnızca
+// İŞBEY alan adına ait, tek bir posta kutusuysa SMTP hesabından alınır.
+export function smtpEnvelope(config: Pick<SmtpConfig, 'user'>, to: string) {
+  const from = /^[a-z0-9_+-]+(?:\.[a-z0-9_+-]+)*@isbey\.com\.tr$/i.test(config.user)
+    ? config.user : MAIL_SENDER.address;
+  return { from, to: [to] };
+}
+
 /**
  * `.env`'den SMTP yapılandırmasını okur. Eksikse `null` döner —
  * varsayılan/fallback sunucu ASLA uydurulmaz.
@@ -184,6 +193,7 @@ export async function sendMail(message: MailMessage, env: NodeJS.ProcessEnv = pr
   try {
     const result = await getTransporter(config).sendMail({
       from: mailFromHeader(),
+      envelope: smtpEnvelope(config, message.to),
       to: message.to,
       subject: message.subject,
       text: message.text,

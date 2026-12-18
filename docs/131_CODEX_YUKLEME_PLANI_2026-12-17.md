@@ -164,3 +164,7 @@ Genel gönderim ve şifre bağlantısı için üretilen MIME başlıklarında `"
 | Sonra | `App-CYk8sVbC.js` | `bdcd36768c9581632ef5a31f680deafbf553fcc426252483bfb21aee4376eb3f` |
 
 Oturumsuz GET isteklerinde `/api/v1/recipes`, `/api/v1/reconciliation` ve `/api/v1/accounting/period-locks` 401 döndürdü. `/api/v1/reconciliation-public/:token` adresinde geçersiz test değeriyle 404 doğrulandı. Canlı belge gönderilmedi ve kontör kullanılmadı.
+
+## 9. Sonraki yayın — 18 Aralık 2026
+
+`bc54dd7` → `b4b12a7` gönderiminin test sonuçları, sunucu yedeği ve canlı dosya özetleri [132 numaralı planın 6. bölümünde](132_CODEX_IS_PLANI_2026-12-18.md) kayıtlıdır.

@@ -160,6 +160,7 @@ test('platform yöneticisi firma değiştirmeden müşteri yetkilisine şifre ba
   const send = dialog.getByRole('button', { name: 'Şifre Bağlantısını E-postala' });
   await send.click();
   await expect(dialog.getByRole('alert')).toContainText('Yeniden gönderebilirsiniz.');
+  await expect(dialog.getByRole('alert')).not.toContainText('gelen kutusunu kontrol edin');
   await send.click();
   await expect(dialog.getByText(/gönderim sunucusu kabul etti/)).toBeVisible();
   expect(requestIds).toHaveLength(2);
