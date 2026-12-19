@@ -132,7 +132,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
     const payload: Partial<Customer> = {
       ...baseForm, taxNumber, city: formData.city.trim(), district: formData.district.trim(),
       // 2026-12-19: fiyat tipi (boş = AUTO) + para birimi (küçük harf → büyük).
-      defaultPriceBasis: (formData.defaultPriceBasis || undefined) as Customer['defaultPriceBasis'],
+      defaultPriceBasis: (formData.defaultPriceBasis || 'AUTO') as Customer['defaultPriceBasis'],
       currency: (formData.currency || 'TRY').toUpperCase(),
       ...Object.fromEntries(Object.entries(workTerms).filter(([, v]) => v !== null)) as Pick<Customer, 'withholdingRate' | 'discount1' | 'discount2' | 'discount3' | 'discount4' | 'discount5' | 'vatExempt'>,
     };

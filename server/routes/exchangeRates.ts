@@ -29,6 +29,9 @@ exchangeRatesRouter.get('/daily', async (req: Request, res: Response) => {
   if (!currency) {
     return res.status(400).json({ success: false, rate: null, message: 'Geçerli bir döviz cinsi girin (USD, EUR, GBP).' });
   }
+  if (req.query.type !== undefined && req.query.type !== 'AlisKur' && req.query.type !== 'SatisKur') {
+    return res.status(400).json({ success: false, rate: null, message: 'Geçersiz döviz kuru türü.' });
+  }
   const rateType: RateKind = req.query.type === 'AlisKur' ? 'AlisKur' : 'SatisKur';
   const quote = await getDailyRate(HizliConnectService, currency, rateType);
   return res.json(quote);

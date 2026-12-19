@@ -20,6 +20,16 @@
 
 import type { Customer, PriceList, Product, ProductPriceEntry, ProductVariant } from '../types';
 
+/** Fatura ve irsaliyede aynı seçim sırası. Liste fiyatları TL'dir.
+ * Dövizli taban fiyatı ve geçerli tarihli tanım sunucuda çevrilir. */
+export function needsAutomaticQuote(product: Product, variant: ProductVariant | undefined,
+  purchase: boolean, date: string, priceListId?: string): boolean {
+  if (priceListId) return false;
+  if (product.currency && product.currency !== 'TRY') return true;
+  if ((purchase ? variant?.purchasePrice : variant?.salePrice) != null) return false;
+  return !!product.priceDefinitions?.some(p => p.validFrom <= date && p.kind === (purchase ? 'PURCHASE' : 'SALE'));
+}
+
 /** Teklif, sipariş ve irsaliye satırları KDV hariç birim fiyatla çalışır. */
 export function calculateDocumentLine<T extends { quantity: number; unitPrice: number; discount1: number; discount2: number; vatRate: number }>(item: T) {
   const lineTotal = (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0)

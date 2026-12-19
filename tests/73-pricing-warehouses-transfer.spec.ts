@@ -32,6 +32,7 @@ test('sales form keeps USD prices and the rate while defaulting an overridable w
   await page.addInitScript(token=>localStorage.setItem('isbey_token',token),adminSession.token);
   await page.route('**/api/products',route=>route.fulfill({json:{success:true,products:[product]}}));
   await page.route('**/api/customers?*',route=>route.fulfill({json:{success:true,customers:[customer]}}));
+  await page.route('**/api/exchange-rates/daily?*',route=>route.fulfill({json:{success:true,currency:'USD',rate:39}}));
   await page.route('**/api/v1/taxpayers/check?*',route=>route.fulfill({json:{success:true,taxpayer:{identifier:customer.taxNumber,isEInvoiceUser:false}}}));
   let submitted:any;
   await page.route('**/api/invoices',route=>{

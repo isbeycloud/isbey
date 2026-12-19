@@ -8,6 +8,8 @@ import { Modal } from '../../common/Modal';
 import type { Customer, Product, InvoiceItem, InvoiceProfile, InvoiceCategory, InvoiceSubType, InvoiceFormOptions, InvoicePreferenceSelection, Warehouse } from '../../../types';
 import { invoiceSubTypes } from '../../../types/invoiceSubType';
 import { usePriceListPricing } from '../../../hooks/usePriceListPricing';
+import { needsAutomaticQuote } from '../../../utils/priceResolver';
+import { normalizeCustomerCurrency } from '../../../utils/customerRegistration';
 import { loadDraftCustomer, useWorkspaceDraft } from '../../../hooks/useWorkspaceDraft';
 import { api, FinancialStatusUncertainError } from '../../../services/api';
 import { FinancialRecoveryButton } from '../../common/FinancialRecoveryButton';
@@ -24,7 +26,7 @@ import { UnitPricePicker } from '../../common/UnitPricePicker';
 import { InvoicePreferenceSelects } from '../../common/InvoicePreferenceSelects';
 import { validQuantity } from '../../../utils/quantityUnits';
 import { allowsExemption, calculateInvoiceLineTax, findWithholding, validateInvoiceTaxes, VAT_RATES, zeroVatReason } from '../../../utils/invoiceTaxes';
-import { Plus, Trash2, Search, Barcode, Package, ShieldAlert, Building, Zap, DollarSign, Percent, Globe, CheckCircle2 } from 'lucide-react';
+import { Plus, Trash2, Search, Barcode, Package, ShieldAlert, Building } from 'lucide-react';
 
 interface NewInvoiceModalProps {
   isOpen: boolean;
@@ -76,6 +78,9 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
   const [savingPreferences, setSavingPreferences] = useState(false);
   const [currency, setCurrency] = useState<'TRY' | 'USD' | 'EUR' | 'GBP'>('TRY');
   const [exchangeRate, setExchangeRate] = useState<number>(1);
+  const rateRequest = useRef(0);
+  const invalidateRate = React.useCallback(() => { rateRequest.current++; }, []);
+  const currencyChosen = useRef(false);
   const [priceBasis, setPriceBasis] = useState<PriceBasis>('AUTO');
   const [pricingProducts, setPricingProducts] = useState(false);
   const priceEpoch = useRef(0);
@@ -139,6 +144,8 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
         setReplacesDespatch(saved.replacesDespatch);
         setEttnNo(saved.ettnNo);
         setInvoiceSelection(saved.invoiceSelection);
+        invalidateRate();
+        currencyChosen.current = true;
         setCurrency(saved.currency);
         setExchangeRate(saved.currency !== 'TRY' && saved.pricingVersion !== 1 ? 0 : saved.exchangeRate);
         setPriceBasis(saved.priceBasis || 'AUTO');
@@ -174,8 +181,8 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
         })
         .catch(() => { if (active) setWarehouses([]); });
     }
-    return () => { active = false; };
-  }, [isOpen, invoiceType, initialCustomer]);
+    return () => { active = false; invalidateRate(); };
+  }, [isOpen, invoiceType, initialCustomer, invalidateRate]);
   // Handle Taxpayer Check when Customer changes
   useEffect(() => {
     let active = true;
@@ -269,8 +276,9 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
     setInvoiceProfile('TICARIFATURA');
     setInvoiceCategory('SATIS');
     setInvoiceSubType('NORMAL');
-    setCurrency('TRY');
-    setExchangeRate(1);
+    currencyChosen.current = false;
+    setPriceBasis(initialCustomer?.defaultPriceBasis || 'AUTO');
+    applyCurrency(normalizeCustomerCurrency(initialCustomer?.currency).value || 'TRY');
     setTaxpayerInfo(null);
     setInvoiceSelection({ invoiceSeriesId: '', invoiceDesignId: '' });
     setTaxTab('GENEL');
@@ -288,30 +296,36 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
     setMaturityDate(maturityFor(date, cust));
     // 2026-12-19: Cari kartındaki FİYAT TİPİ (varsayılan fiyat kaynağı) yeni
     // eklenecek ürünlere başlangıç olur; boşsa AUTO (eski davranış).
-    if (cust.defaultPriceBasis) setPriceBasis(cust.defaultPriceBasis);
-    // Cari kartındaki PARA BİRİMİ: kalem yoksa belge para birimi bu olur;
-    // TRY dışıysa günlük TCMB kuru otomatik alınır (alınamazsa kullanıcı girer).
-    if (items.length === 0) {
-      const custCurrency = (cust.currency || 'TRY').toUpperCase() as 'TRY' | 'USD' | 'EUR' | 'GBP';
-      if (['TRY', 'USD', 'EUR', 'GBP'].includes(custCurrency)) {
-        setCurrency(custCurrency);
-        if (custCurrency === 'TRY') setExchangeRate(1); else { setExchangeRate(0); void loadDailyRate(custCurrency); }
-      }
+    setPriceBasis(cust.defaultPriceBasis || 'AUTO');
+    if (!items.length && !currencyChosen.current) {
+      applyCurrency(normalizeCustomerCurrency(cust.currency).value || 'TRY');
     }
   };
 
-  // 2026-12-19: Günlük döviz kuru (TCMB) — dövizli belge/ürün için otomatik kur.
-  const loadDailyRate = async (code: 'TRY' | 'USD' | 'EUR' | 'GBP') => {
-    if (code === 'TRY') { setExchangeRate(1); return; }
+  const applyCurrency = (code: typeof currency) => {
+    const request = ++rateRequest.current;
+    setCurrency(code);
+    setExchangeRate(code === 'TRY' ? 1 : 0);
+    if (code !== 'TRY') void loadDailyRate(code, request);
+  };
+
+  const chooseCurrency = (event: React.ChangeEvent<HTMLSelectElement>) => {
+    currencyChosen.current = true;
+    applyCurrency(event.target.value as typeof currency);
+  };
+
+  const loadDailyRate = async (code: typeof currency, request: number) => {
     try {
       const res = await api.getDailyExchangeRate(code, 'SatisKur');
-      if (res.success && typeof res.rate === 'number' && res.rate > 0) {
+      if (request !== rateRequest.current) return;
+      if (res.success && res.currency === code && typeof res.rate === 'number' && Number.isFinite(res.rate) && res.rate > 0) {
         setExchangeRate(res.rate);
         showToast(`Günlük ${code} kuru alındı: ${res.rate.toFixed(4)} TL${res.rateDate ? ` (${res.rateDate})` : ''}.`, 'success');
       } else {
         showToast(res.message || `${code} günlük kuru alınamadı; kuru elle girin.`, 'warning');
       }
     } catch (err: any) {
+      if (request !== rateRequest.current) return;
       showToast(err?.message || `${code} günlük kuru alınamadı; kuru elle girin.`, 'warning');
     }
   };
@@ -326,10 +340,9 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
       const resolved = resolvePrice(product, variant);
       let unitPrice = resolved.unitPrice;
       let origin: PriceOrigin | undefined;
-      const variantHasPrice=(invoiceType==='PURCHASE'?variant?.purchasePrice:variant?.salePrice)!=null;
-      const hasDefinition=!(priceBasis==='AUTO' && variantHasPrice) && product.priceDefinitions?.some(p=>p.currency===currency && p.validFrom<=date && p.kind===(invoiceType==='PURCHASE'?'PURCHASE':'SALE'));
-      if (priceBasis==='AUTO' && !hasDefinition && !resolved.unitPrice && product.priceDefinitions?.length) throw new Error('Ürünün dövizli fiyatı için uygun belge para birimini seçin.');
-      if (priceBasis !== 'AUTO' || hasDefinition || (product.currency && product.currency !== 'TRY')) {
+      const autoQuote = needsAutomaticQuote(product, variant, invoiceType === 'PURCHASE', date, resolved.priceListId);
+      if (priceBasis === 'AUTO' && !autoQuote && !resolved.unitPrice && product.priceDefinitions?.length) throw new Error('Bu tarih ve işlem türü için geçerli fiyat tanımı yok.');
+      if (priceBasis !== 'AUTO' || autoQuote) {
         const quote=await api.getProductPrice(product.id,{basis:priceBasis,currency,date,exchangeRate,warehouseId,variantId:variant?.id,purchase:invoiceType==='PURCHASE',customerId:selectedCustomer?.id});
         unitPrice=quote.unitPrice;origin=quote.origin;
       } else if (currency !== 'TRY') {
@@ -352,7 +365,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
         discount2: 0,
         vatRate,
         vatIncluded: false,
-        priceListId: resolved.priceListId,
+        priceListId: priceBasis === 'AUTO' ? resolved.priceListId : undefined,
         ...(product.trackSerial ? { trackSerial: true } : {}),
         ...(product.trackLot ? { trackLot: true } : {}),
         ...(product.trackLot && invoiceType === 'PURCHASE' ? { lotNo: '' } : {}),
@@ -389,7 +402,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
    */
   useEffect(() => {
     if (currency === 'TRY') setItems(prevItems => repriceItems(prevItems, undefined, item => !item.priceOrigin));
-  }, [selectedCustomer, priceLists, repriceItems]);
+  }, [selectedCustomer, priceLists, repriceItems, currency]);
 
   // Fast Barcode Scan Handler
   const handleBarcodeScan = async (e: React.FormEvent) => {
@@ -839,7 +852,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
                       <select
                         className="form-select"
                         aria-label="Fatura para birimi" value={currency}
-                        disabled={items.length > 0 || pricingProducts} title={items.length ? 'Para birimini kalem eklemeden önce seçin.' : undefined} onChange={e => { const next = e.target.value as 'TRY' | 'USD' | 'EUR' | 'GBP'; setCurrency(next); setExchangeRate(next === 'TRY' ? 1 : 0); if (next !== 'TRY' && (invoiceType === 'SALES' || invoiceType === 'PURCHASE')) void loadDailyRate(next); }}
+                        disabled={items.length > 0 || pricingProducts} title={items.length ? 'Para birimini kalem eklemeden önce seçin.' : undefined} onChange={chooseCurrency}
                       >
                         <option value="TRY">TRY (Türk Lirası)</option>
                         <option value="USD">USD (Amerikan Doları)</option>
@@ -972,7 +985,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
                   <select
                     className="form-select"
                     value={currency}
-                    disabled={items.length > 0 || pricingProducts} title={items.length ? 'Para birimini kalem eklemeden önce seçin.' : undefined} onChange={e => { const next = e.target.value as 'TRY' | 'USD' | 'EUR' | 'GBP'; setCurrency(next); setExchangeRate(next === 'TRY' ? 1 : 0); if (next !== 'TRY' && (invoiceType === 'SALES' || invoiceType === 'PURCHASE')) void loadDailyRate(next); }}
+                    disabled={items.length > 0 || pricingProducts} title={items.length ? 'Para birimini kalem eklemeden önce seçin.' : undefined} onChange={chooseCurrency}
                   >
                     <option value="TRY">TRY (Türk Lirası)</option>
                     <option value="USD">USD (Amerikan Doları)</option>
@@ -988,7 +1001,11 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
                       step="0.0001"
                       className="form-input"
                       value={exchangeRate}
-                      aria-label="Döviz kuru" min="0.000001" onChange={e => setExchangeRate(Number(e.target.value) || 0)}
+                      aria-label="Döviz kuru" min="0.000001" onChange={e => {
+                        invalidateRate();
+                        currencyChosen.current = true;
+                        setExchangeRate(Number(e.target.value) || 0);
+                      }}
                     />
                   </div>
                 )}
@@ -1115,7 +1132,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
                       </td>
                       <td style={{ textAlign: 'center' }}>{formatUnitLabel(item.unit, '')}</td>
                       <td>
-                        <UnitPricePicker item={item} customerId={customerId} currency={currency} disabled={saving}
+                        <UnitPricePicker item={item} customerId={customerId} currency={currency} exchangeRate={exchangeRate} disabled={saving}
                           onSelect={price => setItems(rows => rows.map((row, i) => i === idx ? { ...row, ...price, priceOrigin: undefined } : row))}>
                           <input type="number" step="any" min="0" className="form-input"
                             aria-label={`${item.productName} fiyatı (${currency === 'TRY' ? 'TL' : currency} / ${formatUnitLabel(item.unit)})`}

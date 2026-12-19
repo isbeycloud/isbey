@@ -11,6 +11,7 @@ import { CustomerSelectorModal } from '../../common/CustomerSelectorModal';
 import { ProductSelectorModal } from '../../common/ProductSelectorModal';
 import { QuickCustomerCreateModal } from '../../common/QuickCustomerCreateModal';
 import { UnitPricePicker } from '../../common/UnitPricePicker';
+import { needsAutomaticQuote } from '../../../utils/priceResolver';
 import { calculateDocumentLine } from '../../../utils/priceResolver';
 import { priceBases, type PriceBasis } from '../../../types/productPricing';
 import { QuantityInput } from '../../common/QuantityInput';
@@ -67,6 +68,12 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
   // son satış/satınalma, ortalama, FIFO/LIFO…). Varsayılan AUTO = eski davranış.
   const [priceBasis, setPriceBasis] = useState<PriceBasis>('AUTO');
   const [pricingItems, setPricingItems] = useState(false);
+  const quoteBatch = useRef({ pending: 0 });
+  useEffect(() => {
+    quoteBatch.current = { pending: 0 };
+    setPricingItems(false);
+    return () => { quoteBatch.current = { pending: 0 }; };
+  }, [isOpen, selectedCustomer?.id, waybillType, priceBasis, date, warehouseId]);
   const resumedCustomerId = useRef<string | undefined>(undefined);
   const customerId = selectedCustomer?.id ?? resumedCustomerId.current;
   const today = new Date().toISOString().slice(0, 10);
@@ -74,7 +81,7 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
     carrierTaxNumber || trailerPlate || driverPhone ||
     waybillType !== initialType || date !== today || shipmentDate !== today);
   const draft = useWorkspaceDraft(`waybill-${initialType}`, isOpen, {
-    customerId, waybillType, date, shipmentDate, warehouseId, carrierTitle, plateNumber, driverName, carrierTaxNumber, trailerPlate, driverPhone, notes, items,
+    customerId, priceBasis, waybillType, date, shipmentDate, warehouseId, carrierTitle, plateNumber, driverName, carrierTaxNumber, trailerPlate, driverPhone, notes, items,
   }, hasDraft);
 
   // Modals state
@@ -92,6 +99,7 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
     draft.start(saved => {
       if (!Array.isArray(saved.items)) return;
       setWaybillType(saved.waybillType);
+      setPriceBasis(saved.priceBasis || 'AUTO');
       setDate(saved.date);
       setShipmentDate(saved.shipmentDate);
       setWarehouseId(saved.warehouseId);
@@ -137,6 +145,7 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
 
   const resetForm = () => {
     setSelectedCustomer(null);
+    setPriceBasis('AUTO');
     setDate(new Date().toISOString().split('T')[0]);
     setShipmentDate(new Date().toISOString().split('T')[0]);
     setCarrierTitle('');
@@ -147,6 +156,12 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
     setWarehouseId('');
   };
 
+  const selectCustomer = (customer: Customer) => {
+    resumedCustomerId.current = undefined;
+    setSelectedCustomer(customer);
+    setPriceBasis(customer.defaultPriceBasis || 'AUTO');
+  };
+
   const handleAddProductToItems = (p: Product, variant?: import('../../../types').ProductVariant) => {
     // 2026-12-17: takip bayrakları satır bazında hatırlanır (seri/lot girişi).
     if (p.trackSerial || p.trackLot) {
@@ -154,6 +169,7 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
     }
     // 2026-10-12: Fiyat carinin listesine + VARYANTA göre çözülür.
     const resolved = resolvePrice(p, variant);
+    const needsQuote = priceBasis !== 'AUTO' || needsAutomaticQuote(p, variant, waybillType === 'PURCHASE_DESPATCH', date, resolved.priceListId);
     let unitPrice = resolved.unitPrice;
     let discount1 = resolved.discountRate;
     const label = variant ? `${p.name} (${variant.name})` : p.name;
@@ -162,7 +178,7 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
         productId: p.id, variantId: variant?.id, variantName: variant?.name,
         productCode: p.code, productName: label, quantity: 1, unit: p.unit,
         unitPrice, discount1, discount2: 0, vatRate: p.vatRate ?? 20,
-        priceListId: resolved.priceListId,
+        priceListId: needsQuote ? undefined : resolved.priceListId, priceLocked: needsQuote,
       });
       setItems(prev => {
         const existing = prev.find(row => row.productId === p.id && row.variantId === variant?.id);
@@ -175,24 +191,31 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
     // (tanımlı satış/satınalma, son satış/satınalma, ortalama, FIFO/LIFO…).
     // İrsaliye TL'dir: kur 1, para birimi TRY. Teklif alınamazsa satır eklenmez;
     // kullanıcıya açık uyarı gösterilir (sessiz düşüş yok).
-    if (priceBasis === 'AUTO') {
+    if (!needsQuote) {
       push();
       showToast(`"${label}" irsaliyeye eklendi.`, 'success');
       return;
     }
+    const batch = quoteBatch.current;
+    batch.pending++;
     setPricingItems(true);
     api.getProductPrice(p.id, {
       basis: priceBasis, currency: 'TRY', date, exchangeRate: 1,
       quantity: 1, warehouseId: warehouseId || undefined, variantId: variant?.id,
       purchase: waybillType === 'PURCHASE_DESPATCH', customerId,
     }).then(quote => {
+      if (batch !== quoteBatch.current) return;
       unitPrice = quote.unitPrice;
       discount1 = 0;
       push();
       showToast(`"${label}" irsaliyeye eklendi (${priceBases.find(([id]) => id === priceBasis)?.[1] || priceBasis}).`, 'success');
     }).catch(err => {
+      if (batch !== quoteBatch.current) return;
       showToast(err instanceof Error ? err.message : 'Fiyat alınamadı.', 'warning');
-    }).finally(() => setPricingItems(false));
+    }).finally(() => {
+      batch.pending--;
+      if (batch === quoteBatch.current && !batch.pending) setPricingItems(false);
+    });
   };
 
   useEffect(() => {
@@ -215,7 +238,7 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (savingRef.current) return;
+    if (savingRef.current || quoteBatch.current.pending) return;
     if (!selectedCustomer) {
       showToast('Lütfen sevk edilecek cariyi seçiniz.', 'warning');
       setIsCustomerSelectorOpen(true);
@@ -291,7 +314,7 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
               {hasDraft && draft.canKeep && <button type="button" className="btn btn-secondary" disabled={saving} onClick={() => {
                 if (window.confirm('Bu irsaliye taslağı silinsin mi?')) { draft.clear(); onClose(); }
               }}>Taslağı sil</button>}
-              <button type="button" className="btn btn-primary" onClick={handleSubmit} disabled={saving}>
+              <button type="button" className="btn btn-primary" onClick={handleSubmit} disabled={saving || pricingItems}>
                 <Truck size={14} />
                 <span>{saving ? 'Kaydediliyor…' : 'İrsaliyeyi Kaydet'}</span>
               </button>
@@ -305,6 +328,7 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
             setWaybillType(event.target.value as WaybillType);
             resumedCustomerId.current = undefined;
             setSelectedCustomer(null);
+            setPriceBasis('AUTO');
           }} disabled={saving}>
             <option value="SALES_DESPATCH">Satış İrsaliyesi</option>
             <option value="PURCHASE_DESPATCH">Alış İrsaliyesi</option>
@@ -596,7 +620,7 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
       <CustomerSelectorModal
         isOpen={isCustomerSelectorOpen}
         onClose={() => setIsCustomerSelectorOpen(false)}
-        onSelect={cust => { setSelectedCustomer(cust); if (cust.defaultPriceBasis) setPriceBasis(cust.defaultPriceBasis); }}
+        onSelect={selectCustomer}
         filterType={waybillType === 'PURCHASE_DESPATCH' ? 'SUPPLIER' : 'CUSTOMER'}
       />
 
@@ -611,7 +635,7 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
       <QuickCustomerCreateModal
         isOpen={isQuickCustomerOpen}
         onClose={() => setIsQuickCustomerOpen(false)}
-        onCustomerCreated={cust => setSelectedCustomer(cust)}
+        onCustomerCreated={selectCustomer}
       />
 
       <QuickProductCreateModal

@@ -41,20 +41,18 @@ export function resolveProductPrice(state: DatabaseState, tenantId: string, prod
     }
     return amount * fromRate / toRate;
   };
-  const done = (amount: number, from: string, definitionId?: string, extra?: { customerTitle?: string; invoiceNo?: string; date?: string }) => ({
-    unitPrice: Math.round(convert(amount, from) * 1e6) / 1e6,
-    origin: { basis, amount, currency: from as PriceCurrency, definitionId, ...(extra || {}) } as PriceOrigin,
-  });
+  const done = (amount: number, from: string, definitionId?: string, extra?: { customerTitle?: string; invoiceNo?: string; date?: string }) => {
+    const unitPrice = Math.round(convert(amount, from) * 1e6) / 1e6;
+    if (!Number.isFinite(unitPrice)) throw new Error('Fiyat dönüşümü geçerli aralığın dışında.');
+    return { unitPrice, origin: { basis, amount, currency: from as PriceCurrency, definitionId, ...extra } as PriceOrigin };
+  };
   const definitions = (product.priceDefinitions || []).filter(p => p.validFrom <= date && p.currency === currency)
     .sort((a,b) => b.validFrom.localeCompare(a.validFrom));
   // 2026-12-19: BELGE PARA BİRİMİNDE TANIM YOKSA ama ürünün BAŞKA dövizde
   // geçerli bir tanımı varsa, o tanım günlük kurla çevrilecek (aşağıda
   // `done(...)` convert). Aynı para birimindeki tanım HER ZAMAN önceliklidir.
-  // Fiyat tanımları tür başına en fazla bir para birimi tanımı taşıyabilir
-  // (validatePriceDefinitions anahtarı kind+currency+validFrom); birden çok
-  // yabancı döviz varsa en güncel validFrom'lı, eşitse kod sırasına göre seçilir
-  // (belirsizlik sessizce kabul edilmez).
-  const foreignDefinitions = (kind: 'SALE' | 'PURCHASE') => (product.priceDefinitions || [])
+  // Birden fazla tanım varsa en yeni geçerlilik tarihi, eşitlikte döviz kodu belirler.
+  const foreignDefinitions = (kind: 'SALE' | 'PURCHASE' | 'PHYSICAL') => (product.priceDefinitions || [])
     .filter(p => p.kind === kind && p.validFrom <= date && p.currency !== currency)
     .sort((a, b) => b.validFrom.localeCompare(a.validFrom) || String(a.currency).localeCompare(String(b.currency)));
   if (['AUTO','DEFINED_SALE','DEFINED_PURCHASE','HISTORICAL'].includes(basis)) {
@@ -64,20 +62,20 @@ export function resolveProductPrice(state: DatabaseState, tenantId: string, prod
     if(basis==='AUTO' && variantValue!=null)return done(variantValue,product.currency||'TRY');
     const definition = definitions.find(p => p.kind === kind);
     if (definition) return done(definition.amount, definition.currency, definition.id);
-    // Aynı para biriminde tanım yok: farklı dövizdeki tanımı kullan (günlük kurla
-    // çevrilir). DEFİNED_* açıkça seçildiyse bu her zaman istenir; AUTO'da da
-    // belge para biriminde taban fiyat yoksa yabancı döviz tanımı yol gösterir.
+    const base = kind === 'SALE' ? product.salePrice : product.purchasePrice;
+    if (basis === 'AUTO' && base > 0 && normalizeCurrency(product.currency) === currency) return done(base, currency);
     const foreign = foreignDefinitions(kind)[0];
-    if (foreign && (basis === 'DEFINED_SALE' || basis === 'DEFINED_PURCHASE' || basis === 'HISTORICAL' || basis === 'AUTO')) {
-      if (basis === 'HISTORICAL' && foreign.validFrom > date) throw new Error('Bu tarih ve para birimi için fiyat tanımı yok.');
-      return done(foreign.amount, foreign.currency, foreign.id);
-    }
+    if (foreign) return done(foreign.amount, foreign.currency, foreign.id);
     if (basis === 'HISTORICAL') throw new Error('Bu tarih ve para birimi için fiyat tanımı yok.');
     if (product.priceDefinitions?.some(p=>p.kind===kind && p.validFrom<=date) && !(kind==='SALE'?product.salePrice:product.purchasePrice)) throw new Error('Seçilen para biriminde geçerli fiyat tanımı yok.');
     const variant = product.variants?.find(v => v.id === options.variantId);
     return done(kind === 'PURCHASE' ? variant?.purchasePrice ?? product.purchasePrice : variant?.salePrice ?? product.salePrice, product.currency || 'TRY');
   }
-  if (basis === 'PHYSICAL') { const cost=definitions.find(p=>p.kind==='PHYSICAL'); if(cost)return done(cost.amount,cost.currency,cost.id); throw new Error('Bu tarih ve döviz için ürün kartında fiziksel maliyet tanımı bulunmuyor.'); }
+  if (basis === 'PHYSICAL') {
+    const cost = definitions.find(p => p.kind === 'PHYSICAL') ?? foreignDefinitions('PHYSICAL')[0];
+    if (cost) return done(cost.amount, cost.currency, cost.id);
+    throw new Error('Bu tarih için ürün kartında fiziksel maliyet tanımı bulunmuyor.');
+  }
   const invoices = state.invoices.filter(i => isOwnedBy(i,tenantId) && !i.isDeleted && !['CANCELLED','DRAFT'].includes(i.status)
     && ['SALES','PURCHASE','RETAIL_POS'].includes(i.type) && i.invoiceCategory !== 'IADE' && i.date.slice(0,10) <= date && (!options.warehouseId || i.warehouseId === options.warehouseId)
     && inWarehouseScope(tenantId,i.warehouseId));

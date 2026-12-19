@@ -16,6 +16,7 @@ interface Props {
   item: PriceLine;
   customerId?: string;
   currency?: string;
+  exchangeRate?: number;
   disabled?: boolean;
   onSelect: (price: SelectedPrice) => void;
   children: ReactNode;
@@ -38,7 +39,7 @@ export function UnitPricePicker({ children, ...props }: Props) {
   </div>;
 }
 
-function PriceDialog({ item, customerId, currency = 'TRY', onSelect, close }: Omit<Props, 'children'> & { close: () => void }) {
+function PriceDialog({ item, customerId, currency = 'TRY', exchangeRate, onSelect, close }: Omit<Props, 'children'> & { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
   const [data, setData] = useState<ProductPricing>();
@@ -48,7 +49,6 @@ function PriceDialog({ item, customerId, currency = 'TRY', onSelect, close }: Om
   // (örn. USD tanımlı satış fiyatı, TL belge) günlük TCMB kuruyla çevrilebilir.
   // Kur alınamazsa seçenek KİLİTLİ kalır (kur UYDURULMAZ).
   const [rates, setRates] = useState<Record<string, number | null>>({});
-  const loadedRef = useRef<Record<string, number | null>>({});
   const targetCurrency = (currency || 'TRY').toUpperCase();
 
   useEffect(() => {
@@ -69,31 +69,28 @@ function PriceDialog({ item, customerId, currency = 'TRY', onSelect, close }: Om
   useEffect(() => {
     if (!data) return;
     const needed = new Set<string>();
-    if (targetCurrency !== 'TRY') needed.add(targetCurrency);
     const add = (c?: string) => { const u = (c || '').toUpperCase(); if (u && u !== 'TRY') needed.add(u); };
     add(data.currency);
     (data.priceDefinitions || []).forEach(d => add(d.currency));
     if (data.history) for (const scope of [data.history.all, data.history.customer]) {
       add(scope.purchase?.currency); add(scope.sale?.currency);
     }
-    const todo = [...needed].filter(c => !(c in loadedRef.current));
-    if (!todo.length) return;
+    if (exchangeRate !== undefined) needed.delete(targetCurrency);
+    else add(targetCurrency);
     let active = true;
-    Promise.allSettled(todo.map(async c => ({ c, rate: await api.getDailyExchangeRate(c, 'SatisKur').then(r => r.success && typeof r.rate === 'number' ? r.rate : null).catch(() => null) })))
-      .then(results => {
-        if (!active) return;
-        setRates(prev => {
-          const next = { ...prev };
-          for (const r of results) if (r.status === 'fulfilled') { next[r.value.c] = r.value.rate; loadedRef.current[r.value.c] = r.value.rate; }
-          return next;
-        });
-      });
+    for (const code of needed) {
+      void api.getDailyExchangeRate(code, 'SatisKur')
+        .then(r => r.success && r.currency === code && r.rate != null && Number.isFinite(r.rate) && r.rate > 0 ? r.rate : null)
+        .catch(() => null)
+        .then(rate => { if (active) setRates(prev => ({ ...prev, [code]: rate })); });
+    }
     return () => { active = false; };
-  }, [data, targetCurrency]);
+  }, [data, targetCurrency, exchangeRate]);
 
   const rateOf = (code: string): number | null | undefined => {
     const u = code.toUpperCase();
     if (u === 'TRY') return 1;
+    if (u === targetCurrency && exchangeRate !== undefined) return Number.isFinite(exchangeRate) && exchangeRate > 0 ? exchangeRate : null;
     return rates[u];
   };
   const unit = formatUnitLabel(item.unit, '');
@@ -110,7 +107,11 @@ function PriceDialog({ item, customerId, currency = 'TRY', onSelect, close }: Om
       const fromRate = rateOf(src); const toRate = rateOf(targetCurrency);
       if (fromRate === undefined || toRate === undefined) reason = 'Kur yükleniyor…';
       else if (fromRate == null || toRate == null) reason = 'Günlük kur alınamadı';
-      else converted = Math.round(value * fromRate / toRate * 1e6) / 1e6;
+      else {
+        const result = Math.round(value * fromRate / toRate * 1e6) / 1e6;
+        if (Number.isFinite(result)) converted = result;
+        else reason = 'Geçersiz dönüşüm';
+      }
     }
     const finalValue = sameCurrency ? value : converted ?? value;
     return <button type="button" key={key || priceListId || label} disabled={!!reason} className="price-option" onClick={() => {
@@ -119,7 +120,7 @@ function PriceDialog({ item, customerId, currency = 'TRY', onSelect, close }: Om
     }}>
       <span>{label}{details && <small>{details}</small>}{reason && <small>{reason}</small>}</span>
       <strong>{Number.isFinite(value) ? money(value, src) : '—'}
-        {!sameCurrency && converted != null && <small>≈ {money(converted, targetCurrency)} (günlük kur)</small>}
+        {!sameCurrency && converted != null && <small>≈ {money(converted, targetCurrency)} ({targetCurrency !== 'TRY' && exchangeRate !== undefined ? 'belge kuru' : 'günlük kur'})</small>}
         {differentUnit && <small>{formatUnitLabel(sourceUnit, 'Birim yok')}</small>}
         {!!discount && <small>%{discount} iskonto</small>}
       </strong>
@@ -175,7 +176,7 @@ function PriceDialog({ item, customerId, currency = 'TRY', onSelect, close }: Om
               : <p>Bu müşterinin son fiyatlarını görmek için önce bir cari seçin.</p>}
             {history('Tüm müşteriler', data.history.all)}
           </> : <p>Fiyat geçmişi için fatura görüntüleme yetkisi gerekir.</p>}
-          <small>Seçilen fiyat ve varsa liste iskontosu satıra uygulanır. Geçmiş faturaların iskontoları aktarılmaz. Farklı para birimindeki fiyat, günlük TCMB kuruyla belge para birimine çevrilir.</small>
+          <small>Seçilen fiyat ve varsa liste iskontosu satıra uygulanır. Geçmiş faturaların iskontoları aktarılmaz. Kaynak döviz günlük TCMB kuruyla TL’ye çevrilir. Dövizli faturada hedef para birimi için belge kuru kullanılır.</small>
         </>}
     </div>
   </dialog>;

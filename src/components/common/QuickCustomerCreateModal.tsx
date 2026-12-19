@@ -186,14 +186,14 @@ export const QuickCustomerCreateModal: React.FC<QuickCustomerCreateModalProps> =
           {/* 2026-12-19: fiyat tipi (varsayılan fiyat kaynağı) + para birimi. */}
           <div className="form-group">
             <label className="form-label">Fiyat Tipi</label>
-            <select className="form-select" value={defaultPriceBasis} onChange={e => setDefaultPriceBasis(e.target.value)}>
+            <select aria-label="Fiyat Tipi" className="form-select" value={defaultPriceBasis} onChange={e => setDefaultPriceBasis(e.target.value)}>
               {CUSTOMER_PRICE_BASIS_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
           </div>
 
           <div className="form-group">
             <label className="form-label">Para Birimi</label>
-            <select className="form-select" value={currency} onChange={e => setCurrency(e.target.value)}>
+            <select aria-label="Para Birimi" className="form-select" value={currency} onChange={e => setCurrency(e.target.value)}>
               {CUSTOMER_CURRENCY_OPTIONS.map(code => <option key={code} value={code}>{code === 'TRY' ? 'TRY (₺)' : code}</option>)}
             </select>
           </div>

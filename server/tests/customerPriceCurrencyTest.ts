@@ -35,10 +35,9 @@ const { v1CustomersRouter } = await import('../routes/v1/customers');
 const { productsRouter } = await import('../routes/products');
 const { exchangeRatesRouter } = await import('../routes/exchangeRates');
 const { HizliConnectService } = await import('../services/hizliConnectService');
-const { resetExchangeRateCache } = await import('../services/exchangeRates');
+const { resetExchangeRateCache, getDailyRate } = await import('../services/exchangeRates');
 const { resolveProductPrice } = await import('../services/productPricing');
 const { migrateMemberships } = await import('../security/memberships');
-const { requireAuth } = await import('../middleware/authGuards');
 
 const A = 'tnt-cpc-a', B = 'tnt-cpc-b';
 const now = new Date().toISOString();
@@ -138,6 +137,16 @@ try {
   assert.equal(providerCalls, callsBefore + 1, 'gün içi önbellek sağlayıcıya ikinci kez çıkmaz');
   r = await call('/api/exchange-rates/daily?currency=JPY', admin);
   assert.equal(r.status, 400, 'desteklenmeyen döviz 400');
+  assert.equal((await call('/api/exchange-rates/daily?currency=USD&type=foo', admin)).status, 400);
+  resetExchangeRateCache();
+  const wrongCurrency = await getDailyRate({ tcmbKurGetirGuvenli: async () => ({ success: true, currency: 'EUR', rate: 45 }) }, 'USD');
+  assert.equal(wrongCurrency.rate, null);
+  const failure = await getDailyRate({ tcmbKurGetirGuvenli: async () => { throw new Error('private-provider-detail'); } }, 'USD');
+  assert.ok(!JSON.stringify(failure).includes('private-provider-detail'));
+  callsBefore = providerCalls;
+  const concurrent = await Promise.all(Array.from({ length: 6 }, () => getDailyRate(HizliConnectService, 'USD')));
+  assert.ok(concurrent.every(row => row.rate === 40));
+  assert.equal(providerCalls, callsBefore + 1);
 
   // Sağlayıcı hata: success:false + rate:null (uydurma kur yok) — önbellek dışı GBP
   providerDown = true;
@@ -180,6 +189,25 @@ try {
   r = await call('/api/products/p-usd/price-quote', admin, 'POST', { basis: 'DEFINED_SALE', currency: 'USD', date: '2026-12-19', exchangeRate: 1 });
   assert.equal(r.status, 200);
   assert.equal(r.body.unitPrice, 100);
+
+  const input = { basis: 'AUTO', currency: 'TRY', date: '2026-12-19', exchangeRate: 1 };
+  const endpoint = '/api/products/p-usd/price-quote';
+  assert.equal((await call(endpoint, admin, 'POST', input)).body.unitPrice, 4000);
+  assert.equal((await call(endpoint, admin, 'POST', { ...input, sourceRates: { USD: -1 } })).status, 400);
+  assert.equal((await call(endpoint, admin, 'POST', { ...input, basis: 'LAST_SALE', customerId: 'nonexistent' })).status, 404);
+  storage.update(db => {
+    for (const currency of ['USD', 'EUR']) db.invoices.push({
+      id: 'avg-' + currency, tenantId: A, warehouseId: 'wh-cpc', customerId: v1Id, type: 'SALES',
+      status: 'APPROVED', currency, date: '2026-12-10', createdAt: now,
+      items: [{ productId: 'p-usd', quantity: 1, unitPrice: 100, vatRate: 20, vatIncluded: false }],
+    } as never);
+  });
+  resetExchangeRateCache();
+  const average = await call(endpoint, admin, 'POST', { ...input, basis: 'AVERAGE' });
+  assert.equal(average.status, 200, JSON.stringify(average.body));
+  assert.equal(average.body.unitPrice, 4250, 'iki farklı kaynak kuruyla ortalama');
+  const custom = await call(endpoint, admin, 'POST', { ...input, basis: 'AVERAGE', sourceRates: { USD: 42 } });
+  assert.equal(custom.body.unitPrice, 4350, 'ikinci kur alınırken ilk kur korunur');
 
   // ── 4. Sağlayıcı kur veremezse 422 RATE_UNAVAILABLE ───────────────────────
   providerDown = true;

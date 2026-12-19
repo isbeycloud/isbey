@@ -293,35 +293,41 @@ productsRouter.post('/:id/price-quote', requirePermission(PERMISSIONS.PRODUCTS_V
   try {
     if(variantId && !product.variants?.some(v=>v.id===variantId && v.active!==false))return res.status(404).json({success:false,message:'Varyant bulunamadı.'});
     if(warehouseId) assertOwnedWarehouse(db.warehouses, warehouseId, tenantId);
-    // 2026-12-17: `customerId` verilirse LAST_* yalnız o carinin faturalarından
-    // hesaplanır. Sahiplik: cari KENDİ firmasına ait değilse yok sayılır (IDOR yok).
-    const scopedCustomerId = typeof customerId === 'string' && customerId.trim()
-      ? (db.customers || []).find(c => c.id === customerId.trim() && isOwnedBy(c, tenantId))?.id
-      : undefined;
-    // 2026-12-19: DÖVİZ DÖNÜŞÜMÜ + GÜNLÜK KUR. Kaynak fiyat dövizi belge
-    // para biriminden farklıysa (ör. tanımlı USD satış fiyatı, belge TRY) ve
-    // çağıran `sourceRates` vermemişse günlük TCMB kuru sağlayıcıdan alınır.
-    // Kur alınamazsa hesaplama YAPILMAZ: 422 RATE_REQUIRED + eksik döviz.
-    const quoteOptions = { basis: basis as PriceBasis, currency: currency as PriceCurrency, date, exchangeRate: Number(exchangeRate), quantity: Number(quantity)||1, warehouseId, variantId, periodStart, purchase: purchase===true, customerId: scopedCustomerId,
-      ...(req.body.sourceRates && typeof req.body.sourceRates === 'object' ? { sourceRates: req.body.sourceRates } : {}) } as Parameters<typeof resolveProductPrice>[3];
-    try {
-      const quote = resolveProductPrice(db, tenantId, product, quoteOptions);
-      return res.json({ success: true, ...quote });
-    } catch (error: any) {
-      if (error?.code !== 'RATE_REQUIRED' || !error.currency) throw error;
-      // Sağlayıcıdan günlük kuru iste ve kartı bir kez daha dene (kur UYDURULMAZ).
-      const needed = await getRequiredRates(HizliConnectService, [error.currency]);
-      if (!needed.ok) {
-        return res.status(422).json({ success: false, code: 'RATE_UNAVAILABLE', currency: needed.missing?.currency || error.currency, message: needed.missing?.message || 'Günlük döviz kuru alınamadı.' });
+    const history = basis.startsWith('LAST_') || basis === 'AVERAGE' || basis === 'PERIOD_AVERAGE';
+    if (history && (!hasRequestPermission(req, PERMISSIONS.INVOICES_VIEW)
+      || !menuAllowsView(req.user.allowedMenuIds, 'faturalar') || !serviceAllowsView(req.user.serviceMenuIds, 'faturalar'))) {
+      return res.status(403).json({ success: false, message: 'Fiyat geçmişi için fatura görüntüleme yetkisi gerekir.' });
+    }
+    const scopedCustomerId = typeof customerId === 'string' ? customerId.trim() : '';
+    if (basis.startsWith('LAST_') && customerId != null && customerId !== ''
+      && (!scopedCustomerId || !(db.customers || []).some(c => c.id === scopedCustomerId && !c.deletedAt && isOwnedBy(c, tenantId)))) {
+      return res.status(404).json({ success: false, message: 'Cari bulunamadı.' });
+    }
+    const sourceRates: Record<string, number> = {};
+    if (req.body.sourceRates !== undefined) {
+      const input = req.body.sourceRates;
+      if (!input || typeof input !== 'object' || Array.isArray(input) || Object.entries(input).some(([key, value]) =>
+        !['USD', 'EUR', 'GBP'].includes(key) || typeof value !== 'number' || !Number.isFinite(value) || value <= 0)) {
+        return res.status(400).json({ success: false, message: 'Kaynak döviz kurlarını kontrol edin.' });
       }
+      Object.assign(sourceRates, input);
+    }
+    const quoteOptions = { basis: basis as PriceBasis, currency: currency as PriceCurrency, date, exchangeRate: Number(exchangeRate),
+      quantity: Number(quantity) || 1, warehouseId, variantId, periodStart, purchase: purchase === true, customerId: scopedCustomerId || undefined, sourceRates };
+    // Ortalama ve maliyet hesabında birden çok kaynak döviz gerekebilir.
+    // Her desteklenen dövizi en fazla bir kez ekle, bulunamayan kurda işlemi durdur.
+    for (;;) {
       try {
-        const quote = resolveProductPrice(db, tenantId, product, { ...quoteOptions, sourceRates: needed.rates });
+        const quote = resolveProductPrice(db, tenantId, product, quoteOptions);
         return res.json({ success: true, ...quote });
-      } catch (retry: any) {
-        if (retry?.code === 'RATE_REQUIRED') {
-          return res.status(422).json({ success: false, code: 'RATE_UNAVAILABLE', currency: retry.currency, message: 'Günlük döviz kuru bulunamadı.' });
+      } catch (error: any) {
+        if (error?.code !== 'RATE_REQUIRED' || !error.currency) throw error;
+        const code = error.currency;
+        const needed = sourceRates[code] ? undefined : await getRequiredRates(HizliConnectService, [code]);
+        if (!needed?.ok || !needed.rates[code]) {
+          return res.status(422).json({ success: false, code: 'RATE_UNAVAILABLE', currency: code, message: 'Günlük döviz kuru alınamadı.' });
         }
-        throw retry;
+        sourceRates[code] = needed.rates[code];
       }
     }
   } catch(error:any){return res.status(error.statusCode||422).json({success:false,message:error.message});}

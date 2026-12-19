@@ -32,9 +32,12 @@ export interface ExchangeRateProvider {
 
 const TTL_MS = 5 * 60 * 1000;
 const cache = new Map<string, { quote: ExchangeRateQuote; at: number }>();
+const pending = new Map<string, Promise<ExchangeRateQuote>>();
+const dateInIstanbul = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Istanbul' });
 
 export function resetExchangeRateCache(): void {
   cache.clear();
+  pending.clear();
 }
 
 export function normalizeRateCurrency(raw: unknown): string | null {
@@ -55,23 +58,37 @@ export async function getDailyRate(provider: ExchangeRateProvider, currencyRaw: 
   }
   const key = `${currency}:${rateType}`;
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < TTL_MS) return hit.quote;
+  const at = Date.now();
+  if (hit && at - hit.at < TTL_MS && dateInIstanbul.format(hit.at) === dateInIstanbul.format(at)) return hit.quote;
+  const existing = pending.get(key);
+  if (existing) return existing;
 
+  const request = fetchRate(provider, currency, rateType);
+  pending.set(key, request);
+  try {
+    const quote = await request;
+    if (quote.success && pending.get(key) === request) cache.set(key, { quote, at });
+    return quote;
+  } finally {
+    if (pending.get(key) === request) pending.delete(key);
+  }
+}
+
+async function fetchRate(provider: ExchangeRateProvider, currency: string, rateType: RateKind): Promise<ExchangeRateQuote> {
+  const unavailable: ExchangeRateQuote = { success: false, currency, rate: null, rateType, message: `${currency} için TCMB kuru alınamadı.` };
   try {
     const result = await provider.tcmbKurGetirGuvenli(currency, rateType);
-    if (!result?.success || typeof result.rate !== 'number' || !(result.rate > 0) || !Number.isFinite(result.rate)) {
-      // Hata önbelleğe YAZILMAZ; sağlayıcı mesajı olduğu gibi aktarılır.
-      return { success: false, currency, rate: null, rateType, message: result?.message || 'TCMB kuru alınamadı.' };
+    if (!result?.success || normalizeRateCurrency(result.currency) !== currency || typeof result.rate !== 'number' || !(result.rate > 0) || !Number.isFinite(result.rate)) {
+      return unavailable;
     }
     const quote: ExchangeRateQuote = {
       success: true, currency, rate: result.rate, rateType,
       ...(result.rateDate ? { rateDate: String(result.rateDate) } : {}),
       source: 'TCMB',
     };
-    cache.set(key, { quote, at: Date.now() });
     return quote;
-  } catch (err: any) {
-    return { success: false, currency, rate: null, rateType, message: err?.message || 'TCMB kuru alınamadı.' };
+  } catch {
+    return unavailable;
   }
 }
 
