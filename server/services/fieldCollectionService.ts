@@ -4,6 +4,9 @@ import type { BankTransaction, CashTransaction, CurrentTransaction, Customer, Da
 import { bankAccountIdOf, cashRegisterIdOf, isOwnedBy, isOwnedByParent, ownedFields } from '../security/tenantOwnership';
 import { normalizeCurrency } from './currencyCashRegister';
 import { retailPaymentAccounts } from './retailPaymentAccounts';
+// 2026-12-20: kural tabanlı onay kapısı — saha tahsilatı (COLLECTION) kuralı
+// eşleşirse sabit 100.000 TL eşiği yerine kural geçerli olur (PENDING_APPROVAL).
+import { matchApprovalRules } from './approvalFlow';
 
 export interface CreateFieldCollectionParams {
   tenantId: string;
@@ -160,7 +163,11 @@ export class FieldCollectionService {
       const collectionNumber = storage.nextSequenceInTransaction(db, 'FIELD_COLLECTION');
       const receiptNumber = collectionNumber.replace(/^[^-]+/, 'MAK');
       const amount = minor / 100;
-      const isApproved = amount < 100000;
+      // 2026-12-20: kural tabanlı onay kapısı (İş B). COLLECTION kuralı eşleşiyorsa
+      // sabit eşik DEVRE DIŞI; talep APPROVED olmadan tahsilat cari/kasaya YAZILMAZ
+      // (PENDING_APPROVAL). Kural yoksa eski davranış birebir: <100.000 TL otomatik.
+      const approvalRequired = matchApprovalRules(db, tenantId, 'COLLECTION', amount).required;
+      const isApproved = approvalRequired ? false : amount < 100000;
       const hasLocation = typeof params.latitude === 'number' && Number.isFinite(params.latitude) && Math.abs(params.latitude) <= 90 &&
         typeof params.longitude === 'number' && Number.isFinite(params.longitude) && Math.abs(params.longitude) <= 180;
       const collection: FieldCollection = {

@@ -408,6 +408,10 @@ const suites = [
   // (mükellefiyet sorgusu atlanır), VKN varsa sorgu sürer; firma ayarları
   // VKN'siz kaydedilir. Ağa ÇIKMAZ.
   'productBrandsNoTaxRequirementTest.ts',
+  // 2026-12-20: SAHA TAHSİLATI ONAY KAPISI (docs/132 §3 İş B). Kural yokken
+  // eski davranış (<100k otomatik); COLLECTION kuralı eşleşince sabit eşik
+  // devre dışı → PENDING_APPROVAL, kasa/cari yazılmaz; /approve sonrası yazılır.
+  'fieldCollectionApprovalGateTest.ts',
   // 2026-12-17: ÜRÜN ORANLARI (Logo Cloud "Oranlar" sekmesi uyarlaması). Eklemeli
   // alanlar (tevkifat, iskonto 1-5, KDV uygulanmaz); verilmezse kayıtta yok;
   // GET/PUT round-trip; vatRate değişmez; tenant izolasyonu. Ağa ÇIKMAZ.
