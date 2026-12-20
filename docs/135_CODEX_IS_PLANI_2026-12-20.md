@@ -1,0 +1,149 @@
+# İŞBEY CLOUD — CODEX İŞ PLANI (2026-12-20)
+
+> **Durum:** Yerel `main` = `39ae0ad` · `origin/main` = `a498d55` → **3 commit ileride, PUSH YOK.**
+> **Kaynak:** docs/132 (önceki Codex planı) + docs/130 §7.4 + bu turun (2026-12-20) kapanışı.
+> **İlke:** "Önce incele → planla → uygula → test et → raporla". Başarısız testi PASS gösterme.
+> CLAUDE.md md.1 (Hızlı Bilişim canlı kapalı), md.2 (RBAC/tenant), md.3 (muhasebe mantığı dokunulmaz) aynen geçerli.
+
+---
+
+## 0. BAŞLANGIÇTA ÖLÇ (atlamak YOK)
+
+```bash
+git rev-parse --short HEAD           # 39ae0ad beklenir
+git rev-parse --short origin/main    # a498d55 beklenir
+git status --porcelain               # tracked değişiklik = 0 beklenir
+git log --oneline origin/main..HEAD  # 0b3cfb1, d8a1ef4, 39ae0ad
+```
+
+- Sayı farklıysa **DUR ve haber ver**.
+- İzlenmeyen dosyalar (docs/119–126 kopyaları, `.hazir.tek`, `ovl*.mjs`, `pw-local.config.ts`, `tools/dogrulama-117/`) **commit'e GİRMEZ**.
+- `.git/index.lock` / `.git/HEAD.lock` sıkışırsa `rm` EPERM verir → `mv .git/index.lock .git/index.lock.eski-N` (git süreci yokken).
+- **Süit sayısı: 133** (130 `.ts` + 3 `.mjs`). Bu turda eklenenler: `customerPriceCurrencyTest.ts`, `productBrandsNoTaxRequirementTest.ts`, `fieldCollectionApprovalGateTest.ts`.
+- **Bu VM'de** `tools/test-local.mjs` tek seferde zaman aşımına takılabilir → `--filter=` ile parçalı koş; Windows'ta `npm run release:gate` tek seferde koşar. **TAM 133 süit tek seferde EN SON NE ZAMAN KOŞULDU?** Son yayında 131/131 geçti (a498d55). Bu turdan sonra tam koşum YAPILMADI — push öncesi şart.
+
+---
+
+## 1. PUSH EDİLMEMİŞ 3 COMMIT (origin/main..HEAD)
+
+| # | Hash | Konu | Durum |
+|---|---|---|---|
+| 1 | `0b3cfb1` | docs(134): cari fiyat/kur yayın kaydı (`a498d55`) | doküman |
+| 2 | `d8a1ef4` | feat(stok): Markalar ve Kategoriler ayrı sekmeler; **TC/VKN zorunluluğu kalktı** | testli |
+| 3 | `39ae0ad` | feat(approvals): saha tahsilatında kural tabanlı onay kapısı (docs/132 §3 İş B) | testli |
+
+Bu turda ölçülen (commit'li): `tsc -b` 0 hata · `oxlint src server` 0 hata (909 uyarı, mevcut) · filtreli süitler PASS: `customerPriceCurrencyTest`, `productBrandsNoTaxRequirementTest`, `productTaxonomyTest`, `logoCloudNavigationTest`, `invoiceRecipientContractTest`, `approvalFlowTest`, `kalanIslerTest`, `operationLedgerRegressionTest`, `fieldCollectionApprovalGateTest`, `productionTenantTest`, `salesReadinessTest`, `invoiceSubTypeTest`, `periodLockTest`, `customerWorkTermsTest` · `vite build` OK (bundle'da "Markalar", "Kategoriler", "Virman Yap").
+
+**CANLI ETKİ NOTU (bu sürüm için):**
+- **TC/VKN artık zorunlu değil** (kullanıcı kararı): VKN'siz cariyle satış faturası (legacy + v1) kaydedilir; VKN yoksa mükellefiyet sorgusu ATLANIR (profil istekteki gibi kalır). VKN varsa sorgu/doğrulama aynen sürer. Firma oluşturma (yönetim + bayi) ve firma ayarları VKN'siz kaydedilir. **Dikkat:** VKN'siz kesilen e-Fatura/e-Arşiv'de GİB tarafı sorun çıkarabilir — gönderim akışı kendi doğrulamasını yapar; bu değişiklik yalnız KAYIT kapısını açar.
+- **Stok kataloğunda iki ayrı sekme:** "Kategoriler" (eski "Kategori / Grup") ve "Markalar" (yeni). Markalar ürünlerin `brand` alanından TÜRETİLİR (ayrı koleksiyon yok); yeni uçlar `GET/PUT /api/v1/product-brands` (yeniden adlandırma yalnız `brand` değiştirir, tenant izole).
+- **Saha tahsilatı onay kapısı:** `COLLECTION` onay kuralı eşleşiyorsa sabit `100.000 TL` eşiği devre dışı kalır → tahsilat `PENDING_APPROVAL` olarak kaydedilir, kasa/cariye YAZILMAZ; `/:id/approve` sonrası `CONFIRMED` + yazılır. Kural yoksa eski davranış birebir (<100k otomatik). **Yanlış kural sahada tahsilatı onay beklemeye alır.**
+
+---
+
+## 2. KARAR BEKLEYEN KONULAR (uygulamadan önce kullanıcıdan yazılı onay AL)
+
+| # | Konu | Seçenekler | Neden karar ister |
+|---|---|---|---|
+| D1 | **Plan kataloğu** | (a) `db.plans` eski (b) `db.subscriptionPlans` kanonik (c) eşitle | Faturalandırma/yetki çelişkisi |
+| D2 | **Pazarlama kiti kapsamı** | (a) yalnız docs/05–06 metin (b) landing da değişsin | SEO/ürün metni |
+| D3 | **5 kademe iskonto / ÖTV / tevkifat → fatura HESABI** | (a) yalnız bilgi/ön dolgu (mevcut) (b) hesaba girsin | CLAUDE.md md.3: KDV/tutar formülü değişir; ayrı onay + mali testler |
+| D4 | **Reçete – üretim emri + stok düşümü** | (a) yalnız hesaplayıcı (mevcut) (b) üretim emri (hammadde çıkışı + mamul girişi + fire) | Stok/maliyet/DB şemasına yazar |
+| D5 | **Kalıcı yevmiye / dönem sonu / e-Defter berat** | tasarım + onay | Muhasebe defteri mantığı |
+| D6 | **Rakip fiyat yenileme takvimi** | 3 ay / 6 ay / olay bazlı | docs/128 ölçümü 2026-12-17 |
+
+Karar yoksa **KOD YAZMA**; yalnız ölçüm/karşılaştırma notu çıkar.
+
+---
+
+## 3. SIRALI İŞ LİSTESİ
+
+### İş A — faz8 uçlarına AYRI izin kodları (KARAR GEREKİR — uygulanmadı)
+`/api/v1/tasks`, `/api/v1/messages`, `/api/v1/documents` bugün yalnız oturum + kiracı + sahiplik kullanıyor; ayrı permission kodu YOK.
+
+**Neden bekliyor:** `permissions.ts` kataloğuna `tasks.*`, `messages.*`, `documents.*` eklemek `faz252bPermissionRegistryTest.mjs`'in SABİT referanslarını kırar:
+- accountant: onaylı 20 izin + YALNIZ `einvoice.view`, `waybills.approve` (fazlalık listesi sabit)
+- employee: **11 izin (sabit)** · viewer: **9 izin (sabit)**
+- company_admin = tüm izinler − `tenants.manage` · platform_admin = tüm izinler
+
+**Codex'in yapacağı (kullanıcı onayıyla):**
+1. Kullanıcıya sor: *hangi role hangi izinler?* (öneri: `tasks.view/create`, `messages.view/send`, `documents.view/share`; MUHASEBE'ye hepsi, SATIS/KASA'ya tasks+messages, viewer'a yalnız `*.view`).
+2. `server/security/permissions.ts`: kodları **KATALOĞUN SONUNA** ekle (ilk 37 sıra korunur — `perm-1..perm-37` kaymaz). `PERMISSIONS` objesine de ekle.
+3. `server/security/roles.ts`: `ROLE_PERMISSIONS` satırlarını güncelle.
+4. `server/tests/faz252bPermissionRegistryTest.mjs`: employee/viewer sayı sabitlerini ve accountant fazlalık listesini YENİ karara göre güncelle (kullanıcı onayıyla).
+5. Router'lara `requirePermission(PERMISSIONS.X)` ekle (`tasks.ts`, `messages.ts`, `documents.ts`).
+6. `faz252bPermissionRegistryTest.mjs` + `faz252dFrontendMatrixAlignmentTest.mjs` + `kalanIslerTest.ts` koş.
+
+**Alternatif (izin eklemeden):** yalnız `src/utils/modulePermissions.ts` görünürlük satırlarını daralt — backend açık kalır → **"sidebar gizlemek güvenlik değildir"**, önerilmez.
+
+### İş B — ✅ TAMAMLANDI (39ae0ad)
+Saha tahsilatı (`FieldCollectionService.createCollection`) artık `COLLECTION` onay kuralına bakar; kural eşleşirse sabit 100k eşiği devre dışı. Test: `fieldCollectionApprovalGateTest.ts`.
+
+### İş C — e-Mutabakat e-posta kuyruğu canlı davranış kontrolü (gerçek gönderim YOK)
+- `kalanIslerTest.ts` SMTP kancasıyla ölçtü. Canlıda gerçek alıcıya gönderim YAPMADAN teyit: test firmasında iç adrese `emailOutbox` durumları (SENT/QUEUED) panelde görünüyor mu — kullanıcı onayı gerektirir.
+- **Yapma:** canlı müşteri adresine test e-postası; Hızlı Bilişim'e belge.
+
+### İş D — docs/128 rakip fiyat yenilemesi (D6 kararı verilirse)
+Ölçüm tarihi 2026-12-17; 3 ayda bir yenileme istenirse **2027-03-17** civarı yenile (Logo help sayfaları Angular SPA → WebSearch snippet; bellek `logo-cloud-referans`).
+
+### İş E — YAYIN (push) KAPISI — 3 commit için
+1. §0'ı tekrar ölç; fark varsa DUR.
+2. `npm run release:gate` (Windows) ya da 8 adımı ayrı koş (VM). **133/133 süit** hedef; herhangi bir kırmızı = DUR.
+   - Adımlar: typecheck, lint, production build, security-audit, yerel süitler, test:cari, test:mali, (ops.) E2E.
+3. docs/131 §3 canlı DB yedeği + SHA256.
+4. Kullanıcıdan yazılı **"push onayla"**.
+5. `git push origin main` (fast-forward; force YASAK).
+6. docs/131 §5 doğrulama + kanıtı bu dosyaya §6'ya ekle (docs/133–134 deseni).
+7. Canlı Hızlı Bilişim'e belge GÖNDERME, kontör HARCAMA.
+
+### İş F — Doğrulanacak canlı noktalar (yayından sonra)
+- `/api/v1/product-brands` oturumsuz → 401.
+- `/api/exchange-rates/daily?currency=USD` oturumsuz → 401.
+- `/api/health` → 200.
+- Yeni bundle adı (önce `index-BACijThs.js` / `App-f9l3R5Pb.js` idi; değişmeli).
+
+---
+
+## 4. DOKUNULMAZ ALANLAR (CLAUDE.md md.3)
+
+- `server/services/accounting*`, `stockService` muhasebe/stok/KDV formülleri, `periodLock`, `invoiceSubType`, dönem sonu bilanço değişmezi (Aktif = Pasif + Öz Kaynak, Fark = 0,00 TL).
+- Hızlı Bilişim canlı mod (`HIZLI_BILISIM_ALLOW_PROD` / production URL) — tüm QA PASS + ayrı onay olmadan AÇILMAZ.
+- Credential'lar yalnız `.env`; kaynak koda yazılmaz. `.env` commit edilmez.
+- `requireAuth` içinde "token yoksa ilk kullanıcı" fallback yok/yasak.
+- **Kur/fiyat:** kur UYDURULMAZ (sağlayıcı yanıt vermezse hata). `price-quote` dövizli fiyatı günlük TCMB kuruyla çevirir.
+
+---
+
+## 5. TEST KALIBI (yeni test yazarken)
+
+- Konum: `server/tests/<ad>Test.ts`; `NODE_ENV=test` + izole `DATABASE_PATH` adı; `tools/test-local.mjs` listesine ekle (süit sayısı 133 → **duplikasyon yok**, her yeni test sayıyı bir artırır).
+- Ağa ÇIKMA: HTTP testleri `express` + `app.listen(0)`; SMTP için `mailService.__setTestSendMail` (yalnız test); TCMB için `HizliConnectService.tcmbKurGetirGuvenli` taklidi + `resetExchangeRateCache()`.
+- Yeni alanlar **eklemeli/opsiyonel** olmalı; eski DB migration gerektirmemeli. `|| []` deseni.
+- Her testin başına "Ölçülen değişmezler" bölümü (mevcut stil).
+- Koşum: `node tools/test-local.mjs --filter=<ad>` ya da `npx tsc -b && npx oxlint src server`.
+
+---
+
+## 6. KANIT FORMATI (bu dosyaya eklenir)
+
+```
+## Codex uygulama — <tarih>
+- Giriş HEAD: <hash> · origin/main: <hash>
+- İş: <A/B/C/E>
+- Commit'ler: <hash> <konu>
+- Doğrulama: tsc 0 · oxlint 0 hata · süit <N>/133 · build OK
+- Push: YOK / <hash> (kullanıcı onayı: <mesaj>)
+- Canlı: /api/health <sonuç> · bundle <önce> → <sonra>
+```
+
+---
+
+## 7. BİLİNEN AÇIK KAYITLAR (bilinçli yapılmadı)
+
+- D1–D6 karar bekliyor.
+- İş A (faz8 izin kodları) — rol matrisi kararı gerektirir (§3 İş A).
+- `v1/collections` dışındaki diğer ödeme yolları: fatura peşinatı iç çağrıları (belge akışının parçası — kapsam dışı bırakıldı), ödeme linki (uçlar unavailable 503), POS `/charge` (503 — cihaz adaptörü yok).
+- Reçete üretim emri/stok düşümü YOK (yalnız hesaplayıcı).
+- e-Mutabakat e-postası kuyruğa girer; gerçek teslim canlıda ölçülmedi.
+- Gerçek TCMB kuru canlıda ayrıca denenmedi (izole testlerle doğrulandı).
+- Bu turda tam 133 süitlik koşum YAPILMADI; filtreli süitler + build geçti. Push öncesi `release:gate` şart.
