@@ -147,3 +147,28 @@ Saha tahsilatı (`FieldCollectionService.createCollection`) artık `COLLECTION` 
 - e-Mutabakat e-postası kuyruğa girer; gerçek teslim canlıda ölçülmedi.
 - Gerçek TCMB kuru canlıda ayrıca denenmedi (izole testlerle doğrulandı).
 - Bu turda tam 133 süitlik koşum YAPILMADI; filtreli süitler + build geçti. Push öncesi `release:gate` şart.
+
+## 20 Aralık 2026 yerel derleme kaydı
+
+- Giriş sürümü `cfe7810`, `origin/main` `a498d55`. Yerel dal dört commit ilerideydi.
+- `npm run build` başarıyla tamamlandı. Vite, bazı JavaScript paketlerinin 1.500 kB üzerinde olduğunu bildirdi.
+- Tam yayın kontrolü ve canlı dağıtım bu turda tamamlanmadı. Yedek alınmadı ve Git gönderimi yapılmadı.
+
+## Yayın kapısı adımları — 20 Aralık 2026 (VM)
+
+Kullanıcı derlemeyi tamamladı; "güvenlik denetimleri yürütülemedi" notu üzerine kalan adımlar bu oturumda koşuldu.
+
+| # | Adım | Sonuç |
+|---|---|---|
+| 1 | Typecheck (`npx tsc -b`) | 0 hata |
+| 2 | Lint (`npx oxlint src server`) | 0 hata (909 uyarı, mevcut) |
+| 3 | Production build (`npm run build`) | Kullanıcı tarafından tamamlandı; çıktı `dist/`te, `index-DpC4U8S5.js` / `App-DpVzbGza.js`; yalnız büyük paket uyarısı |
+| 4 | Dependency audit (`npm audit --audit-level=high`) | 0 bulgu |
+| 5 | Yerel süitler (`tools/test-local.mjs`, 133 süit) | **133/133 PASS** (14 parçada; VM ~120 sn sınırı) |
+| 6 | Cari tutarlılık (`npm run test:cari`) | TÜMÜ PASS |
+| 7 | Mali düzeltme (`npm run test:mali`) | TÜMÜ PASS |
+| 8 | Playwright E2E (`--with-e2e`) | Bu VM'de koşulmadı (tarayıcı kısıtı — docs/131 §2) |
+
+**Süit parçaları:** sırayla 10×13 + 3 = 133; eksik 0, mükerrer 0. Bu turda 133 süitin tamamı TEK koşumda değil, parçalı koşuldu; her süit tam bir kez geçti.
+
+**Durum:** Push YAPILMADI; canlı sürüm değişmedi (`origin/main` = `a498d55`). `main` yerelde 4 commit ileride (`0b3cfb1`, `d8a1ef4`, `39ae0ad`, `cfe7810` + bu kayıt commit'i). Sonraki adım: kullanıcı onayı → canlı DB yedeği (docs/131 §3) → `git push origin main`.
