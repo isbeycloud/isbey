@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ArrowDownToLine, Eye, RefreshCw, Search, SlidersHorizontal } from 'lucide-react';
 import { electronicDocumentSections, type DespatchSection, type ElectronicDocumentSection, type HizliProviderDocumentList, type HizliProviderDocumentRow, type ProviderTransferState } from '../../../data/hizliBilisimNavigation';
 import { useApp } from '../../../context/AppContext';
@@ -38,13 +38,13 @@ const paymentFormat = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2,
 
 type TransferConfirmation = { rows: HizliProviderDocumentRow[]; items: TransferItem[]; previews: IncomingTransferPreview[]; requestId: string };
 
-export function ElectronicDocumentRegistryView({ section, inWorkspace = false, openMatching, matchingOpen = false }: {
-  section: ElectronicDocumentSection; inWorkspace?: boolean; openMatching?: OpenInvoiceMatching; matchingOpen?: boolean;
+export function ElectronicDocumentRegistryView({ section, inWorkspace = false, openMatching, matchingOpen = false, autoSelect = false }: {
+  section: ElectronicDocumentSection; inWorkspace?: boolean; openMatching?: OpenInvoiceMatching; matchingOpen?: boolean; autoSelect?: boolean;
 }) {
   const { activeTenantId } = useApp();
   const { user } = useAuth();
-  return <ElectronicDocumentList key={`${activeTenantId}:${user?.id}:${section}`} section={section} inWorkspace={inWorkspace}
-    openMatching={openMatching} matchingOpen={matchingOpen} />;
+  return <ElectronicDocumentList key={`${activeTenantId}:${user?.id}:${section}:${autoSelect ? 'auto' : 'manual'}`} section={section} inWorkspace={inWorkspace}
+    openMatching={openMatching} matchingOpen={matchingOpen} autoSelect={autoSelect} />;
 }
 
 export function InvoiceImportModal({ section, onClose }: {
@@ -52,19 +52,38 @@ export function InvoiceImportModal({ section, onClose }: {
 }) {
   const { activeTenantId } = useApp();
   const { user } = useAuth();
-  return <ElectronicDocumentList key={`${activeTenantId}:${user?.id}:${section}`} section={section} inWorkspace onClose={onClose} />;
+  // 2026-12-20: içe aktarma ekranında iki toplu seçenek — Manuel (elle seç)
+  // ve Otomatik (filtreye uyan tüm uygunları kendiliğinden seç).
+  const [mode, setMode] = useState<'manual' | 'auto'>('manual');
+  const modeBar = <div className="e-service-toolbar" role="group" aria-label="İçe aktarma seçeneği" style={{ marginBottom: '8px' }}>
+    <button type="button" aria-pressed={mode === 'manual'} className={`btn btn-sm ${mode === 'manual' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setMode('manual')}>Manuel Toplu Aktarım</button>
+    <button type="button" aria-pressed={mode === 'auto'} className={`btn btn-sm ${mode === 'auto' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setMode('auto')}>Otomatik Toplu Aktarım</button>
+    <span style={{ fontSize: '12px', color: 'var(--text-muted)' }} aria-live="polite">
+      {mode === 'manual' ? 'Belgeleri elle işaretleyip aktarın.' : 'Uygun belgeler kendiliğinden seçilir.'}
+    </span>
+  </div>;
+  return <ElectronicDocumentList key={`${activeTenantId}:${user?.id}:${section}:${mode}`} section={section} inWorkspace onClose={onClose} autoSelect={mode === 'auto'} modeBar={modeBar} />;
 }
 
 export function DespatchTransferWorkspace() {
   const [section, setSection] = useState<DespatchSection>('incoming-despatch');
+  // 2026-12-20: iki toplu seçenek — Manuel (belge seç) / Otomatik (tüm uygunları seç).
+  const [mode, setMode] = useState<'manual' | 'auto'>('manual');
   return <div className="view-content-container e-service-panel">
     <h1>Toplu İrsaliye Aktarımı</h1>
+    <nav className="e-service-toolbar" aria-label="İrsaliye aktarım seçeneği">
+      <button type="button" aria-pressed={mode === 'manual'} className={`btn ${mode === 'manual' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setMode('manual')}>Manuel Toplu Aktarım</button>
+      <button type="button" aria-pressed={mode === 'auto'} className={`btn ${mode === 'auto' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setMode('auto')}>Otomatik Toplu Aktarım</button>
+      <span style={{ fontSize: '12px', color: 'var(--text-muted)' }} aria-live="polite">
+        {mode === 'manual' ? 'İrsaliyeleri elle işaretleyip aktarın.' : 'Filtreye uyan uygun irsaliyeleri tek seferde seçin.'}
+      </span>
+    </nav>
     <nav className="e-service-toolbar" aria-label="İrsaliye aktarım yönü">
       {(['incoming-despatch', 'outgoing-despatch'] as const).map(id => <button key={id} type="button"
         aria-pressed={section === id} className={`btn ${section === id ? 'btn-primary' : 'btn-secondary'}`}
         onClick={() => setSection(id)}>{id === 'incoming-despatch' ? 'Gelen' : 'Giden'}</button>)}
     </nav>
-    <ElectronicDocumentRegistryView section={section} inWorkspace />
+    <ElectronicDocumentRegistryView section={section} inWorkspace autoSelect={mode === 'auto'} />
   </div>;
 }
 
@@ -117,10 +136,15 @@ function InvoiceTransferSession({ draftKey, tenantId }: { draftKey: string; tena
   };
   return <section className="view-content-container e-service-panel" aria-labelledby={heading}>
     <h1 id={heading}>Toplu Fatura Aktarımı</h1>
+    {/* 2026-12-20: iki toplu seçenek açıkça ayrıldı — Manuel (belge seç)
+        ve Otomatik (önizlemeli, uygunların tümünü seçip tek tıkla aktarır). */}
     <nav className="e-service-toolbar" aria-label="Fatura aktarım ekranı">
-      {([['list', 'Belge listesi'], ['plan', 'Aktarım planı']] as const).map(([value, label]) => <button key={value} type="button"
+      {([['list', 'Manuel Toplu Aktarım'], ['plan', 'Otomatik Toplu Aktarım']] as const).map(([value, label]) => <button key={value} type="button"
         className={`btn ${mode === value ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={mode === value} disabled={draft?.open}
         onClick={() => { if (mode !== value) { setMode(value); setCallbacks(undefined); } }}>{label}</button>)}
+      <span style={{ fontSize: '12px', color: 'var(--text-muted)' }} aria-live="polite">
+        {mode === 'list' ? 'Belgeleri elle işaretleyip ERP’ye aktarın.' : 'Filtreye uyan belgeleri önizleyip uygunların tümünü tek seferde seçin.'}
+      </span>
     </nav>
     {draft && !draft.open && <section className="e-service-toolbar" aria-label="Bekleyen fatura aktarımı">
       <strong>{draft.documents.length} {draft.direction === 'incoming' ? 'gelen' : 'giden'} fatura taslakta</strong>
@@ -147,8 +171,8 @@ function InvoiceTransferSession({ draftKey, tenantId }: { draftKey: string; tena
   </section>;
 }
 
-function ElectronicDocumentList({ section, inWorkspace, onClose, openMatching, matchingOpen = false }: {
-  section: ElectronicDocumentSection; inWorkspace: boolean; onClose?: () => void; openMatching?: OpenInvoiceMatching; matchingOpen?: boolean;
+function ElectronicDocumentList({ section, inWorkspace, onClose, openMatching, matchingOpen = false, autoSelect = false, modeBar }: {
+  section: ElectronicDocumentSection; inWorkspace: boolean; onClose?: () => void; openMatching?: OpenInvoiceMatching; matchingOpen?: boolean; autoSelect?: boolean; modeBar?: ReactNode;
 }) {
   const { activeTenantId: tenantId, refreshKey, triggerRefresh, openIncomingDocuments, openHizliSection } = useApp();
   const { canAccessModule } = useAuth();
@@ -188,9 +212,11 @@ function ElectronicDocumentList({ section, inWorkspace, onClose, openMatching, m
   const [job, setJob] = useState<TransferJob>();
   const [showQueue, setShowQueue] = useState(false);
   const action = useRef<AbortController | undefined>(undefined);
+  const autoSelectApplied = useRef<string | null>(null);
   useEffect(() => () => action.current?.abort(), []);
   useEffect(() => {
     const controller = new AbortController();
+    autoSelectApplied.current = null;
     setLoading(true);
     setError('');
     setConnectionPrompt(undefined);
@@ -241,11 +267,32 @@ function ElectronicDocumentList({ section, inWorkspace, onClose, openMatching, m
   const pages = Math.max(1, Math.ceil(rows.length / pageSize));
   const currentPage = Math.min(page, pages);
   const visibleRows = rows.slice((currentPage - 1) * pageSize, currentPage * pageSize);
-  const selectableRows = [...new Map(documents.filter(row => row.transfer?.state === 'ready').map(row => [row.uuid, row])).values()];
-  const selectedRows = selectableRows.filter(row => selected.includes(row.uuid));
+  // 2026-12-20: Seçilebilir belgeler = filtreye uyan ve transferStatus'a göre
+  // gerçekten 'ready' kalanlardır (önizleme incelemesi/hatası ile düşenler hariç).
+  // Manuel modda seçim sayfa/filtre değişse de korunur: seçili id'ler tüm
+  // belgeler içinden çözülür. Otomatik modda seçim filtre/liste ile eşitlenir.
+  const allDocumentsByUuid = new Map(documents.map(row => [row.uuid, row]));
+  const readyRows = [...new Map(rows.filter(row => transferStatus(row)?.state === 'ready').map(row => [row.uuid, row])).values()];
+  const selectedRows = selected.map(uuid => allDocumentsByUuid.get(uuid)).filter((row): row is HizliProviderDocumentRow =>
+    !!row && transferEnabled && transferStatus(row)?.state === 'ready');
   const selectedIds = new Set(selectedRows.map(row => row.uuid));
-  const availableOnPage = visibleRows.filter(row => row.transfer?.state === 'ready' && !selectedIds.has(row.uuid));
+  const availableOnPage = visibleRows.filter(row => transferStatus(row)?.state === 'ready' && !selectedIds.has(row.uuid));
   const atLimit = selectedRows.length >= TRANSFER_SELECTION_LIMIT;
+  const readyInFilterIds = readyRows.map(row => row.uuid);
+
+  // 2026-12-20: Otomatik Toplu Aktarım modu — filtreye uyan TÜM sayfalardaki
+  // hazır belgeler liste/filtre/sayfa değiştiğinde otomatik seçilir. Seçim
+  // girdi imzası değişmedikçe (kullanıcı elle seçim yaptıysa) tekrar yazılmaz.
+  const autoSelectSignature = `${filter}|${providerFilter}|${query}|${readyInFilterIds.join('|')}`;
+  useEffect(() => {
+    if (!autoSelect || !transferEnabled || loading) return;
+    if (autoSelectApplied.current === autoSelectSignature) return;
+    autoSelectApplied.current = autoSelectSignature;
+    setSelected(readyInFilterIds.slice(0, TRANSFER_SELECTION_LIMIT));
+    if (readyInFilterIds.length > TRANSFER_SELECTION_LIMIT) {
+      setReport({ text: `Otomatik mod: ilk ${TRANSFER_SELECTION_LIMIT} uygun belge seçildi. Kalanı aktarmak için filtreyi daraltın.` });
+    }
+  }, [autoSelect, autoSelectSignature, readyInFilterIds, transferEnabled, loading]);
   const busy = loading || !!operation || !!confirmation || matchingOpen || !!connectionPrompt?.open;
 
   const run = async (kind: NonNullable<typeof operation>, work: (signal: AbortSignal) => Promise<void>) => {
@@ -386,6 +433,7 @@ function ElectronicDocumentList({ section, inWorkspace, onClose, openMatching, m
 
   const list = (
     <div className={`provider-registry ${inWorkspace ? 'provider-registry-in-workspace' : 'view-content-container e-service-panel'}${onClose ? ' provider-import-dialog' : ''}`}>
+      {modeBar}
       {!inWorkspace && <h1>{item.label}</h1>}
       {section === 'outgoing-invoice' && !inWorkspace && (
         <details>
@@ -421,6 +469,12 @@ function ElectronicDocumentList({ section, inWorkspace, onClose, openMatching, m
         <div className="provider-selection-info" aria-live="polite"><strong>{selectedRows.length} belge seçildi</strong><small>Bir aktarımda en fazla {TRANSFER_SELECTION_LIMIT} belge</small></div>
         <div className="e-service-toolbar">
           {direction === 'incoming' && !despatch && <button type="button" className="btn btn-secondary" disabled={busy} onClick={syncIncoming}>{operation === 'sync' ? 'Eşitleniyor…' : 'Gelen faturaları eşitle'}</button>}
+          {/* 2026-12-20: Otomatik toplu seçim — sayfada değil TÜM filtreye uyan
+              uygun belgeleri (limit dahilinde) tek seferde seçer. */}
+          <button type="button" className="btn btn-secondary" disabled={busy || atLimit || !readyInFilterIds.length}
+            onClick={() => { autoSelectApplied.current = autoSelectSignature; setSelected(readyInFilterIds.slice(0, TRANSFER_SELECTION_LIMIT)); }}>
+            {despatch ? 'Otomatik: Tüm uygun irsaliyeleri seç' : 'Otomatik: Tüm uygun faturaları seç'} ({Math.min(readyInFilterIds.length, TRANSFER_SELECTION_LIMIT)})
+          </button>
           <button type="button" className="btn btn-secondary" disabled={busy || atLimit || !availableOnPage.length}
             onClick={() => setSelected([...new Set([...selectedIds, ...availableOnPage.map(row => row.uuid)])].slice(0, TRANSFER_SELECTION_LIMIT))}>
             {despatch ? 'Sayfadaki uygun irsaliyeleri seç' : 'Sayfadaki uygun faturaları seç'}

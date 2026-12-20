@@ -42,7 +42,7 @@ test('Hızlı Bilişim opens both invoice directions, downloads original XML and
   const directionTabs = workspace.getByRole('navigation', { name: 'Fatura aktarım yönü' });
   await directionTabs.getByRole('button', { name: 'Giden', exact: true }).click();
   await expect(workspace.getByRole('listitem').filter({ hasText: 'GIDEN-01' })).toBeVisible();
-  await workspace.getByRole('button', { name: 'Aktarım planı', exact: true }).click();
+  await workspace.getByRole('button', { name: 'Otomatik Toplu Aktarım', exact: true }).click();
   await expect(workspace.getByRole('button', { name: 'Entegratörden Çek ve Önizle' })).toBeVisible();
   await workspace.getByLabel('Yön').selectOption('outgoing');
   await expect(workspace.getByRole('heading', { name: 'Giden e-Faturaları ERP’ye aktar' })).toBeVisible();
@@ -119,7 +119,7 @@ for (const direction of ['outgoing', 'incoming'] as const) {
       await workspace.getByRole('button', { name: 'Sayfadaki uygun faturaları seç' }).click();
       await workspace.getByRole('button', { name: 'Seçilenleri ERP’ye aktar (2)' }).click();
     } else {
-      await workspace.getByRole('button', { name: 'Aktarım planı', exact: true }).click();
+      await workspace.getByRole('button', { name: 'Otomatik Toplu Aktarım', exact: true }).click();
       await workspace.getByRole('button', { name: 'Önizle', exact: true }).click();
       await workspace.getByRole('checkbox', { name: 'BULK-01 seç' }).check();
       await workspace.getByRole('button', { name: 'Seçilenleri işle (1)' }).click();

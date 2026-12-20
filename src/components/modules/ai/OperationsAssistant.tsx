@@ -124,6 +124,12 @@ export function OperationsAssistant({ transferShortcut = false, embeddedTransfer
       }
       if (controller.signal.aborted) return;
       setRows(result.data); setTotal(result.total); setPage(nextPage); setPages(Math.max(1, Math.ceil(result.total / result.pageSize))); setLoaded(true);
+      // 2026-12-20: Otomatik Toplu Aktarım (gömülü) modunda liste yüklendiğinde
+      // doğrudan aktarılabilir (ready) belgeler kendiliğinden seçilir; eşleştirme
+      // gerekenler (review) kullanıcı tarafından işaretlenir.
+      if (embeddedTransfer) {
+        setSelected(result.data.filter(row => row.state === 'ready').map(row => row.id));
+      }
     } catch (err) {
       if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Önizleme yüklenemedi.');
     } finally {
@@ -199,7 +205,7 @@ export function OperationsAssistant({ transferShortcut = false, embeddedTransfer
     });
   };
   const content = <>
-      <div className="operations-head"><h2 id={headingId}>{embeddedTransfer ? 'Fatura aktarım planı' : 'İŞBEY İşlem Asistanı'}</h2>
+      <div className="operations-head"><h2 id={headingId}>{embeddedTransfer ? 'Otomatik Toplu Fatura Aktarımı' : 'İŞBEY İşlem Asistanı'}</h2>
         {!embeddedTransfer && <button type="button" onClick={() => dialog.current?.close()} aria-label="Kapat" disabled={posting}><X size={18} /></button>}</div>
       <nav className="operations-tabs" aria-label="Asistan bölümleri">
         {!embeddedTransfer && <button type="button" aria-pressed={tab === 'work'} onClick={() => setTab('work')} disabled={posting}>İşlemler</button>}

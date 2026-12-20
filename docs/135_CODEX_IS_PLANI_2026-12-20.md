@@ -172,3 +172,18 @@ Kullanıcı derlemeyi tamamladı; "güvenlik denetimleri yürütülemedi" notu �
 **Süit parçaları:** sırayla 10×13 + 3 = 133; eksik 0, mükerrer 0. Bu turda 133 süitin tamamı TEK koşumda değil, parçalı koşuldu; her süit tam bir kez geçti.
 
 **Durum:** Push YAPILMADI; canlı sürüm değişmedi (`origin/main` = `a498d55`). `main` yerelde 4 commit ileride (`0b3cfb1`, `d8a1ef4`, `39ae0ad`, `cfe7810` + bu kayıt commit'i). Sonraki adım: kullanıcı onayı → canlı DB yedeği (docs/131 §3) → `git push origin main`.
+
+## İçe aktarma ekranları: Manuel Toplu / Otomatik Toplu seçenekleri — 20 Aralık 2026
+
+Kullanıcı isteği: "hizli bilisim de giden ve gelen faturalari iceri aktarma ekranlarini duzenle otomatik bir ve monuel toplu gibi secenekler olsun".
+
+Yapılanlar (`src/components/modules/edonusum/ElectronicDocumentRegistryView.tsx`, `src/components/modules/ai/OperationsAssistant.tsx`):
+- **Toplu Fatura Aktarımı** sekmesi: "Belge listesi / Aktarım planı" adları **Manuel Toplu Aktarım / Otomatik Toplu Aktarım** olarak netleştirildi; yanına kısa açıklama eklendi.
+- **Toplu İrsaliye Aktarımı** ekranına Manuel/Otomatik seçenek düğmeleri eklendi (`autoSelect`).
+- **Gelen/Giden e-Fatura İçe Aktar modalına** (Alışlar/Satışlar ekranlarından açılan) Manuel/Otomatik seçenek düğmeleri eklendi.
+- **Otomatik Toplu Aktarım** modu: filtreye uyan tüm sayfalardaki aktarıma hazır belgeler kendiliğinden seçilir (en fazla `TRANSFER_SELECTION_LIMIT`); filtre/arama/liste değişince yeniden uygulanır. İnceleme gerektirenler (`review`) hariç tutulur, `transferStatus` ön yüzeyiyle tutarlıdır.
+- **Manuel mod**: seçim sayfa/filtre değişse de korunur; bitişik "Otomatik: Tüm uygun..." düğmesi filtreye uyan tüm hazırları tek tıkla seçer.
+- Operasyon Asistanı gömülü aktarım başlığı **"Otomatik Toplu Fatura Aktarımı"** olarak güncellendi; liste yüklenince hazır belgeler kendiliğinden seçilir.
+- E2E etiketleri `tests/33-electronic-workflows.spec.ts` içinde güncellendi (`Aktarım planı` → `Otomatik Toplu Aktarım`).
+
+**Doğrulama:** `npx tsc -b` 0 hata · `npx oxlint src server` 0 hata (909 mevcut uyarı) · izole `/tmp` Vite production build başarılı (yalnız büyük paket uyarısı) · `git diff --check` temiz · Playwright bu VM'de koşulmadı (tarayıcı kısıtı). Push YAPILMADI.
