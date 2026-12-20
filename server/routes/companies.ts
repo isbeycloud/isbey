@@ -244,8 +244,9 @@ companiesRouter.post('/', requireAuth, requireRole('SUPER_ADMIN', 'ADMIN'), asyn
       adminPassword,
     } = req.body;
 
-    if (!name?.trim() || !taxNumber?.trim()) {
-      return res.status(400).json({ success: false, message: 'Firma adı ve Vergi Numarası zorunludur.' });
+    // 2026-12-20: VKN/TCKN zorunlu değil (kullanıcı kararı). Firma adı yeterli.
+    if (!name?.trim()) {
+      return res.status(400).json({ success: false, message: 'Firma adı zorunludur.' });
     }
 
     if (typeof createAdminUser !== 'boolean') {
@@ -297,7 +298,7 @@ companiesRouter.post('/', requireAuth, requireRole('SUPER_ADMIN', 'ADMIN'), asyn
         name: name.trim(),
         slug: `${finalSlug}-${Date.now().toString().slice(-4)}`,
         title: title?.trim() || name.trim(),
-        taxNumber: taxNumber.trim(),
+        taxNumber: (taxNumber || '').trim(),
         taxOffice: taxOffice?.trim() || 'Merkez',
         identityNumber: identityNumber?.trim(),
         mersisNo: mersisNo?.trim(),

@@ -131,8 +131,9 @@ export const NewCompanyModal: React.FC<NewCompanyModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!form.name.trim() || !form.taxNumber.trim()) {
-      showToast('Firma adı ve Vergi Numarası zorunludur.', 'warning');
+    // 2026-12-20: VKN/TCKN zorunlu değil (kullanıcı kararı).
+    if (!form.name.trim()) {
+      showToast('Firma adı zorunludur.', 'warning');
       setActiveStep('INFO');
       return;
     }
@@ -243,7 +244,7 @@ export const NewCompanyModal: React.FC<NewCompanyModalProps> = ({
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: '12px' }}>
               <div>
                 <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, marginBottom: '4px' }}>
-                  Vergi Numarası (VKN) <span style={{ color: 'red' }}>*</span>
+                  Vergi Numarası (VKN)
                 </label>
                 <input
                   type="text"
@@ -252,7 +253,6 @@ export const NewCompanyModal: React.FC<NewCompanyModalProps> = ({
                   value={form.taxNumber}
                   onChange={e => setForm({ ...form, taxNumber: e.target.value.replace(/\D/g, '').slice(0, 11) })}
                   maxLength={11}
-                  required
                 />
               </div>
 
@@ -762,8 +762,8 @@ export const NewCompanyModal: React.FC<NewCompanyModalProps> = ({
                 className="btn btn-primary"
                 onClick={() => {
                   if (activeStep === 'INFO') {
-                    if (!form.name.trim() || !form.taxNumber.trim()) {
-                      showToast('Firma adı ve Vergi Numarası zorunludur.', 'warning');
+                    if (!form.name.trim()) {
+                      showToast('Firma adı zorunludur.', 'warning');
                       return;
                     }
                     setActiveStep('AUTHORIZED');

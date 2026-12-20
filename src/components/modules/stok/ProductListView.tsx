@@ -17,6 +17,7 @@ import { WarehouseCreateModal } from './WarehouseCreateModal';
 import { VariantOptionsTab } from './VariantOptionsTab';
 import { SerialLotReportTab } from './SerialLotReportTab';
 import { ProductTaxonomyTab } from './ProductTaxonomyTab';
+import { ProductBrandsTab } from './ProductBrandsTab';
 import { CountVarianceSlipsTab } from './CountVarianceSlipsTab';
 import { RecipeTab } from './RecipeTab';
 import {
@@ -57,7 +58,7 @@ const TenantProductList: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [criticalOnly, setCriticalOnly] = useState(false);
   // 2026-10-12: Stok ekranı iki sekmelidir: ürün listesi + varyant özellikleri.
-  const [stockTab, setStockTab] = useWorkspacePreference('stock-tab', ['PRODUCTS', 'VARIANTS', 'SERIAL_LOT', 'TAXONOMY', 'COUNT_VARIANCE', 'RECIPES'], 'PRODUCTS');
+  const [stockTab, setStockTab] = useWorkspacePreference('stock-tab', ['PRODUCTS', 'VARIANTS', 'SERIAL_LOT', 'TAXONOMY', 'BRANDS', 'COUNT_VARIANCE', 'RECIPES'], 'PRODUCTS');
   // 2026-10-12: "Fiyat Listeleri" sütununda liste ADLARINI gösterebilmek için
   // liste tanımları gerekir; ürün yalnız `priceListId` taşır.
   const [priceLists, setPriceLists] = useState<PriceList[]>([]);
@@ -304,7 +305,13 @@ const TenantProductList: React.FC = () => {
           className={`btn ${stockTab === 'TAXONOMY' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
           onClick={() => setStockTab('TAXONOMY')}
         >
-          <span>Kategori / Grup</span>
+          <span>Kategoriler</span>
+        </button>
+        <button
+          className={`btn ${stockTab === 'BRANDS' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
+          onClick={() => setStockTab('BRANDS')}
+        >
+          <span>Markalar</span>
         </button>
         <button
           className={`btn ${stockTab === 'COUNT_VARIANCE' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
@@ -323,6 +330,7 @@ const TenantProductList: React.FC = () => {
       {stockTab === 'VARIANTS' && <VariantOptionsTab />}
       {stockTab === 'SERIAL_LOT' && <SerialLotReportTab />}
       {stockTab === 'TAXONOMY' && <ProductTaxonomyTab />}
+      {stockTab === 'BRANDS' && <ProductBrandsTab />}
       {stockTab === 'COUNT_VARIANCE' && <CountVarianceSlipsTab />}
       {stockTab === 'RECIPES' && <RecipeTab />}
 

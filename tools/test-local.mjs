@@ -402,6 +402,12 @@ const suites = [
   // dövize çevirir (USD 100×40=4000 TL; EUR→USD 45/40=112.5); kur yoksa
   // 422 RATE_UNAVAILABLE. Ağa ÇIKMAZ (TCMB sağlayıcı taklit).
   'customerPriceCurrencyTest.ts',
+  // 2026-12-20: MARKA LİSTESİ + TC/VKN ZORUNLULUĞU KALKTI. Ürünlerin brand
+  // alanından türetilen marka listesi (tenant izole) + toplu yeniden adlandırma
+  // (yalnız brand değişir); VKN'siz cariyle satış faturası legacy+v1 kaydedilir
+  // (mükellefiyet sorgusu atlanır), VKN varsa sorgu sürer; firma ayarları
+  // VKN'siz kaydedilir. Ağa ÇIKMAZ.
+  'productBrandsNoTaxRequirementTest.ts',
   // 2026-12-17: ÜRÜN ORANLARI (Logo Cloud "Oranlar" sekmesi uyarlaması). Eklemeli
   // alanlar (tevkifat, iskonto 1-5, KDV uygulanmaz); verilmezse kayıtta yok;
   // GET/PUT round-trip; vatRate değişmez; tenant izolasyonu. Ağa ÇIKMAZ.

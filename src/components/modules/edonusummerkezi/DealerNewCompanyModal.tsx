@@ -69,8 +69,9 @@ export const DealerNewCompanyModal: React.FC<DealerNewCompanyModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.companyName || !formData.taxNumber) {
-      toast('Lütfen Firma Unvanı ve VKN/TCKN alanlarını doldurunuz.', 'error');
+    // 2026-12-20: VKN/TCKN zorunlu değil (kullanıcı kararı).
+    if (!formData.companyName) {
+      toast('Lütfen Firma Unvanı alanını doldurunuz.', 'error');
       return;
     }
 
@@ -218,13 +219,12 @@ export const DealerNewCompanyModal: React.FC<DealerNewCompanyModalProps> = ({
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      VKN / TCKN *
+                      VKN / TCKN (opsiyonel)
                     </label>
                     <input
                       type="text"
-                      required
                       maxLength={11}
-                      placeholder="10 veya 11 haneli kimlik"
+                      placeholder="10 veya 11 haneli kimlik (opsiyonel)"
                       value={formData.taxNumber}
                       onChange={(e) => setFormData({ ...formData, taxNumber: e.target.value.replace(/\D/g, '') })}
                       className="w-full text-xs font-mono font-bold bg-white border border-slate-300 rounded-lg px-3 py-2"

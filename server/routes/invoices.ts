@@ -203,7 +203,10 @@ export const createInvoice: RequestHandler = async (req, res) => {
     const selectedCustomer = storage.getState().customers.find(c => c.id === customerId &&
       (isRetail ? isOwnedBy(c, tenantId) : c.tenantId === tenantId));
     if (!selectedCustomer) throw new Error('Seçilen cari kart sistemde bulunamadı!');
-    const recipient = invoiceType === 'SALES' ? await resolveInvoiceRecipient(selectedCustomer.taxNumber || '', req.tenantId!, invoiceProfile) : undefined;
+    // 2026-12-20: Alıcının VKN/TCKN'si ZORUNLU DEĞİL (kullanıcı kararı). VKN
+    // yoksa mükellefiyet sorgusu atlanır; fatura VKN'siz kaydedilir (profil istekteki gibi kalır).
+    const recipientTaxId = (selectedCustomer.taxNumber || '').replace(/\D/g, '');
+    const recipient = invoiceType === 'SALES' && recipientTaxId ? await resolveInvoiceRecipient(recipientTaxId, req.tenantId!, invoiceProfile) : undefined;
     // Sıfır-tutar kapısının UYARI listesi (engellemeyen gözlemler). Transaction
     // içinde doldurulur, denetim kaydında kullanılır (bkz. zeroPriceGate.ts).
     let sifirUyarilari: string[] = [];

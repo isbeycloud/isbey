@@ -63,7 +63,7 @@ import { v1ProductsRouter } from './routes/v1/products';
 import { v1RecipesRouter } from './routes/v1/recipes';
 import { v1ReconciliationRouter, v1ReconciliationPublicRouter } from './routes/v1/reconciliation';
 import { exchangeRatesRouter } from './routes/exchangeRates';
-import { v1ProductCategoriesRouter, v1ProductGroupsRouter } from './routes/v1/productTaxonomy';
+import { v1ProductCategoriesRouter, v1ProductGroupsRouter, v1ProductBrandsRouter } from './routes/v1/productTaxonomy';
 import { v1PriceListsRouter } from './routes/v1/priceLists';
 import { v1VariantOptionsRouter } from './routes/v1/variantOptions';
 import { v1ProductImagesRouter } from './routes/v1/productImages';
@@ -290,6 +290,8 @@ app.use('/api/exchange-rates', exchangeRatesRouter);
 // 2026-12-16: Ürün sınıflandırma CRUD (Logo Cloud uyarlaması — kategori/grup).
 app.use('/api/v1/product-categories', v1ProductCategoriesRouter);
 app.use('/api/v1/product-groups', v1ProductGroupsRouter);
+// 2026-12-20: Marka listesi (ürünlerin brand alanından türetilmiş) + toplu yeniden adlandırma.
+app.use('/api/v1/product-brands', v1ProductBrandsRouter);
 app.use('/api/v1/price-lists', v1PriceListsRouter);
 app.use('/api/v1/variant-options', v1VariantOptionsRouter);
 app.use('/api/v1/product-images', v1ProductImagesRouter);

@@ -548,7 +548,7 @@ export const SettingsView: React.FC<{ initialTab?: 'HIZLI_CONNECT' | 'TEMPLATES'
             </div>
 
             <div className="form-group">
-              <label className="form-label required">Vergi Numarası (VKN / TCKN)</label>
+              <label className="form-label">Vergi Numarası (VKN / TCKN)</label>
               <input
                 type="text"
                 className="form-input"

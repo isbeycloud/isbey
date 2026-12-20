@@ -3276,6 +3276,11 @@ export const api = {
     request<{ success: boolean; category: any }>(`/v1/product-categories/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(data) }),
   getProductGroupsApi: () =>
     request<{ success: boolean; groups: any[] }>('/v1/product-groups'),
+  // 2026-12-20: Markalar — ürünlerin `brand` alanından türetilmiş liste + toplu yeniden adlandırma.
+  getProductBrands: () =>
+    request<{ success: boolean; brands: Array<{ name: string; productCount: number }> }>('/v1/product-brands'),
+  renameProductBrand: (from: string, to: string) =>
+    request<{ success: boolean; updated: number; message: string }>('/v1/product-brands', { method: 'PUT', body: JSON.stringify({ from, to }) }),
   createProductGroup: (data: { name: string; code?: string }) =>
     request<{ success: boolean; group: any }>('/v1/product-groups', { method: 'POST', body: JSON.stringify(data) }),
   updateProductGroup: (id: string, data: { name?: string; code?: string }) =>

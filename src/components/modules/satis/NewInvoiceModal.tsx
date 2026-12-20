@@ -194,11 +194,18 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
       return;
     }
     if (invoiceType !== 'SALES') return;
+    // 2026-12-20: VKN/TCKN artık ZORUNLU DEĞİL (kullanıcı kararı). Alıcının
+    // vergi numarası YOKSA mükellefiyet sorgusu atlanır; fatura VKN'siz
+    // kaydedilebilir (e-Arşiv/ticari profil varsayılan kalır). VKN VARSA
+    // davranış eskisi gibi: 10/11 hane değilse açık uyarı, geçerliyse GİB sorgusu.
     const vkn = (selectedCustomer.taxNumber || '').trim().replace(/\D/g, '');
+    if (!vkn) {
+      return () => { active = false; };
+    }
     if (vkn.length === 10 || vkn.length === 11) {
       checkTaxpayerStatus(vkn, () => active);
     } else {
-      setTaxpayerError('Alıcının 10 veya 11 haneli VKN/TCKN bilgisini tamamlayın.');
+      setTaxpayerError('Alıcının VKN/TCKN bilgisi 10 veya 11 hane olmalıdır (boş bırakabilirsiniz).');
     }
     return () => { active = false; };
   }, [selectedCustomer, invoiceType, taxpayerRetry]);
@@ -510,7 +517,10 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
   const handleSaveInvoice = async () => {
     if (saving || pricingProducts) return;
     if (currency !== 'TRY' && (!(exchangeRate > 0) || !Number.isFinite(exchangeRate))) { showToast('Geçerli döviz kurunu girin.', 'warning'); return; }
-    if (invoiceType === 'SALES' && (isTaxpayerChecking || !taxpayerInfo || taxpayerError)) {
+    // 2026-12-20: VKN'siz alıcıda mükellefiyet sorgusu atlanır; yalnız VKN VARSA
+    // sorgu sonucu beklenir/hatası gösterilir (kullanıcı kararı: TC/VKN zorunlu değil).
+    const hasTaxId = !!(selectedCustomer?.taxNumber || '').replace(/\D/g, '');
+    if (invoiceType === 'SALES' && hasTaxId && (isTaxpayerChecking || !taxpayerInfo || taxpayerError)) {
       showToast(taxpayerError || 'Alıcının mükellefiyet sorgusunun tamamlanmasını bekleyin.', 'warning');
       return;
     }
@@ -647,7 +657,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
               {hasDraft && draft.canKeep && <button type="button" className="btn btn-secondary" disabled={saving} onClick={() => {
                 if (window.confirm('Bu fatura taslağı silinsin mi?')) { draft.clear(); onClose(); }
               }}>Taslağı sil</button>}
-              <button type="button" className="btn btn-primary" disabled={saving || pricingProducts || (invoiceType === 'SALES' && (isTaxpayerChecking || !taxpayerInfo || !!taxpayerError))} onClick={handleSaveInvoice}>
+              <button type="button" className="btn btn-primary" disabled={saving || pricingProducts || (invoiceType === 'SALES' && !!(selectedCustomer?.taxNumber || '').replace(/\D/g, '') && (isTaxpayerChecking || !taxpayerInfo || !!taxpayerError))} onClick={handleSaveInvoice}>
                 Faturayı Kaydet ve Muhasebeleştir (CTRL+ENTER)
               </button>
             </div>

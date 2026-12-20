@@ -103,8 +103,9 @@ tenantsRouter.post('/', async (req, res) => {
     activeModules,
   } = req.body;
 
-  if (!name || !title || !taxNumber) {
-    return res.status(400).json({ success: false, message: 'Firma adı, unvanı ve vergi numarası zorunludur.' });
+  // 2026-12-20: VKN/TCKN zorunlu değil (kullanıcı kararı).
+  if (!name || !title) {
+    return res.status(400).json({ success: false, message: 'Firma adı ve unvanı zorunludur.' });
   }
 
   try {

@@ -192,7 +192,10 @@ v1InvoicesRouter.post('/', requirePermission(PERMISSIONS.INVOICES_CREATE), async
     // boş) kayıtları yok sayıyordu.
     const customer = storage.getState().customers.find(c => c.id === req.body.customerId && isOwnedBy(c, tenantId));
     if (!customer) throw new Error('Cari hesap bulunamadı.');
-    const recipient = (req.body.type || 'SALES') === 'SALES' ? await resolveInvoiceRecipient(customer.taxNumber || '', tenantId, req.body.invoiceProfile) : undefined;
+    // 2026-12-20: Alıcının VKN/TCKN'si ZORUNLU DEĞİL (kullanıcı kararı). VKN
+    // yoksa mükellefiyet sorgusu atlanır; fatura VKN'siz kaydedilir.
+    const recipientTaxId = (customer.taxNumber || '').replace(/\D/g, '');
+    const recipient = (req.body.type || 'SALES') === 'SALES' && recipientTaxId ? await resolveInvoiceRecipient(recipientTaxId, tenantId, req.body.invoiceProfile) : undefined;
     // 2026-12-17: niş belge türü kapısı — gövdeden geçen bilinmeyen değer reddedilir
     // (bilgi amaçlı alan; hesap/KDV değişmez).
     const subTypeRaw = req.body?.invoiceSubType;

@@ -211,3 +211,49 @@ v1ProductGroupsRouter.put('/:id', requirePermission(PERMISSIONS.PRODUCTS_UPDATE)
     res.status(err?.statusCode || 400).json({ success: false, message: err.message });
   }
 });
+
+// ─── Markalar (2026-12-20) ───────────────────────────────────────────────────
+// Ürün kartındaki `brand` serbest metin alanından TÜRETİLMİŞ marka listesi.
+// Ayrı koleksiyon AÇILMADI: marka ürünün kendi alanında kalır (tek gerçek
+// kaynak). Bu uçlar listeyi toplar ve toplu yeniden adlandırma yapar; mevcut
+// ürünlerin `brand` değerleri dışında hiçbir alan değişmez.
+export const v1ProductBrandsRouter = Router();
+v1ProductBrandsRouter.use(requireAuth, resolveTenant);
+
+v1ProductBrandsRouter.get('/', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req: Request, res: Response) => {
+  const tenantId = resolveRequestTenantId(req);
+  const db = storage.getState();
+  const usage = new Map<string, number>();
+  for (const p of db.products || []) {
+    if (!isOwnedBy(p, tenantId) || p.deletedAt) continue;
+    const brand = (p.brand || '').trim();
+    if (!brand) continue;
+    usage.set(brand, (usage.get(brand) || 0) + 1);
+  }
+  const brands = [...usage.entries()]
+    .map(([name, productCount]) => ({ name, productCount }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+  res.json({ success: true, brands });
+});
+
+v1ProductBrandsRouter.put('/', requirePermission(PERMISSIONS.PRODUCTS_UPDATE), async (req: Request, res: Response) => {
+  const tenantId = resolveRequestTenantId(req);
+  const from = clean(req.body?.from, 120);
+  const to = clean(req.body?.to, 120);
+  if (!from) return res.status(400).json({ success: false, message: 'Eski marka adı zorunludur.' });
+  if (!to) return res.status(400).json({ success: false, message: 'Yeni marka adı boş olamaz.' });
+  try {
+    const updated = await storage.runTransaction(draft => {
+      let count = 0;
+      for (const p of draft.products || []) {
+        if (!isOwnedBy(p, tenantId) || p.deletedAt) continue;
+        if ((p.brand || '').trim() === from) { p.brand = to; count += 1; }
+      }
+      return count;
+    });
+    if (!updated) return res.status(404).json({ success: false, message: 'Bu adda marka bulunamadı.' });
+    res.json({ success: true, updated, message: `Marka adı güncellendi (${updated} ürün).` });
+  } catch (err: any) {
+    res.status(err?.statusCode || 400).json({ success: false, message: err.message });
+  }
+});
