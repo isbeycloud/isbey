@@ -3,7 +3,7 @@ import { Printer, Download, X, Loader2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { DocumentTemplateEngine } from '../templates/DocumentTemplateEngine';
-import { resolveDesignToTemplateSettings } from '../templates/invoiceDesignConfig';
+import { resolveDesignToTemplateSettings, themeToTemplateType } from '../templates/invoiceDesignConfig';
 import type { InvoiceDesignConfig } from '../templates/invoiceDesignConfig';
 import { api } from '../../services/api';
 import type { Company, DocumentTemplateSettings } from '../../types';
@@ -23,6 +23,8 @@ export const PrintModal: React.FC = () => {
   // Yalnız A4 fatura çıktısında kullanılır; seçim yoksa varsayılan geçerli.
   const [designList, setDesignList] = useState<InvoiceDesignConfig[]>([]);
   const [selectedDesignId, setSelectedDesignId] = useState<string>('');
+  // 2026-12-21: şablonda uydurma IBAN yerine firmanın GERÇEK banka hesapları.
+  const [bankAccounts, setBankAccounts] = useState<Array<{ bankName?: string; iban?: string; currency?: string }>>([]);
 
   useEffect(() => {
     if (!printData?.open) return;
@@ -33,14 +35,21 @@ export const PrintModal: React.FC = () => {
         setTemplateSettings(res.company.documentSettings);
       }
     }).catch(err => console.error('Error fetching company for print:', err));
+    api.getBankAccounts().then(res => { if (active && res.success && Array.isArray(res.bankAccounts)) setBankAccounts(res.bankAccounts); })
+      .catch(() => { if (active) setBankAccounts([]); });
     setDesignList([]);
     setInvoiceDesign(undefined);
     setSelectedDesignId('');
-    if (printData.type === 'A4_INVOICE') {
-      const wanted = printData.designId || printData.payload?.invoiceDesignId;
+    if (printData.type === 'A4_INVOICE' || printData.type === 'QUOTE' || printData.type === 'PROFORMA') {
+      const wanted = printData.designId || printData.payload?.invoiceDesignId || printData.payload?.quoteTemplateId;
       const selectDesign = (designs: InvoiceDesignConfig[]) => {
         if (!active) return;
-        const chosen = designs.find(d => d.id === wanted) || designs.find(d => d.isDefault) || designs[0];
+        // 2026-12-21: teklif/proformada cariye özel şablon (payload.quoteTemplate,
+        // ör. 'corporate') varsa o tema ile eşleşen tasarım ön seçilir; yoksa
+        // varsayılan tasarım. Kullanıcı seçiciden değiştirebilir.
+        const quoteWanted = (printData.type === 'QUOTE' || printData.type === 'PROFORMA') ? String(printData.payload?.quoteTemplate || '').toLowerCase() : '';
+        const themeMatch = quoteWanted ? designs.find(d => themeToTemplateType(d.theme) === quoteWanted) : undefined;
+        const chosen = designs.find(d => d.id === wanted) || themeMatch || designs.find(d => d.isDefault) || designs[0];
         setDesignList(designs);
         setSelectedDesignId(chosen?.id || '');
         setInvoiceDesign(chosen);
@@ -126,6 +135,7 @@ export const PrintModal: React.FC = () => {
         let fileName = 'Belge.pdf';
         if (type === 'A4_INVOICE') fileName = `Fatura_${payload.invoiceNo || 'Belge'}.pdf`;
         else if (type === 'QUOTE') fileName = `Teklif_${payload.quoteNo || 'Belge'}.pdf`;
+        else if (type === 'PROFORMA') fileName = `Proforma_${payload.quoteNo || 'Belge'}.pdf`;
         else if (type === 'WAYBILL') fileName = `Irsaliye_${payload.waybillNo || 'Belge'}.pdf`;
         else if (type === 'STATEMENT') fileName = `Cari_Ekstre_${payload.customer?.code || 'Cari'}.pdf`;
         else if (type === 'REPORT') fileName = `Rapor_${title?.replace(/\s+/g, '_') || 'Finans'}.pdf`;
@@ -163,7 +173,8 @@ export const PrintModal: React.FC = () => {
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             {/* 2026-10-12: Önizlemede e-belge TASARIM SEÇİMİ (yalnız A4 fatura).
                 Fatura ekranından seçim geldiyse o ön seçilidir. */}
-            {type === 'A4_INVOICE' && designList.length > 1 && (
+            {/* 2026-12-21: tasarım seçimi teklif/proforma için de açılır. */}
+            {(type === 'A4_INVOICE' || type === 'QUOTE' || type === 'PROFORMA') && designList.length > 1 && (
               <select
                 className="form-select"
                 style={{ maxWidth: '220px', fontSize: '12px' }}
@@ -173,7 +184,7 @@ export const PrintModal: React.FC = () => {
                   const chosen = designList.find(d => d.id === e.target.value);
                   if (chosen) setInvoiceDesign(chosen);
                 }}
-                title="e-Belge tasarımını seçin"
+                title={type === 'QUOTE' || type === 'PROFORMA' ? 'Teklif tasarımını seçin' : 'e-Belge tasarımını seçin'}
               >
                 {designList.map(d => (
                   <option key={d.id} value={d.id}>
@@ -232,10 +243,19 @@ export const PrintModal: React.FC = () => {
               type={type}
               payload={payload}
               company={company}
-              settings={resolveDesignToTemplateSettings(
-                type === 'A4_INVOICE' ? invoiceDesign : undefined,
-                templateSettings
-              )}
+              bankAccounts={bankAccounts}
+              settings={(() => {
+                const base = resolveDesignToTemplateSettings(
+                  (type === 'A4_INVOICE' || type === 'QUOTE' || type === 'PROFORMA') ? invoiceDesign : undefined,
+                  templateSettings
+                );
+                // Teklif/proformada tasarım listesi yüklenemediyse ve cariye özel
+                // şablon varsa onu uygula; aksi hâlde firma varsayılanı geçerli.
+                if ((type === 'QUOTE' || type === 'PROFORMA') && !invoiceDesign && payload?.quoteTemplate) {
+                  return { ...base, invoiceTemplate: payload.quoteTemplate };
+                }
+                return base;
+              })()}
             />
           </div>
         </div>

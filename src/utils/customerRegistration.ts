@@ -43,6 +43,25 @@ export function normalizeCustomerCurrency(raw: unknown): { value?: CustomerCurre
   return { value: code as CustomerCurrency };
 }
 
+/** 2026-12-21: cariye özel TEKLİF/PROFORMA şablonu. Boş = firma varsayılanı. */
+export const CUSTOMER_QUOTE_TEMPLATE_OPTIONS = [
+  { value: '', label: 'Firma Varsayılanı (Fatura Tasarımı)' },
+  { value: 'corporate', label: 'Kurumsal' },
+  { value: 'modern', label: 'Modern' },
+  { value: 'classic', label: 'Minimal / Klasik' },
+  { value: 'compact', label: 'E-Ticaret (Kompakt)' },
+  { value: 'professional', label: 'Resmi Evrak' },
+] as const;
+
+export function normalizeCustomerQuoteTemplate(raw: unknown): { value?: string; error?: string } {
+  if (raw == null || (typeof raw === 'string' && !raw.trim())) return { value: undefined };
+  const code = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (!CUSTOMER_QUOTE_TEMPLATE_OPTIONS.some(o => o.value === code && code)) {
+    return { error: `Geçersiz teklif şablonu. Şunlardan biri olmalı: ${CUSTOMER_QUOTE_TEMPLATE_OPTIONS.filter(o => o.value).map(o => o.value).join(', ')}.` };
+  }
+  return { value: code };
+}
+
 export function validateCustomerTaxId(raw: unknown, onlyNationalId = false): { value: string; error?: string } {
   if (raw == null || (typeof raw === 'string' && !raw.trim())) return { value: '' };
 

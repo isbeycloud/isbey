@@ -341,6 +341,8 @@ export interface Customer {
   balancesByCurrency?: { currency: string; totalDebit: number; totalCredit: number; balance: number }[];
   tenantId?: string;
   currency?: string;
+  /** 2026-12-21: cariye özel teklif/proforma şablonu (InvoiceThemeId). Opsiyonel. */
+  quoteTemplate?: string;
   mobilePhone?: string;
   id: string;
   code: string;
@@ -886,6 +888,8 @@ export interface Quote {
   paymentTerms?: string;
   deliveryTerms?: string;
   notes?: string;
+  /** 2026-12-21: teklif/proforma şablonu (InvoiceThemeId). Opsiyonel. */
+  quoteTemplate?: string;
   convertedInvoiceId?: string;
   convertedInvoiceNo?: string;
   convertedOrderId?: string;

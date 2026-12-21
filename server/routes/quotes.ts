@@ -97,6 +97,13 @@ router.get('/:id', (req: Request, res: Response) => {
 router.post('/', async (req: Request, res: Response) => {
   try {
     const { type = 'SALES_QUOTE', customerId, date = new Date().toISOString().split('T')[0], validUntil, termsAndConditions, paymentTerms, deliveryTerms, notes, items = [] } = req.body;
+    // 2026-12-21: teklif şablonu — istekte açıkça verilirse o; verilmezse cari
+    // kartındaki `quoteTemplate` (yoksa boş → firma varsayılanı uygulanır).
+    const allowedQuoteTemplates = ['classic', 'modern', 'corporate', 'compact', 'professional'];
+    const requestedQuoteTemplate = typeof req.body.quoteTemplate === 'string' ? req.body.quoteTemplate.trim().toLowerCase() : undefined;
+    if (requestedQuoteTemplate && !allowedQuoteTemplates.includes(requestedQuoteTemplate)) {
+      return res.status(400).json({ success: false, message: 'Geçersiz teklif şablonu.' });
+    }
     const tenantId = resolveRequestTenantId(req);
     const actingUserId = req.user?.id || 'system';
     const result = await storage.runTransaction(async draft => {
@@ -128,7 +135,7 @@ router.post('/', async (req: Request, res: Response) => {
       });
       const grandTotal = Math.round((subTotal + totalVat) * 100) / 100;
       // 2026-10-17: `tenantId` yazılır ve `userId` gerçek kullanıcıdır.
-      const newQuote: Quote = { id: 'quote-' + Date.now(), tenantId, quoteNo, type, customerId, customerCode: customer.code, customerTitle: customer.title, date, validUntil: validUntil || new Date(Date.now() + 15 * 86400000).toISOString().split('T')[0], subTotal: Math.round(subTotal * 100) / 100, totalDiscount: Math.round(totalDiscount * 100) / 100, totalVat: Math.round(totalVat * 100) / 100, grandTotal, status: 'SENT', termsAndConditions, paymentTerms, deliveryTerms, notes, items: processedItems, userId: actingUserId, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+      const newQuote: Quote = { id: 'quote-' + Date.now(), tenantId, quoteNo, type, customerId, customerCode: customer.code, customerTitle: customer.title, ...(requestedQuoteTemplate || customer.quoteTemplate ? { quoteTemplate: requestedQuoteTemplate || customer.quoteTemplate } : {}), date, validUntil: validUntil || new Date(Date.now() + 15 * 86400000).toISOString().split('T')[0], subTotal: Math.round(subTotal * 100) / 100, totalDiscount: Math.round(totalDiscount * 100) / 100, totalVat: Math.round(totalVat * 100) / 100, grandTotal, status: 'SENT', termsAndConditions, paymentTerms, deliveryTerms, notes, items: processedItems, userId: actingUserId, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
       draft.quotes.unshift(newQuote);
       storage.addAuditLog({ userId: actingUserId, username: req.user?.username || 'system', action: 'CREATE', module: 'TEKLIF', documentNo: quoteNo, ipAddress: req.ip || '127.0.0.1', details: quoteNo + ' - ' + customer.title + ' - ' + grandTotal.toLocaleString('tr-TR') + ' TL' });
       return newQuote;

@@ -85,8 +85,8 @@ interface AppContextType {
   // Print modal
   // 2026-10-12: `designId` — önizlemede hangi e-belge tasarımının seçili
   // geleceği (fatura ekranından taşınır; yoksa varsayılan kullanılır).
-  printData: { open: boolean; type: 'A4_INVOICE' | 'THERMAL_80MM' | 'STATEMENT' | 'QUOTE' | 'WAYBILL' | 'REPORT'; title: string; payload: any; designId?: string } | null;
-  openPrintModal: (type: 'A4_INVOICE' | 'THERMAL_80MM' | 'STATEMENT' | 'QUOTE' | 'WAYBILL' | 'REPORT', title: string, payload: any, designId?: string) => void;
+  printData: { open: boolean; type: 'A4_INVOICE' | 'THERMAL_80MM' | 'STATEMENT' | 'QUOTE' | 'PROFORMA' | 'WAYBILL' | 'REPORT'; title: string; payload: any; designId?: string } | null;
+  openPrintModal: (type: 'A4_INVOICE' | 'THERMAL_80MM' | 'STATEMENT' | 'QUOTE' | 'PROFORMA' | 'WAYBILL' | 'REPORT', title: string, payload: any, designId?: string) => void;
   closePrintModal: () => void;
 
   // Data refresh trigger
@@ -174,7 +174,7 @@ export const AppProvider: React.FC<{
   const [isEInvoiceModalOpen, setIsEInvoiceModalOpen] = useState(false);
   const [selectedEInvoiceInvoiceId, setSelectedEInvoiceInvoiceId] = useState<string | null>(null);
 
-  const [printData, setPrintData] = useState<{ open: boolean; type: 'A4_INVOICE' | 'THERMAL_80MM' | 'STATEMENT' | 'QUOTE' | 'WAYBILL' | 'REPORT'; title: string; payload: any; designId?: string } | null>(null);
+  const [printData, setPrintData] = useState<{ open: boolean; type: 'A4_INVOICE' | 'THERMAL_80MM' | 'STATEMENT' | 'QUOTE' | 'PROFORMA' | 'WAYBILL' | 'REPORT'; title: string; payload: any; designId?: string } | null>(null);
 
   const [refreshKey, setRefreshKey] = useState(0);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
@@ -244,7 +244,7 @@ export const AppProvider: React.FC<{
     setRefreshKey(prev => prev + 1);
   };
 
-  const openPrintModal = (type: 'A4_INVOICE' | 'THERMAL_80MM' | 'STATEMENT' | 'QUOTE' | 'WAYBILL' | 'REPORT', title: string, payload: any, designId?: string) => {
+  const openPrintModal = (type: 'A4_INVOICE' | 'THERMAL_80MM' | 'STATEMENT' | 'QUOTE' | 'PROFORMA' | 'WAYBILL' | 'REPORT', title: string, payload: any, designId?: string) => {
     setPrintData({ open: true, type, title, payload, designId });
   };
 

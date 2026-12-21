@@ -3,7 +3,7 @@ import { Modal } from '../../common/Modal';
 import { CustomerTaxIdField } from '../../common/CustomerTaxIdField';
 import type { Customer, CustomerType, PriceList } from '../../../types';
 import { api } from '../../../services/api';
-import { DEFAULT_CUSTOMER_CITY, DEFAULT_CUSTOMER_TYPE, validateCustomerTaxId, CUSTOMER_PRICE_BASIS_OPTIONS, CUSTOMER_CURRENCY_OPTIONS } from '../../../utils/customerRegistration';
+import { DEFAULT_CUSTOMER_CITY, DEFAULT_CUSTOMER_TYPE, validateCustomerTaxId, CUSTOMER_PRICE_BASIS_OPTIONS, CUSTOMER_CURRENCY_OPTIONS, CUSTOMER_QUOTE_TEMPLATE_OPTIONS } from '../../../utils/customerRegistration';
 
 import { useToast } from '../../../context/ToastContext';
 import { useApp } from '../../../context/AppContext';
@@ -29,6 +29,7 @@ const newCustomerForm = {
   priceListId: '',
   // 2026-12-19: Cari kartı fiyat tipi (varsayılan fiyat kaynağı) + para birimi.
   defaultPriceBasis: '' as string,
+  quoteTemplate: '' as string,
   currency: 'TRY',
   riskLimit: 100000,
   maturityDays: 30,
@@ -81,6 +82,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
         iban: customerToEdit.iban || '',
         priceListId: customerToEdit.priceListId || '',
         defaultPriceBasis: customerToEdit.defaultPriceBasis || '',
+        quoteTemplate: customerToEdit.quoteTemplate || '',
         currency: (customerToEdit.currency || 'TRY').toUpperCase(),
         riskLimit: customerToEdit.riskLimit || 100000,
         maturityDays: customerToEdit.maturityDays || 30,
@@ -133,6 +135,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
       ...baseForm, taxNumber, city: formData.city.trim(), district: formData.district.trim(),
       // 2026-12-19: fiyat tipi (boş = AUTO) + para birimi (küçük harf → büyük).
       defaultPriceBasis: (formData.defaultPriceBasis || 'AUTO') as Customer['defaultPriceBasis'],
+      quoteTemplate: (formData.quoteTemplate || undefined) as Customer['quoteTemplate'],
       currency: (formData.currency || 'TRY').toUpperCase(),
       ...Object.fromEntries(Object.entries(workTerms).filter(([, v]) => v !== null)) as Pick<Customer, 'withholdingRate' | 'discount1' | 'discount2' | 'discount3' | 'discount4' | 'discount5' | 'vatExempt'>,
     };
@@ -259,6 +262,19 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
               {CUSTOMER_CURRENCY_OPTIONS.map(code => (
                 <option key={code} value={code}>{code === 'TRY' ? 'TRY (₺)' : code}</option>
               ))}
+            </select>
+          </div>
+
+          {/* 2026-12-21: Cariye özel TEKLİF / PROFORMA şablonu. Boş = firma varsayılanı. */}
+          <div className="form-group">
+            <label className="form-label" htmlFor={`${formId}-quote-template`}>Teklif Şablonu</label>
+            <select
+              id={`${formId}-quote-template`}
+              className="form-select"
+              value={formData.quoteTemplate}
+              onChange={e => setFormData({ ...formData, quoteTemplate: e.target.value })}
+            >
+              {CUSTOMER_QUOTE_TEMPLATE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
           </div>
 

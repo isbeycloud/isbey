@@ -21,11 +21,15 @@ import type { Company, DocumentTemplateSettings } from '../../types';
  * ===========================================================================
  */
 
+export interface TemplateBankAccount { bankName?: string; accountName?: string; iban?: string; currency?: string; branchName?: string; }
+
 export interface TemplateProps {
   payload: any;
   company?: Company;
   settings?: DocumentTemplateSettings;
-  type?: 'A4_INVOICE' | 'QUOTE' | 'WAYBILL' | 'STATEMENT' | 'REPORT' | 'THERMAL_80MM';
+  /** 2026-12-21: gerçek banka hesapları (uydurma IBAN yerine). Opsiyonel. */
+  bankAccounts?: TemplateBankAccount[];
+  type?: 'A4_INVOICE' | 'QUOTE' | 'PROFORMA' | 'WAYBILL' | 'STATEMENT' | 'REPORT' | 'THERMAL_80MM';
 }
 
 // =========================================================================
@@ -40,11 +44,11 @@ export const ClassicInvoiceTemplate: React.FC<TemplateProps> = ({ payload, compa
       <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '2px solid #000', paddingBottom: '12px', marginBottom: '16px' }}>
         <div>
           <h1 style={{ fontSize: '20px', fontWeight: 'bold', margin: 0, letterSpacing: '0.5px' }}>
-            {company?.title || 'İŞBEY TEKNOLOJİ VE TİC. A.Ş.'}
+            {company?.title || company?.name || ''}
           </h1>
-          <div style={{ fontSize: '11px', marginTop: '4px' }}>{company?.address || 'Atatürk Caddesi No: 45 Kat: 4 Kadıköy / İSTANBUL'}</div>
-          <div style={{ fontSize: '11px' }}>Tel: {company?.phone || '+90 (216) 555 01 23'} | E-Posta: {company?.email || 'muhasebe@isbey.com.tr'}</div>
-          <div style={{ fontSize: '11px' }}>Vergi Dairesi: {company?.taxOffice || 'Kadıköy'} - VKN: {company?.taxNumber || '4810592817'}</div>
+          <div style={{ fontSize: '11px', marginTop: '4px' }}>{company?.address || ''}</div>
+          <div style={{ fontSize: '11px' }}>Tel: {company?.phone || '—'} | E-Posta: {company?.email || '—'}</div>
+          <div style={{ fontSize: '11px' }}>Vergi Dairesi: {company?.taxOffice || '—'} - VKN/TCKN: {company?.taxNumber || '—'}</div>
         </div>
         <div style={{ textAlign: 'right', borderLeft: '1px solid #ccc', paddingLeft: '16px' }}>
           <div style={{ fontSize: '14px', fontWeight: 'bold', textTransform: 'uppercase', marginBottom: '4px' }}>
@@ -122,7 +126,7 @@ export const ClassicInvoiceTemplate: React.FC<TemplateProps> = ({ payload, compa
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '40px', marginTop: '40px', paddingTop: '16px', borderTop: '1px solid #000' }}>
           <div style={{ textAlign: 'center' }}>
             <div style={{ fontSize: '11px', fontWeight: 'bold' }}>DÜZENLEYEN (İMZA / KAŞE)</div>
-            <div style={{ marginTop: '40px', fontSize: '11px' }}>{company?.name || 'İŞBEY TEKNOLOJİ'}</div>
+            <div style={{ marginTop: '40px', fontSize: '11px' }}>{company?.name || company?.title || ''}</div>
           </div>
           <div style={{ textAlign: 'center' }}>
             <div style={{ fontSize: '11px', fontWeight: 'bold' }}>TESLİM ALAN (İMZA / KAŞE)</div>
@@ -146,9 +150,9 @@ export const ModernInvoiceTemplate: React.FC<TemplateProps> = ({ payload, compan
         <div>
           <div style={{ display: 'inline-block', width: '36px', height: '4px', background: primaryColor, borderRadius: '2px', marginBottom: '8px' }} />
           <h1 style={{ fontSize: '20px', fontWeight: 800, margin: 0, color: '#0f172a' }}>
-            {company?.name || 'İŞBEY TEKNOLOJİ'}
+            {company?.name || company?.title || ''}
           </h1>
-          <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>{company?.address || 'Kadıköy / İstanbul'}</div>
+          <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>{company?.address || ''}</div>
           <div style={{ fontSize: '11px', color: '#64748b' }}>Tel: {company?.phone} | {company?.email}</div>
         </div>
 
@@ -227,7 +231,7 @@ export const ModernInvoiceTemplate: React.FC<TemplateProps> = ({ payload, compan
 // =========================================================================
 // 3. KURUMSAL TASARIM (Corporate Template) - Logo, banka hesapları, imza blokları
 // =========================================================================
-export const CorporateInvoiceTemplate: React.FC<TemplateProps> = ({ payload, company, settings }) => {
+export const CorporateInvoiceTemplate: React.FC<TemplateProps> = ({ payload, company, settings, bankAccounts }) => {
   const primaryColor = settings?.primaryColor || '#0066cc';
 
   return (
@@ -235,7 +239,7 @@ export const CorporateInvoiceTemplate: React.FC<TemplateProps> = ({ payload, com
       <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '3px solid ' + primaryColor, paddingBottom: '14px', marginBottom: '18px' }}>
         <div>
           <h1 style={{ fontSize: '22px', fontWeight: 800, color: primaryColor, margin: 0 }}>
-            {company?.title || 'İŞBEY TEKNOLOJİ VE TİC. A.Ş.'}
+            {company?.title || company?.name || ''}
           </h1>
           <div style={{ fontSize: '11px', color: '#475569', marginTop: '4px' }}>{company?.address}</div>
           <div style={{ fontSize: '11px', color: '#475569' }}>Tel: {company?.phone} | E-Posta: {company?.email}</div>
@@ -297,9 +301,12 @@ export const CorporateInvoiceTemplate: React.FC<TemplateProps> = ({ payload, com
       <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr', gap: '18px', marginBottom: '24px' }}>
         <div style={{ border: '1px solid #e2e8f0', borderRadius: '6px', padding: '10px 12px', background: '#f8fafc', fontSize: '10px' }}>
           <div style={{ fontWeight: 700, color: primaryColor, marginBottom: '4px' }}>BANKA HESAP BİLGİLERİ:</div>
-          <div><strong>Garanti BBVA:</strong> TR12 0006 2000 0001 2345 6789 01</div>
-          <div><strong>İş Bankası:</strong> TR98 0006 4000 0002 9876 5432 01</div>
-          <div style={{ marginTop: '4px', color: '#64748b' }}>Hesap Sahibi: {company?.title || 'İŞBEY TEKNOLOJİ A.Ş.'}</div>
+          {/* 2026-12-21: SABİT/UYDURMA IBAN'lar KALDIRILDI. Yalnız firmanın
+              gerçek banka hesapları listelenir; yoksa blok hiç çizilmez. */}
+          {(bankAccounts && bankAccounts.length > 0) ? bankAccounts.filter(b => b.iban).slice(0, 4).map((b, i) => (
+            <div key={i}><strong>{b.bankName || 'Banka'}{b.currency ? ` (${b.currency})` : ''}:</strong> {b.iban}</div>
+          )) : <div style={{ color: '#64748b' }}>Kayıtlı banka hesabı yok.</div>}
+          <div style={{ marginTop: '4px', color: '#64748b' }}>Hesap Sahibi: {company?.title || company?.name || ''}</div>
         </div>
 
         <div style={{ border: '1px solid #cbd5e1', borderRadius: '6px', overflow: 'hidden' }}>
@@ -417,7 +424,7 @@ export const ProfessionalInvoiceTemplate: React.FC<TemplateProps> = ({ payload, 
           kuralının dışında tutulur. */}
       <div style={{ background: 'linear-gradient(135deg, ' + primaryColor + ', #0284c7)', color: '#fff', padding: '14px 18px', borderRadius: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
         <div>
-          <h1 style={{ fontSize: '20px', fontWeight: 800, margin: 0 }}>{company?.title || 'İŞBEY TEKNOLOJİ VE TİC. A.Ş.'}</h1>
+          <h1 style={{ fontSize: '20px', fontWeight: 800, margin: 0 }}>{company?.title || company?.name || ''}</h1>
           <div style={{ fontSize: '11px', opacity: 0.9, marginTop: '2px' }}>{company?.address} | Tel: {company?.phone}</div>
         </div>
         <div style={{ textAlign: 'right' }}>

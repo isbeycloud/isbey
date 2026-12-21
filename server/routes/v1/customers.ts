@@ -4,7 +4,7 @@ import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../.
 import { resolveRequestTenantId } from '../../security/policies';
 import { Customer, AccountTransaction } from '../../db/schema';
 import { FinancialTransactionService } from '../../services/financialTransactionService';
-import { DEFAULT_CUSTOMER_CITY, DEFAULT_CUSTOMER_TYPE, validateCustomerTaxId, normalizeCustomerPriceBasis, normalizeCustomerCurrency } from '../../../src/utils/customerRegistration';
+import { DEFAULT_CUSTOMER_CITY, DEFAULT_CUSTOMER_TYPE, validateCustomerTaxId, normalizeCustomerPriceBasis, normalizeCustomerCurrency, normalizeCustomerQuoteTemplate } from '../../../src/utils/customerRegistration';
 import { parseClosureInput, openItems, planBalanceClosure, recordBalanceClosure, cancelBalanceClosure, listBalanceClosures, closureLines, BalanceClosureError } from '../../services/balanceClosing';
 
 const sortTurkish = new Intl.Collator('tr').compare;
@@ -170,6 +170,8 @@ v1CustomersRouter.post('/', requirePermission(PERMISSIONS.CUSTOMERS_CREATE), (re
   if (customerCurrency.error) {
     return res.status(400).json({ success: false, message: customerCurrency.error });
   }
+  const quoteTemplate = normalizeCustomerQuoteTemplate(req.body.quoteTemplate);
+  if (quoteTemplate.error) return res.status(400).json({ success: false, message: quoteTemplate.error });
 
   const taxId = validateCustomerTaxId(taxNumber);
   const identity = validateCustomerTaxId(nationalId, true);
@@ -224,6 +226,7 @@ v1CustomersRouter.post('/', requirePermission(PERMISSIONS.CUSTOMERS_CREATE), (re
     iban,
     currency: customerCurrency.value || 'TRY',
     ...(priceBasis.value ? { defaultPriceBasis: priceBasis.value } : {}),
+    ...(quoteTemplate.value ? { quoteTemplate: quoteTemplate.value } : {}),
     creditLimit,
     riskLimit,
     maturityDays,
@@ -425,6 +428,11 @@ v1CustomersRouter.put('/:id', requirePermission(PERMISSIONS.CUSTOMERS_UPDATE), (
     const cur = normalizeCustomerCurrency(updates.currency);
     if (cur.error) return res.status(400).json({ success: false, message: cur.error });
     updates.currency = cur.value;
+  }
+  if (Object.prototype.hasOwnProperty.call(updates, 'quoteTemplate')) {
+    const qt = normalizeCustomerQuoteTemplate(updates.quoteTemplate);
+    if (qt.error) return res.status(400).json({ success: false, message: qt.error });
+    updates.quoteTemplate = qt.value;
   }
 
   for (const field of ['taxNumber', 'nationalId'] as const) {

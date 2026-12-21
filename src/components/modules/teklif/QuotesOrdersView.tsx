@@ -237,6 +237,11 @@ export const QuotesOrdersView: React.FC = () => {
           <button className="btn btn-secondary btn-sm" title="Yazdır / PDF" onClick={() => openPrintModal('QUOTE', `Teklif - ${q.quoteNo}`, q)}>
             <Printer size={13} />
           </button>
+          {/* 2026-12-21: PROFORMA çıktısı — aynı teklif verisinden, "mali değeri yoktur"
+              bantlı proforma düzeni; muhasebe/stok/cari hareketi DOĞURMAZ. */}
+          <button className="btn btn-secondary btn-sm" title="Proforma Yazdır / PDF" onClick={() => openPrintModal('PROFORMA', `Proforma - ${q.quoteNo}`, q)}>
+            <FileText size={13} />
+          </button>
           {canApprove && ['DRAFT', 'SENT', 'WAITING_APPROVAL'].includes(q.status) && <button type="button" className="btn btn-secondary btn-sm"
             disabled={!!converting} onClick={() => void approveOrShip(q, false)}>Onayla</button>}
           {canShip && q.status === 'ACCEPTED' && <button type="button" className="btn btn-primary btn-sm" title="İrsaliye Oluştur"

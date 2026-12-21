@@ -4,6 +4,9 @@ import { formatUnitLabel } from '../../utils/unitDisplay';
 import React from 'react';
 import type { Company, DocumentTemplateSettings, InvoiceTemplateType } from '../../types';
 import {
+  ClassicQuoteTemplate, ModernQuoteTemplate, CorporateQuoteTemplate, CompactQuoteTemplate, ProfessionalQuoteTemplate, ProformaTemplate,
+} from './QuoteTemplates';
+import {
   ClassicInvoiceTemplate,
   ModernInvoiceTemplate,
   CorporateInvoiceTemplate,
@@ -23,11 +26,13 @@ import {
  */
 
 interface DocumentTemplateEngineProps {
-  type: 'A4_INVOICE' | 'QUOTE' | 'WAYBILL' | 'STATEMENT' | 'REPORT' | 'THERMAL_80MM';
+  type: 'A4_INVOICE' | 'QUOTE' | 'PROFORMA' | 'WAYBILL' | 'STATEMENT' | 'REPORT' | 'THERMAL_80MM';
   payload: any;
   company?: Company;
   settings?: DocumentTemplateSettings;
   overrideTemplate?: InvoiceTemplateType;
+  /** 2026-12-21: gerçek banka hesapları (şablonda uydurma IBAN yok). */
+  bankAccounts?: import('./InvoiceTemplates').TemplateBankAccount[];
 }
 
 export const DocumentTemplateEngine: React.FC<DocumentTemplateEngineProps> = ({
@@ -36,6 +41,7 @@ export const DocumentTemplateEngine: React.FC<DocumentTemplateEngineProps> = ({
   company,
   settings,
   overrideTemplate,
+  bankAccounts,
 }) => {
   let payload=rawPayload;
   try { if(type==='A4_INVOICE' && rawPayload?.fiscalCurrency==='TRY')payload=fiscalInvoice(rawPayload); }
@@ -46,16 +52,16 @@ export const DocumentTemplateEngine: React.FC<DocumentTemplateEngineProps> = ({
   if (type === 'A4_INVOICE') {
     switch (activeTemplate) {
       case 'classic':
-        return <ClassicInvoiceTemplate payload={payload} company={company} settings={settings} type={type} />;
+        return <ClassicInvoiceTemplate payload={payload} company={company} settings={settings} bankAccounts={bankAccounts} type={type} />;
       case 'modern':
-        return <ModernInvoiceTemplate payload={payload} company={company} settings={settings} type={type} />;
+        return <ModernInvoiceTemplate payload={payload} company={company} settings={settings} bankAccounts={bankAccounts} type={type} />;
       case 'corporate':
-        return <CorporateInvoiceTemplate payload={payload} company={company} settings={settings} type={type} />;
+        return <CorporateInvoiceTemplate payload={payload} company={company} settings={settings} bankAccounts={bankAccounts} type={type} />;
       case 'compact':
-        return <CompactInvoiceTemplate payload={payload} company={company} settings={settings} type={type} />;
+        return <CompactInvoiceTemplate payload={payload} company={company} settings={settings} bankAccounts={bankAccounts} type={type} />;
       case 'professional':
       default:
-        return <ProfessionalInvoiceTemplate payload={payload} company={company} settings={settings} type={type} />;
+        return <ProfessionalInvoiceTemplate payload={payload} company={company} settings={settings} bankAccounts={bankAccounts} type={type} />;
     }
   }
 
@@ -64,9 +70,9 @@ export const DocumentTemplateEngine: React.FC<DocumentTemplateEngineProps> = ({
     return (
       <div className="thermal-receipt" style={{ width: '80mm', minHeight: '120mm', padding: '12px', fontSize: '11px', fontFamily: 'Courier New, monospace', color: '#000000', background: '#fff' }}>
         <div style={{ textAlign: 'center', marginBottom: '8px' }}>
-          <div style={{ fontWeight: 'bold', fontSize: '13px' }}>{company?.title || 'İŞBEY TEKNOLOJİ VE TİC. A.Ş.'}</div>
-          <div>Kadıköy / İstanbul - Tel: {company?.phone || '(216) 555 01 23'}</div>
-          <div>VKN: {company?.taxNumber || '4810592817'} - {company?.taxOffice || 'Kadıköy'} V.D.</div>
+          <div style={{ fontWeight: 'bold', fontSize: '13px' }}>{company?.title || company?.name || ''}</div>
+          <div>{company?.city ? `${company.city} - ` : ''}Tel: {company?.phone || '—'}</div>
+          <div>VKN/TCKN: {company?.taxNumber || '—'} - {company?.taxOffice || '—'} V.D.</div>
           <div style={{ borderBottom: '1px dashed #000', margin: '6px 0' }} />
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px' }}>
             <span>Fiş No: {payload.invoiceNo || 'POS-0001'}</span>
@@ -132,104 +138,27 @@ export const DocumentTemplateEngine: React.FC<DocumentTemplateEngineProps> = ({
     );
   }
 
-  // 3. A4 TEKLİF FORMU
-  if (type === 'QUOTE') {
-    return (
-      <div style={{ width: '210mm', minHeight: '297mm', padding: '20mm', fontSize: '12px', fontFamily: 'Inter, sans-serif', color: '#111827', boxSizing: 'border-box', background: '#fff' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '2px solid #0066cc', paddingBottom: '16px', marginBottom: '20px' }}>
-          <div>
-            <h1 style={{ fontSize: '22px', fontWeight: 800, color: '#0066cc', margin: 0 }}>{company?.title || 'İŞBEY TEKNOLOJİ VE TİC. A.Ş.'}</h1>
-            <div style={{ fontSize: '12px', color: '#4b5563', marginTop: '4px' }}>Atatürk Caddesi No: 45 Kat: 4 Kadıköy / İSTANBUL</div>
-            <div style={{ fontSize: '12px', color: '#4b5563' }}>Tel: +90 (216) 555 01 23 | E-Posta: teklif@isbey.com.tr</div>
-          </div>
-          <div style={{ textAlign: 'right' }}>
-            <div style={{ background: '#0066cc', color: '#fff', padding: '6px 14px', fontWeight: 700, fontSize: '13px', borderRadius: '4px' }}>
-              FİYAT TEKLİFİ
-            </div>
-            <div style={{ marginTop: '8px', fontSize: '13px' }}><strong>Teklif No:</strong> {payload.quoteNo}</div>
-            <div style={{ fontSize: '12px' }}><strong>Tarih:</strong> {payload.date}</div>
-            <div style={{ fontSize: '12px' }}><strong>Geçerlilik:</strong> {payload.validUntil}</div>
-          </div>
-        </div>
-
-        <div style={{ border: '1px solid #e5e7eb', borderRadius: '6px', padding: '12px 16px', marginBottom: '20px', background: '#f9fafb' }}>
-          {/* 2026-09-13 (tasarım sadeleştirmesi): textTransform: uppercase KORUNDU —
-              burası yazdırılan teklif belgesinin şablon gövdesi (basılı doküman),
-              ekran arayüzü değil; belge tipografisi kural dışı bırakıldı. */}
-          <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: '#6b7280', marginBottom: '4px' }}>TEKLİF VERİLEN KURUM / KİŞİ:</div>
-          <div style={{ fontSize: '14px', fontWeight: 700 }}>{payload.customerTitle}</div>
-          <div style={{ fontSize: '12px', color: '#374151', marginTop: '2px' }}>Proje / Not: {payload.notes || 'Genel Ticari Teklif'}</div>
-        </div>
-
-        <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '20px' }}>
-          <thead>
-            <tr style={{ background: '#f3f4f6', borderBottom: '2px solid #d1d5db', textAlign: 'left', fontSize: '11px', /* 2026-09-13: yazdırılan belge tablo başlığı — uppercase KORUNDU (basılı doküman şablonu). */ textTransform: 'uppercase' }}>
-              <th style={{ padding: '8px 10px' }}>Sıra</th>
-              <th style={{ padding: '8px 10px' }}>Ürün / Hizmet</th>
-              <th style={{ padding: '8px 10px', textAlign: 'center' }}>Miktar</th>
-              <th style={{ padding: '8px 10px', textAlign: 'right' }}>Birim Fiyat</th>
-              <th style={{ padding: '8px 10px', textAlign: 'center' }}>İsk %</th>
-              <th style={{ padding: '8px 10px', textAlign: 'center' }}>KDV %</th>
-              <th style={{ padding: '8px 10px', textAlign: 'right' }}>Tutar</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(payload.items || []).map((it: any, idx: number) => (
-              <tr key={idx} style={{ borderBottom: '1px solid #e5e7eb', fontSize: '12px' }}>
-                <td style={{ padding: '8px 10px' }}>{idx + 1}</td>
-                <td style={{ padding: '8px 10px', fontWeight: 600 }}>{it.productName} ({it.productCode})</td>
-                <td style={{ padding: '8px 10px', textAlign: 'center' }}>{it.quantity} {formatUnitLabel(it.unit, '')}</td>
-                <td style={{ padding: '8px 10px', textAlign: 'right' }}>{it.unitPrice?.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺</td>
-                <td style={{ padding: '8px 10px', textAlign: 'center' }}>%{it.discount1 || 0}</td>
-                <td style={{ padding: '8px 10px', textAlign: 'center' }}>%{it.vatRate}</td>
-                <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 600 }}>{it.lineGrandTotal?.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 280px', gap: '20px', marginBottom: '30px' }}>
-          <div style={{ border: '1px dashed #cbd5e1', borderRadius: '6px', padding: '12px', background: '#f8fafc', fontSize: '11px', color: '#475569' }}>
-            <div style={{ fontWeight: 700, marginBottom: '4px', color: '#0f172a' }}>Teklif Şartnamesi & Genel Koşullar:</div>
-            <div style={{ whiteSpace: 'pre-wrap' }}>{payload.termsAndConditions || '1. Fiyatlarımıza KDV dahildir.\n2. Teklif 15 gün geçerlidir.'}</div>
-          </div>
-
-          <div style={{ border: '1px solid #e5e7eb', borderRadius: '6px', overflow: 'hidden' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 12px', borderBottom: '1px solid #f3f4f6' }}>
-              <span style={{ color: '#4b5563' }}>Ara Toplam:</span>
-              <strong>{(payload.subTotal || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺</strong>
-            </div>
-            {payload.totalDiscount > 0 && (
-              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 12px', borderBottom: '1px solid #f3f4f6', color: '#dc2626' }}>
-                <span>Toplam İskonto:</span>
-                <strong>-{(payload.totalDiscount || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺</strong>
-              </div>
-            )}
-            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 12px', borderBottom: '1px solid #f3f4f6' }}>
-              <span style={{ color: '#4b5563' }}>Toplam KDV:</span>
-              <strong>{(payload.totalVat || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺</strong>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 12px', background: '#0066cc', color: '#ffffff', fontSize: '14px', fontWeight: 800 }}>
-              <span>GENEL TOPLAM:</span>
-              <span>{(payload.grandTotal || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺</span>
-            </div>
-          </div>
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '40px', marginTop: '40px', paddingTop: '20px', borderTop: '1px solid #e5e7eb' }}>
-          <div style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: '11px', fontWeight: 600, color: '#6b7280' }}>TEKLİF VEREN</div>
-            <div style={{ marginTop: '40px', fontSize: '12px', fontWeight: 700 }}>İŞBEY TEKNOLOJİ VE TİC. A.Ş.</div>
-            <div style={{ fontSize: '11px', color: '#9ca3af' }}>(Yetkili İmza)</div>
-          </div>
-          <div style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: '11px', fontWeight: 600, color: '#6b7280' }}>ONAYLAYAN MÜŞTERİ</div>
-            <div style={{ marginTop: '40px', fontSize: '12px', fontWeight: 700 }}>{payload.customerTitle}</div>
-            <div style={{ fontSize: '11px', color: '#9ca3af' }}>(Kaşe / İmza)</div>
-          </div>
-        </div>
-      </div>
-    );
+  // 3. A4 TEKLİF FORMU — 2026-12-21: hazır şablon ailesi (QuoteTemplates.tsx).
+  // Seçilen tasarım (Ayarlar → Fatura Tasarımı teması ya da müşteriye özel
+  // `quoteTemplate` alanı) hangi düzeni kullanacağını belirler. Eski tek tip
+  // teklif düzeni kaldırıldı; artık 5 düzen + PROFORMA vardır.
+  if (type === 'QUOTE' || type === 'PROFORMA') {
+    const quoteTemplate = payload?.quoteTemplate || overrideTemplate || settings?.invoiceTemplate || 'professional';
+    const common = { payload, company, settings };
+    if (type === 'PROFORMA') return <ProformaTemplate {...common} />;
+    switch (quoteTemplate) {
+      case 'classic':
+        return <ClassicQuoteTemplate {...common} />;
+      case 'modern':
+        return <ModernQuoteTemplate {...common} />;
+      case 'corporate':
+        return <CorporateQuoteTemplate {...common} />;
+      case 'compact':
+        return <CompactQuoteTemplate {...common} />;
+      case 'professional':
+      default:
+        return <ProfessionalQuoteTemplate {...common} />;
+    }
   }
 
   // 4. A4 İRSALİYE FORMU
@@ -238,8 +167,8 @@ export const DocumentTemplateEngine: React.FC<DocumentTemplateEngineProps> = ({
       <div style={{ width: '210mm', minHeight: '297mm', padding: '20mm', fontSize: '12px', fontFamily: 'Inter, sans-serif', color: '#111827', boxSizing: 'border-box', background: '#fff' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '2px solid #16a34a', paddingBottom: '16px', marginBottom: '20px' }}>
           <div>
-            <h1 style={{ fontSize: '22px', fontWeight: 800, color: '#16a34a', margin: 0 }}>İŞBEY TEKNOLOJİ VE TİC. A.Ş.</h1>
-            <div style={{ fontSize: '12px', color: '#4b5563', marginTop: '4px' }}>Kadıköy / İSTANBUL | Tel: (216) 555 01 23</div>
+            <h1 style={{ fontSize: '22px', fontWeight: 800, color: '#16a34a', margin: 0 }}>{company?.title || company?.name || ''}</h1>
+            <div style={{ fontSize: '12px', color: '#4b5563', marginTop: '4px' }}>{company?.city || ''}{company?.district ? ` / ${company.district}` : ''} | Tel: {company?.phone || '—'}</div>
           </div>
           <div style={{ textAlign: 'right' }}>
             <div style={{ background: '#16a34a', color: '#fff', padding: '6px 14px', fontWeight: 700, fontSize: '13px', borderRadius: '4px' }}>
@@ -292,7 +221,7 @@ export const DocumentTemplateEngine: React.FC<DocumentTemplateEngineProps> = ({
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '40px', marginTop: '50px', paddingTop: '20px', borderTop: '1px solid #e5e7eb' }}>
           <div style={{ textAlign: 'center' }}>
             <div style={{ fontSize: '11px', fontWeight: 600, color: '#6b7280' }}>SEVK EDEN / TESLİM EDEN</div>
-            <div style={{ marginTop: '40px', fontSize: '12px', fontWeight: 700 }}>İŞBEY LOJİSTİK</div>
+            <div style={{ marginTop: '40px', fontSize: '12px', fontWeight: 700 }}>{company?.name || company?.title || ''}</div>
             <div style={{ fontSize: '11px', color: '#9ca3af' }}>(İmza)</div>
           </div>
           <div style={{ textAlign: 'center' }}>
@@ -361,7 +290,7 @@ export const DocumentTemplateEngine: React.FC<DocumentTemplateEngineProps> = ({
     <div style={{ width: '210mm', minHeight: '297mm', padding: '20mm', fontSize: '12px', fontFamily: 'Inter, sans-serif', color: '#111827', boxSizing: 'border-box', background: '#fff' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '2px solid #0066cc', paddingBottom: '14px', marginBottom: '20px' }}>
         <div>
-          <h1 style={{ fontSize: '22px', fontWeight: 800, color: '#0066cc', margin: 0 }}>{company?.title || 'İŞBEY TEKNOLOJİ VE TİC. A.Ş.'}</h1>
+          <h1 style={{ fontSize: '22px', fontWeight: 800, color: '#0066cc', margin: 0 }}>{company?.title || company?.name || ''}</h1>
           <div style={{ fontSize: '14px', fontWeight: 700, color: '#1e293b', marginTop: '4px' }}>Yönetim ve Finans Raporu</div>
         </div>
         <div style={{ textAlign: 'right', fontSize: '12px', color: '#64748b' }}>

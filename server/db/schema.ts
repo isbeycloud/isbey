@@ -218,6 +218,13 @@ export interface Customer {
    * satış…). OPSİYONEL: boşsa davranış eskisi gibi AUTO'dur.
    */
   defaultPriceBasis?: PriceBasis;
+  /**
+   * 2026-12-21: Cari kartına özel TEKLİF ŞABLONU kimliği (varsa o cari için
+   * teklif/proforma çıktısı bu düzenle basılır). OPSİYONEL: boşsa firma
+   * varsayılanı (Ayarlar → Fatura Tasarımı) kullanılır. Geçerli değerler
+   * InvoiceThemeId (CORPORATE|MINIMAL|MODERN|ECOMMERCE|OFFICIAL|CUSTOM).
+   */
+  quoteTemplate?: string;
   creditLimit?: number;
   riskLimit?: number;
   maturityDays?: number;
@@ -1184,6 +1191,8 @@ export interface Quote {
   paymentTerms?: string;
   deliveryTerms?: string;
   notes?: string;
+  /** 2026-12-21: bu teklifin basılacağı şablon (InvoiceThemeId; classic... profil). Opsiyonel. */
+  quoteTemplate?: string;
   convertedInvoiceId?: string;
   convertedInvoiceNo?: string;
   convertedOrderId?: string;

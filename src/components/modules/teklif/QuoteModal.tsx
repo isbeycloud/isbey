@@ -15,6 +15,7 @@ import { QuantityInput } from '../../common/QuantityInput';
 import { validQuantity } from '../../../utils/quantityUnits';
 import { QuickProductCreateModal } from '../../common/QuickProductCreateModal';
 import { Plus, Trash2, Search, Package, Building } from 'lucide-react';
+import { CUSTOMER_QUOTE_TEMPLATE_OPTIONS } from '../../../utils/customerRegistration';
 
 interface QuoteModalProps {
   isOpen: boolean;
@@ -49,6 +50,8 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
   );
   const [termsAndConditions, setTermsAndConditions] = useState(defaultTerms);
   const [notes, setNotes] = useState('');
+  // 2026-12-21: bu teklifin basılacağı şablon. Boş = cari varsayılanı / firma varsayılanı.
+  const [quoteTemplate, setQuoteTemplate] = useState('');
   const [items, setItems] = useState<(QuoteItem & { priceLocked?: boolean })[]>([]);
   const [saving, setSaving] = useState(false);
   const resumedCustomerId = useRef<string | undefined>(undefined);
@@ -56,7 +59,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
   const hasDraft = !!customerId || !!notes || items.length > 0 || termsAndConditions !== defaultTerms ||
     date !== new Date().toISOString().slice(0, 10) || validUntil !== new Date(Date.now() + 15 * 86400000).toISOString().slice(0, 10);
   const draft = useWorkspaceDraft(`quote-${quoteType}-${orderEntry?.warehouseId ?? 'offer'}-${initialCustomer?.id ?? ''}`,
-    isOpen, { customerId, date, validUntil, termsAndConditions, notes, items }, hasDraft);
+    isOpen, { customerId, date, validUntil, termsAndConditions, notes, quoteTemplate, items }, hasDraft);
 
   // Modals state
   const [isCustomerSelectorOpen, setIsCustomerSelectorOpen] = useState(false);
@@ -75,6 +78,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
       setValidUntil(saved.validUntil);
       setTermsAndConditions(saved.termsAndConditions);
       setNotes(saved.notes);
+      setQuoteTemplate(saved.quoteTemplate || '');
       setItems(saved.items);
       if (saved.customerId && saved.customerId !== initialCustomer?.id) {
         resumedCustomerId.current = saved.customerId;
@@ -93,6 +97,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
     setValidUntil(new Date(Date.now() + 15 * 86400000).toISOString().split('T')[0]);
     setTermsAndConditions(defaultTerms);
     setNotes('');
+    setQuoteTemplate('');
     setItems([]);
   };
 
@@ -175,6 +180,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
         validUntil,
         termsAndConditions,
         notes,
+        ...(quoteTemplate ? { quoteTemplate } : {}),
         items: lines,
       });
 
@@ -304,6 +310,18 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
                   onChange={e => setNotes(e.target.value)}
                 />
               </div>
+
+              {/* 2026-12-21: teklif/proforma şablonu — müşteri seçilince cari kartındaki
+                  şablon ön seçilir; burada değiştirilebilir. "Firma Varsayılanı" = Ayarlar → Fatura Tasarımı. */}
+              {!orderEntry && (
+                <div className="form-group" style={{ gridColumn: 'span 2' }}>
+                  <label className="form-label" htmlFor="quote-template-select">Teklif Şablonu</label>
+                  <select id="quote-template-select" className="form-select" aria-label="Teklif şablonu"
+                    value={quoteTemplate} onChange={e => setQuoteTemplate(e.target.value)}>
+                    {CUSTOMER_QUOTE_TEMPLATE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  </select>
+                </div>
+              )}
             </div>
           </div>
 
@@ -459,7 +477,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
       <CustomerSelectorModal
         isOpen={isCustomerSelectorOpen}
         onClose={() => setIsCustomerSelectorOpen(false)}
-        onSelect={cust => setSelectedCustomer(cust)}
+        onSelect={cust => { setSelectedCustomer(cust); if (cust.quoteTemplate) setQuoteTemplate(cust.quoteTemplate); }}
         filterType={quoteType === 'PURCHASE_QUOTE' ? 'SUPPLIER' : 'CUSTOMER'}
       />
 
@@ -474,7 +492,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
       <QuickCustomerCreateModal
         isOpen={isQuickCustomerOpen}
         onClose={() => setIsQuickCustomerOpen(false)}
-        onCustomerCreated={cust => setSelectedCustomer(cust)}
+        onCustomerCreated={cust => { setSelectedCustomer(cust); if (cust.quoteTemplate) setQuoteTemplate(cust.quoteTemplate); }}
       />
 
       <QuickProductCreateModal
