@@ -239,3 +239,33 @@ Yapılanlar (`4d4c82e`):
 - **Test:** `server/tests/quoteTemplateTest.ts` (yeni süit, `tools/test-local.mjs`'e eklendi) — doğrulama, cari mirası, açık seçimin ezmesi, geçersiz reddi, tutarın değişmemesi PASS. Ayrıca `invoicePreferencesContractTest`, `customerPriceCurrencyTest`, `directCreatePersistTest`, `documentConversionPersistenceTest` PASS.
 
 **Doğrulama:** `tsc -b` 0 hata · `oxlint` 0 hata · izole Vite build başarılı (PROFORMA metni bundle'da) · `quoteTemplateTest` PASS.
+
+## Yayın kapısı — 21 Aralık 2026 (VM, 9 commit için hazırlık)
+
+Kullanıcı: "canlıya izin var hazırlık yap" (ve "eksik işler varsa araştır ve yap").
+
+**Giriş:** yerel `main` = `27d142e` · `origin/main` = `f1437f7` · **9 commit ileride** · tracked değişiklik 0 · izlenmeyen dosyalar commit dışı.
+
+**Yayın kapısı adımları (VM'de ayrı koşuldu; `release:gate` tek seferde 120 sn sınırına taktığı için):**
+
+| # | Adım | Sonuç |
+|---|---|---|
+| 1 | Typecheck (`npx tsc -b`) | 0 hata |
+| 2 | Lint (`npx oxlint src server`) | 0 hata (911 uyarı, mevcut) |
+| 3 | Production build (izole `/tmp` Vite) | başarılı — `index-DkNKauhM.js` (canlıdaki ad), yeni derleme `index-LcVCXHHP.js` + `App-D069h8Hp.js`; yalnız büyük paket uyarısı |
+| 4 | Dependency audit (`npm audit --audit-level=high`) | 0 bulgu |
+| 5 | Yerel süitler (`tools/test-local.mjs`, **133 süit**) | **133/133 PASS** (13 parça × 11 süit + 1; parça 12 = 11 süit, parça 13 = 1 süit; eksik 0, mükerrer 0) |
+| 6 | Cari tutarlılık (`npm run test:cari`) | TÜMÜ PASS |
+| 7 | Mali düzeltme (`npm run test:mali`) | TÜMÜ PASS |
+| 8 | Playwright E2E (`--with-e2e`) | Bu VM'de koşulmadı (tarayıcı kısıtı — docs/131 §2) |
+
+**Not:** Süit listesi 133 (canlı `f1437f7`'de 132 idi; eklenen: `quoteTemplateTest.ts`). Parça sonuçları `/tmp/gate_c0..c12.log`: her biri `PASS / 0 FAIL`.
+
+**Push durumu:** `git push --dry-run origin main` → `could not read Username for 'https://github.com'` (bu VM'de push kimliği YOK). `origin/main` = `f1437f7`; canlı `/api/health` → 200 healthy, bundle `assets/index-DkNKauhM.js` (önceki sürüm). Push Windows'ta kullanıcı tarafından `git push origin main` ile yapılacak; pre-push kapısı `.githooks` aktif (`core.hooksPath=.githooks`).
+
+**Yedecek adımı (kullanıcı, push ÖNCESİ):** docs/131 §3:
+```
+cp data/database.prod.json data/database.prod.json.bak-$(date +%Y%m%d-%H%M%S)
+sha256sum data/database.prod.json data/database.prod.json.bak-*
+```
+Şema notu: yeni alanlar hepsi opsiyonel/eklemeli (`Customer.quoteTemplate`, `Quote.quoteTemplate`, `Customer`/`Quote` tipleri); eski canlı DB migration gerektirmez.
