@@ -292,3 +292,7 @@ a49d36ae6e87494ab0232fc2ac1eb41f1e92ca30c20d641962e8b1d044941bfc
 | App-DlHbUoCf.js | 5aec58637b0a55c3967aae2cdcf87f759453cf040ca53fb3703573ea5e8194cb |
 
 Yedi sunucu dosyası Git ile eşleşti. /api/health 200 healthy (2.0.0) döndürdü. Oturumsuz /api/v1/quotes, /api/v1/stock-counts, /api/v1/stock-counts/variance-slips, /api/v1/product-brands ve /api/exchange-rates/daily?currency=USD istekleri 401 döndürdü. Canlıda ticari işlem yapılmadı.
+
+### Süit sayısı düzeltmesi — 21 Aralık 2026
+
+Yukarıdaki "133 süit" kayıtları, `tools/test-local.mjs` listesini `Test.ts`/`Test.mjs` adıyla süzmekten kaynaklanan eksik sayımdır. Listenin TAMAMI **134 benzersiz girdidir**: 130 `*Test.ts` + 3 `*Test.mjs` + `faz29UatScenarioSuite.ts` (adı `Test` ile bitmeyen UAT senaryo süiti, `server/tests/` içinde mevcut, filtreyle koşuldu: PASS). Windows yayın günlüğündeki 134/134 sonucu doğrudur. Kod değişikliği yok; yalnız doküman düzeltmesidir.
