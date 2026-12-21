@@ -258,27 +258,6 @@ v1ProductsRouter.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async
 });
 
 /**
- * GET /api/v1/products/:id
- * Ürün detay ve stok hareketleri
- */
-v1ProductsRouter.get('/:id', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req: Request, res: Response) => {
-  const tenantId = resolveRequestTenantId(req);
-  const db = storage.getState();
-  const product = productsInWarehouses(db, tenantId).find(p => p.id === req.params.id && !p.deletedAt);
-
-  if (!product) {
-    return res.status(404).json({ success: false, message: 'Ürün bulunamadı.' });
-  }
-
-  const movements = (db.stockMovements || []).filter(
-    m => m.productId === product.id && (m.tenantId === tenantId || (tenantId === 'tnt-isbey' && !m.tenantId))
-      && inWarehouseScope(tenantId, m.warehouseId)
-  );
-
-  res.json({ success: true, product, movements });
-});
-
-/**
  * PUT /api/v1/products/:id
  * Ürün güncelleme
  */
@@ -479,3 +458,29 @@ v1ProductsRouter.post('/warehouses', requireRole('SUPER_ADMIN', 'ADMIN', 'COMPAN
       res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Depo kaydedilemedi.' });
     }
   });
+
+// 2026-12-21: SIRA ONEMLI - Express rotalari tanimlandiklari sirayla esler.
+// `GET /:id` daha once burada tanimliydi ve `/categories`, `/units`,
+// `/warehouses` isteklerini `:id` sanip 404 "Urun bulunamadi" donduruyordu
+// (GET /api/v1/warehouses alias'i da ayni sekilde kirikti). Statik rotalar
+// yukarida kaldi; parametreli rota EN SONA alindi.
+/**
+ * GET /api/v1/products/:id
+ * Ürün detay ve stok hareketleri
+ */
+v1ProductsRouter.get('/:id', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req: Request, res: Response) => {
+  const tenantId = resolveRequestTenantId(req);
+  const db = storage.getState();
+  const product = productsInWarehouses(db, tenantId).find(p => p.id === req.params.id && !p.deletedAt);
+
+  if (!product) {
+    return res.status(404).json({ success: false, message: 'Ürün bulunamadı.' });
+  }
+
+  const movements = (db.stockMovements || []).filter(
+    m => m.productId === product.id && (m.tenantId === tenantId || (tenantId === 'tnt-isbey' && !m.tenantId))
+      && inWarehouseScope(tenantId, m.warehouseId)
+  );
+
+  res.json({ success: true, product, movements });
+});

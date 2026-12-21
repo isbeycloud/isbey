@@ -6,7 +6,7 @@ import {
   Clock, AlertTriangle, ChevronRight, X
 } from 'lucide-react';
 
-// â”€â”€â”€ Tipler â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── Tipler ──────────────────────────────────────────────────────────────────
 type IntegrationStatus = 'ACTIVE' | 'PASSIVE' | 'PENDING' | 'ERROR';
 
 interface IntegrationRow {
@@ -36,7 +36,7 @@ interface Summary {
   dealerCount: number;
 }
 
-// â”€â”€â”€ YardÄ±mcÄ±: durum badge â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── Yardımcı: durum badge ───────────────────────────────────────────────────
 const STATUS_CONFIG: Record<IntegrationStatus, { label: string; color: string; bg: string; icon: React.ReactNode }> = {
   ACTIVE:  { label: 'Aktif',     color: '#16a34a', bg: 'rgba(22,163,74,0.1)',   icon: <CheckCircle2 size={11} /> },
   PASSIVE: { label: 'Pasif',     color: '#64748b', bg: 'rgba(100,116,139,0.1)', icon: <XCircle size={11} /> },
@@ -78,7 +78,7 @@ function ToggleSwitch({ on, disabled }: { on: boolean; disabled?: boolean }) {
   );
 }
 
-// â”€â”€â”€ Onay ModalÄ± â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── Onay Modalı ────────────────────────────────────────────────────────────
 interface ConfirmModalProps {
   row: IntegrationRow;
   targetEnabled: boolean;
@@ -105,7 +105,7 @@ function ConfirmModal({ row, targetEnabled, onConfirm, onCancel, loading }: Conf
               ? <CheckCircle2 size={20} color="#16a34a" />
               : <XCircle size={20} color="var(--danger-text)" />}
             <span style={{ fontWeight: 700, fontSize: '15px' }}>
-              {targetEnabled ? 'Entegrasyonu AÃ§' : 'Entegrasyonu Kapat'}
+              {targetEnabled ? 'Entegrasyonu Aç' : 'Entegrasyonu Kapat'}
             </span>
           </div>
           <button onClick={onCancel} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}>
@@ -120,18 +120,18 @@ function ConfirmModal({ row, targetEnabled, onConfirm, onCancel, loading }: Conf
           <div style={{ fontWeight: 700, color: 'var(--text-main)', marginBottom: '4px' }}>{row.tenantName}</div>
           <div>VKN: {row.taxNumber}</div>
           {targetEnabled
-            ? <div style={{ marginTop: '8px', color: 'var(--success-text)' }}>Ä°ÅBEY ERP kullanÄ±cÄ± entegrasyonu aktif edilecek.</div>
-            : <div style={{ marginTop: '8px', color: 'var(--danger-text)' }}>Entegrasyon durdurulacak. <strong>Mevcut kullanÄ±cÄ±lar silinmeyecek.</strong></div>
+            ? <div style={{ marginTop: '8px', color: 'var(--success-text)' }}>İŞBEY ERP kullanıcı entegrasyonu aktif edilecek.</div>
+            : <div style={{ marginTop: '8px', color: 'var(--danger-text)' }}>Entegrasyon durdurulacak. <strong>Mevcut kullanıcılar silinmeyecek.</strong></div>
           }
         </div>
         <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
-          <button className="btn btn-secondary" onClick={onCancel} disabled={loading}>VazgeÃ§</button>
+          <button className="btn btn-secondary" onClick={onCancel} disabled={loading}>Vazgeç</button>
           <button
             className={`btn ${targetEnabled ? 'btn-primary' : 'btn-danger'}`}
             onClick={onConfirm}
             disabled={loading}
           >
-            {loading ? 'Ä°ÅŸleniyor...' : targetEnabled ? 'Entegrasyonu AÃ§' : 'Entegrasyonu Kapat'}
+            {loading ? 'İşleniyor...' : targetEnabled ? 'Entegrasyonu Aç' : 'Entegrasyonu Kapat'}
           </button>
         </div>
       </div>
@@ -139,9 +139,9 @@ function ConfirmModal({ row, targetEnabled, onConfirm, onCancel, loading }: Conf
   );
 }
 
-// â”€â”€â”€ Detay Paneli â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── Detay Paneli ────────────────────────────────────────────────────────────
 function DetailPanel({ row, onClose }: { row: IntegrationRow; onClose: () => void }) {
-  const fmt = (iso: string | null) => iso ? new Date(iso).toLocaleString('tr-TR') : 'â€”';
+  const fmt = (iso: string | null) => iso ? new Date(iso).toLocaleString('tr-TR') : '—';
   return (
     <div style={{
       position: 'fixed', top: 0, right: 0, bottom: 0,
@@ -152,7 +152,7 @@ function DetailPanel({ row, onClose }: { row: IntegrationRow; onClose: () => voi
       display: 'flex', flexDirection: 'column', gap: '14px',
     }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <span style={{ fontWeight: 700, fontSize: '14px' }}>Firma DetayÄ±</span>
+        <span style={{ fontWeight: 700, fontSize: '14px' }}>Firma Detayı</span>
         <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}>
           <X size={18} />
         </button>
@@ -160,16 +160,16 @@ function DetailPanel({ row, onClose }: { row: IntegrationRow; onClose: () => voi
       <StatusBadge status={row.integrationStatus} />
       {[
         { k: 'Firma', v: row.tenantName },
-        { k: 'VKN', v: row.taxNumber || 'â€”' },
-        { k: 'Åehir', v: row.city || 'â€”' },
+        { k: 'VKN', v: row.taxNumber || '—' },
+        { k: 'Şehir', v: row.city || '—' },
         { k: 'Durum', v: row.status },
         { k: 'Bayi', v: row.dealerName },
-        { k: 'Provider', v: row.provider || 'â€”' },
-        { k: 'Ortam', v: row.environment || 'â€”' },
-        { k: 'e-Fatura Durumu', v: row.einvoiceStatus || 'â€”' },
+        { k: 'Provider', v: row.provider || '—' },
+        { k: 'Ortam', v: row.environment || '—' },
+        { k: 'e-Fatura Durumu', v: row.einvoiceStatus || '—' },
         { k: 'Son Senkronizasyon', v: fmt(row.lastSyncedAt) },
-        { k: 'Entegrasyon AÃ§Ä±ldÄ±', v: fmt(row.integrationEnabledAt) },
-        { k: 'Entegrasyon KapatÄ±ldÄ±', v: fmt(row.integrationDisabledAt) },
+        { k: 'Entegrasyon Açıldı', v: fmt(row.integrationEnabledAt) },
+        { k: 'Entegrasyon Kapatıldı', v: fmt(row.integrationDisabledAt) },
       ].map(({ k, v }) => (
         <div key={k} style={{
           display: 'flex', flexDirection: 'column', gap: '2px',
@@ -184,7 +184,7 @@ function DetailPanel({ row, onClose }: { row: IntegrationRow; onClose: () => voi
   );
 }
 
-// â”€â”€â”€ Ana bileÅŸen â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── Ana bileşen ─────────────────────────────────────────────────────────────
 export const HizliIntegrationManagementTab: React.FC = () => {
   const { user } = useAuth();
   const isSuperAdmin = user?.role === 'SUPER_ADMIN';
@@ -211,10 +211,10 @@ export const HizliIntegrationManagementTab: React.FC = () => {
         setIntegrations(res.integrations || []);
         setSummary(res.summary || null);
       } else {
-        setError('Entegrasyon listesi alÄ±namadÄ±.');
+        setError('Entegrasyon listesi alınamadı.');
       }
     } catch (err: any) {
-      setError('Sunucuya ulaÅŸÄ±lamadÄ±. LÃ¼tfen tekrar deneyin.');
+      setError('Sunucuya ulaşılamadı. Lütfen tekrar deneyin.');
     } finally {
       setLoading(false);
     }
@@ -261,11 +261,11 @@ export const HizliIntegrationManagementTab: React.FC = () => {
         // Tam veriyi yenile
         await load();
       } else {
-        setError(res?.message || 'Entegrasyon durumu gÃ¼ncellenemedi. LÃ¼tfen tekrar deneyin.');
+        setError(res?.message || 'Entegrasyon durumu güncellenemedi. Lütfen tekrar deneyin.');
         setConfirmState(null);
       }
     } catch {
-      setError('Ä°ÅŸlem baÅŸarÄ±sÄ±z oldu. LÃ¼tfen tekrar deneyin.');
+      setError('İşlem başarısız oldu. Lütfen tekrar deneyin.');
       setConfirmState(null);
     } finally {
       setToggling(false);
@@ -274,15 +274,15 @@ export const HizliIntegrationManagementTab: React.FC = () => {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-      {/* BaÅŸlÄ±k */}
+      {/* Başlık */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
           <h3 style={{ fontSize: '14px', fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: '7px' }}>
             <Zap size={15} color="var(--info-text)" />
-            HÄ±zlÄ± BiliÅŸim EntegrasyonlarÄ±
+            Hızlı Bilişim Entegrasyonları
           </h3>
           <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '3px' }}>
-            HÄ±zlÄ± BiliÅŸim Ã¼zerinden Ä°ÅBEY ERP kullanan bayi ve firmalarÄ±n entegrasyon durumlarÄ±nÄ± yÃ¶netin.
+            Hızlı Bilişim üzerinden İŞBEY ERP kullanan bayi ve firmaların entegrasyon durumlarını yönetin.
           </div>
         </div>
         <button className="btn btn-secondary btn-sm" onClick={load} disabled={loading}>
@@ -291,7 +291,7 @@ export const HizliIntegrationManagementTab: React.FC = () => {
         </button>
       </div>
 
-      {/* Ã–zet */}
+      {/* Özet */}
       {summary && (
         <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
           {[
@@ -319,7 +319,7 @@ export const HizliIntegrationManagementTab: React.FC = () => {
           <Search size={13} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
           <input
             type="text"
-            placeholder="Firma adÄ± veya VKN..."
+            placeholder="Firma adı veya VKN..."
             value={search}
             onChange={e => setSearch(e.target.value)}
             style={{
@@ -335,7 +335,7 @@ export const HizliIntegrationManagementTab: React.FC = () => {
           onChange={e => setFilterStatus(e.target.value)}
           style={{ padding: '7px 10px', border: '1px solid var(--border-color)', borderRadius: '6px', background: 'var(--bg-surface)', fontSize: '12px', color: 'var(--text-main)' }}
         >
-          <option value="ALL">TÃ¼m Durumlar</option>
+          <option value="ALL">Tüm Durumlar</option>
           <option value="ACTIVE">Aktif</option>
           <option value="PASSIVE">Pasif</option>
           <option value="PENDING">Beklemede</option>
@@ -347,13 +347,13 @@ export const HizliIntegrationManagementTab: React.FC = () => {
             onChange={e => setFilterDealer(e.target.value)}
             style={{ padding: '7px 10px', border: '1px solid var(--border-color)', borderRadius: '6px', background: 'var(--bg-surface)', fontSize: '12px', color: 'var(--text-main)' }}
           >
-            <option value="ALL">TÃ¼m Bayiler</option>
+            <option value="ALL">Tüm Bayiler</option>
             {dealers.map(([id, name]) => <option key={id || 'null'} value={id || ''}>{name}</option>)}
           </select>
         )}
       </div>
 
-      {/* Hata bandÄ± */}
+      {/* Hata bandı */}
       {error && (
         <div style={{ padding: '10px 14px', background: 'var(--danger-bg)', border: '1px solid var(--danger-border)', borderRadius: '6px', fontSize: '12.5px', color: 'var(--danger-text)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <span>{error}</span>
@@ -367,18 +367,18 @@ export const HizliIntegrationManagementTab: React.FC = () => {
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
             <thead>
               <tr style={{ background: 'var(--bg-surface-secondary)', borderBottom: '2px solid var(--border-color)' }}>
-                {['Bayi', 'Firma', 'VKN', 'Ortam', 'Entegrasyon', 'Durum', 'Ä°ÅŸlemler'].map(h => (
+                {['Bayi', 'Firma', 'VKN', 'Ortam', 'Entegrasyon', 'Durum', 'İşlemler'].map(h => (
                   <th key={h} style={{ padding: '10px 12px', textAlign: 'left', fontWeight: 700, color: 'var(--text-muted)', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.4px', whiteSpace: 'nowrap' }}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {loading && (
-                <tr><td colSpan={7} style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>YÃ¼kleniyor...</td></tr>
+                <tr><td colSpan={7} style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>Yükleniyor...</td></tr>
               )}
               {!loading && filtered.length === 0 && (
                 <tr><td colSpan={7} style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                  {integrations.length === 0 ? 'HÄ±zlÄ± BiliÅŸim entegrasyonu bulunan kiracÄ± yok.' : 'Filtre sonucu bulunamadÄ±.'}
+                  {integrations.length === 0 ? 'Hızlı Bilişim entegrasyonu bulunan kiracı yok.' : 'Filtre sonucu bulunamadı.'}
                 </td></tr>
               )}
               {!loading && filtered.map(row => (
@@ -397,12 +397,12 @@ export const HizliIntegrationManagementTab: React.FC = () => {
                     <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>{row.city}</div>
                   </td>
                   <td style={{ padding: '10px 12px', fontFamily: 'var(--font-mono)', fontSize: '11px', color: 'var(--text-muted)' }}>
-                    {row.taxNumber || 'â€”'}
+                    {row.taxNumber || '—'}
                   </td>
                   <td style={{ padding: '10px 12px' }}>
                     {row.environment
                       ? <span style={{ fontSize: '11px', fontWeight: 700, color: row.environment === 'PRODUCTION' ? 'var(--success-text)' : 'var(--warning-text)' }}>{row.environment}</span>
-                      : <span style={{ color: 'var(--text-muted)' }}>â€”</span>}
+                      : <span style={{ color: 'var(--text-muted)' }}>—</span>}
                   </td>
                   <td style={{ padding: '10px 12px' }}>
                     <StatusBadge status={row.integrationStatus} />
@@ -413,7 +413,7 @@ export const HizliIntegrationManagementTab: React.FC = () => {
                       onClick={e => { e.stopPropagation(); handleToggleClick(row); }}
                     >
                       <ToggleSwitch on={row.integrationEnabled} disabled={!isSuperAdmin} />
-                      <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{row.integrationEnabled ? 'AÃ§Ä±k' : 'KapalÄ±'}</span>
+                      <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{row.integrationEnabled ? 'Açık' : 'Kapalı'}</span>
                     </div>
                   </td>
                   <td style={{ padding: '10px 12px' }}>
@@ -431,13 +431,13 @@ export const HizliIntegrationManagementTab: React.FC = () => {
         </div>
         {!loading && filtered.length > 0 && (
           <div style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-muted)', borderTop: '1px solid var(--border-color)', background: 'var(--bg-surface-secondary)' }}>
-            {filtered.length} firma gÃ¶steriliyor{filtered.length !== integrations.length ? ` (toplam ${integrations.length})` : ''}
-            {!isSuperAdmin && <span style={{ marginLeft: '12px', color: 'var(--warning-text)' }}>AÃ§ma/kapatma iÃ§in SUPER_ADMIN yetkisi gereklidir.</span>}
+            {filtered.length} firma gösteriliyor{filtered.length !== integrations.length ? ` (toplam ${integrations.length})` : ''}
+            {!isSuperAdmin && <span style={{ marginLeft: '12px', color: 'var(--warning-text)' }}>Açma/kapatma için SUPER_ADMIN yetkisi gereklidir.</span>}
           </div>
         )}
       </div>
 
-      {/* Onay ModalÄ± */}
+      {/* Onay Modalı */}
       {confirmState && (
         <ConfirmModal
           row={confirmState.row}

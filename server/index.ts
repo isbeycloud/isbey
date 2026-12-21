@@ -340,6 +340,11 @@ app.use('/api/v1/letters-of-guarantee', v1LettersOfGuaranteeRouter);
 app.use('/api/v1/installments', v1InstallmentsRouter);
 // 2026-12-17: Ödeme emri fişi / ödeme planı — Logo Cloud uyarlaması.
 app.use('/api/v1/payment-order-slips', v1PaymentOrderSlipsRouter);
+// 2026-12-21: Sayım fişleri + sayım farkı fişi (Logo Cloud uyarlaması).
+// Router index.ts'e import edilmişti ama MOUNT EDİLMEMİŞTİ → Stok → "Sayım Farkı"
+// sekmesi ve sayım raporu canlıda 404 dönüyordu. Test kendi app'ine mount ettiği
+// için yakalanmamıştı; gerçek sunucuda bu satır zorunlu.
+app.use('/api/v1/stock-counts', v1StockCountsRouter);
 
 // FAZ 6: Mobil + Saha + POS + Banka Mutabakat + QR + Raporlama
 app.use('/api/v1/mobile', v1MobileRouter);
