@@ -26,11 +26,10 @@ export interface QuoteTemplateProps {
 }
 
 const nf = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const money = (v: unknown, currency = 'TRY') => `${nf.format(Number(v) || 0)} ${currency === 'TRY' ? '₺' : currency}`;
 const qty = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v).toLocaleString('tr-TR', { maximumFractionDigits: 3 }) : '0');
 
 /** Kalemlerden KDV oranı dağılımı (sabit %20 yerine gerçek oranlar). */
-export function vatBreakdown(items: any[]): Array<{ rate: number; base: number; vat: number }> {
+function vatBreakdown(items: any[]): Array<{ rate: number; base: number; vat: number }> {
   const rows = new Map<number, { rate: number; base: number; vat: number }>();
   for (const it of items || []) {
     const rate = Number(it.vatRate) || 0;
@@ -58,7 +57,7 @@ const CompanyBlock: React.FC<{ company?: Company; color?: string; align?: 'left'
   </div>
 );
 
-const QuoteMeta: React.FC<{ payload: any; color?: string; light?: boolean }> = ({ payload, color = '#111827', light }) => (
+const QuoteMeta: React.FC<{ payload: any; color?: string; light?: boolean }> = ({ payload, light }) => (
   <div style={{ textAlign: 'right', fontSize: '11px', color: light ? '#fff' : '#334155', lineHeight: 1.7 }}>
     <div><strong>Teklif No:</strong> {payload.quoteNo || '—'}</div>
     <div><strong>Tarih:</strong> {payload.date || '—'}</div>
