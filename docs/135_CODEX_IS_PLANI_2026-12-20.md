@@ -276,3 +276,19 @@ sha256sum data/database.prod.json data/database.prod.json.bak-*
 
 **Yerel `main` = `5b87f09` · `origin/main` = `f1437f7` → 11 commit ileride. Push YOK, canlı `f1437f7`'de.**
 
+## 21 Aralık 2026 — Teklif şablonları ve sayım farkı yayını
+
+GitHub main dalı f1437f7 sürümünden [64670cd](https://github.com/isbeycloud/isbey/commit/64670cd0dfe10a78f3480cdccbc6be1025c3de44) sürümüne ilerledi. İlk 12 commit'e eklenen CSS düzeltmesi, teklif onay düğmesinin tablo başlığı altında kalmasını önledi. İlk Chromium koşumunda 2/3, düzeltmeden sonra aynı senaryolarda 3/3 geçti. Tam Playwright paketi çalıştırılmadı.
+
+Son gönderimde 7/7 yayın adımı, 134/134 yerel süit geçti. Bağımlılık denetimi sıfır bulgu verdi. Sunucudaki database.prod.json.bak-20261221-192123Z yedeği JSON olarak okundu. Kaynak ve yedek için iki araç aynı SHA256 değerini verdi.
+
+a49d36ae6e87494ab0232fc2ac1eb41f1e92ca30c20d641962e8b1d044941bfc
+
+Önceki index-DkNKauhM.js ve App-7qo1Ogho.js paketleri değişti. Yeni canlı dosyalar yerel derlemeyle eşleşti.
+
+| Paket | SHA256 |
+|---|---|
+| index-DAfc86xx.js | 8e5f85befd4285179e6cbe22dca553ff1f32de693446e49c5d2fbeaba8635a19 |
+| App-DlHbUoCf.js | 5aec58637b0a55c3967aae2cdcf87f759453cf040ca53fb3703573ea5e8194cb |
+
+Yedi sunucu dosyası Git ile eşleşti. /api/health 200 healthy (2.0.0) döndürdü. Oturumsuz /api/v1/quotes, /api/v1/stock-counts, /api/v1/stock-counts/variance-slips, /api/v1/product-brands ve /api/exchange-rates/daily?currency=USD istekleri 401 döndürdü. Canlıda ticari işlem yapılmadı.
