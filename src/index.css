@@ -3130,4 +3130,3 @@ html, body, #root {
 .erp-page-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
 .erp-empty-state { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 28px 16px; color: var(--text-muted); text-align: center; }
 .erp-prompt-chip { cursor: pointer; }
-.erp-grid-row { display: flex; align-items: center; gap: 8px; }
