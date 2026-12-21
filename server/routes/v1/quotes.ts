@@ -59,6 +59,14 @@ v1QuotesRouter.post('/', requirePermission(PERMISSIONS.QUOTES_CREATE), (req: Req
   const db = storage.getState();
 
   const { customerId, validUntil, items = [], termsAndConditions, paymentTerms, deliveryTerms, notes } = req.body;
+  // 2026-12-21: teklif şablonu (v1 ucu da legacy ile aynı kuralı uygular):
+  // açıkça verilen geçerli değer öncelikli; verilmezse cari kartındaki
+  // `quoteTemplate` miras alınır; geçersiz değer 400.
+  const allowedQuoteTemplates = ['classic', 'modern', 'corporate', 'compact', 'professional'];
+  const requestedQuoteTemplate = typeof req.body.quoteTemplate === 'string' ? req.body.quoteTemplate.trim().toLowerCase() : undefined;
+  if (requestedQuoteTemplate && !allowedQuoteTemplates.includes(requestedQuoteTemplate)) {
+    return res.status(400).json({ success: false, message: 'Geçersiz teklif şablonu.' });
+  }
 
   // 2026-10-17 GÜVENLİK: Cari SAHİPLİK kontrolü tek kaynaktan (isOwnedBy).
   const customer = (db.customers || []).find(c => c.id === customerId && isOwnedBy(c, tenantId));
@@ -127,6 +135,7 @@ v1QuotesRouter.post('/', requirePermission(PERMISSIONS.QUOTES_CREATE), (req: Req
     paymentTerms,
     deliveryTerms,
     notes,
+    ...(requestedQuoteTemplate || customer.quoteTemplate ? { quoteTemplate: requestedQuoteTemplate || customer.quoteTemplate } : {}),
     items: formattedItems,
     userId: user.id,
     createdAt: now,
