@@ -187,3 +187,22 @@ Yapılanlar (`src/components/modules/edonusum/ElectronicDocumentRegistryView.tsx
 - E2E etiketleri `tests/33-electronic-workflows.spec.ts` içinde güncellendi (`Aktarım planı` → `Otomatik Toplu Aktarım`).
 
 **Doğrulama:** `npx tsc -b` 0 hata · `npx oxlint src server` 0 hata (909 mevcut uyarı) · izole `/tmp` Vite production build başarılı (yalnız büyük paket uyarısı) · `git diff --check` temiz · Playwright bu VM'de koşulmadı (tarayıcı kısıtı). Push YAPILMADI.
+
+## 6. Canlı yayın doğrulaması — 21 Aralık 2026
+
+Kullanıcının onayıyla main dalı a498d55 sürümünden [f1437f7](https://github.com/isbeycloud/isbey/commit/f1437f7a171c8c3ac1e8871f26ba17c61e753131) sürümüne ilerledi. Altı commit yayımlandı. Manuel ve otomatik toplu aktarım bu sürüme dahil edildi.
+
+Yedi yayın adımı hem gönderim öncesinde hem Git gönderiminde geçti. İki koşumda da 133/133 yerel süit geçti. Bağımlılık denetiminde bulgu yoktu. Chromium üzerinde üç fatura senaryosu geçti. Tam Playwright paketi çalıştırılmadı.
+
+Sunucunun özel yedek dizininde database.prod.json.bak-20261221-154819Z oluşturuldu. JSON okundu. Python ve sha256sum ile kaynak ve yedek aynı SHA256 değerini verdi. Veri sunucuda kaldı.
+
+a49d36ae6e87494ab0232fc2ac1eb41f1e92ca30c20d641962e8b1d044941bfc
+
+| Paket | SHA256 |
+|---|---|
+| Önce index-BACijThs.js (134 kaydı) | afb3bdd91a92da8ba2a87bf9aaa87bb222c591d976fbec3cac256363d7918d5a |
+| Önce App-f9l3R5Pb.js | 0aad2260ae61dec94a920e3f36f3854bf5fa7fa97ff39d9a37e9f420ea56e247 |
+| Sonra index-DkNKauhM.js | 43664808643c8d319f269df2070d3b83a2b8bf4b9a0509113d17ab4f3db66eac |
+| Sonra App-7qo1Ogho.js | eee501a5d70ba24201eb2ed58993a4683b65362aaff7a24277325354b165b90d |
+
+bey360.com üzerinde iki paket yerel derlemeyle ve yedi sunucu dosyası Git ile eşleşti. /api/health 200 healthy (2.0.0), oturumsuz /api/v1/product-brands ve /api/exchange-rates/daily?currency=USD 401 döndürdü. Canlıda belge aktarılmadı.
