@@ -45,7 +45,7 @@ export function serviceAllowsPath(menus: string[] | null | undefined, path: stri
   if (normalized === 'dashboard/summary') return true;
   if (/^financial-operation-status\/[^/]+$/.test(normalized)) return true;
   if (/^platform-notices(\/|$)/.test(normalized)) return true;
-  if (/^due-alerts(\/|$)/.test(normalized)) return menus.includes('faturalar') || menus.includes('ceksenet');
+  if (/^due-alerts(\/|$)/.test(normalized)) return menus.includes('faturalar') || menus.includes('ceksenet') || menus.includes('cari');
   if (normalized === 'transfer-jobs' || normalized === 'transfer-jobs/') return menus.includes('edonusum') && (menus.includes('faturalar') || menus.includes('irsaliye'));
   if (normalized === 'transfer-jobs/invoice-preview') return menus.includes('edonusum') && menus.includes('faturalar');
   if (normalized === 'e-documents/incoming/bulk-transfer') return menus.includes('edonusum') && menus.includes('faturalar');
@@ -65,12 +65,24 @@ export function serviceAllowsPath(menus: string[] | null | undefined, path: stri
   // menü+servis denetimine TABİDİR. Yeni bir e-donusum/* yolu eklenirse bu
   // desene DAHİL DEĞİLDİR — varsayılan deny (aşağıdaki `!!menu`) sürer.
   if (/^e-donusum\/(choice|applications)(\/|$)/.test(normalized)) return true;
+  // 2026-12-21: Bu dosya DENY-BY-DEFAULT çalışır (`!!menu`). Listeye eklenmeyen
+  // yeni bir kaynak, paket seçmiş HER firmada 403 SERVICE_ACCESS_DENIED alır.
+  // Aşağıdakiler bir ekranın/menünün parçası değil, OTURUM AÇMIŞ her kullanıcının
+  // ihtiyaç duyduğu yardımcı uçlardır: döviz kuru (fatura/irsaliye/ürün fiyatı
+  // çevirisi), kullanıcı görünürlük kapsamı (Ayarlar), çalışma durumu izi.
+  if (/^(exchange-rates|user-scopes|financial-operation-status)(\/|$)/.test(normalized)) return true;
   const migration = /^import\/migration\/(customers|products)\/(preview|apply)\/?$/.exec(normalized);
   if (migration) return menus.includes(migration[1] === 'customers' ? 'cari' : 'stok');
   if (/^(search|import|sync)(\/|$)/.test(normalized)) return ERP_MENUS.every(m => menus.includes(m.id));
   const resource = normalized.split('/')[0];
-  const extras: Record<string, string> = { categories: 'stok', units: 'stok', warehouses: 'stok', 'product-categories': 'stok', 'product-groups': 'stok', 'stock-counts': 'stok', 'letters-of-guarantee': 'kasa', 'installments': 'kasa', 'payment-order-slips': 'kasa', 'form-designs': 'form-designer', 'cost-centers': 'gider', 'document-ai': 'ai', tasks: 'documents', approvals: 'documents', messages: 'documents', client: 'documents', visits: 'kasa', mobile: 'pos' };
+  const extras: Record<string, string> = { categories: 'stok', units: 'stok', warehouses: 'stok', 'product-categories': 'stok', 'product-groups': 'stok', 'stock-counts': 'stok', 'product-brands': 'stok', 'product-images': 'stok', 'variant-options': 'stok', recipes: 'stok', 'letters-of-guarantee': 'kasa', 'installments': 'kasa', 'payment-order-slips': 'kasa', 'form-designs': 'form-designer', 'cost-centers': 'gider', 'document-ai': 'ai', tasks: 'documents', approvals: 'documents', messages: 'documents', client: 'documents', visits: 'kasa', mobile: 'pos' };
   if (extras[resource]) return menus.includes(extras[resource]);
+  // Birden fazla menüye hizmet eden kaynaklar (herhangi biri açıksa yeter):
+  // fiyat listeleri cari/stok/fatura ekranlarında seçilir; mutabakat beyanı
+  // kasa veya banka ekranında görünür; taslak PDF'ler alış/satış faturalarından
+  // üretilir. Tek menüye bağlamak diğer ekranlarda 403'e yol açardı.
+  const multi: Record<string, string[]> = { 'price-lists': ['cari', 'stok', 'faturalar'], reconciliation: ['kasa', 'banka'], 'draft-pdfs': ['faturalar'] };
+  if (multi[resource]) return multi[resource].some(id => menus.includes(id));
   const menu = ERP_MENUS.find(m => (m.paths as readonly string[]).includes(resource));
   return !!menu && menus.includes(menu.id);
 }

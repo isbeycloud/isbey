@@ -59,4 +59,21 @@ for (const allowsPath of [menuAllowsPath, serviceAllowsPath]) {
   assert.equal(allowsPath(['stok'], '/api/import/migration/customers/preview'), false);
   assert.equal(allowsPath(['cari'], '/api/import/customers'), false);
 }
+// 2026-12-21: DENY-BY-DEFAULT listesi eksikti — paket seçmiş (menüleri dolu)
+// firmada yeni ekranların uçları 403 SERVICE_ACCESS_DENIED alıyordu. Aşağıdaki
+// kaynaklar kendi menüsü açıkken erişilebilir, menüsü kapalıyken KAPALI kalır.
+const trialMenus = ['cari', 'stok', 'faturalar', 'kasa', 'raporlar'];
+for (const path of [
+  '/api/v1/product-brands', '/api/v1/product-images', '/api/v1/variant-options',
+  '/api/v1/recipes/p1/explode', '/api/v1/price-lists', '/api/v1/draft-pdfs/outgoing/x/html',
+  '/api/v1/reconciliation', '/api/exchange-rates/daily?currency=USD', '/api/v1/user-scopes/me',
+]) assert.equal(serviceAllowsPath(trialMenus, path), true, `plan içi kaynak açık olmalı: ${path}`);
+// Menüsü olmayan kaynaklar hâlâ reddedilir (gevşetme yok).
+assert.equal(serviceAllowsPath(['kasa'], '/api/v1/recipes'), false, 'stok menüsü yoksa reçete kapalı');
+assert.equal(serviceAllowsPath(['kasa'], '/api/v1/product-brands'), false, 'stok menüsü yoksa markalar kapalı');
+assert.equal(serviceAllowsPath(['kasa'], '/api/v1/price-lists'), false, 'cari/stok/fatura yoksa fiyat listesi kapalı');
+assert.equal(serviceAllowsPath(['stok', 'raporlar'], '/api/v1/reconciliation'), false, 'kasa/banka yoksa mutabakat kapalı');
+assert.equal(serviceAllowsPath(trialMenus, '/api/v1/e-documents/incoming/list'), false, 'e-belge menüsü yoksa kapalı');
+assert.equal(serviceAllowsPath(trialMenus, '/api/v1/pos/transactions'), false, 'pos menüsü yoksa kapalı');
+assert.equal(serviceAllowsPath(null, '/api/v1/recipes'), true, 'menü kısıtı olmayan (eski) hesap açık');
 console.info('Package navigation: exact scope, roles, invoice tabs, electronic-only access and deduplication PASS.');
