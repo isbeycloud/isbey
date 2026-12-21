@@ -206,3 +206,22 @@ a49d36ae6e87494ab0232fc2ac1eb41f1e92ca30c20d641962e8b1d044941bfc
 | Sonra App-7qo1Ogho.js | eee501a5d70ba24201eb2ed58993a4683b65362aaff7a24277325354b165b90d |
 
 bey360.com üzerinde iki paket yerel derlemeyle ve yedi sunucu dosyası Git ile eşleşti. /api/health 200 healthy (2.0.0), oturumsuz /api/v1/product-brands ve /api/exchange-rates/daily?currency=USD 401 döndürdü. Canlıda belge aktarılmadı.
+
+## Kalite turu — çalışmayan / görsel bozukluk taraması (21 Aralık 2026)
+
+Kullanıcı isteği: "bir numara olana kadar devam, çalışmayan bir yer kalmasın, simetrisi bozuk alan, görsel bozuklukları bul düzelt, pro bir ürün olması için uğraş".
+
+Yapılan denetim: `src/services/api.ts` çağrıları ↔ `server/index.ts` mount'ları (747 sunucu rotası), rota sırası gölgeleme taraması, izin kodu kaydı, modulePermissions, `serviceAllowsPath` izin matrisi, eksik CSS sınıfları, mojibake/encoding taraması, kırık form/button taraması.
+
+### Bulunan ve düzeltilen gerçek hatalar
+
+1. **`766310f` — Sayım Farkı rotası hiç mount edilmemişti.** `v1StockCountsRouter` `server/index.ts` içine import edilmiş ama `app.use('/api/v1/stock-counts', …)` satırı yoktu → Stok → "Sayım Farkı" sekmesi ve sayım raporu canlıda 404 dönüyordu (test kendi app'ine mount ettiği için yakalanmamıştı). Mount eklendi.
+2. **`766310f` — `GET /products/:id` statik rotaları gölgeliyordu.** `v1ProductsRouter` içinde `GET /:id` satır 264'te, `/categories`, `/units`, `/warehouses` ise 415–437'de tanımlıydı. Express sırayla eşlediği için `/api/v1/products/warehouses`, `/categories`, `/units` ve `GET /api/v1/warehouses` alias'ı `:id` sanılıp 404 "Ürün bulunamadı" dönüyordu. Probe ile doğrulandı; `GET /:id` dosyanın sonuna taşındı. `warehouseTenantIsolationTest`, `productTaxonomyTest`, `productBrandsNoTaxRequirementTest`, `stockCountVarianceSlipTest` PASS.
+3. **`766310f` — `HizliIntegrationManagementTab.tsx` tamamen mojibake idi** (69 bozuk dizi: "Ä°ÅŸlemler", "YÃ¼kleniyor..."). UTF-8→CP1252→UTF-8 çift kodlama; kayıpsız geri çevrildi (0 eşlenemeyen karakter).
+4. **`19066c6` — Paket kısıtlı firmada yeni ekran uçları 403 `SERVICE_ACCESS_DENIED` alıyordu.** `src/data/serviceAccess.ts` `serviceAllowsPath` deny-by-default (`!!menu`) çalışır; yeni kaynaklar listede yoktu. Etkilenenler: `recipes`, `reconciliation`, `product-brands`, `exchange-rates`, `price-lists`, `variant-options`, `product-images`, `draft-pdfs`, `user-scopes` (menü seçmiş her firmada). Stok→Markalar/Reçeteler, Finans→Mutabakat Beyanları, fatura/ürün döviz kuru çevirisi, fiyat listesi seçimi kırıktı. Kaynak→menü eşlemesi eklendi (çok menülü olanlar `multi`); menüsü kapalı kaynaklar REDDEDİLMEYE devam eder. `packageNavigationTest`'e regresyon testleri eklendi.
+5. **`5bb5b51` — Tailwind sınıfları projede tanımsızdı.** `HizliInvoiceCreateModal` (208 sınıf), `EDonusumMerkeziView` (166), `DealerNewCompanyModal` (79), `DealerCreditModal` (40), `DealerTransferModal` (37) Tailwind sınıfları kullanıyor; projede Tailwind kurulu değil → modal `fixed inset-0` kaplama olmuyor, renkler/boşluklar/kartlar görünmüyordu. `index.css`'e bu ekranların kullandığı sınıflar için Tailwind uyumlu katman eklendi (mevcut `text-sm/text-xs/flex/font-bold` vb. uygulama sınıflarına dokunulmadı).
+6. **`58cbfae` — `form-control`, `data-table`, `alert-*`, `spin`, `card`, `kpi-sub`, `view-container`, `modal-content`, `erp-*`, `erp-skeleton-wave` keyframes** hiçbir CSS'te tanımlı değildi: 52 kullanım `form-control`, 18 `data-table`, 13 `spin`, 9 `alert`. Token tabanlı karşılıklar eklendi.
+
+**Doğrulama:** `npx tsc -b` 0 hata · `oxlint` 0 hata · izole `/tmp` Vite build başarılı · `packageNavigationTest` (+yeni testler), `warehouseTenantIsolationTest`, `stockCountVarianceSlipTest`, `productTaxonomyTest`, `productBrandsNoTaxRequirementTest`, `companyCardsTest`, `debtTrackingTest`, `fiscalDevicesTest` PASS.
+
+**Durum:** 5 yeni yerel commit (origin/main'a göre 5 ileride: `73a2a63`, `766310f`, `19066c6`, `5bb5b51`, `58cbfae`), PUSH YOK — canlı `f1437f7`'de kaldı.
