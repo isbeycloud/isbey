@@ -269,3 +269,10 @@ cp data/database.prod.json data/database.prod.json.bak-$(date +%Y%m%d-%H%M%S)
 sha256sum data/database.prod.json data/database.prod.json.bak-*
 ```
 Şema notu: yeni alanlar hepsi opsiyonel/eklemeli (`Customer.quoteTemplate`, `Quote.quoteTemplate`, `Customer`/`Quote` tipleri); eski canlı DB migration gerektirmez.
+
+## Ek: v1 teklif ucu şablon doğrulaması — 21 Aralık 2026
+
+`server/routes/v1/quotes.ts` POST `/api/v1/quotes` da artık `quoteTemplate` doğrular (geçersiz → 400), açıkça verilmezse cari kartındaki şablonu miras alır — legacy `/api/quotes` ile aynı kural (commit `5b87f09`). `tsc -b` 0 hata · `oxlint` 0 hata · `quoteTemplateTest` + `directCreatePersistTest` PASS · izole Vite build OK (`index-LcVCXHHP.js` / `App-D069h8Hp.js`).
+
+**Yerel `main` = `5b87f09` · `origin/main` = `f1437f7` → 11 commit ileride. Push YOK, canlı `f1437f7`'de.**
+
