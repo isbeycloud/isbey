@@ -3054,3 +3054,80 @@ html, body, #root {
 @keyframes tw-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .animate-spin, .animate-pulse, .animate-in, .fade-in { animation: none; } }
 
+/* ================================================================
+   2026-12-21: EKSİK EKRAN SINIFLARI (ikinci grup)
+   ----------------------------------------------------------------
+   Bu sınıflar TSX içinde kullanılıyor ama hiçbir CSS dosyasında
+   tanımlı DEĞİLDİ. Sonuç: `form-control` alanları düz kutu gibi
+   görünmüyor, `data-table` tabloları biçimsiz, `alert-info/danger`
+   bandı renksiz, `spin` dönmüyordu. Token tabanlı karşılıkları
+   burada eklenir; mevcut `.form-input`, `.datagrid-table`,
+   `.badge-*`, `.btn-*` sınıflarıyla aynı dili kullanır.
+   ================================================================ */
+.form-control {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  padding: 5px 10px;
+  font-size: var(--fs-base);
+  color: var(--text-main);
+  outline: none;
+  font-family: var(--font-sans);
+  width: 100%;
+}
+.form-control:focus { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-glow); }
+.form-control-sm { padding: 3px 8px; font-size: var(--fs-sm); }
+.form-input-sm { padding: 3px 8px; font-size: var(--fs-sm); }
+.form-select-sm { padding: 3px 8px; font-size: var(--fs-sm); }
+.data-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+.data-table th {
+  background-color: var(--bg-surface-secondary);
+  color: var(--text-muted);
+  font-weight: 600;
+  font-size: var(--fs-xs);
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-color);
+  text-align: left;
+  white-space: nowrap;
+}
+.data-table td { padding: 8px 12px; border-bottom: 1px solid var(--border-light); color: var(--text-main); }
+.data-table tbody tr:hover { background-color: var(--bg-surface-hover); }
+.alert {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  font-size: var(--fs-sm);
+  margin: 0 0 8px;
+}
+.alert-info    { background-color: var(--info-bg, var(--bg-surface-secondary));    color: var(--info-text, var(--text-main));       border-color: var(--info-border, var(--border-color)); }
+.alert-danger  { background-color: var(--danger-bg);   color: var(--danger-text);   border-color: var(--danger-border); }
+.alert-warning { background-color: var(--warning-bg);  color: var(--warning-text);  border-color: var(--warning-border); }
+.alert-success { background-color: var(--success-bg);  color: var(--success-text);  border-color: var(--success-border); }
+.btn-warning { background-color: var(--warning); color: #fff; }
+.btn-warning:hover { background-color: var(--warning-text); }
+.spin { animation: tw-spin 1s linear infinite; }
+.spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid var(--border-color); border-top-color: var(--primary); border-radius: 50%; animation: tw-spin .7s linear infinite; }
+.card { background-color: var(--bg-surface); border: 1px solid var(--border-color); border-radius: var(--radius-md, 8px); }
+.mono { font-family: var(--font-mono); }
+.view-container { padding: 16px; }
+.modal-content { background-color: var(--bg-surface); border-radius: var(--radius-lg, 10px); }
+.kpi-sub { font-size: var(--fs-xs); color: var(--text-muted); }
+
+/* 2026-12-21: DataGrid iskelet satırları `animation: erp-skeleton-wave` kullanıyor
+   ama keyframes hiçbir CSS dosyasında yoktu → iskelet sabit gri kalıyordu.
+   Button/Skeleton bileşenlerinin erp-* yardımcı sınıfları da eksikti. */
+@keyframes erp-skeleton-wave { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+.erp-skeleton { display: block; }
+.erp-spinner-inline { display: inline-block; width: 14px; height: 14px; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: tw-spin .7s linear infinite; }
+.erp-btn-icon { display: inline-flex; align-items: center; }
+
+/* 2026-12-21: ui/ bileşenlerinin (Button, Card, Badge, StatCard, PageHeader,
+   EmptyState) kullandığı erp-* sınıfları ve birkaç yardımcı sınıf da CSS'te
+   yoktu; bileşenlerin çoğu satır içi stil taşıdığı için görünüm bozulmuyor
+   ama eksik sınıfların güvenli karşılıkları burada tanımlanır. */
+.erp-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 9999px; font-size: var(--fs-xs); font-weight: 600; }
+.erp-stat-card { background-color: var(--bg-surface); border: 1px solid var(--border-color); border-radius: var(--radius-md, 8px); padding: 14px; }
+.erp-page-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+.erp-empty-state { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 28px 16px; color: var(--text-muted); text-align: center; }
+.erp-prompt-chip { cursor: pointer; }
+.erp-grid-row { display: flex; align-items: center; gap: 8px; }
