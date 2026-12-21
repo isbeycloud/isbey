@@ -225,3 +225,17 @@ Yapılan denetim: `src/services/api.ts` çağrıları ↔ `server/index.ts` moun
 **Doğrulama:** `npx tsc -b` 0 hata · `oxlint` 0 hata · izole `/tmp` Vite build başarılı · `packageNavigationTest` (+yeni testler), `warehouseTenantIsolationTest`, `stockCountVarianceSlipTest`, `productTaxonomyTest`, `productBrandsNoTaxRequirementTest`, `companyCardsTest`, `debtTrackingTest`, `fiscalDevicesTest` PASS.
 
 **Durum:** 5 yeni yerel commit (origin/main'a göre 5 ileride: `73a2a63`, `766310f`, `19066c6`, `5bb5b51`, `58cbfae`), PUSH YOK — canlı `f1437f7`'de kaldı.
+
+## Teklif şablonları + proforma + cariye özel şablon (21 Aralık 2026)
+
+Kullanıcı isteği: "teklif ekranında hazır şablonlar olsun tasarımları müşteri seçsin" · "kendi extra fatura şablonlarını da aynı şekilde tara proforma formatı hazırlama".
+
+Yapılanlar (`4d4c82e`):
+- **`src/components/templates/QuoteTemplates.tsx` (yeni):** 5 hazır teklif düzeni — `classic` (Klasik), `modern` (Modern), `corporate` (Kurumsal), `compact` (Kompakt/E-Ticaret), `professional` (Profesyonel/Resmi Evrak) — + `ProformaTemplate` ("PROFORMA FATURA — MALİ DEĞERİ YOKTUR · GİB BELGESİ DEĞİLDİR · MUHASEBELEŞMEZ" bantlı). KDV dağılımı kalemlerden hesaplanır (`vatBreakdown`); sabit %20 tablo yok.
+- **`DocumentTemplateEngine`:** QUOTE/PROFORMA dalı bu şablonlara bağlandı (`quoteTemplate` > `settings.invoiceTemplate`). Yeni `PROFORMA` baskı tipi (`AppContext` + `PrintModal`).
+- **Cariye özel teklif şablonu:** `Customer.quoteTemplate` (opsiyonel) — schema + client tip + legacy & v1 `POST/PUT /customers` doğrulaması (`normalizeCustomerQuoteTemplate`) + `CustomerModal` "Teklif Şablonu" seçici + `QuoteModal` seçici (cari seçilince cari şablonu ön seçilir) + `POST /api/quotes` şablonu kaydeder, açıkça verilmezse cari şablonunu miras alır.
+- **`QuotesOrdersView`:** teklif satırına "Proforma Yazdır / PDF" düğmesi.
+- **Uydurma firma/IBAN verisi temizliği:** `InvoiceTemplates`/`DocumentTemplateEngine` içindeki sabit `İŞBEY TEKNOLOJİ…`, `4810592817`, `Kadıköy`, `555 01 23` ve UYDURMA IBAN'lar kaldırıldı; firma bilgisi `company`'den, banka hesapları `GET /api/banks`tan (`PrintModal` → `bankAccounts` prop) gelir.
+- **Test:** `server/tests/quoteTemplateTest.ts` (yeni süit, `tools/test-local.mjs`'e eklendi) — doğrulama, cari mirası, açık seçimin ezmesi, geçersiz reddi, tutarın değişmemesi PASS. Ayrıca `invoicePreferencesContractTest`, `customerPriceCurrencyTest`, `directCreatePersistTest`, `documentConversionPersistenceTest` PASS.
+
+**Doğrulama:** `tsc -b` 0 hata · `oxlint` 0 hata · izole Vite build başarılı (PROFORMA metni bundle'da) · `quoteTemplateTest` PASS.
