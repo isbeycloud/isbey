@@ -433,6 +433,15 @@ export const IncomingDocumentDetail: React.FC<Props> = ({ isOpen, onClose, tur, 
                                 ].filter(Boolean).join(' · ')}
                               </div>
                             )}
+                            {/* 2026-12-22: Belgedeki lot/seri bilgisi (UBL ItemInstance) — varsa görünür. */}
+                            {((l.lotNumbers && l.lotNumbers.length > 0) || (l.serialNumbers && l.serialNumbers.length > 0) || l.expiryDate || l.productionDate) && (
+                              <div style={{ fontSize: '10px', color: 'var(--primary)', marginTop: '2px', lineHeight: 1.35 }}>
+                                {l.lotNumbers?.length ? <div><b>Lot:</b> {l.lotNumbers.join(', ')}</div> : null}
+                                {l.serialNumbers?.length ? <div><b>Seri:</b> {l.serialNumbers.join(', ')}</div> : null}
+                                {l.expiryDate ? <div><b>SKT:</b> {l.expiryDate}</div> : null}
+                                {l.productionDate ? <div><b>Üretim:</b> {l.productionDate}</div> : null}
+                              </div>
+                            )}
                           </td>
                           <td style={{ textAlign: 'right' }}>{miktar(l.quantity)}</td>
                           <td>{formatUnitLabel(l.unitCode || l.unitName, '') || YOK}</td>

@@ -15,8 +15,8 @@ mantığı ve DB şeması DEĞİŞMEDİ; yalnız eklemeli alanlar ve davranış 
   üründe bilgi yoksa doğrulama motoru AÇIK hata verir (sessiz lot'suz giriş yok).
 - `src/components/modules/edonusum/IncomingMatchModal.tsx`: belgedeki lot/seri
   görünür; satır bazında düzeltme alanları (lot, seri, SKT, üretim).
-- `IncomingDocumentDetail.tsx` (mevcut kalem tablosu lot/seri kolonu zaten
-  `ParsedUblLine` alanlarını göstermez; eşleştirme ekranı ve kayıt taşır).
+- `src/components/modules/edonusum/IncomingDocumentDetail.tsx`: Kalemler sekmesinde
+  belgedeki lot/seri/SKT/üretim tarihi satır altında görünür.
 
 ## 2. Cari kart silme / pasife alma
 - `server/services/customerDelete.ts` (yeni): kullanıcı kuralı —
