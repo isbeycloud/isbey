@@ -80,11 +80,13 @@ test('gelen e-belgeler ekranı: sekmeler, dürüst hata ve stok uyarısı', asyn
   // Test ortamında HIZLI_BILISIM yapılandırması yoktur; sunucu 503 +
   // `configured: false` döner. Ekran bunu bir hata olarak göstermelidir.
   await page.getByRole('button', { name: /Entegratörden Çek/ }).click();
-  await expect(
-    page.getByText(/yapılandırılmamış|yapılandırma|entegratör/i).first()
-  ).toBeVisible({ timeout: 15000 });
+  const integrationError = page.getByRole('region', { name: 'Bildirimler' })
+    .getByRole('alert').filter({ hasText: /yapılandırılmamış|yapılandırma/i });
+  await expect(integrationError).toBeVisible({ timeout: 15000 });
   // "senkronize edildi" gibi bir başarı mesajı GÖRÜNMEMELİ.
   await expect(page.getByText(/senkronize edildi/i)).toHaveCount(0);
+  await integrationError.getByRole('button', { name: 'Bildirimi kapat' }).click();
+  await expect(integrationError).toHaveCount(0);
 
   // ── İrsaliye sekmesi: borç doğurmadığı yazılı olmalı ────────────────────
   await page.getByRole('button', { name: /Gelen e-İrsaliyeler/ }).click();
