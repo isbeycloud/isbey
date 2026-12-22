@@ -52,6 +52,8 @@ const suites = [
   // (kilidiAlSenkron) kurulur; EEXIST/EPERM yutulmaz. Karşılıklı dışlama,
   // bırakma, ölü sahip devralma ve yabancı token koruması ayrı ayrı ölçülür.
   'kilitMesgulKapisiTest.ts',
+  // 2026-12-23: kilit linkSync başarısız olunca O_EXCL yedeği (Windows 503 kök nedeni).
+  'kilitLinkYedekTest.ts',
   // 2026-12-04: KONTÖR BAKİYE VE HAREKET TAKİBİ. Üç bakiye (uygulama içi /
   // bayi tahsisi / sağlayıcı) AYRI tutulur; sağlayıcı bakiyesi yalnız yetkili
   // role döner. Sağlayıcı yanıtı `kalanKontor: "2088,00"` (Türkçe ondalık,

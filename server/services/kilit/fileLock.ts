@@ -182,11 +182,34 @@ function atomikSahiplen(hedef: string, meta: LockMeta): boolean {
     fs.linkSync(gecici, hedef);          // ATOMİK: hedef varsa EEXIST
     sahiplenildi = true;
   } catch (err: any) {
-    // ⚠️ 2026-12-02: Burada `rename` YEDEĞİ VARDI ve KOŞULSUZDU — `link`
-    // EEXIST dışında bir hata verirse (ör. EXDEV) `rename` hedefi EZİYOR,
-    // yani iki süreç aynı anda sahip olabiliyordu. KALDIRILDI: `link`
-    // başarısızsa sahiplenme başarısızdır, çağıran bekleyip yeniden dener.
-    sahiplenildi = false;
+    if (err?.code === 'EEXIST') {
+      // Normal yarış: hedefi başkası almış.
+      sahiplenildi = false;
+    } else {
+      // 2026-12-23 — WINDOWS YEDEĞİ: bazı Windows ortamlarında (ör. antivirüs
+      // taranırken ya da farklı sürücü/FS'te) hard-link `linkSync` EPERM /
+      // ENOTSUP / EXDEV / EACCES dönebiliyor. Eski kod bunu yutup `false`
+      // dönüyordu → kilit İLK ALIMDA bile alınamıyor, tüm kilitli uçlar 503
+      // veriyordu (Windows koşumunda 17 süit). Yedek: `openSync(hedef, 'wx')`
+      // (O_CREAT|O_EXCL) atomiktir; hedef varsa EEXIST. Kısa "boş kayıt"
+      // penceresi `bosKayitTaze` tarafından 2 sn "yazılıyor" sayıldığından
+      // güvenlidir. Not: `rename` bilinçli olarak KULLANILMAZ (hedefi ezer).
+      const linkKodu = err?.code || err?.message || 'bilinmeyen';
+      try {
+        const hd = fs.openSync(hedef, 'wx', 0o600);
+        try {
+          fs.writeFileSync(hd, JSON.stringify(meta), 'utf8');
+          fs.fsyncSync(hd);
+        } finally { fs.closeSync(hd); }
+        sahiplenildi = true;
+        console.warn(`[KILIT] linkSync ${linkKodu}; O_EXCL yedek yoluyla sahiplenildi (${path.basename(hedef)}).`);
+      } catch (err2: any) {
+        if (err2?.code !== 'EEXIST') {
+          console.warn(`[KILIT] sahiplenme başarısız: link=${linkKodu}, open=${err2?.code || err2?.message}.`);
+        }
+        sahiplenildi = false;
+      }
+    }
   }
   // Geçici adı temizle (başarılıysa hedefle aynı inode; başarısızsa artık).
   kaydiBirak(gecici);

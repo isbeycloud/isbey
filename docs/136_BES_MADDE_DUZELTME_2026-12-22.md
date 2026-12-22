@@ -67,3 +67,20 @@ mantığı ve DB şeması DEĞİŞMEDİ; yalnız eklemeli alanlar ve davranış 
 - `tsc` (server + app) temiz; `oxlint` yeni dosyalarda temiz (mevcut 4 uyarı
   ilgisiz dosyalarda); `vite build` başarılı (mount dist silme EPERM nedeniyle
   çıktı `/tmp/isbey-build` dizinine yazıldı).
+
+## 2026-12-23 — Windows tam koşumunda 17 süit 503 (kilit kök nedeni)
+- Belirti: Windows'ta `npm run test` → 119 PASS / 17 FAIL. Düşenlerin tamamı
+  kilit kullanan servisler (userAccounts, debtTracking, companyCards,
+  whatsappStore, registrationEmailVerification, taxProfileCacheStore) ve
+  `kilitMesgulKapisiTest` L0 ("kilit ürünün ilkeliyle KURULDU") FAIL.
+- Kök neden: `server/services/kilit/fileLock.ts` → `atomikSahiplen` hard-link
+  (`fs.linkSync`) ile sahipleniyor; `linkSync` EEXIST dışı bir kodla (Windows'ta
+  EPERM/ENOTSUP) düşünce eski kod bunu yutup `false` dönüyordu → kilit ILK
+  ALIMDA bile alınamıyor.
+- Düzeltme: `linkSync` EEXIST dışı hata verirse `openSync(hedef, 'wx')`
+  (O_CREAT|O_EXCL) atomik yedek yolu; başarısızlık ve yedek kullanımı
+  `console.warn('[KILIT] ...')` ile görünür. `rename` yedeği yok (hedefi ezer).
+- Test: yeni `server/tests/kilitLinkYedekTest.ts` (fs.linkSync EPERM taklidi;
+  ilk alım başarılı, ikinci red, bırakma, var olan canlı kayıt ezilmez) — PASS.
+- Bu ortamda 17 süitin tamamı tekrar PASS; kilit kodunda `linkSync` başka
+  yerde kullanılmıyor.
