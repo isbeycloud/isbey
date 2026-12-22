@@ -2927,6 +2927,14 @@ export interface IncomingInvoiceItem {
   vatAmount: number;
   lineTotal: number;
   mappedProductId?: string;
+  /**
+   * 2026-12-22 — Belgeden okunan SERİ / LOT bilgisi (UBL `ItemInstance`).
+   * Yalnız belgede VARSA yazılır; alış faturasına onayda taşınır. Boşsa alan yok.
+   */
+  lotNumbers?: string[];
+  serialNumbers?: string[];
+  expiryDate?: string;
+  productionDate?: string;
 }
 
 export interface IncomingInvoice {
@@ -3000,6 +3008,11 @@ export interface IncomingDespatchItem {
   vatRate?: number;
   /** Eşleştirmede seçilen stok kartı. */
   mappedProductId?: string;
+  /** 2026-12-22 — Belgeden okunan SERİ / LOT bilgisi (UBL `ItemInstance`). */
+  lotNumbers?: string[];
+  serialNumbers?: string[];
+  expiryDate?: string;
+  productionDate?: string;
 }
 
 /**

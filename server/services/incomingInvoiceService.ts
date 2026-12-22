@@ -212,6 +212,11 @@ export class IncomingInvoiceService {
             vatRate: l.vatRate,
             vatAmount: l.vatAmount,
             lineTotal: l.lineTotal,
+            // 2026-12-22: Belgeden okunan SERİ / LOT bilgisi saklanır (varsa).
+            ...(l.lotNumbers?.length ? { lotNumbers: l.lotNumbers } : {}),
+            ...(l.serialNumbers?.length ? { serialNumbers: l.serialNumbers } : {}),
+            ...(l.expiryDate ? { expiryDate: l.expiryDate } : {}),
+            ...(l.productionDate ? { productionDate: l.productionDate } : {}),
           }))
         : [];
 
@@ -576,7 +581,11 @@ export class IncomingInvoiceService {
     decisions?: {
       supplierId?: string;
       createSupplier?: boolean;
-      lines?: Array<{ lineNo: string; productId?: string; createProduct?: boolean }>;
+      lines?: Array<{
+        lineNo: string; productId?: string; createProduct?: boolean;
+        /** 2026-12-22: Kullanıcı belgedeki lot/seri bilgisini onay ekranında düzeltebilir. */
+        lotNo?: string; serialNumbers?: string[]; expiryDate?: string; productionDate?: string;
+      }>;
       /**
        * 2026-10-03 — DÖVİZ DÖNÜŞÜMÜ.
        *
@@ -774,6 +783,8 @@ export class IncomingInvoiceService {
       const kararlar = new Map((decisions?.lines || []).map(l => [l.lineNo, l]));
       const items: Array<{
         productId: string; quantity: number; unitPrice: number; vatRate: number; discount1?: number;
+        /** 2026-12-22: Belgeden okunan SERİ / LOT bilgisi alış faturasına taşınır. */
+        lotNo?: string; serialNumbers?: string[]; expiryDate?: string; productionDate?: string;
       }> = [];
 
       /**
@@ -843,9 +854,36 @@ export class IncomingInvoiceService {
           }
         }
 
+        // 2026-12-22 — SERİ / LOT: Belgedeki lot/seri bilgisi (varsa) alış
+        // faturası satırına taşınır. Kullanıcının onay ekranındaki açık düzeltmesi
+        // (karar.lotNo / karar.serialNumbers) belgedekini EZER. Bilgi yoksa alan
+        // gönderilmez; takipli üründe doğrulama motoru açık hata verir.
+        const kararLot = typeof karar?.lotNo === 'string' && karar.lotNo.trim()
+          ? karar.lotNo.trim()
+          : (lm.line.lotNumbers && lm.line.lotNumbers.length === 1 ? lm.line.lotNumbers[0] : undefined);
+        if (!kararLot && lm.line.lotNumbers && lm.line.lotNumbers.length > 1) {
+          throw new Error(
+            `Satır ${lm.line.lineNo}: belgede birden fazla lot numarası var (${lm.line.lotNumbers.join(', ')}). ` +
+            'Alış faturası tek lot numarası kabul eder; lütfen satırı bölerek veya lot bilgisini düzelterek aktarın.'
+          );
+        }
+        const kararSeri = Array.isArray(karar?.serialNumbers) && karar.serialNumbers.length > 0
+          ? karar.serialNumbers.map(v => String(v).trim()).filter(Boolean)
+          : (lm.line.serialNumbers || []);
+        const kararSkt = typeof karar?.expiryDate === 'string' && karar.expiryDate.trim()
+          ? karar.expiryDate.trim()
+          : lm.line.expiryDate;
+        const kararUretim = typeof karar?.productionDate === 'string' && karar.productionDate.trim()
+          ? karar.productionDate.trim()
+          : lm.line.productionDate;
+
         items.push({
           productId: product.id,
           quantity: lm.line.quantity,
+          ...(kararLot ? { lotNo: kararLot } : {}),
+          ...(kararSeri.length > 0 ? { serialNumbers: kararSeri } : {}),
+          ...(kararSkt ? { expiryDate: kararSkt } : {}),
+          ...(kararUretim ? { productionDate: kararUretim } : {}),
           // 2026-10-03: Dövizli belgede birim fiyat GERÇEK kurla TL'ye çevrilir.
           // Motor TL yazar ve kur almaz (md.3); çevrim burada yapılmazsa 1.000
           // USD kalemi "1.000 TL" olarak stok maliyetine ve cari borca yazılırdı.

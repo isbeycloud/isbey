@@ -57,6 +57,8 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
   // 2026-12-17: SERİ / LOT — seçilen ürünlerin takip bayrakları (satırda giriş
   // alanlarını göstermek için). Ürün listesi ürün seçicide tazelenir.
   const [trackingByProduct, setTrackingByProduct] = useState<Map<string, { trackSerial?: boolean; trackLot?: boolean }>>(new Map());
+  // 2026-12-22: Kalıcı modal-içi hata (toast 4 sn'de kayboluyordu).
+  const [formError, setFormError] = useState('');
   // 2026-10-17: Depo seçimi. Eski hâlde irsaliye ekranı `warehouseId`
   // GÖNDERMİYORDU; sunucu sabit `'wh-1'` varsayıyordu — canlıda var olmayan
   // bir kimlik. Sunucu artık depoyu zorunlu tutuyor, bu yüzden seçim buraya
@@ -239,13 +241,16 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (savingRef.current || quoteBatch.current.pending) return;
+    setFormError('');
     if (!selectedCustomer) {
-      showToast('Lütfen sevk edilecek cariyi seçiniz.', 'warning');
+      const m = 'Lütfen sevk edilecek cariyi seçiniz.';
+      setFormError(m); showToast(m, 'warning');
       setIsCustomerSelectorOpen(true);
       return;
     }
     if (items.length === 0) {
-      showToast('En az bir ürün satırı eklemelisiniz.', 'warning');
+      const m = 'En az bir ürün satırı eklemelisiniz.';
+      setFormError(m); showToast(m, 'warning');
       setIsProductSelectorOpen(true);
       return;
     }
@@ -288,7 +293,9 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
       }
     } catch (err: any) {
       draft.keepIfRejected(err);
-      showToast(err.message || 'İrsaliye kaydedilemedi.', 'error');
+      const m = err?.message || 'İrsaliye kaydedilemedi.';
+      setFormError(m);
+      showToast(m, 'error');
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -324,6 +331,12 @@ export const WaybillModal: React.FC<WaybillModalProps> = ({
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           {draft.restored && <p role="status">İrsaliye taslağı geri yüklendi.</p>}
+          {formError && (
+            <div role="alert" className="alert alert-danger" style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
+              <span style={{ flex: 1 }}>{formError}</span>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setFormError('')}>Kapat</button>
+            </div>
+          )}
           <label>İrsaliye türü <select className="form-select" value={waybillType} onChange={event => {
             setWaybillType(event.target.value as WaybillType);
             resumedCustomerId.current = undefined;

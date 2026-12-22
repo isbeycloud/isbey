@@ -35,6 +35,12 @@ interface Props {
   cariler: { id: string; title: string; code: string }[];
   urunSecimi: Record<string, string>;
   setUrunSecimi: React.Dispatch<React.SetStateAction<Record<string, string>>>;
+  /**
+   * 2026-12-22 — SERİ / LOT: Onay ekranında satıra göre lot/seri düzeltmeleri.
+   * Belgedeki otomatik değerlerin üzerine yazılır; boş bırakılırsa belgedeki değer kullanılır.
+   */
+  lotSecimi?: Record<string, { lotNo?: string; serialNumbers?: string; expiryDate?: string; productionDate?: string }>;
+  setLotSecimi?: React.Dispatch<React.SetStateAction<Record<string, { lotNo?: string; serialNumbers?: string; expiryDate?: string; productionDate?: string }>>>;
   saticiSecimi: string;
   setSaticiSecimi: (id: string) => void;
   yeniSatici: boolean;
@@ -87,7 +93,7 @@ const miktar = (n: number) =>
 
 export const IncomingMatchModal: React.FC<Props> = ({
   isOpen, loading, tur, plan, urunler, cariler,
-  urunSecimi, setUrunSecimi, saticiSecimi, setSaticiSecimi,
+  urunSecimi, setUrunSecimi, lotSecimi, setLotSecimi, saticiSecimi, setSaticiSecimi,
   yeniSatici, setYeniSatici, islemde, kur, canSplitCash, onClose, onConfirm,
 }) => {
   const irsaliyeMi = tur === 'DESPATCH';
@@ -138,6 +144,11 @@ export const IncomingMatchModal: React.FC<Props> = ({
   const [yalnizEksik, setYalnizEksik] = useState(false);
   const [urunArama, setUrunArama] = useState('');
   const aramaRef = useRef<HTMLInputElement>(null);
+
+  /** 2026-12-22: SERİ / LOT düzeltmesi — satır bazında günceller. */
+  const updateLotField = (lineNo: string, field: 'lotNo' | 'serialNumbers' | 'expiryDate' | 'productionDate', value: string) => {
+    setLotSecimi?.(prev => ({ ...prev, [lineNo]: { ...prev[lineNo], [field]: value } }));
+  };
 
   // Modal her açıldığında yerel görünüm durumu sıfırlanır: önceki belgede
   // açtığınız "yalnız eşleşmeyenler" süzgeci yeni belgeye taşınırsa kullanıcı
@@ -572,6 +583,11 @@ export const IncomingMatchModal: React.FC<Props> = ({
                       // unutursa seçiminin kaybolduğunu sanır.
                       const secilenKart = secilen ? kartHaritasi.get(secilen) : undefined;
                       const ekle = secilen && !kartIdleri.has(secilen) && secilenKart;
+                      // 2026-12-22: Belgedeki lot/seri bilgisi + kullanıcı düzeltmesi.
+                      const ls = lotSecimi?.[l.line.lineNo] || {};
+                      const belgeLot = (l.line.lotNumbers || []).join(', ');
+                      const belgeSeri = (l.line.serialNumbers || []).join(', ');
+                      const takipli = !!secilenKart && (secilenKart.trackSerial === true || secilenKart.trackLot === true);
                       return (
                         <tr key={l.line.lineNo}>
                           <td>{l.line.lineNo}</td>
@@ -581,6 +597,15 @@ export const IncomingMatchModal: React.FC<Props> = ({
                               {l.line.sellerProductCode ? `Kod: ${l.line.sellerProductCode}` : 'Kod yok'}
                               {l.line.barcode ? ` · Barkod: ${l.line.barcode}` : ''}
                             </div>
+                            {/* Belgedeki lot/seri bilgisi — varsa görünür. */}
+                            {(belgeLot || belgeSeri || l.line.expiryDate || l.line.productionDate) && (
+                              <div style={{ fontSize: '10px', color: 'var(--primary)', marginTop: '4px', lineHeight: 1.35 }}>
+                                {belgeLot && <div><b>Lot:</b> {belgeLot}</div>}
+                                {belgeSeri && <div><b>Seri:</b> {belgeSeri}</div>}
+                                {l.line.expiryDate && <div><b>SKT:</b> {l.line.expiryDate}</div>}
+                                {l.line.productionDate && <div><b>Üretim:</b> {l.line.productionDate}</div>}
+                              </div>
+                            )}
                           </td>
                           <td style={{ textAlign: 'right' }}>{l.line.quantity}</td>
                           <td>{formatUnitLabel(l.line.unitCode || l.line.unitName, "—")}</td>
@@ -630,6 +655,56 @@ export const IncomingMatchModal: React.FC<Props> = ({
                             {l.matchedBy === 'SAVED_MAPPING' && secilen && (
                               <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '3px' }}>
                                 Bu tedarikçinin bu kalemini daha önce bağlamıştınız.
+                              </div>
+                            )}
+                            {/* 2026-12-22: SERİ / LOT — takip bayraklı üründe alanları
+                                belgeden doldurur, kullanıcı düzeltebilir (boş bırakılırsa
+                                belgedeki değer veya doğrulama hatası geçerlidir). */}
+                            {(takipli || belgeLot || belgeSeri) && setLotSecimi && (
+                              <div style={{ marginTop: '6px', padding: '6px', borderRadius: '6px', background: 'var(--bg-surface-secondary)', border: '1px solid var(--border-color)', display: 'grid', gap: '4px' }}>
+                                {takipli && (
+                                  <div style={{ fontSize: '10px', color: 'var(--warning)', fontWeight: 600 }}>
+                                    Bu stok kartı {secilenKart?.trackSerial ? 'seri' : ''}{secilenKart?.trackSerial && secilenKart?.trackLot ? ' + ' : ''}{secilenKart?.trackLot ? 'lot' : ''} takipli — bilgiler belgeden alınır, gerekirse düzeltin.
+                                  </div>
+                                )}
+                                <input
+                                  type="text"
+                                  className="form-input"
+                                  style={{ padding: '4px 6px', fontSize: '11px' }}
+                                  placeholder={belgeLot ? `Lot: ${belgeLot}` : 'Lot No (belgede yoksa girin)'}
+                                  aria-label={`Satır ${l.line.lineNo} lot numarası`}
+                                  value={ls.lotNo ?? ''}
+                                  onChange={e => updateLotField(l.line.lineNo, 'lotNo', e.target.value)}
+                                />
+                                <input
+                                  type="text"
+                                  className="form-input"
+                                  style={{ padding: '4px 6px', fontSize: '11px' }}
+                                  placeholder={belgeSeri ? `Seri: ${belgeSeri}` : 'Seri Numaraları (virgülle)'}
+                                  aria-label={`Satır ${l.line.lineNo} seri numaraları`}
+                                  value={ls.serialNumbers ?? ''}
+                                  onChange={e => updateLotField(l.line.lineNo, 'serialNumbers', e.target.value)}
+                                />
+                                <div style={{ display: 'flex', gap: '4px' }}>
+                                  <input
+                                    type="text"
+                                    className="form-input"
+                                    style={{ padding: '4px 6px', fontSize: '11px', flex: 1 }}
+                                    placeholder={`SKT${l.line.expiryDate ? ` (${l.line.expiryDate})` : ''}`}
+                                    aria-label={`Satır ${l.line.lineNo} son kullanma tarihi`}
+                                    value={ls.expiryDate ?? ''}
+                                    onChange={e => updateLotField(l.line.lineNo, 'expiryDate', e.target.value)}
+                                  />
+                                  <input
+                                    type="text"
+                                    className="form-input"
+                                    style={{ padding: '4px 6px', fontSize: '11px', flex: 1 }}
+                                    placeholder={`Üretim${l.line.productionDate ? ` (${l.line.productionDate})` : ''}`}
+                                    aria-label={`Satır ${l.line.lineNo} üretim tarihi`}
+                                    value={ls.productionDate ?? ''}
+                                    onChange={e => updateLotField(l.line.lineNo, 'productionDate', e.target.value)}
+                                  />
+                                </div>
                               </div>
                             )}
                           </td>

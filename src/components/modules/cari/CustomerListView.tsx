@@ -23,13 +23,11 @@ import {
   Plus,
   FileText,
   DollarSign,
-  CreditCard,
   Edit2,
-  Phone,
-  Building,
   TrendingUp,
   AlertCircle,
-  MessageCircle
+  MessageCircle,
+  Trash2
 } from 'lucide-react';
 
 export const CustomerListView: React.FC = () => {
@@ -40,8 +38,10 @@ export const CustomerListView: React.FC = () => {
 
 function CustomerWorkspace() {
   const { isNewCustomerModalOpen, setIsNewCustomerModalOpen, refreshKey, triggerRefresh, setActiveView, setActiveRibbonTab } = useApp();
-  const { canAccessModule, activeTenant } = useAuth();
+  const { canAccessModule, activeTenant, user } = useAuth();
   const { showToast } = useToast();
+  /** Cari silme yetkisi — sunucu `customers.delete` ister. */
+  const canDeleteCustomer = user?.role === 'SUPER_ADMIN' || !!user?.permissionCodes?.some(code => ['*', 'customers.*', 'customers.delete'].includes(code));
   const [communicationCustomer, setCommunicationCustomer] = useState<Customer | null>(null);
   useEffect(() => { setCommunicationCustomer(null); }, [activeTenant?.id]);
 
@@ -55,6 +55,37 @@ function CustomerWorkspace() {
   // Modal states
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
   const [statementCustomer, setStatementCustomer] = useState<Customer | null>(null);
+  // 2026-12-22: Cari silme/pasife alma — işlem durumu ve satır bazlı hata.
+  const [deletingCustomerId, setDeletingCustomerId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<{ customerId: string; message: string } | null>(null);
+
+  /** 2026-12-22: Kural sunucuda — hareket yoksa direkt silinir, varsa devre dışı bırakılır. */
+  const handleDeleteCustomer = async (c: Customer) => {
+    if (deletingCustomerId) return;
+    setDeleteError(null);
+    const onay = window.confirm(
+      `"${c.title}" cari kartını silmek istediğinize emin misiniz?
+
+` +
+      `• Cari hareketi YOKSA kart doğrudan silinir.
+` +
+      `• Cari hareketi VARSA kart silinmez, devre dışı bırakılır (geçmiş korunur).`
+    );
+    if (!onay) return;
+    setDeletingCustomerId(c.id);
+    try {
+      const res = await api.deleteCustomer(c.id);
+      showToast(res.message, res.mode === 'DELETED' ? 'success' : 'warning');
+      triggerRefresh();
+      if (account?.id === c.id) setAccount(null);
+    } catch (err: any) {
+      const message = err?.message || 'Cari kart silinemedi.';
+      setDeleteError({ customerId: c.id, message });
+      showToast(message, 'error');
+    } finally {
+      setDeletingCustomerId(null);
+    }
+  };
   const [fastModalState, setFastModalState] = useState<{ open: boolean; mode: 'COLLECTION' | 'PAYMENT'; customerId?: string }>({ open: false, mode: 'COLLECTION' });
 
   useEffect(() => {
@@ -92,6 +123,9 @@ function CustomerWorkspace() {
       render: c => (
         <div>
           <button className="due-alerts-link" type="button" onClick={event => { event.stopPropagation(); setAccount(c); }}>{c.title}</button>
+          {c.active === false && (
+            <span className="badge badge-secondary" style={{ fontSize: '9px', marginLeft: '6px' }} title="Cari hareketi olduğu için silinmedi, devre dışı bırakıldı.">Devre Dışı</span>
+          )}
           <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
             {c.contactName ? `${c.contactName} • ` : ''}{c.phone}
           </div>
@@ -178,6 +212,18 @@ function CustomerWorkspace() {
           >
             <Edit2 size={13} />
           </button>
+          {canDeleteCustomer && (
+            <button
+              className="btn btn-secondary btn-sm"
+              title={c.active === false ? 'Devre dışı bırak' : 'Sil / devre dışı bırak'}
+              aria-label={`${c.title} cari kartını sil veya devre dışı bırak`}
+              disabled={deletingCustomerId === c.id}
+              onClick={() => void handleDeleteCustomer(c)}
+              style={{ color: 'var(--danger-text)' }}
+            >
+              {deletingCustomerId === c.id ? <AlertCircle size={13} /> : <Trash2 size={13} />}
+            </button>
+          )}
         </div>
       ),
     },
@@ -215,6 +261,13 @@ function CustomerWorkspace() {
         </button>
       </div>
 
+      {deleteError && (
+        <div role="alert" className="alert alert-danger" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <AlertCircle size={16} />
+          <span>{deleteError.message}</span>
+          <button className="btn btn-secondary btn-sm" onClick={() => setDeleteError(null)}>Kapat</button>
+        </div>
+      )}
       {/* Main DataGrid */}
       {loadError && (
         <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>

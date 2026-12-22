@@ -8,6 +8,7 @@ import { PERMISSIONS, hasRequestPermission, requireAuth, requirePermission, reso
 import { serviceAllowsView } from '../../src/data/serviceAccess';
 import { menuAllowsView } from '../../src/data/erpMenus';
 import { resolveProductPrice, addProductPrices, lastProductPrices, productCardPrices } from '../services/productPricing';
+import { assertOwnedCategoryId } from './v1/productTaxonomy';
 // 2026-12-19: GÜNLÜK DÖVİZ KURU çözümleyici — dövizli stok fiyatının belge/cari
 // para birimine çevrilmesi (gerçek TCMB kuru; kur UYDURULMAZ).
 import { getRequiredRates } from '../services/exchangeRates';
@@ -359,6 +360,8 @@ productsRouter.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async (
 
       const group = draft.productGroups.find(g => g.id === groupId);
       const tenantId = resolveRequestTenantId(req);
+      // 2026-12-22: Kategori bu firmaya ait olmalı (IDOR + sessiz geçersiz yazım yok).
+      const validCategoryId = assertOwnedCategoryId(draft, req.body.categoryId, tenantId);
       // 2026-10-17: Depo seçimi ZORUNLU ve sahiplik doğrulanır. Eski hâlde
       // `|| draft.warehouses[0]` ile başka firmanın deposu sessizce atanıyor,
       // hiç depo yoksa `product.warehouseId` tanımsız kalıyordu.
@@ -411,7 +414,7 @@ productsRouter.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async (
         ...(typeof req.body.brand === 'string' && req.body.brand.trim() ? { brand: req.body.brand.trim() } : {}),
         ...(typeof req.body.model === 'string' && req.body.model.trim() ? { model: req.body.model.trim() } : {}),
         ...(typeof req.body.sku === 'string' && req.body.sku.trim() ? { sku: req.body.sku.trim() } : {}),
-        ...(typeof req.body.categoryId === 'string' && req.body.categoryId.trim() ? { categoryId: req.body.categoryId.trim() } : {}),
+        ...(validCategoryId ? { categoryId: validCategoryId } : {}),
         ...(req.body.trackSerial === true ? { trackSerial: true } : {}),
         ...(req.body.trackLot === true ? { trackLot: true } : {}),
         // 2026-12-17: raf ömrü (gün) — Logo Cloud "Raf Ömrü (gün)" (eklemeli).
@@ -617,7 +620,9 @@ productsRouter.put('/:id', requirePermission(PERMISSIONS.PRODUCTS_UPDATE), async
         brand: updateData.brand !== undefined ? (typeof updateData.brand === 'string' && updateData.brand.trim() ? updateData.brand.trim() : undefined) : product.brand,
         model: updateData.model !== undefined ? (typeof updateData.model === 'string' && updateData.model.trim() ? updateData.model.trim() : undefined) : product.model,
         sku: updateData.sku !== undefined ? (typeof updateData.sku === 'string' && updateData.sku.trim() ? updateData.sku.trim() : undefined) : product.sku,
-        categoryId: updateData.categoryId !== undefined ? (typeof updateData.categoryId === 'string' && updateData.categoryId.trim() ? updateData.categoryId.trim() : undefined) : product.categoryId,
+        categoryId: updateData.categoryId !== undefined
+          ? (assertOwnedCategoryId(draft, updateData.categoryId, tenantId) || undefined)
+          : product.categoryId,
         trackSerial: updateData.trackSerial !== undefined ? updateData.trackSerial === true : product.trackSerial,
         trackLot: updateData.trackLot !== undefined ? updateData.trackLot === true : product.trackLot,
         // 2026-12-17: raf ömrü (gün) — verilmişse sayıya çevrilir; boş/null temizler.

@@ -55,6 +55,8 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
   const [formData, setFormData] = useState(newCustomerForm);
   const [taxIdError, setTaxIdError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  // 2026-12-22: Kalıcı modal-içi hata (toast 4 sn'de kayboluyordu).
+  const [formError, setFormError] = useState('');
 
   useEffect(() => {
     if (!isOpen) return;
@@ -103,8 +105,10 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
+    setFormError('');
     if (!formData.title.trim() || !formData.phone.trim()) {
-      showToast('Lütfen Ünvan ve Telefon alanlarını doldurunuz.', 'warning');
+      const m = 'Lütfen Ünvan ve Telefon alanlarını doldurunuz.';
+      setFormError(m); showToast(m, 'warning');
       return;
     }
 
@@ -113,6 +117,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
       const validation = validateCustomerTaxId(formData.taxNumber);
       if (validation.error) {
         setTaxIdError(validation.error);
+        setFormError(validation.error);
         return;
       }
       taxNumber = validation.value;
@@ -150,7 +155,9 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
         onClose();
       }
     } catch (err: any) {
-      showToast(err.message || 'Cari kart kaydedilemedi.', 'error');
+      const m = err?.message || 'Cari kart kaydedilemedi.';
+      setFormError(m);
+      showToast(m, 'error');
     } finally {
       setSubmitting(false);
     }
@@ -174,6 +181,12 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
       }
     >
       <form id={formId} onSubmit={handleSubmit}>
+        {formError && (
+          <div role="alert" className="alert alert-danger" style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', marginBottom: '10px' }}>
+            <span style={{ flex: 1 }}>{formError}</span>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setFormError('')}>Kapat</button>
+          </div>
+        )}
         <div className="form-grid-3">
           <div className="form-group" style={{ gridColumn: 'span 2' }}>
             <label className="form-label required" htmlFor={`${formId}-title`}>Cari Ünvan / Firma Adı</label>

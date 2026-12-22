@@ -14,6 +14,8 @@ import path from 'node:path';
 import { DEFAULT_CUSTOMER_CITY, DEFAULT_CUSTOMER_TYPE, validateCustomerTaxId, normalizeCustomerPriceBasis, normalizeCustomerCurrency, normalizeCustomerQuoteTemplate } from '../../src/utils/customerRegistration';
 import { runFinancialWrite } from '../services/financialWrite';
 import { parseCustomerVoucher, recordCustomerVoucher } from '../services/customerVoucher';
+// 2026-12-22: Cari silme kuralı — hareket yoksa direkt sil, varsa devre dışı bırak.
+import { applyCustomerDelete } from '../services/customerDelete';
 
 export const customersRouter = Router();
 
@@ -162,7 +164,10 @@ customersRouter.get('/', requirePermission(PERMISSIONS.CUSTOMERS_VIEW), (req, re
   const db = storage.getState();
   const tenantId = resolveRequestTenantId(req);
   
-  let list = db.customers.filter(c => c.tenantId === tenantId);
+  // 2026-12-22: Silinmiş (deletedAt) kartlar listede görünmez. Eski filtre
+  // yalnız tenantId'ye bakıyordu; v1 silme ucu `deletedAt` yazdığı hâlde kart
+  // bu ana listede kalmaya devam ediyordu ("cari silinmiyor" şikâyetinin bir nedeni).
+  let list = db.customers.filter(c => c.tenantId === tenantId && !c.deletedAt);
 
   if (type && type !== 'ALL') {
     list = list.filter(c => c.type === type || c.type === 'BOTH');
@@ -186,7 +191,7 @@ customersRouter.get('/:id', requirePermission(PERMISSIONS.CUSTOMERS_VIEW), (req,
   const db = storage.getState();
   const tenantId = resolveRequestTenantId(req);
   const customer = db.customers.find(c => 
-    c.id === req.params.id && c.tenantId === tenantId
+    c.id === req.params.id && c.tenantId === tenantId && !c.deletedAt
   );
   if (!customer) {
     return res.status(404).json({ success: false, message: 'Cari kart bulunamadı.' });
@@ -401,5 +406,40 @@ customersRouter.put('/:id', requirePermission(PERMISSIONS.CUSTOMERS_UPDATE), asy
     res.json({ success: true, customer: updated, message: 'Cari kart güncellendi.' });
   } catch (err: any) {
     res.status(400).json({ success: false, message: err.message });
+  }
+});
+
+/**
+ * DELETE /api/customers/:id
+ * 2026-12-22 — Kullanıcı kuralı:
+ *   "cari hesap işlem yoksa direkt silinsin, işlem varsa devre dışı bırak"
+ * Karar `applyCustomerDelete` servisindedir; v1 ucu ile AYNI kural.
+ */
+customersRouter.delete('/:id', requirePermission(PERMISSIONS.CUSTOMERS_DELETE), async (req, res) => {
+  const tenantId = resolveRequestTenantId(req);
+  const user = req.user!;
+  try {
+    const sonuc = await storage.runTransaction(draft => {
+      const customer = (draft.customers || []).find(
+        c => c.id === req.params.id && (c.tenantId === tenantId || (tenantId === 'tnt-isbey' && !c.tenantId)) && !c.deletedAt
+      );
+      if (!customer) throw Object.assign(new Error('Cari kart bulunamadı.'), { statusCode: 404 });
+      return applyCustomerDelete(draft, customer, tenantId, user.fullName || user.username);
+    });
+
+    storage.addAuditLog({
+      userId: user.id,
+      username: user.fullName || user.username,
+      companyId: tenantId,
+      action: sonuc.mode === 'DELETED' ? 'CUSTOMER_DELETED' : 'CUSTOMER_DEACTIVATED',
+      module: 'CUSTOMERS',
+      documentNo: sonuc.customer.code,
+      ipAddress: req.ip || '127.0.0.1',
+      details: sonuc.message,
+    });
+
+    res.json({ success: true, mode: sonuc.mode, movementCount: sonuc.movementCount, customer: sonuc.customer, message: sonuc.message });
+  } catch (err: any) {
+    res.status(err?.statusCode || 400).json({ success: false, message: err.message || 'Cari kart silinemedi.' });
   }
 });

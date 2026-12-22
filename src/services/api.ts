@@ -604,6 +604,11 @@ export const api = {
   cancelBalanceClosure: (closureId: string, reason?: string) => request<{ success: boolean; closure: import('../types/balanceClosing').BalanceClosure; message: string }>(`/v1/customers/balance-closures/${encodeURIComponent(closureId)}`, { method: 'DELETE', body: JSON.stringify({ reason }) }),
   createCustomer: (data: Partial<Customer>) => request<{ success: boolean; customer: Customer; message: string }>('/customers', { method: 'POST', body: JSON.stringify(data) }),
   updateCustomer: (id: string, data: Partial<Customer>) => request<{ success: boolean; customer: Customer; message: string }>(`/customers/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  /**
+   * 2026-12-22 — Cari silme/pasife alma. Sunucu kuralı: hareket yoksa doğrudan
+   * siler ('DELETED'), hareket varsa devre dışı bırakır ('DEACTIVATED').
+   */
+  deleteCustomer: (id: string) => request<{ success: boolean; mode: 'DELETED' | 'DEACTIVATED'; movementCount: number; customer: Customer; message: string }>(`/customers/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   // Products & Stock
   getProducts: (params?: { groupId?: string; warehouseId?: string; search?: string; criticalOnly?: boolean }, signal?: AbortSignal) => {
@@ -1385,7 +1390,11 @@ export const api = {
       supplierId?: string;
       splitCashPayments?: { cashRegisterId: string; amount: number }[];
       createSupplier?: boolean;
-      lines?: Array<{ lineNo: string; productId?: string; createProduct?: boolean }>;
+      lines?: Array<{
+        lineNo: string; productId?: string; createProduct?: boolean;
+        /** 2026-12-22: Onay ekranındaki lot/seri düzeltmeleri (belgedekini ezer). */
+        lotNo?: string; serialNumbers?: string[]; expiryDate?: string; productionDate?: string;
+      }>;
       /**
        * Dövizli belgede ZORUNLU: gerçek TCMB kuru. Gönderilmezse sunucu
        * içeri almayı durdurur — varsayılan kur atanmaz (uydurma kur yasağı).
@@ -1464,7 +1473,10 @@ export const api = {
     decisions?: {
       supplierId?: string;
       createSupplier?: boolean;
-      lines?: Array<{ lineNo: string; productId?: string; createProduct?: boolean }>;
+      lines?: Array<{
+        lineNo: string; productId?: string; createProduct?: boolean;
+        lotNo?: string; serialNumbers?: string[]; expiryDate?: string; productionDate?: string;
+      }>;
     }
   ) =>
     request<{ success: boolean; message: string; despatch: IncomingDespatch; movements: any[] }>(

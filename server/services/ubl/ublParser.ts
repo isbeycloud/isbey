@@ -108,6 +108,21 @@ export interface ParsedUblLine {
    * varsa hesaplanır; aksi hâlde `lineTotal` ile aynı olacağından yazılmaz.
    */
   grossBeforeDiscount?: number;
+  /**
+   * 2026-12-22 — SERİ / LOT: kalemin `cac:ItemInstance` bloklarından okunan
+   * lot numaraları (`LotIdentification/LotNumberID`). Belgede yoksa alan YAZILMAZ.
+   * Birden çok lot bloğu olabilir; sıra korunur, tekrarlar atılır.
+   */
+  lotNumbers?: string[];
+  /**
+   * 2026-12-22 — SERİ / LOT: `ItemInstance/SerialID` değerleri (benzersiz seri
+   * numaraları). Belgede yoksa alan YAZILMAZ.
+   */
+  serialNumbers?: string[];
+  /** 2026-12-22 — İlk `ItemInstance` SKT'si (`BestBeforeDate`, yyyy-MM-dd). */
+  expiryDate?: string;
+  /** 2026-12-22 — İlk `ItemInstance` üretim tarihi (`ManufactureDate`, yyyy-MM-dd). */
+  productionDate?: string;
   /** KDV dışı vergiler (satır düzeyinde) — belgede varsa. */
   otherTaxes?: ParsedUblOtherTax[];
 }
@@ -501,6 +516,60 @@ function parseLine(line: XmlNode, kind: UblDocumentKind, warnings: string[]): Pa
       ? Math.round((lineTotal + discountAmount) * 100) / 100
       : undefined;
 
+  // ── SERİ / LOT (2026-12-22) ───────────────────────────────────────────
+  // UBL-TR'de kalem seri/lot bilgisi `cac:Item/cac:ItemInstance` altında gelir:
+  //   LotIdentification/LotNumberID  → lot no
+  //   SerialID                       → benzersiz seri numarası
+  //   BestBeforeDate                 → son kullanma tarihi
+  //   ManufactureDate                → üretim tarihi
+  // Bazı entegratörler aynı bilgiyi `AdditionalItemProperty` (Name/Value) ile
+  // taşır (örn. "Lot No", "Seri No", "SKT", "Üretim Tarihi"). İkisi de okunur;
+  // olmayan alan YAZILMAZ (uydurma değer yok).
+  const lotNumbers: string[] = [];
+  const serialNumbers: string[] = [];
+  let expiryDate: string | undefined;
+  let productionDate: string | undefined;
+  const normDate = (raw: string | undefined): string | undefined => {
+    const v = (raw || '').trim();
+    if (!v) return undefined;
+    // ISO tarih (2027-01-01 veya 2027-01-01T00:00:00) → yyyy-MM-dd
+    const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(v);
+    if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+    // gg.aa.yyyy / gg/aa/yyyy → yyyy-MM-dd
+    const tr = /^(\d{1,2})[./](\d{1,2})[./](\d{4})$/.exec(v);
+    if (tr) return `${tr[3]}-${tr[2].padStart(2, '0')}-${tr[1].padStart(2, '0')}`;
+    return undefined;
+  };
+  const pushUnique = (list: string[], value: string | undefined) => {
+    const v = (value || '').trim();
+    if (v && !list.includes(v)) list.push(v);
+  };
+  for (const inst of childrenOf(item, 'ItemInstance')) {
+    pushUnique(lotNumbers, textOf(inst, 'LotNumberID'));
+    // LotIdentification altında da olabilir
+    for (const lot of childrenOf(inst, 'LotIdentification')) pushUnique(lotNumbers, textOf(lot, 'LotNumberID'));
+    pushUnique(serialNumbers, textOf(inst, 'SerialID'));
+    const exp = normDate(textOf(inst, 'BestBeforeDate'));
+    if (exp && !expiryDate) expiryDate = exp;
+    const prod = normDate(textOf(inst, 'ManufactureDate'));
+    if (prod && !productionDate) productionDate = prod;
+  }
+  // AdditionalItemProperty: Name/Value çiftleri (esnek etiket eşleme, tr/en)
+  for (const prop of childrenOf(item, 'AdditionalItemProperty')) {
+    const label = (textOf(prop, 'Name') || '').trim().toLocaleLowerCase('tr-TR');
+    const value = (textOf(prop, 'Value') || '').trim();
+    if (!label || !value) continue;
+    if (/^(lot|lot\s*no|lot\s*numaras[ıi]|parti|batch)(\s|$)/.test(label)) pushUnique(lotNumbers, value);
+    else if (/^(seri|seri\s*no|seri\s*numaras[ıi]|serial|seri\s*numara)(\s|$)/.test(label)) pushUnique(serialNumbers, value);
+    else if (/^(skt|son\s*kullanma|son\s*kullan[ıi]m\s*tarihi|expiry|expiration|best\s*before)(\s|$)/.test(label)) {
+      const d = normDate(value);
+      if (d && !expiryDate) expiryDate = d;
+    } else if (/^(üretim|uretim|üretim\s*tarihi|production|manufacture)(\s|$)/.test(label)) {
+      const d = normDate(value);
+      if (d && !productionDate) productionDate = d;
+    }
+  }
+
   return {
     lineNo: textOf(line, 'ID') || '',
     ...(sellerCode ? { sellerProductCode: sellerCode } : {}),
@@ -518,6 +587,10 @@ function parseLine(line: XmlNode, kind: UblDocumentKind, warnings: string[]): Pa
     ...(discountAmount !== undefined && discountAmount > 0 ? { discountAmount } : {}),
     ...(discountRate !== undefined ? { discountRate } : {}),
     ...(grossBeforeDiscount !== undefined ? { grossBeforeDiscount } : {}),
+    ...(lotNumbers.length > 0 ? { lotNumbers } : {}),
+    ...(serialNumbers.length > 0 ? { serialNumbers } : {}),
+    ...(expiryDate ? { expiryDate } : {}),
+    ...(productionDate ? { productionDate } : {}),
     ...(satirDigerVergiler.length > 0 ? { otherTaxes: satirDigerVergiler } : {}),
     grossLineTotal: Math.round((lineTotal + vatAmount) * 100) / 100,
   };

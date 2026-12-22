@@ -26,7 +26,7 @@ import { UnitPricePicker } from '../../common/UnitPricePicker';
 import { InvoicePreferenceSelects } from '../../common/InvoicePreferenceSelects';
 import { validQuantity } from '../../../utils/quantityUnits';
 import { allowsExemption, calculateInvoiceLineTax, findWithholding, validateInvoiceTaxes, VAT_RATES, zeroVatReason } from '../../../utils/invoiceTaxes';
-import { Plus, Trash2, Search, Barcode, Package, ShieldAlert, Building } from 'lucide-react';
+import { Plus, Trash2, Search, Barcode, Package, ShieldAlert, Building, AlertTriangle } from 'lucide-react';
 
 interface NewInvoiceModalProps {
   isOpen: boolean;
@@ -80,6 +80,15 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
   const [exchangeRate, setExchangeRate] = useState<number>(1);
   const rateRequest = useRef(0);
   const invalidateRate = React.useCallback(() => { rateRequest.current++; }, []);
+  // 2026-12-22: Günlük kur otomatiği durumu. Kur alınamazsa rate 0 kalır (uydurma
+  // yok) ve hata GÖRÜNÜR biçimde yazılır; "Tekrar dene" ile yeniden çekilir.
+  const [rateLoading, setRateLoadingState] = useState(false);
+  const [rateInfo, setRateInfo] = useState<{ rateDate?: string; source?: string; rateType?: string } | null>(null);
+  const [rateError, setRateError] = useState('');
+  // 2026-12-22: Kalıcı modal-içi hata (toast 4 sn kayboluyordu; kullanıcı
+  // "hata mesajları görünür yerde değil" diyordu). Kaydetme/doğrulama hataları
+  // burada kalır, kullanıcı kapatana veya düzeltene kadar.
+  const [formError, setFormError] = useState('');
   const currencyChosen = useRef(false);
   const [priceBasis, setPriceBasis] = useState<PriceBasis>('AUTO');
   const [pricingProducts, setPricingProducts] = useState(false);
@@ -147,7 +156,16 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
         invalidateRate();
         currencyChosen.current = true;
         setCurrency(saved.currency);
-        setExchangeRate(saved.currency !== 'TRY' && saved.pricingVersion !== 1 ? 0 : saved.exchangeRate);
+        const savedRate = saved.currency !== 'TRY' && (saved.pricingVersion !== 1 || !(Number(saved.exchangeRate) > 0)) ? 0 : saved.exchangeRate;
+        setExchangeRate(savedRate);
+        setRateInfo(null);
+        setRateError('');
+        // 2026-12-22: Dövizli taslak geri yüklendiğinde kur yoksa OTOMATİK çekilir
+        // (eski davranışta 0 kalıyor, kullanıcı elle girmek zorunda kalıyordu).
+        if (saved.currency !== 'TRY' && !(Number(savedRate) > 0)) {
+          const req = rateRequest.current;
+          void loadDailyRate(saved.currency, req, savedRate === 0 && saved.pricingVersion !== 1 ? saved.exchangeRate : undefined);
+        }
         setPriceBasis(saved.priceBasis || 'AUTO');
         if (saved.customerId && saved.customerId !== initialCustomer?.id) {
           resumedCustomerId.current = saved.customerId;
@@ -312,6 +330,9 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
   const applyCurrency = (code: typeof currency) => {
     const request = ++rateRequest.current;
     setCurrency(code);
+    setRateError('');
+    setRateInfo(null);
+    setRateLoadingState(false);
     setExchangeRate(code === 'TRY' ? 1 : 0);
     if (code !== 'TRY') void loadDailyRate(code, request);
   };
@@ -321,20 +342,49 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
     applyCurrency(event.target.value as typeof currency);
   };
 
-  const loadDailyRate = async (code: typeof currency, request: number) => {
+  /**
+   * 2026-12-22: Günlük TCMB kurunu çeker.
+   *  - Alış faturası → `AlisKur`, satış → `SatisKur` (yön doğru kur tipini belirler).
+   *  - Başarısızlıkta kur 0 kalır (uydurma yok), hata modal içinde GÖRÜNÜR kalır
+   *    ve "Tekrar dene" ile aynı para birimi için yeniden denenebilir.
+   *  - `fallbackRate`: daha önce geçerli/manüel bir kur kaydedilmişse hatada o korunur
+   *    (taslak geri yüklemede eski kurun kaybolmaması için).
+   */
+  const loadDailyRate = async (code: typeof currency, request: number, fallbackRate?: number) => {
+    if (code === 'TRY') return;
+    const rateType = invoiceType === 'PURCHASE' ? 'AlisKur' : 'SatisKur';
+    setRateLoadingState(true);
+    setRateError('');
+    setRateInfo(null);
     try {
-      const res = await api.getDailyExchangeRate(code, 'SatisKur');
+      const res = await api.getDailyExchangeRate(code, rateType);
       if (request !== rateRequest.current) return;
       if (res.success && res.currency === code && typeof res.rate === 'number' && Number.isFinite(res.rate) && res.rate > 0) {
         setExchangeRate(res.rate);
-        showToast(`Günlük ${code} kuru alındı: ${res.rate.toFixed(4)} TL${res.rateDate ? ` (${res.rateDate})` : ''}.`, 'success');
+        setRateInfo({ rateDate: res.rateDate, source: res.source || 'TCMB', rateType: res.rateType || rateType });
+        showToast(`Günlük ${code} kuru otomatik alındı: 1 ${code} = ${res.rate.toFixed(4)} TL${res.rateDate ? ` (${res.rateDate})` : ''}.`, 'success');
       } else {
-        showToast(res.message || `${code} günlük kuru alınamadı; kuru elle girin.`, 'warning');
+        if (typeof fallbackRate === 'number' && fallbackRate > 0) setExchangeRate(fallbackRate);
+        const message = res.message || `${code} günlük kuru alınamadı; kuru elle girin.`;
+        setRateError(message);
+        showToast(message, 'warning');
       }
     } catch (err: any) {
       if (request !== rateRequest.current) return;
-      showToast(err?.message || `${code} günlük kuru alınamadı; kuru elle girin.`, 'warning');
+      if (typeof fallbackRate === 'number' && fallbackRate > 0) setExchangeRate(fallbackRate);
+      const message = err?.message || `${code} günlük kuru alınamadı; kuru elle girin.`;
+      setRateError(message);
+      showToast(message, 'warning');
+    } finally {
+      if (request === rateRequest.current) setRateLoadingState(false);
     }
+  };
+
+  /** Kur alanındaki "Tekrar dene" — aynı para birimi ve yön için yeniden çeker. */
+  const retryDailyRate = () => {
+    if (currency === 'TRY') return;
+    const request = ++rateRequest.current;
+    void loadDailyRate(currency, request, exchangeRate > 0 ? exchangeRate : undefined);
   };
 
   const handleAddProductsToItems = async (selection: ProductSelection[]) => {
@@ -502,6 +552,20 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
     })));
   };
 
+  // 2026-12-22: Dövizli faturada kur hiç gelmediyse (0) ve yükleme de yoksa
+  // otomatik çekmeyi bir kez daha dener — kullanıcı elle girmek zorunda kalmasın.
+  const autoRateAttempt = useRef<string>('');
+  useEffect(() => {
+    if (!isOpen || currency === 'TRY') return;
+    if (exchangeRate > 0 || rateLoading || rateError) return;
+    const key = `${currency}:${invoiceType}`;
+    if (autoRateAttempt.current === key) return;
+    autoRateAttempt.current = key;
+    const request = ++rateRequest.current;
+    void loadDailyRate(currency, request);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, currency, invoiceType, exchangeRate, rateLoading, rateError]);
+
   const savePersonalPreferences = async () => {
     setSavingPreferences(true);
     try {
@@ -516,30 +580,35 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
 
   const handleSaveInvoice = async () => {
     if (saving || pricingProducts) return;
-    if (currency !== 'TRY' && (!(exchangeRate > 0) || !Number.isFinite(exchangeRate))) { showToast('Geçerli döviz kurunu girin.', 'warning'); return; }
+    setFormError('');
+    if (currency !== 'TRY' && (!(exchangeRate > 0) || !Number.isFinite(exchangeRate))) { const m='Geçerli döviz kurunu girin.'; setFormError(m); showToast(m, 'warning'); return; }
     // 2026-12-20: VKN'siz alıcıda mükellefiyet sorgusu atlanır; yalnız VKN VARSA
     // sorgu sonucu beklenir/hatası gösterilir (kullanıcı kararı: TC/VKN zorunlu değil).
     const hasTaxId = !!(selectedCustomer?.taxNumber || '').replace(/\D/g, '');
     if (invoiceType === 'SALES' && hasTaxId && (isTaxpayerChecking || !taxpayerInfo || taxpayerError)) {
-      showToast(taxpayerError || 'Alıcının mükellefiyet sorgusunun tamamlanmasını bekleyin.', 'warning');
+      const m = taxpayerError || 'Alıcının mükellefiyet sorgusunun tamamlanmasını bekleyin.'; setFormError(m); showToast(m, 'warning');
       return;
     }
     const taxError = validateInvoiceTaxes(invoiceCategory, calculatedItems);
     if (taxError) {
+      setFormError(taxError);
       showToast(taxError, 'warning');
       return;
     }
     if (!selectedCustomer) {
+      setFormError('Lütfen Cari Seçim Penceresi üzerinden bir cari seçiniz.');
       showToast('Lütfen Cari Seçim Penceresi üzerinden bir cari seçiniz.', 'warning');
       setIsCustomerSelectorOpen(true);
       return;
     }
     if (items.length === 0) {
+      setFormError('Lütfen Ürün Seçim Penceresi veya Barkod ile en az bir ürün ekleyiniz.');
       showToast('Lütfen Ürün Seçim Penceresi veya Barkod ile en az bir ürün ekleyiniz.', 'warning');
       setIsProductSelectorOpen(true);
       return;
     }
     if (items.some(item => !validQuantity(item.quantity, item.unit))) {
+      setFormError('Her ürün için geçerli bir miktar giriniz.');
       showToast('Her ürün için geçerli bir miktar giriniz.', 'warning');
       return;
     }
@@ -625,7 +694,9 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
     } catch (err: any) {
       draft.keepIfRejected(err);
       setRecovery(err instanceof FinancialStatusUncertainError ? err : undefined);
-      showToast(err.message || 'Fatura kaydedilemedi.', 'error');
+      const m = err?.message || 'Fatura kaydedilemedi.';
+      setFormError(m);
+      showToast(m, 'error');
     } finally {
       setSaving(false);
     }
@@ -666,6 +737,13 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           {draft.restored && <p role="status">Fatura taslağı geri yüklendi.</p>}
+          {formError && (
+            <div role="alert" className="alert alert-danger" style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
+              <AlertTriangle size={16} style={{ marginTop: '2px', flexShrink: 0 }} />
+              <div style={{ flex: 1 }}>{formError}</div>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setFormError('')}>Kapat</button>
+            </div>
+          )}
           {taxpayerError && <div role="alert" style={{ color: 'var(--danger-text)' }}>{taxpayerError} <button type="button" className="btn btn-secondary" onClick={() => setTaxpayerRetry(n => n + 1)}>Tekrar sorgula</button></div>}
           
           {/* 1. CARİ VE E-DÖNÜŞÜM / SENARYO PANELİ */}
@@ -1004,22 +1082,54 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
                   </select>
                 </div>
                 {currency !== 'TRY' && (
-                  <div className="form-group" style={{ width: '110px', margin: 0 }}>
-                    <label className="form-label">Kur (1 {currency} = TL)</label>
-                    <input
-                      type="number"
-                      step="0.0001"
-                      className="form-input"
-                      value={exchangeRate}
-                      aria-label="Döviz kuru" min="0.000001" onChange={e => {
-                        invalidateRate();
-                        currencyChosen.current = true;
-                        setExchangeRate(Number(e.target.value) || 0);
-                      }}
-                    />
+                  <div className="form-group" style={{ width: '190px', margin: 0 }}>
+                    <label className="form-label" htmlFor="invoice-exchange-rate">Kur (1 {currency} = TL){rateLoading ? ' — getiriliyor…' : ''}</label>
+                    <div style={{ display: 'flex', gap: '4px' }}>
+                      <input
+                        id="invoice-exchange-rate"
+                        type="number"
+                        step="0.0001"
+                        className="form-input"
+                        value={exchangeRate}
+                        aria-label="Döviz kuru" min="0.000001" onChange={e => {
+                          invalidateRate();
+                          currencyChosen.current = true;
+                          setRateError('');
+                          setRateInfo(null);
+                          setExchangeRate(Number(e.target.value) || 0);
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={retryDailyRate}
+                        disabled={rateLoading}
+                        title={`TCMB günlük ${invoiceType === 'PURCHASE' ? 'alış' : 'satış'} kurunu otomatik getir`}
+                      >
+                        {rateLoading ? '…' : 'Kuru Getir'}
+                      </button>
+                    </div>
+                    {rateInfo && !rateError && rateLoading === false && (
+                      <div role="status" style={{ fontSize: '10px', color: 'var(--success-text)', marginTop: '2px' }}>
+                        Otomatik: TCMB {rateInfo.rateType === 'AlisKur' ? 'alış' : 'satış'} kuru{rateInfo.rateDate ? ` (${rateInfo.rateDate})` : ''}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
+              {currency !== 'TRY' && rateError && (
+                <div role="alert" style={{
+                  gridColumn: '1 / -1', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap',
+                  padding: '8px 10px', borderRadius: '6px', fontSize: '12px',
+                  background: 'var(--danger-bg, rgba(220,38,38,0.08))', border: '1px solid var(--danger)', color: 'var(--danger)',
+                }}>
+                  <AlertTriangle size={14} />
+                  <span><b>Döviz kuru otomatik alınamadı:</b> {rateError} Kur elle girilebilir; kur olmadan dövizli fatura kaydedilemez.</span>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={retryDailyRate} disabled={rateLoading}>
+                    {rateLoading ? 'Deneniyor…' : 'Tekrar dene'}
+                  </button>
+                </div>
+              )}
             </div>
           )}
 

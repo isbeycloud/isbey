@@ -54,6 +54,8 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
   const [quoteTemplate, setQuoteTemplate] = useState('');
   const [items, setItems] = useState<(QuoteItem & { priceLocked?: boolean })[]>([]);
   const [saving, setSaving] = useState(false);
+  // 2026-12-22: Kalıcı modal-içi hata (toast 4 sn'de kayboluyordu).
+  const [formError, setFormError] = useState('');
   const resumedCustomerId = useRef<string | undefined>(undefined);
   const customerId = selectedCustomer?.id ?? resumedCustomerId.current;
   const hasDraft = !!customerId || !!notes || items.length > 0 || termsAndConditions !== defaultTerms ||
@@ -147,20 +149,21 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
     e.preventDefault();
     if (saving) return;
     if (!selectedCustomer) {
-      showToast('Lütfen cari seçin.', 'warning');
+      setFormError('Lütfen cari seçin.'); showToast('Lütfen cari seçin.', 'warning');
       setIsCustomerSelectorOpen(true);
       return;
     }
     if (items.length === 0) {
-      showToast('En az bir ürün kalemi eklemelisiniz.', 'warning');
+      setFormError('En az bir ürün kalemi eklemelisiniz.'); showToast('En az bir ürün kalemi eklemelisiniz.', 'warning');
       setIsProductSelectorOpen(true);
       return;
     }
     if (items.some(item => !validQuantity(item.quantity, item.unit, !!orderEntry))) {
-      showToast('Her ürün için geçerli bir miktar giriniz.', 'warning');
+      setFormError('Her ürün için geçerli bir miktar giriniz.'); showToast('Her ürün için geçerli bir miktar giriniz.', 'warning');
       return;
     }
 
+    setFormError('');
     draft.clear();
     setSaving(true);
     try {
@@ -192,7 +195,9 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
       }
     } catch (err: any) {
       draft.keepIfRejected(err);
-      showToast(err.message || (orderEntry ? 'Sipariş kaydedilemedi.' : 'Teklif kaydedilemedi.'), 'error');
+      const m = err?.message || (orderEntry ? 'Sipariş kaydedilemedi.' : 'Teklif kaydedilemedi.');
+      setFormError(m);
+      showToast(m, 'error');
     } finally { setSaving(false); }
   };
 
@@ -221,6 +226,12 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           {draft.restored && <p role="status">Belge taslağı geri yüklendi.</p>}
+          {formError && (
+            <div role="alert" className="alert alert-danger" style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
+              <span style={{ flex: 1 }}>{formError}</span>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setFormError('')}>Kapat</button>
+            </div>
+          )}
           
           {/* Cari & Tarih Paneli */}
           <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr', gap: '14px' }}>

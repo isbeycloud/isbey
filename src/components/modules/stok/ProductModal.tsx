@@ -39,6 +39,8 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
 
   // 2026-10-12: VARYANTLAR. Ürünün kullandığı özellikler + varyant satırları.
   // Varyant YOKSA mevcut davranış aynen korunur (tek stok/fiyat/barkod).
+  // 2026-12-22: Kalıcı modal-içi hata (toast 4 sn'de kayboluyordu).
+  const [formError, setFormError] = useState('');
   const [variantOptions, setVariantOptions] = useState<VariantOption[]>([]);
   const [selectedOptionIds, setSelectedOptionIds] = useState<string[]>([]);
   const [variants, setVariants] = useState<Array<{
@@ -320,8 +322,10 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError('');
     if (!formData.name.trim()) {
-      showToast('Lütfen ürün adını giriniz.', 'warning');
+      const m = 'Lütfen ürün adını giriniz.';
+      setFormError(m); showToast(m, 'warning');
       return;
     }
     if (quantitySubunit(formData.unit) && ((!productToEdit && formData.initialStock !== 0 && !validQuantity(formData.initialStock, formData.unit)) ||
@@ -384,7 +388,9 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
         }
       }
     } catch (err: any) {
-      showToast(err.message || 'Ürün kaydedilemedi.', 'error');
+      const m = err?.message || 'Ürün kaydedilemedi.';
+      setFormError(m);
+      showToast(m, 'error');
     }
   };
 
@@ -406,6 +412,12 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
       }
     >
       <form onSubmit={handleSubmit}>
+        {formError && (
+          <div role="alert" className="alert alert-danger" style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', marginBottom: '10px' }}>
+            <span style={{ flex: 1 }}>{formError}</span>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setFormError('')}>Kapat</button>
+          </div>
+        )}
         <div className="form-grid-3">
           <div className="form-group" style={{ gridColumn: 'span 2' }}>
             <label className="form-label required">Ürün / Hizmet Adı</label>
@@ -479,7 +491,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
               <option value="">(Kategori seçilmedi)</option>
               {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
-            {categories.length === 0 && <span style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text-muted)' }}>Kategori eklemek için Stok → Kategori / Grup sekmesini kullanın.</span>}
+            {categories.length === 0 && <span style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text-muted)' }}>Kategori eklemek için Stok → Kategoriler sekmesini kullanın.</span>}
           </div>
 
           {/* 2026-12-16: SINIFLANDIRMA + SERİ/LOT (Logo Cloud uyarlaması) */}

@@ -402,6 +402,8 @@ const suites = [
   // dövize çevirir (USD 100×40=4000 TL; EUR→USD 45/40=112.5); kur yoksa
   // 422 RATE_UNAVAILABLE. Ağa ÇIKMAZ (TCMB sağlayıcı taklit).
   'customerPriceCurrencyTest.ts',
+  'incomingLotSerialTest.ts',
+  'customerDeleteAndCategorySeedTest.ts',
   // 2026-12-21: TEKLİF ŞABLONU — cari kartına özel şablon + teklifte miras/ezme.
   'quoteTemplateTest.ts',
   // 2026-12-20: MARKA LİSTESİ + TC/VKN ZORUNLULUĞU KALKTI. Ürünlerin brand

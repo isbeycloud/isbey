@@ -48,8 +48,13 @@ export const QuickProductCreateModal: React.FC<QuickProductCreateModalProps> = (
   const [priceDefinitions, setPriceDefinitions] = useState<ProductPriceDefinition[]>([]);
 
   const [groups, setGroups] = useState<ProductGroup[]>([]);
+  // 2026-12-22: Hızlı ürün kartında KATEGORİ seçimi (ilk kayıtta kategori).
+  const [categories, setCategories] = useState<Array<{ id: string; name: string; status?: string }>>([]);
+  const [categoryId, setCategoryId] = useState('');
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  // 2026-12-22: Kalıcı modal-içi hata.
+  const [formError, setFormError] = useState('');
 
   useEffect(() => {
     if (isOpen) {
@@ -62,18 +67,29 @@ export const QuickProductCreateModal: React.FC<QuickProductCreateModalProps> = (
       setCriticalStock(5);
       setDescription('');
       setPriceDefinitions([]);
+      setCategoryId('');
       loadMeta();
     }
   }, [isOpen, initialBarcode, initialName]);
 
   const loadMeta = async () => {
     try {
-      const res = await api.getProductMeta();
+      const [res, catRes] = await Promise.all([
+        api.getProductMeta(),
+        // 2026-12-22: Kategori listesi sunucudan gelir; firma kategorisi yoksa
+        // sunucu varsayılanları üretir (ilk kayıtta kategori seçilebilsin).
+        api.getProductCategories().catch(() => ({ success: false as const, categories: [] as Array<{ id: string; name: string; status?: string }> })),
+      ]);
       if (res.success) {
         setGroups(res.groups);
         setWarehouses(res.warehouses);
         if (res.groups.length > 0) setGroupId(res.groups[0].id);
         setWarehouseId(defaultWarehouseId(res.warehouses));
+      }
+      if (catRes.success) {
+        const active = (catRes.categories || []).filter((c: { status?: string }) => c.status !== 'PASSIVE');
+        setCategories(active);
+        if (active.length > 0) setCategoryId(active[0].id);
       }
     } catch (err) {
       console.error('Error loading product meta:', err);
@@ -87,8 +103,10 @@ export const QuickProductCreateModal: React.FC<QuickProductCreateModalProps> = (
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError('');
     if (!name.trim()) {
-      showToast('Lütfen ürün adını giriniz.', 'warning');
+      const m = 'Lütfen ürün adını giriniz.';
+      setFormError(m); showToast(m, 'warning');
       return;
     }
 
@@ -113,6 +131,7 @@ export const QuickProductCreateModal: React.FC<QuickProductCreateModalProps> = (
         code: code.trim() || 'STK-' + Date.now().toString().slice(-4),
         barcode: barcode.trim(),
         groupId: groupId || 'grp-1',
+        ...(categoryId ? { categoryId } : {}),
         unit,
         purchasePrice: Number(purchasePrice) || 0,
         ...payloadPrices,
@@ -135,7 +154,9 @@ export const QuickProductCreateModal: React.FC<QuickProductCreateModalProps> = (
         onClose();
       }
     } catch (err: any) {
-      showToast(err.message || 'Ürün oluşturulurken hata oluştu.', 'error');
+      const m = err?.message || 'Ürün oluşturulurken hata oluştu.';
+      setFormError(m);
+      showToast(m, 'error');
     } finally {
       setSubmitting(false);
     }
@@ -149,6 +170,12 @@ export const QuickProductCreateModal: React.FC<QuickProductCreateModalProps> = (
       size="medium"
     >
       <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        {formError && (
+          <div role="alert" className="alert alert-danger" style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
+            <span style={{ flex: 1 }}>{formError}</span>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setFormError('')}>Kapat</button>
+          </div>
+        )}
         <div style={{ background: 'var(--primary-light)', padding: '10px 14px', borderRadius: '8px', border: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: '8px' }}>
           <PackagePlus size={18} color="var(--primary)" />
           <span style={{ fontSize: '12px', color: 'var(--text-main)' }}>
@@ -211,7 +238,28 @@ export const QuickProductCreateModal: React.FC<QuickProductCreateModalProps> = (
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px' }}>
           <div className="form-group">
-            <label className="form-label">Kategori / Grup</label>
+            <label className="form-label" htmlFor="quick-product-category">Ürün Kategorisi</label>
+            <select
+              id="quick-product-category"
+              className="form-select"
+              aria-label="Ürün kategorisi"
+              value={categoryId}
+              onChange={e => setCategoryId(e.target.value)}
+            >
+              <option value="">(Kategori seçilmedi)</option>
+              {categories.map(c => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+            {categories.length === 0 && (
+              <span style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text-muted)' }}>
+                Kategori listesi yüklenemedi; Stok → Kategoriler sekmesinden ekleyebilirsiniz.
+              </span>
+            )}
+          </div>
+
+          <div className="form-group">
+            <label className="form-label">Ürün Grubu</label>
             <select
               className="form-select"
               value={groupId}

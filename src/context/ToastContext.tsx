@@ -21,11 +21,20 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const showToast = useCallback((message: string, type: ToastType = 'success') => {
     const id = `toast-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
-    setToasts(prev => [...prev, { id, message, type }]);
+    setToasts(prev => {
+      // Aynı mesaj zaten görünüyorsa yığmak yerine yenilenir (hata spam'i olmaz).
+      const without = prev.filter(t => t.message !== message);
+      return [...without, { id, message, type }];
+    });
 
-    setTimeout(() => {
-      setToasts(prev => prev.filter(t => t.id !== id));
-    }, 4000);
+    // 2026-12-22: HATA toast'ı kendiliğinden KAPANMAZ — kullanıcı görene ve
+    // kapatana kadar ekranda kalır ("hata mesajları görünmüyor" şikâyeti).
+    // Başarı/bilgi toast'ları kısa ömürlüdür; uyarı biraz daha uzun kalır.
+    if (type !== 'error') {
+      setTimeout(() => {
+        setToasts(prev => prev.filter(t => t.id !== id));
+      }, type === 'warning' ? 7000 : 4000);
+    }
   }, []);
 
   const removeToast = (id: string) => {
@@ -44,14 +53,27 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   return (
     <ToastContext.Provider value={{ showToast, addToast: showToast }}>
       {children}
-      <div className="toast-container">
+      <div className="toast-container" role="region" aria-label="Bildirimler">
         {toasts.map(t => (
-          <div key={t.id} className={`toast-item toast-${t.type}`}>
+          <div
+            key={t.id}
+            className={`toast-item toast-${t.type}`}
+            role={t.type === 'error' ? 'alert' : 'status'}
+            aria-live={t.type === 'error' ? 'assertive' : 'polite'}
+            style={t.type === 'error' ? {
+              borderLeft: '4px solid var(--danger)',
+              background: 'var(--bg-surface)',
+              boxShadow: '0 10px 30px rgba(220,38,38,0.25)',
+              border: '1px solid var(--danger)',
+            } : t.type === 'warning' ? { borderLeft: '4px solid var(--warning)' } : undefined}
+          >
             {getIcon(t.type)}
-            <span style={{ flex: 1, fontSize: '13px', fontWeight: 500 }}>{t.message}</span>
+            <span style={{ flex: 1, fontSize: '13px', fontWeight: 500, whiteSpace: 'pre-wrap' }}>{t.message}</span>
             <button
               onClick={() => removeToast(t.id)}
-              style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}
+              aria-label="Bildirimi kapat"
+              title="Kapat"
+              style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: '4px' }}
             >
               <X size={14} />
             </button>

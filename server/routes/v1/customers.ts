@@ -6,6 +6,7 @@ import { Customer, AccountTransaction } from '../../db/schema';
 import { FinancialTransactionService } from '../../services/financialTransactionService';
 import { DEFAULT_CUSTOMER_CITY, DEFAULT_CUSTOMER_TYPE, validateCustomerTaxId, normalizeCustomerPriceBasis, normalizeCustomerCurrency, normalizeCustomerQuoteTemplate } from '../../../src/utils/customerRegistration';
 import { parseClosureInput, openItems, planBalanceClosure, recordBalanceClosure, cancelBalanceClosure, listBalanceClosures, closureLines, BalanceClosureError } from '../../services/balanceClosing';
+import { applyCustomerDelete } from '../../services/customerDelete';
 
 const sortTurkish = new Intl.Collator('tr').compare;
 
@@ -465,35 +466,36 @@ v1CustomersRouter.put('/:id', requirePermission(PERMISSIONS.CUSTOMERS_UPDATE), (
  * DELETE /api/v1/customers/:id
  * Soft delete (deletedAt)
  */
-v1CustomersRouter.delete('/:id', requirePermission(PERMISSIONS.CUSTOMERS_DELETE), (req: Request, res: Response) => {
+v1CustomersRouter.delete('/:id', requirePermission(PERMISSIONS.CUSTOMERS_DELETE), async (req: Request, res: Response) => {
   const tenantId = resolveRequestTenantId(req);
   const user = req.user!;
-  const db = storage.getState();
-  const customer = (db.customers || []).find(
-    c => c.id === req.params.id && (c.tenantId === tenantId || (tenantId === 'tnt-isbey' && !c.tenantId)) && !c.deletedAt
-  );
+  // 2026-12-22: Kural — hareket yoksa direkt sil, hareket varsa devre dışı bırak.
+  // Karar TEK yerden `applyCustomerDelete` ile verilir (legacy uç da aynı servisi
+  // kullanır). Transaction içinde çalışır ki hareket sayımı ile yazma atomik olsun.
+  try {
+    const sonuc = await storage.runTransaction(draft => {
+      const customer = (draft.customers || []).find(
+        c => c.id === req.params.id && (c.tenantId === tenantId || (tenantId === 'tnt-isbey' && !c.tenantId)) && !c.deletedAt
+      );
+      if (!customer) throw Object.assign(new Error('Cari hesap bulunamadı.'), { statusCode: 404 });
+      return applyCustomerDelete(draft, customer, tenantId, user.fullName || user.username);
+    });
 
-  if (!customer) {
-    return res.status(404).json({ success: false, message: 'Cari hesap bulunamadı.' });
+    storage.addAuditLog({
+      userId: user.id,
+      username: user.fullName || user.username,
+      companyId: tenantId,
+      action: sonuc.mode === 'DELETED' ? 'CUSTOMER_DELETED' : 'CUSTOMER_DEACTIVATED',
+      module: 'CUSTOMERS',
+      documentNo: sonuc.customer.code,
+      ipAddress: req.ip || '127.0.0.1',
+      details: sonuc.message,
+    });
+
+    res.json({ success: true, mode: sonuc.mode, movementCount: sonuc.movementCount, customer: sonuc.customer, message: sonuc.message });
+  } catch (err: any) {
+    res.status(err?.statusCode || 400).json({ success: false, message: err.message || 'Cari hesap silinemedi.' });
   }
-
-  customer.deletedAt = new Date().toISOString();
-  customer.deletedBy = user.fullName || user.username;
-  customer.active = false;
-
-  storage.addAuditLog({
-    userId: user.id,
-    username: user.fullName || user.username,
-    companyId: tenantId,
-    action: 'CUSTOMER_DELETED',
-    module: 'CUSTOMERS',
-    documentNo: customer.code,
-    ipAddress: req.ip || '127.0.0.1',
-    details: `'${customer.title}' carisi silindi (soft delete).`,
-  });
-
-  storage.save();
-  res.json({ success: true, message: 'Cari hesap silindi.' });
 });
 
 /**

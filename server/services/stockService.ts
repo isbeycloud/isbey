@@ -525,11 +525,31 @@ export class StockService {
 
   /**
    * 4. STANDART BİRİM VE KATEGORİLERİ GARANTİ ET (SEED)
+   *
+   * 2026-12-22 — FİRMA BAZLI HÂLE GETİRİLDİ ("Stok ilk kayıt esnasında
+   * kategori seçilemiyor" şikâyetinin kök nedeni):
+   * Eski tohumlama yalnız AD'A bakıyordu ve ID'ler sabitti (`cat-1`...
+   * `unit-1`...). İlk firma tohumlandığında "Genel" kategorisi GLOBAL olarak
+   * oluşuyor; ikinci firma tohumlandığında `some(x => x.name === 'genel')`
+   * TRUE döndüğü için o firmaya HİÇ kategori düşmüyordu → ürün ekranında
+   * kategori listesi boş açılıyordu. Ayrıca sabit ID'ler farklı firmalar
+   * arasında çakışıyordu.
+   *
+   * Yeni davranış: varlık kontrolü FİRMA KAPSAMINDA yapılır ve yeni satırların
+   * ID'si firma + rastgele son ek ile benzersiz üretilir. Eski (sahipsiz /
+   * global) varsayılan kayıtlar geriye dönük uyumluluk için silinmez; varsayılan
+   * firmada görünmeye devam eder.
    */
   static seedStockMetadata(tenantId?: string) {
     const db = storage.getState();
     if (!db.units) db.units = [];
     if (!db.productCategories) db.productCategories = [];
+    const scope = tenantId || '';
+    const ownedBy = (row: { tenantId?: string }, id: string) => {
+      if (scope) return isOwnedBy(row as { tenantId?: string }, scope);
+      return !row.tenantId && !id.includes('-t-');
+    };
+    const uniq = (prefix: string) => `${prefix}-${scope || 'tnt'}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
     const defaultUnits = [
       { name: 'Adet', code: 'C62', isDefault: true },
@@ -543,9 +563,11 @@ export class StockService {
     ];
 
     defaultUnits.forEach((u, i) => {
-      if (!db.units!.some(x => x.name.toLowerCase() === u.name.toLowerCase())) {
+      // Varlık kontrolü yalnız BU firmaya ait kayıtlar arasında yapılır.
+      const already = db.units!.some(x => ownedBy(x, `unit-${i + 1}`) && x.name.toLowerCase() === u.name.toLowerCase());
+      if (!already) {
         db.units!.push({
-          id: `unit-${i + 1}`,
+          id: scope ? uniq('unit') : `unit-${i + 1}`,
           tenantId,
           name: u.name,
           code: u.code,
@@ -562,9 +584,10 @@ export class StockService {
     ];
 
     defaultCats.forEach((c, i) => {
-      if (!db.productCategories!.some(x => x.name.toLowerCase() === c.name.toLowerCase())) {
+      const already = db.productCategories!.some(x => ownedBy(x, `cat-${i + 1}`) && x.name.toLocaleLowerCase('tr-TR') === c.name.toLocaleLowerCase('tr-TR'));
+      if (!already) {
         db.productCategories!.push({
-          id: `cat-${i + 1}`,
+          id: scope ? uniq('cat') : `cat-${i + 1}`,
           tenantId,
           name: c.name,
           code: c.code,

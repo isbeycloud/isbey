@@ -126,7 +126,10 @@ try {
 
   // 3. Tenant izolasyonu
   r = await call('/api/v1/product-categories', beta);
-  assert.equal(r.body.categories.length, 0, 'B, A kategorilerini göremez');
+  // 2026-12-22: Firma bazlı tohumlama — B kendi varsayılan kategorilerini görür
+  // (ilk kayıtta kategori seçilebilsin), ama A'nın kategorilerini GÖRMEZ.
+  assert.ok(r.body.categories.length > 0 && r.body.categories.every((c: any) => c.tenantId === B), 'B kendi kategorilerini görür');
+  assert.ok(!r.body.categories.some((c: any) => c.id === catElk.id || c.id === catPc.id), 'B, A kategorilerini göremez');
   r = await call(`/api/v1/product-categories/${catElk.id}`, beta, 'PUT', { name: 'Hack' });
   assert.equal(r.status, 404, 'B, A kategorisini düzenleyemez');
   r = await call('/api/v1/product-groups', beta);

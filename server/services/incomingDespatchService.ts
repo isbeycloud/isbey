@@ -27,6 +27,15 @@ import {
   buildMappingRecords,
   type IngestionPlan,
 } from './ubl/incomingDocumentMapper';
+// 2026-12-22: SERİ / LOT — gelen irsaliyeden stok girişine taşınan lot/seri
+// doğrulaması fatura akışıyla AYNI saf servisten gelir.
+import {
+  deriveSerialLotLedger,
+  availableSerialNumbers,
+  lotBalanceMap,
+  validateSerialLotLine,
+  cleanSerialLotFields,
+} from './serialLotService';
 
 /**
  * GELEN e-İRSALİYE SERVİSİ
@@ -161,6 +170,11 @@ export class IncomingDespatchService {
             ...(l.barcode ? { barcode: l.barcode } : {}),
             quantity: l.quantity,
             unit: l.unitName,
+            // 2026-12-22: Belgeden okunan SERİ / LOT bilgisi saklanır (varsa).
+            ...(l.lotNumbers?.length ? { lotNumbers: l.lotNumbers } : {}),
+            ...(l.serialNumbers?.length ? { serialNumbers: l.serialNumbers } : {}),
+            ...(l.expiryDate ? { expiryDate: l.expiryDate } : {}),
+            ...(l.productionDate ? { productionDate: l.productionDate } : {}),
             // Fiyat/KDV irsaliyede YOKTUR; undefined bırakılır (0 yazmak
             // "bedelsiz mal" izlenimi verirdi).
           }))
@@ -450,7 +464,11 @@ export class IncomingDespatchService {
     decisions?: {
       supplierId?: string;
       createSupplier?: boolean;
-      lines?: Array<{ lineNo: string; productId?: string; createProduct?: boolean }>;
+      lines?: Array<{
+        lineNo: string; productId?: string; createProduct?: boolean;
+        /** 2026-12-22: Kullanıcı belgedeki lot/seri bilgisini onay ekranında düzeltebilir. */
+        lotNo?: string; serialNumbers?: string[]; expiryDate?: string; productionDate?: string;
+      }>;
       /**
        * 2026-10-17: Mal girişinin yapılacağı depo. Verilmezse firmanın TEK
        * deposu kullanılır; belirsizse işlem AÇIK HATA ile durur (sessizce
@@ -535,7 +553,7 @@ export class IncomingDespatchService {
         supplierId = yeni.id;
       }
 
-      const kararlar = new Map((decisions?.lines || []).map(l => [l.lineNo, l]));
+      const kararlar = new Map((decisions?.lines || []).map(l => [l.lineNo, l as NonNullable<typeof decisions>['lines'] extends Array<infer L> | undefined ? L : never]));
       const movements: StockMovement[] = [];
       // Öğrenilecek eşleştirmeler — bkz. `buildMappingRecords` açıklaması.
       const ogrenilecek: Array<{ lineNo: string; supplierItemCode: string; barcode?: string; productId: string }> = [];
@@ -587,6 +605,44 @@ export class IncomingDespatchService {
         }
 
         const qty = lm.line.quantity;
+        // 2026-12-22 — SERİ / LOT: Belgedeki lot/seri bilgisi (varsa) stok
+        // hareketine taşınır; takipli üründe `validateSerialLotLine` ile doğrulanır.
+        // Kullanıcının onay ekranındaki açık düzeltmesi belgedekini EZER.
+        const kararLot = typeof (karar as any)?.lotNo === 'string' && (karar as any).lotNo.trim()
+          ? (karar as any).lotNo.trim()
+          : (lm.line.lotNumbers && lm.line.lotNumbers.length === 1 ? lm.line.lotNumbers[0] : undefined);
+        if (!kararLot && lm.line.lotNumbers && lm.line.lotNumbers.length > 1) {
+          throw new Error(
+            `Satır ${lm.line.lineNo}: belgede birden fazla lot numarası var (${lm.line.lotNumbers.join(', ')}). ` +
+            'Tek lot numarası kabul edilir; lütfen lot bilgisini düzelterek aktarın.'
+          );
+        }
+        const kararSeri = Array.isArray((karar as any)?.serialNumbers) && (karar as any).serialNumbers.length > 0
+          ? (karar as any).serialNumbers.map((v: any) => String(v).trim()).filter(Boolean)
+          : (lm.line.serialNumbers || []);
+        const kararSkt = typeof (karar as any)?.expiryDate === 'string' && (karar as any).expiryDate.trim()
+          ? (karar as any).expiryDate.trim()
+          : lm.line.expiryDate;
+        const kararUretim = typeof (karar as any)?.productionDate === 'string' && (karar as any).productionDate.trim()
+          ? (karar as any).productionDate.trim()
+          : lm.line.productionDate;
+        const serialLotInput = {
+          lotNo: kararLot, serialNumbers: kararSeri,
+          ...(kararSkt ? { expiryDate: kararSkt } : {}),
+          ...(kararUretim ? { productionDate: kararUretim } : {}),
+          quantity: qty,
+        };
+        let lineSerialLot: ReturnType<typeof cleanSerialLotFields> = {};
+        if (product.trackSerial || product.trackLot) {
+          const ledger = deriveSerialLotLedger(draft.stockMovements || [], tenantId);
+          const available = product.trackSerial ? availableSerialNumbers(ledger, product.id, (lm.line as any).variantId) : [];
+          const lots = product.trackLot ? lotBalanceMap(ledger, product.id, (lm.line as any).variantId) : undefined;
+          const check = validateSerialLotLine(product, serialLotInput, available, 'IN', lots);
+          if (!check.ok) throw new Error(`Satır ${lm.line.lineNo}: ${check.issues[0].message}`);
+          lineSerialLot = check.normalized;
+        } else if (kararLot || kararSeri.length || kararSkt || kararUretim) {
+          lineSerialLot = cleanSerialLotFields(serialLotInput);
+        }
         movements.push({
           id: `sm-irs-${Date.now()}-${movements.length}`,
           // 2026-10-17: tenantId + doğrulanmış depo kimliği/adı tek kaynaktan.
@@ -605,6 +661,10 @@ export class IncomingDespatchService {
           totalAmount: 0,
           currency: 'TRY',
           date: kayit.issueDate || now.slice(0, 10),
+          ...(lineSerialLot.lotNo ? { lotNo: lineSerialLot.lotNo } : {}),
+          ...(lineSerialLot.serialNumbers?.length ? { serialNumbers: lineSerialLot.serialNumbers } : {}),
+          ...(lineSerialLot.expiryDate ? { expiryDate: lineSerialLot.expiryDate } : {}),
+          ...(lineSerialLot.productionDate ? { productionDate: lineSerialLot.productionDate } : {}),
           notes: `Gelen e-İrsaliye ile mal girişi (fiyatsız — maliyet satıcı faturasıyla oluşur). Tedarikçi: ${plan.document.supplier.title || supplierId}`,
           userId,
           createdBy: username,

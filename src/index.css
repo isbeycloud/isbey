@@ -1621,15 +1621,25 @@ html, body, #root {
 /* ================================================================
    TOAST NOTIFICATIONS
    ================================================================ */
+/* 2026-12-22: Toast'lar artık ÜST-ORTADA (header'ın hemen altında) durur ve
+   hatalar kendiliğinden kapanmaz — alt-sağ köşedeki kısa ömürlü bildirimler
+   modal/uzun tabloların altında fark edilmiyordu. */
 .toast-container {
   position: fixed;
-  bottom: calc(var(--statusbar-height) + 12px);
-  right: 16px;
+  top: calc(var(--header-height) + 12px);
+  left: 50%;
+  transform: translateX(-50%);
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 8px;
-  z-index: 9999;
+  z-index: 99999;
+  pointer-events: none;
+  max-width: min(640px, calc(100vw - 32px));
+  width: max-content;
 }
+.toast-container > * { pointer-events: auto; }
+.toast-item.toast-error { max-width: 620px; }
 
 .toast-item {
   display: flex;

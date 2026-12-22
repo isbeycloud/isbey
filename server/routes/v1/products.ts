@@ -8,6 +8,7 @@ import { filterOwned, assertOwnedWarehouse, writableWarehouses, isOwnedBy } from
 import { allowedWarehouseIds, inWarehouseScope } from '../../security/warehouseAccess';
 import { hasStockOutsideScope, preserveOpeningStock, productsInWarehouses } from '../../services/warehouseStock';
 import { StockService } from '../../services/stockService';
+import { assertOwnedCategoryId } from './productTaxonomy';
 import { buildSerialLotReport, buildSerialLotMovements, buildSerialLotQuantitySummary, buildExpirySchedule } from '../../services/serialLotService';
 import { reservedStockSummary, computeReservations, reservationKey } from '../../services/reservedStock';
 
@@ -244,12 +245,17 @@ v1ProductsRouter.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async
     // 2026-10-17 GÜVENLİK: `...req.body` en SONA konulmaz — gövdedeki `tenantId`
     // sunucunun çözdüğü firmayı EZEBİLİR ve depo kapısı yanlış firmaya göre
     // doğrulanır. Sahiplik alanları sunucu kararıdır (gövdeden yazılmaz).
-    const product = await storage.runTransaction(() => StockService.createProduct({
-      ...req.body,
-      tenantId,
-      userId: user.id,
-      username: user.fullName || user.username,
-    }));
+    const product = await storage.runTransaction(() => {
+      // 2026-12-22: Kategori bu firmaya ait olmalı (IDOR + geçersiz kimlik 400).
+      const categoryId = assertOwnedCategoryId(storage.getState(), req.body?.categoryId, tenantId);
+      return StockService.createProduct({
+        ...req.body,
+        ...(categoryId !== undefined ? { categoryId } : {}),
+        tenantId,
+        userId: user.id,
+        username: user.fullName || user.username,
+      });
+    });
     res.status(201).json({ success: true, product });
   } catch (err: any) {
     // Depo kapısı hatası kendi kodunu korur (403/400).
@@ -282,6 +288,10 @@ v1ProductsRouter.put('/:id', requirePermission(PERMISSIONS.PRODUCTS_UPDATE), asy
       }
       if (updates.variants !== undefined && allowedWarehouseIds(tenantId) !== null) {
         throw Object.assign(new Error('Varyantları stok kartı ekranından güncelleyin.'), { statusCode: 400 });
+      }
+      // 2026-12-22: Kategori kimliği doğrulanır (sahiplik + varlık).
+      if (updates.categoryId !== undefined) {
+        updates.categoryId = assertOwnedCategoryId(db, updates.categoryId, tenantId) ?? undefined;
       }
       if (updates.warehouseId != null && updates.warehouseId !== '') {
         const warehouse = assertOwnedWarehouse(db.warehouses, updates.warehouseId, tenantId);

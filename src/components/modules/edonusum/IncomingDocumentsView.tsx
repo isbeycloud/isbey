@@ -219,6 +219,8 @@ const TenantIncomingDocumentsView: React.FC = () => {
 
   /** Yeni kart açılacak ürünler + ürün seçimi — satır numarasına göre. */
   const [urunSecimi, setUrunSecimi] = useState<Record<string, string>>({});
+  /** 2026-12-22: SERİ / LOT — satır bazında kullanıcı düzeltmeleri (lot/seri/SKT/üretim). */
+  const [lotSecimi, setLotSecimi] = useState<Record<string, { lotNo?: string; serialNumbers?: string; expiryDate?: string; productionDate?: string }>>({});
   const [saticiSecimi, setSaticiSecimi] = useState<string>('');
   const [yeniSatici, setYeniSatici] = useState(false);
 
@@ -448,6 +450,7 @@ const TenantIncomingDocumentsView: React.FC = () => {
     setUrunSecimi({});
     setYeniSatici(false);
     setSaticiSecimi('');
+    setLotSecimi({});
     try {
       const res = hedef.tur === 'INVOICE'
         ? await api.getIncomingDocumentPlan(hedef.kayit.id)
@@ -528,6 +531,7 @@ const TenantIncomingDocumentsView: React.FC = () => {
   const planKapat = () => {
     setPlan(null);
     setPlanHedefi(null);
+    setLotSecimi({});
     setKur({ yukleniyor: false, rate: null });
     // Plan ekranı açılırken belge "incelendi" olarak işaretlendi; liste
     // tazelenmezse kullanıcı az önce açtığı belgeyi hâlâ "Yeni" görür ve
@@ -540,9 +544,17 @@ const TenantIncomingDocumentsView: React.FC = () => {
     if (!plan) return {};
     const lines = plan.lines.map(l => {
       const secilen = urunSecimi[l.line.lineNo];
+      const ls = lotSecimi[l.line.lineNo];
+      // 2026-12-22: SERİ / LOT düzeltmeleri yalnız DOLU alanlar için gönderilir;
+      // boş alanlar belgedeki otomatik değeri korur.
+      const lotExtra: Record<string, unknown> = {};
+      if (ls?.lotNo?.trim()) lotExtra.lotNo = ls.lotNo.trim();
+      if (ls?.serialNumbers?.trim()) lotExtra.serialNumbers = ls.serialNumbers.split(/[,\n;]+/).map(v => v.trim()).filter(Boolean);
+      if (ls?.expiryDate?.trim()) lotExtra.expiryDate = ls.expiryDate.trim();
+      if (ls?.productionDate?.trim()) lotExtra.productionDate = ls.productionDate.trim();
       return secilen
-        ? { lineNo: l.line.lineNo, productId: secilen }
-        : { lineNo: l.line.lineNo, createProduct: true };
+        ? { lineNo: l.line.lineNo, productId: secilen, ...lotExtra }
+        : { lineNo: l.line.lineNo, createProduct: true, ...lotExtra };
     });
     const govde: any = { lines };
     if (yeniSatici) govde.createSupplier = true;
@@ -1137,6 +1149,8 @@ const TenantIncomingDocumentsView: React.FC = () => {
         cariler={cariler}
         urunSecimi={urunSecimi}
         setUrunSecimi={setUrunSecimi}
+        lotSecimi={lotSecimi}
+        setLotSecimi={setLotSecimi}
         saticiSecimi={saticiSecimi}
         setSaticiSecimi={setSaticiSecimi}
         yeniSatici={yeniSatici}

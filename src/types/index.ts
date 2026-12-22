@@ -2544,6 +2544,11 @@ export interface IncomingInvoiceItem {
   vatAmount: number;
   lineTotal: number;
   mappedProductId?: string;
+  /** 2026-12-22 — Belgeden okunan SERİ / LOT bilgisi (UBL `ItemInstance`). */
+  lotNumbers?: string[];
+  serialNumbers?: string[];
+  expiryDate?: string;
+  productionDate?: string;
 }
 
 export type IncomingInvoiceStatus =
@@ -2675,6 +2680,11 @@ export interface IncomingDespatchItem {
   unitPrice?: number;
   vatRate?: number;
   mappedProductId?: string;
+  /** 2026-12-22 — Belgeden okunan SERİ / LOT bilgisi (UBL `ItemInstance`). */
+  lotNumbers?: string[];
+  serialNumbers?: string[];
+  expiryDate?: string;
+  productionDate?: string;
 }
 
 export type IncomingDespatchStatus = 'RECEIVED' | 'APPROVED' | 'REJECTED' | 'UNREADABLE';
@@ -2748,6 +2758,14 @@ export interface ParsedUblLine {
   discountRate?: number;
   /** İskonto ÖNCESİ tutar — yalnız gösterim içindir. */
   grossBeforeDiscount?: number;
+  /** 2026-12-22 — Belgeden okunan lot numaraları (`ItemInstance/LotNumberID`). */
+  lotNumbers?: string[];
+  /** 2026-12-22 — Belgeden okunan seri numaraları (`ItemInstance/SerialID`). */
+  serialNumbers?: string[];
+  /** 2026-12-22 — Son kullanma tarihi (yyyy-MM-dd). */
+  expiryDate?: string;
+  /** 2026-12-22 — Üretim tarihi (yyyy-MM-dd). */
+  productionDate?: string;
   otherTaxes?: ParsedUblOtherTax[];
 }
 

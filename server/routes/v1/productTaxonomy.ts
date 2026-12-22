@@ -21,6 +21,9 @@ import type { ProductCategory, ProductGroup } from '../../db/schema';
 import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../../middleware/authGuards';
 import { resolveRequestTenantId } from '../../security/policies';
 import { isOwnedBy } from '../../security/tenantOwnership';
+// 2026-12-22: İLK KAYITTA KATEGORİ SEÇİLEBİLSİN — firma kategorileri yoksa
+// varsayılanlar üretilir (stok ürün ekleme ekranı bu uçtan besleniyor).
+import { StockService } from '../../services/stockService';
 
 export const v1ProductCategoriesRouter = Router();
 export const v1ProductGroupsRouter = Router();
@@ -37,6 +40,21 @@ function allCategories(): ProductCategory[] {
   return storage.getState().productCategories || [];
 }
 
+/**
+ * 2026-12-22 — Kategori kimliği bu firmaya ait mi?
+ * Ürün oluşturma/güncellemede gövdeden gelen `categoryId` BAŞKA firmanın
+ * kategorisi olamaz (IDOR); bilinmeyen/boş kimlik sessizce atılmaz, açık hata.
+ */
+export function assertOwnedCategoryId(db: import('../../db/schema').DatabaseState, rawCategoryId: unknown, tenantId: string): string | undefined {
+  if (rawCategoryId === undefined || rawCategoryId === null) return undefined;
+  if (typeof rawCategoryId !== 'string') throw Object.assign(new Error('Kategori kimliği geçersiz.'), { statusCode: 400 });
+  const id = rawCategoryId.trim();
+  if (!id) return undefined;
+  const found = (db.productCategories || []).find(c => c.id === id && isOwnedBy(c, tenantId));
+  if (!found) throw Object.assign(new Error('Seçilen kategori bulunamadı.'), { statusCode: 400 });
+  return found.id;
+}
+
 /** Bir kategorinin alt-soy ağacındaki tüm id'ler (döngü koruması). */
 function descendantIds(list: ProductCategory[], rootId: string): Set<string> {
   const out = new Set<string>();
@@ -51,6 +69,10 @@ function descendantIds(list: ProductCategory[], rootId: string): Set<string> {
 
 v1ProductCategoriesRouter.get('/', requirePermission(PERMISSIONS.PRODUCTS_VIEW), (req: Request, res: Response) => {
   const tenantId = resolveRequestTenantId(req);
+  // 2026-12-22: Firma hiç kategori tanımlamadıysa varsayılanlar oluşturulur;
+  // aksi hâlde ürün oluşturma ekranındaki kategori listesi boş açılıyor ve
+  // "ilk kayıtta kategori seçilemiyor" durumu doğuyordu.
+  StockService.seedStockMetadata(tenantId);
   const db = storage.getState();
   const list = allCategories().filter(c => isOwnedBy(c, tenantId));
   const usage = new Map<string, number>();
