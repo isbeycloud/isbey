@@ -34,14 +34,30 @@ export const RecipeTab: React.FC = () => {
   const [explodeQty, setExplodeQty] = useState<number | string>(1);
   const [exploded, setExploded] = useState<any | null>(null);
   const [exploding, setExploding] = useState(false);
+  // 2026-12-23 (D4): ÜRETİM EMRİ — plan, emir listesi, tamamla/iptal.
+  const [warehouses, setWarehouses] = useState<any[]>([]);
+  const [orders, setOrders] = useState<any[]>([]);
+  const [warehouseId, setWarehouseId] = useState('');
+  const [prodQty, setProdQty] = useState<number | string>(1);
+  const [extraScrap, setExtraScrap] = useState<number | string>('');
+  const [prodPlan, setProdPlan] = useState<any | null>(null);
+  const [prodBusy, setProdBusy] = useState(false);
+  const [prodError, setProdError] = useState('');
 
   const load = useCallback(async () => {
     void tick;
     setLoading(true); setError('');
     try {
-      const [p, r] = await Promise.all([api.getProducts(), api.getRecipes()]);
+      const [p, r, meta, o] = await Promise.all([
+        api.getProducts(), api.getRecipes(),
+        api.getProductMeta().catch(() => ({ success: false as const, groups: [], warehouses: [] as any[] })),
+        api.getProductionOrders().catch(() => ({ success: false as const, orders: [] as any[] })),
+      ]);
       setProducts((p.products || []).filter((x: any) => x.active !== false));
       setRecipes(r.recipes || []);
+      setWarehouses(meta.success ? (meta.warehouses || []) : []);
+      setWarehouseId(current => current || (meta.success ? ((meta.warehouses || [])[0]?.id || '') : ''));
+      setOrders(o.success ? (o.orders || []) : []);
     } catch (e) { setError((e as Error).message || 'Reçeteler yüklenemedi.'); }
     finally { setLoading(false); }
   }, [tick]);
@@ -99,6 +115,70 @@ export const RecipeTab: React.FC = () => {
       setExploded(res);
     } catch (e) { showToast((e as Error).message || 'Patlatma yapılamadı.', 'error'); setExploded(null); }
     finally { setExploding(false); }
+  };
+
+  // 2026-12-23 (D4): ÜRETİM EMRİ işlemleri.
+  const loadOrders = async () => {
+    try {
+      const o = await api.getProductionOrders();
+      if (o.success) setOrders(o.orders || []);
+    } catch { /* liste tazelenemedi; mevcut görünüm kalır */ }
+  };
+
+  const productionProduct = productMap.get(productId);
+
+  const runPreview = async () => {
+    setProdError(''); setProdPlan(null);
+    if (!productId) { setProdError('Önce bir mamul (ürün) seçin.'); return; }
+    if (!warehouseId) { setProdError('Üretim deposu seçin.'); return; }
+    const q = Number(prodQty);
+    if (!(q > 0)) { setProdError('Üretim miktarı 0’dan büyük olmalı.'); return; }
+    setProdBusy(true);
+    try {
+      const res = await api.previewProductionOrder({ productId, quantity: q, warehouseId, ...(extraScrap !== '' ? { extraScrapPct: Number(extraScrap) } : {}) });
+      setProdPlan(res.plan);
+    } catch (e) { setProdError((e as Error).message || 'Üretim planı hesaplanamadı.'); }
+    finally { setProdBusy(false); }
+  };
+
+  const createOrder = async () => {
+    setProdError('');
+    if (!productId) { setProdError('Önce bir mamul (ürün) seçin.'); return; }
+    if (!warehouseId) { setProdError('Üretim deposu seçin.'); return; }
+    const q = Number(prodQty);
+    if (!(q > 0)) { setProdError('Üretim miktarı 0’dan büyük olmalı.'); return; }
+    setProdBusy(true);
+    try {
+      const res = await api.createProductionOrder({ productId, quantity: q, warehouseId, ...(extraScrap !== '' ? { extraScrapPct: Number(extraScrap) } : {}) });
+      showToast(res.message || 'Üretim emri oluşturuldu (planlandı).', 'success');
+      await loadOrders();
+    } catch (e) { setProdError((e as Error).message || 'Üretim emri oluşturulamadı.'); }
+    finally { setProdBusy(false); }
+  };
+
+  const completeOrder = async (order: any) => {
+    if (!window.confirm(`${order.orderNo}: hammadde çıkışı ve ${order.quantity} ${order.unit} ${order.productName} girişi işlenecek. Onaylıyor musunuz?`)) return;
+    setProdError('');
+    setProdBusy(true);
+    try {
+      const res = await api.completeProductionOrder(order.id);
+      showToast(res.message || 'Üretim emri tamamlandı.', 'success');
+      await loadOrders();
+      setTick(t => t + 1);
+    } catch (e) { setProdError((e as Error).message || 'Üretim emri tamamlanamadı.'); }
+    finally { setProdBusy(false); }
+  };
+
+  const cancelOrder = async (order: any) => {
+    if (!window.confirm(`${order.orderNo} planlı üretim emri iptal edilsin mi? (Stok hareketi oluşmamıştır.)`)) return;
+    setProdError('');
+    setProdBusy(true);
+    try {
+      const res = await api.cancelProductionOrder(order.id);
+      showToast(res.message || 'Üretim emri iptal edildi.', 'success');
+      await loadOrders();
+    } catch (e) { setProdError((e as Error).message || 'Üretim emri iptal edilemedi.'); }
+    finally { setProdBusy(false); }
   };
 
   const componentCandidates = products.filter(p => p.id !== productId);
@@ -214,6 +294,70 @@ export const RecipeTab: React.FC = () => {
           </table>
         </div>
       )}
+
+      {/* 2026-12-23 (D4): ÜRETİM EMRİ — reçeteden hammadde çıkışı + fire + mamul girişi */}
+      <div style={card} data-testid="production-order-panel">
+        <div style={{ padding: '8px 12px', fontWeight: 700, fontSize: '12px', background: 'var(--bg-surface-secondary)' }}>
+          Üretim Emri — hammadde çıkışı + fire + mamul girişi
+        </div>
+        <div style={{ padding: '10px 12px', display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+          <label style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Depo
+            <select className="form-select" aria-label="Üretim deposu" style={{ ...inp, minWidth: '170px', marginLeft: '6px' }} value={warehouseId} onChange={e => setWarehouseId(e.target.value)}>
+              <option value="">— Depo seçin —</option>
+              {warehouses.map((w: any) => <option key={w.id} value={w.id}>{w.name}</option>)}
+            </select>
+          </label>
+          <label style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Miktar
+            <input type="number" min={0} step="any" className="form-input" aria-label="Üretim emri miktarı" style={{ ...inp, width: '90px', marginLeft: '6px' }} value={prodQty} onChange={e => setProdQty(e.target.value)} />
+          </label>
+          <label style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Ek fire %
+            <input type="number" min={0} max={100} step="any" className="form-input" aria-label="Ek fire oranı" style={{ ...inp, width: '80px', marginLeft: '6px' }} value={extraScrap} onChange={e => setExtraScrap(e.target.value)} />
+          </label>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void runPreview()} disabled={prodBusy || !productId}>Plan Önizle</button>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => void createOrder()} disabled={prodBusy || !productId}>Üretim Emri Aç</button>
+        </div>
+        {!productId && <div style={{ padding: '0 12px 10px', fontSize: '12px', color: 'var(--text-muted)' }}>Mamul seçildiğinde üretim emri bu mamulün reçetesiyle açılır.</div>}
+        {prodError && <div role="alert" style={{ margin: '0 12px 10px', padding: '8px 12px', borderRadius: '8px', background: 'var(--danger-bg)', color: 'var(--danger-text)', display: 'flex', gap: '8px', alignItems: 'center' }}><span style={{ flex: 1 }}>{prodError}</span><button type="button" className="btn btn-secondary btn-sm" onClick={() => setProdError('')}>Kapat</button></div>}
+        {prodPlan && (
+          <div style={{ padding: '10px 12px', borderTop: '1px solid var(--border-color)' }}>
+            <div style={{ fontWeight: 700, marginBottom: '6px' }}>Plan: {prodPlan.quantity} {prodPlan.unit} {prodPlan.productName} — tahmini birim maliyet {fmt(prodPlan.unitCost)} ₺</div>
+            {prodPlan.shortages?.length > 0 && (
+              <div role="status" style={{ color: 'var(--warning-text)', marginBottom: '8px' }}>
+                Eksik stok: {prodPlan.shortages.map((s: any) => `${s.productName} (gerekli ${fmt(s.need)}, mevcut ${fmt(s.available)} ${s.unit})`).join(' · ')}
+              </div>
+            )}
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <thead><tr style={{ background: 'var(--bg-surface-secondary)' }}><th style={th}>Bileşen</th><th style={{ ...th, textAlign: 'right' }}>Gerekli</th><th style={{ ...th, textAlign: 'right' }}>Sarf</th><th style={{ ...th, textAlign: 'right' }}>Fire</th><th style={{ ...th, textAlign: 'right' }}>Maliyet</th></tr></thead>
+              <tbody>{prodPlan.components.map((c: any) => (
+                <tr key={c.productId}><td style={td}>{c.productCode} · {c.productName}</td><td style={num}>{fmt(c.requiredQuantity)} {c.unit}</td><td style={num}>{fmt(c.consumedQuantity)}</td><td style={num}>{fmt(c.scrapQuantity)}</td><td style={num}>{fmt(c.totalCost)} ₺</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+        )}
+        {orders.length > 0 && (
+          <div style={{ padding: '0 12px 12px' }}>
+            <div style={{ fontSize: '12px', fontWeight: 700, marginBottom: '4px' }}>Üretim Emirleri ({orders.length})</div>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <thead><tr style={{ background: 'var(--bg-surface-secondary)' }}><th style={th}>No</th><th style={th}>Mamul</th><th style={{ ...th, textAlign: 'right' }}>Miktar</th><th style={th}>Durum</th><th style={th}>Birim Maliyet</th><th style={th}>İşlem</th></tr></thead>
+              <tbody>{orders.map((o: any) => (
+                <tr key={o.id}>
+                  <td style={{ ...td, fontFamily: 'monospace' }}>{o.orderNo}</td>
+                  <td style={td}>{o.productName}</td>
+                  <td style={num}>{fmt(o.quantity)} {o.unit}</td>
+                  <td style={td}>{o.status === 'COMPLETED' ? 'Tamamlandı' : o.status === 'CANCELLED' ? 'İptal' : 'Planlandı'}</td>
+                  <td style={num}>{o.unitCost != null ? `${fmt(o.unitCost)} ₺` : '—'}</td>
+                  <td style={{ ...td, display: 'flex', gap: '6px' }}>
+                    {o.status === 'PLANNED' && <>
+                      <button type="button" className="btn btn-primary btn-sm" onClick={() => void completeOrder(o)} disabled={prodBusy}>Tamamla</button>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => void cancelOrder(o)} disabled={prodBusy}>İptal</button>
+                    </>}
+                  </td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </div>
   );
 };

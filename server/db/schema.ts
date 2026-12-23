@@ -539,6 +539,11 @@ export type MovementType =
   | 'ADJUSTMENT_OUT'
   | 'WAYBILL_IN'
   | 'WAYBILL_OUT'
+  // 2026-12-23 (D4): ÜRETİM EMRİ hareketleri — hammadde çıkışı (fire dâhil),
+  // mamul girişi. Stok defteri bu iki türü gerçek stok hareketi sayar.
+  | 'PRODUCTION_IN'
+  | 'PRODUCTION_OUT'
+  | 'PRODUCTION_SCRAP'
   | 'IN'
   | 'OUT'
   | 'TRANSFER'
@@ -2448,6 +2453,8 @@ export interface DatabaseState {
   accountingPeriodLocks?: PeriodLock[];
   /** 2026-12-17: ürün reçeteleri / BOM (Logo Cloud "Hızlı Üretim" uyarlaması). Opsiyonel. */
   productRecipes?: ProductRecipe[];
+  /** 2026-12-23 (D4): üretim emirleri — reçeteden hammadde çıkışı + mamul girişi + fire. Opsiyonel. */
+  productionOrders?: ProductionOrder[];
   /** 2026-12-17: cari mutabakat beyanları / e-Mutabakat (Logo Cloud uyarlaması). Opsiyonel. */
   reconciliationStatements?: ReconciliationStatement[];
   /** 2026-12-17: Sabit kıymet / demirbaş kayıtları (Logo Cloud uyarlaması). Opsiyonel. */
@@ -2658,6 +2665,63 @@ export interface ProductRecipe {
   active?: boolean;
   notes?: string;
   userId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * 2026-12-23 (D4) — ÜRETİM EMRİ (Logo Cloud "Üretim Emri / Hızlı Üretim" uyarlaması).
+ *
+ * Reçeteden STOK HAREKETİ DOĞURUR: her bileşen için depodan ÇIKIŞ (planlanan
+ * miktar + fire), mamul için depoya GİRİŞ. Maliyet = tüketilen hammadde
+ * maliyetinin toplamı / üretilen mamul miktarı (birim maliyet mamul kartına
+ * `purchasePrice` olarak yansıtılır — maliyet doğru kalsın).
+ * KAYIT DURUMLARI: PLANNED → COMPLETED (stok hareketleri oluştu) | CANCELLED.
+ * Stok/cari/muhasebe etkisi SADECE `complete` anında ve tek transaction'da.
+ */
+export interface ProductionOrderComponent {
+  productId: string;
+  productCode: string;
+  productName: string;
+  unit: string;
+  /** Brüt ihtiyaç (fire dahil, 4 ondalık). */
+  requiredQuantity: number;
+  /** Fiilen sarf edilen (fire hariç) — mamule giren. */
+  consumedQuantity: number;
+  /** Fire miktarı (giderilen). */
+  scrapQuantity: number;
+  /** Birim maliyet (ürün purchasePrice). */
+  unitCost: number;
+  totalCost: number;
+}
+
+export interface ProductionOrder {
+  id: string;
+  tenantId: string;
+  orderNo: string;
+  productId: string;
+  productCode: string;
+  productName: string;
+  unit: string;
+  quantity: number;
+  /** Üretim yapılan depo. */
+  warehouseId: string;
+  warehouseName?: string;
+  status: 'PLANNED' | 'COMPLETED' | 'CANCELLED';
+  /** Planlanan bileşen ihtiyacı (fire dahil). */
+  components: ProductionOrderComponent[];
+  /** Toplam üretim maliyeti (tüketilen hammadde maliyetleri). */
+  totalCost?: number;
+  /** Mamul birim maliyeti (totalCost / quantity). */
+  unitCost?: number;
+  date: string;
+  notes?: string;
+  userId: string;
+  createdBy?: string;
+  completedAt?: string;
+  completedBy?: string;
+  cancelledAt?: string;
+  cancelReason?: string;
   createdAt: string;
   updatedAt: string;
 }

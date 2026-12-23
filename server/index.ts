@@ -61,6 +61,7 @@ import { impersonationRouter } from './routes/admin-impersonation';
 import { v1CustomersRouter } from './routes/v1/customers';
 import { v1ProductsRouter } from './routes/v1/products';
 import { v1RecipesRouter } from './routes/v1/recipes';
+import { v1ProductionOrdersRouter } from './routes/v1/productionOrders';
 import { v1ReconciliationRouter, v1ReconciliationPublicRouter } from './routes/v1/reconciliation';
 import { exchangeRatesRouter } from './routes/exchangeRates';
 import { v1ProductCategoriesRouter, v1ProductGroupsRouter, v1ProductBrandsRouter } from './routes/v1/productTaxonomy';
@@ -282,6 +283,7 @@ app.use('/api/v1/customers', v1CustomersRouter);
 app.use('/api/v1/products', v1ProductsRouter);
 // 2026-12-17: Reçete / ürün ağacı (BOM) — Logo Cloud "Hızlı Üretim" uyarlaması.
 app.use('/api/v1/recipes', v1RecipesRouter);
+app.use('/api/v1/production-orders', v1ProductionOrdersRouter);
 // 2026-12-17: Cari mutabakat beyanı / e-Mutabakat (Logo Cloud uyarlaması).
 app.use('/api/v1/reconciliation', v1ReconciliationRouter);
 app.use('/api/v1/reconciliation-public', v1ReconciliationPublicRouter);

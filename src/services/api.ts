@@ -3260,6 +3260,17 @@ export const api = {
     request<{ success: boolean; message: string }>(`/v1/recipes/${encodeURIComponent(productId)}`, { method: 'DELETE' }),
   explodeRecipe: (productId: string, quantity: number) =>
     request<{ success: boolean; productId: string; quantity: number; lines: any[]; intermediates: any[]; warning?: string }>(`/v1/recipes/${encodeURIComponent(productId)}/explode${buildQuery({ quantity })}`),
+  // 2026-12-23 (D4): ÜRETİM EMRİ — reçeteden hammadde çıkışı + fire + mamul girişi.
+  getProductionOrders: (params?: { status?: string }) =>
+    request<{ success: boolean; orders: any[] }>(`/v1/production-orders${buildQuery(params as Record<string, unknown>)}`),
+  previewProductionOrder: (data: { productId: string; quantity: number; warehouseId: string; extraScrapPct?: number }) =>
+    request<{ success: boolean; plan: any }>('/v1/production-orders/preview', { method: 'POST', body: JSON.stringify(data) }),
+  createProductionOrder: (data: { productId: string; quantity: number; warehouseId: string; extraScrapPct?: number; date?: string; notes?: string }) =>
+    request<{ success: boolean; order: any; message: string }>('/v1/production-orders', { method: 'POST', body: JSON.stringify(data) }),
+  completeProductionOrder: (id: string) =>
+    request<{ success: boolean; order: any; movements: any[]; message: string }>(`/v1/production-orders/${encodeURIComponent(id)}/complete`, { method: 'POST', body: '{}' }),
+  cancelProductionOrder: (id: string, reason?: string) =>
+    request<{ success: boolean; order: any; message: string }>(`/v1/production-orders/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) }),
   // 2026-12-17: Cari mutabakat beyanı / e-Mutabakat (Logo Cloud "Online Mutabakat").
   getReconciliationStatements: () =>
     request<{ success: boolean; statements: any[]; summary: { total: number; byStatus: Record<string, number>; confirmedAmountByCurrency: any[] } }>('/v1/reconciliation'),
