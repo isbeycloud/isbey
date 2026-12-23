@@ -1,4 +1,5 @@
-import { calculateInvoiceLineTax, roundInvoiceMoney } from './invoiceTaxes';
+import { roundInvoiceMoney } from './invoiceTaxes';
+import { calculateInvoiceLine } from './invoiceLineMath';
 interface FiscalInvoiceShape {
   fiscalCurrency?: 'TRY'; currency?: string; exchangeRate?: number; notes?: string;
   subTotal: number; totalDiscount: number; totalVat: number; grandTotal: number; paidAmount: number;
@@ -15,9 +16,8 @@ export function fiscalInvoice<T extends FiscalInvoiceShape>(invoice: T): T {
     const unitPrice = Math.round(item.unitPrice * rate * 1e6) / 1e6;
     const raw = item.quantity * unitPrice;
     if (!Number.isFinite(raw) || Math.abs(raw)>Number.MAX_SAFE_INTEGER/100) throw new Error('TL resmi belge tutarı güvenli hesaplama sınırını aşıyor.');
-    const discounted = raw * (1-item.discount1/100) * (1-item.discount2/100);
-    const tax = calculateInvoiceLineTax(discounted,item.vatRate,item.vatIncluded,item.withholdingRate || 0);
-    return { ...item,unitPrice,discountAmount:roundInvoiceMoney(raw-discounted),...tax };
+    const { otvAmount, ...tax } = calculateInvoiceLine({ ...item, unitPrice });
+    return { ...item, unitPrice, ...tax, ...('otvRate' in item || 'otvAmount' in item ? { otvAmount } : {}) };
   });
   const sum = (key: 'lineTotal'|'vatAmount'|'discountAmount'|'withholdingAmount'|'lineGrandTotal') => roundInvoiceMoney(items.reduce((total,item)=>total+(item[key]||0),0));
   const totalWithholding=sum('withholdingAmount'),totalVat=sum('vatAmount');

@@ -37,7 +37,7 @@ process.env.ISBEY_DATA_DIR = path.join(path.dirname(process.env.DATABASE_PATH!),
 fs.mkdirSync(process.env.ISBEY_DATA_DIR, { recursive: true });
 
 const { storage } = await import('../db/storage');
-const { planProduction, stockAtWarehouse } = await import('../services/productionOrder');
+const { planProduction, stockAtWarehouse, completeProductionOrder } = await import('../services/productionOrder');
 const { v1ProductionOrdersRouter } = await import('../routes/v1/productionOrders');
 const { v1RecipesRouter } = await import('../routes/v1/recipes');
 const { migrateMemberships } = await import('../security/memberships');
@@ -143,6 +143,11 @@ try {
   const create = await call('/api/v1/production-orders', admin, 'POST', { productId: 'p-mamul', quantity: 10, warehouseId: 'wh-pa' });
   assert.equal(create.status, 201, JSON.stringify(create.body));
   const order = create.body.order;
+  const locked = structuredClone(storage.getState());
+  locked.accountingPeriodLocks = [{ id: 'test-lock', tenantId: A, period: order.date.slice(0, 7), lockedAt: new Date().toISOString(), lockedBy: 'admin' }];
+  const beforeLocked = locked.stockMovements.length;
+  assert.throws(() => completeProductionOrder(locked, A, 'admin', 'Admin', order.id), { code: 'PERIOD_LOCKED' });
+  assert.equal(locked.stockMovements.length, beforeLocked);
   assert.equal(order.status, 'PLANNED');
   assert.match(order.orderNo, /^URE-\d{4}-\d{6}$/);
   assert.equal(movements().length, 3, 'emir açmak stok hareketi üretmez');

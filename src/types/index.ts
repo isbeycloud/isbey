@@ -490,6 +490,7 @@ export interface Product {
   /** 2026-10-12: Ürün varyantları (gömülü). Varsa stok = varyant toplamı. */
   variants?: ProductVariant[];
   vatRate: number;
+  otvRate?: number;
   criticalStock: number;
   currentStock: number;
   /** 2026-12-17: Açık satış siparişlerinden rezerve miktar (Logo Cloud uyarlaması). */
@@ -587,6 +588,7 @@ export interface InvoiceItem {
   /** 2026-12-23 (D3): ÖTV oranı % ve tutarı (KDV matrahına dâhil). */
   otvRate?: number;
   otvAmount?: number;
+  vatExempt?: boolean;
   vatRate: number;
   vatAmount: number;
   vatIncluded: boolean;

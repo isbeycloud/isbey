@@ -381,6 +381,7 @@ export const createInvoice: RequestHandler = async (req, res) => {
           discountAmount: Math.round(discAmount * 100) / 100,
           vatRate,
           vatAmount: lineVatAmt,
+          ...(vatExempt ? { vatExempt: true } : {}),
           ...(lineMath.otvAmount > 0 ? { otvRate, otvAmount: lineMath.otvAmount } : {}),
           vatIncluded,
           withholdingCode: lineWithholdingCode || undefined,

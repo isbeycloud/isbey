@@ -98,7 +98,7 @@ export function calculateInvoiceLine(input: {
     const otvAmount = input.vatExempt || otvRate <= 0
       ? 0
       : roundInvoiceMoney(withoutVat - withoutVat / (1 + otvRate / 100));
-    const vatAmount = input.vatExempt ? 0 : roundInvoiceMoney(afterDiscounts - withoutVat);
+    const vatAmount = input.vatExempt ? 0 : roundInvoiceMoney(roundInvoiceMoney(afterDiscounts) - lineTotal);
     // Net: ÖTV düşülür (KDV dâhil fiyattaki gerçek mal/hizmet bedeli).
     const lineTotalExOtv = roundInvoiceMoney(lineTotal - otvAmount);
     const withholdingAmount = roundInvoiceMoney(vatAmount * withholdingRate);

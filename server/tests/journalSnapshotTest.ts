@@ -165,6 +165,9 @@ try {
   const un = await call('/api/v1/accounting/journal/period-unlock', admin, 'POST', { period: '2026-11' });
   assert.equal(un.status, 409, JSON.stringify(un.body));
   assert.equal(un.body.code, 'HAS_SNAPSHOT');
+  const legacyUnlock = await call('/api/v1/accounting/period-locks/2026-11', admin, 'DELETE');
+  assert.equal(legacyUnlock.status, 409);
+  assert.equal(legacyUnlock.body.code, 'HAS_SNAPSHOT');
 
   // tenant izolasyonu: B, A snapshot'ını görmez
   const snapsB = await call('/api/v1/accounting/journal/snapshots', beta);

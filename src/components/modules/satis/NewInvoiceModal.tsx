@@ -422,6 +422,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
         priceOrigin: origin,
         discount1: priceBasis === 'AUTO' ? resolved.discountRate : 0,
         discount2: 0,
+        otvRate: product.otvRate,
         vatRate,
         vatIncluded: false,
         priceListId: priceBasis === 'AUTO' ? resolved.priceListId : undefined,
@@ -526,13 +527,14 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
     // Cari tevkifatı yalnız TEVKİFAT kategorisinde, satırda kod yokken devreye girer.
     const withholdingRate = codeWithholding > 0 ? codeWithholding
       : (invoiceCategory === 'TEVKIFAT' && customerWithholdingPct > 0 ? Math.min(100, customerWithholdingPct) / 100 : 0);
-    const otvRate = Number((item as any).otvRate ?? 0) || 0;
+    const otvRate = Number(item.otvRate ?? 0) || 0;
+    const vatExempt = customerVatExempt && !item.vatIncluded && !item.withholdingCode;
     const math = calculateInvoiceLine({
       quantity: Number(item.quantity), unitPrice: Number(item.unitPrice),
       discount1: Number(item.discount1 || 0), discount2: Number(item.discount2 || 0),
       discount3: Number(item.discount3 || 0), discount4: Number(item.discount4 || 0), discount5: Number(item.discount5 || 0),
       vatRate, vatIncluded: Boolean(item.vatIncluded), otvRate,
-      withholdingRate, vatExempt: customerVatExempt,
+      withholdingRate, vatExempt,
     });
     return {
       ...item,
@@ -543,16 +545,18 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
       vatAmount: math.vatAmount,
       withholdingAmount: math.withholdingAmount,
       lineGrandTotal: math.lineGrandTotal,
-      ...(math.otvAmount > 0 ? { otvRate, otvAmount: math.otvAmount } : {}),
+      otvAmount: math.otvAmount,
+      vatExempt,
     };
   });
   const subTotal = calculatedItems.reduce((sum, it) => sum + it.lineTotal, 0);
   const totalDiscount = calculatedItems.reduce((sum, it) => sum + it.discountAmount, 0);
   const totalVat = calculatedItems.reduce((sum, it) => sum + it.vatAmount, 0);
+  const totalOtv = calculatedItems.reduce((sum, it) => sum + it.otvAmount, 0);
   const totalWithholding = calculatedItems.reduce((sum, it) => sum + it.withholdingAmount, 0);
   const showTaxCodes = allowsExemption(invoiceCategory) || invoiceCategory === 'TEVKIFAT' || calculatedItems.some(item => item.vatRate === 0);
   const payableVat = Math.round((totalVat - totalWithholding) * 100) / 100;
-  const grandTotal = Math.round((subTotal + totalVat - totalWithholding) * 100) / 100;
+  const grandTotal = Math.round(calculatedItems.reduce((sum, it) => sum + it.lineGrandTotal, 0) * 100) / 100;
 
   let officialTotal: number | undefined;
   if(invoiceType==='SALES' && currency!=='TRY' && exchangeRate>0) {
@@ -1422,6 +1426,12 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px', fontSize: '13px', color: 'var(--danger-text)' }}>
                   <span>Toplam İskonto:</span>
                   <strong>-{formatFinanceAmount(totalDiscount, currency)}</strong>
+                </div>
+              )}
+              {totalOtv > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px', fontSize: '13px' }}>
+                  <span>Toplam ÖTV</span>
+                  <strong>{formatFinanceAmount(totalOtv, currency)}</strong>
                 </div>
               )}
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px', fontSize: '13px' }}>

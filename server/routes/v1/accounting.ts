@@ -597,16 +597,13 @@ v1AccountingRouter.delete('/period-locks/:period', requireAccountingWrite, async
   if (!isRealPeriod(period)) return res.status(400).json({ success: false, message: 'Dönem YYYY-AA biçiminde olmalıdır.' });
   try {
     await storage.runTransaction(draft => {
-      const locks = draft.accountingPeriodLocks || [];
-      const existing = locks.find(l => (l.tenantId || '') === tenantId && l.period === period);
-      if (!existing) throw new PeriodLockError(404, 'NOT_FOUND', `${period} dönemi kilitli değil.`);
-      draft.accountingPeriodLocks = locks.filter(l => l.id !== existing.id);
+      unlockClosedPeriodInDraft(draft, tenantId, period);
       storage.addAuditLog({ userId: user.id, username: user.fullName || user.username, companyId: tenantId,
         action: 'UPDATE', module: 'ACCOUNTING', documentNo: period, ipAddress: req.ip || '127.0.0.1',
         details: `Muhasebe dönemi kilidi açıldı: ${period}` });
     });
     res.json({ success: true, message: `${period} döneminin kilidi açıldı.` });
   } catch (err: any) {
-    res.status(err instanceof PeriodLockError ? err.statusCode : 400).json({ success: false, code: err?.code, message: err?.message || 'Kilit açılamadı.' });
+    res.status(err instanceof PeriodLockError || err instanceof JournalSnapshotError ? err.statusCode : 400).json({ success: false, code: err?.code, message: err?.message || 'Kilit açılamadı.' });
   }
 });

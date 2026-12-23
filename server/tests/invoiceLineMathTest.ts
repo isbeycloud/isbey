@@ -46,6 +46,7 @@ const { DocumentConversionService } = await import('../services/documentConversi
 
 // ── 1. Geriye uyum ─────────────────────────────────────────────────────────
 const legacyCases: Array<[number, number, boolean, number]> = [
+  [10.006, 20, true, 0],
   [100, 20, false, 0], [100, 20, true, 0], [100, 10, false, 0.5], [250.5, 1, false, 0],
   [0, 20, false, 0], [123.456, 20, true, 0.4], [999.99, 1, true, 0], [7777.77, 20, false, 0.6],
 ];
@@ -152,6 +153,11 @@ try {
   assert.equal(item.vatAmount, 184.68, 'KDV ÖTV dahil matrahtan');
   assert.equal(item.lineGrandTotal, 1108.08, 'satır toplamı 1108.08');
   assert.equal(inv.grandTotal, 1108.08, 'fatura toplamı');
+  const { fiscalInvoice } = await import('../../src/utils/fiscalInvoice');
+  const tl = fiscalInvoice({ ...inv, fiscalCurrency: 'TRY', currency: 'USD', exchangeRate: 2 });
+  assert.equal(tl.items[0].otvAmount, 307.8);
+  assert.equal(tl.grandTotal, 2216.16);
+  assert.equal(item.otvAmount, 153.9);
 
   // Düz ürün (otvRate yok): eski sonuç aynı; d3-d5 gönderilmezse alan yok
   const r2 = await call('POST', '/api/invoices', {

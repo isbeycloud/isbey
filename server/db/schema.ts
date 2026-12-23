@@ -655,6 +655,7 @@ export interface InvoiceItem {
   /** 2026-12-23 (D3): ÖTV oranı % ve tutarı — KDV matrahına dâhil. Opsiyonel. */
   otvRate?: number;
   otvAmount?: number;
+  vatExempt?: boolean;
   withholdingCode?: string;
   withholdingRate?: number;
   withholdingAmount?: number;

@@ -266,6 +266,7 @@ export class DocumentConversionService {
         discountAmount: lineDiscTotal,
         vatRate: vatR,
         vatAmount: lineVat,
+        ...(vatExempt ? { vatExempt: true } : {}),
         ...(lineMath.otvAmount > 0 ? { otvRate, otvAmount: lineMath.otvAmount } : {}),
         vatIncluded: false,
         withholdingCode: it.withholdingCode,

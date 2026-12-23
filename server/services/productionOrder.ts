@@ -30,6 +30,7 @@ import type {
 } from '../db/schema';
 import { isOwnedBy, assertOwnedWarehouse, stockMovementOwnedFields } from '../security/tenantOwnership';
 import { explodeRecipe, RecipeError } from './recipe';
+import { assertPeriodNotClosed } from './journalSnapshot';
 
 const round4 = (n: number) => Math.round((Number(n) || 0) * 10000) / 10000;
 const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
@@ -227,6 +228,7 @@ export function completeProductionOrder(
   if (order.status !== 'PLANNED') {
     throw new ProductionError(409, 'INVALID_STATE', `Bu üretim emri zaten ${order.status === 'COMPLETED' ? 'tamamlanmış' : 'iptal edilmiş'}.`);
   }
+  assertPeriodNotClosed(draft, tenantId, order.date);
   const wh = assertOwnedWarehouse(draft.warehouses || [], order.warehouseId, tenantId);
   const product = (draft.products || []).find(p => p.id === order.productId && isOwnedBy(p, tenantId));
   if (!product) throw new ProductionError(404, 'PRODUCT_NOT_FOUND', 'Üretilecek ürün bulunamadı.');
@@ -248,7 +250,7 @@ export function completeProductionOrder(
   const base = stockMovementOwnedFields(tenantId, wh);
   const common = { warehouseId: wh.id, warehouseName: wh.name, documentNo: order.orderNo, documentType: 'ADJUSTMENT' as const, documentId: order.id, date: order.date, userId, createdBy: username, createdAt: now };
   for (const c of order.components) {
-    const comp = draft.products.find(p => p.id === c.productId)!;
+    const comp = draft.products.find(p => p.id === c.productId && isOwnedBy(p, tenantId))!;
     // Sarf çıkışı
     if (c.consumedQuantity > 0) {
       movements.push({
