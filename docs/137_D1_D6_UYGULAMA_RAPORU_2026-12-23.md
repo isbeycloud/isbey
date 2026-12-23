@@ -58,7 +58,7 @@ Mevcut çalışan özellikler korundu; tüm yeni alanlar eklemeli/opsiyonel, muh
 
 ## Doğrulama özeti (bu oturum)
 - `tsc` (server + app) temiz; `oxlint` yeni/atan dosyalarda yeni uyarı yok.
-- Yeni süitler: `planCatalogSyncTest`, `productionOrderTest`, `invoiceLineMathTest`, `journalSnapshotTest`, `kilitLinkYedekTest`, `incomingLotSerialTest`, `customerDeleteAndCategorySeedTest` — PASS (tam liste `tools/test-local.mjs`, şu an **142** süit girişi).
+- Yeni süitler: `planCatalogSyncTest`, `productionOrderTest`, `invoiceLineMathTest`, `journalSnapshotTest`, `kilitLinkYedekTest`, `incomingLotSerialTest`, `customerDeleteAndCategorySeedTest` — PASS (tam liste `tools/test-local.mjs`, şu an **141** süit girişi).
 - Etkilenen süitler: `periodLockTest`, `accountingLedgerTest`, `recipeTest`, `documentConversionPersistenceTest`, `approvalFlowTest`, `customerPriceCurrencyTest`, `productRatesTest`, `invoiceSubTypeTest`, `companyPackageManagementTest`, `serviceEntitlementsTest` — PASS.
 - Chromium: tüm 53 spec (231 test) 23 Aralık koşusunda geçti (prerender'lı build).
 
