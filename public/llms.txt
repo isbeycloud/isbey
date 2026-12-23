@@ -19,6 +19,9 @@
 - **Gelir gider, kasa ve banka takibi:** Tahsilat, ödeme ve gider kayıtlarınızı hesap hareketleriyle birlikte değerlendirin. İşletmenizin para akışını kayıtlarınıza dayanarak takip edin.
 - **e-Fatura ve e-Arşiv:** Hızlı Bilişim entegrasyonu üzerinden e-belge süreçlerinizi yönetin. Kullanım için ilgili hizmetin ve firma bağlantısının etkin olması gerekir.
 - **İşletme raporları:** Yönetici raporları, cari ve stok detayları ile gider işlem dökümlerini inceleyin.
+- **Seri numarası, lot ve son kullanma takibi:** Takip açtığınız ürünlerde her giriş ve çıkışta seri numarası, lot ve son kullanma tarihini izleyin. Gelen e-faturadaki lot/seri bilgisi alış faturasına ve stoğa taşınır.
+- **Reçete ve üretim emri:** Ürün reçetesini tanımlayın; üretim emriyle hammadde çıkışını, fireyi ve mamul girişini tek adımda işleyin. Mamul birim maliyeti üretim maliyetinden hesaplanır.
+- **Cari mutabakat ve dönem kapanışı:** Cari hesap mutabakatını karşı tarafın onayına açın; ayı kapatınca yevmiye defteri değişmez olarak dondurulur.
 
 ## e-Fatura geçiş kampanyası
 
@@ -98,8 +101,24 @@ e-Fatura geçiş kampanyasının fiyatı ve kontör kapsamı bu sayfadaki kampan
 
 Hesabım ve Şifrem ekranından e-posta koduyla iki aşamalı doğrulamayı açabilirsiniz. İlk doğrulamadan sonra aynı tarayıcı ve IP adresinde giriş kodu yeniden istenmez. IP değiştiğinde, tarayıcı çerezi silindiğinde veya hesap güvenlik bilgileri değiştiğinde yeniden doğrulama gerekir. Özelliği açma ve kapatma işlemleri mevcut şifre ve yeni e-posta koduyla onaylanır.
 
+### Seri numarası ve lot takibi nasıl çalışır?
+
+Ürün kartında seri veya lot takibini açtığınızda her stok giriş ve çıkışında seri numaraları, lot numarası ve son kullanma tarihi zorunlu olur. Aynı seri numarası stoğa ikinci kez giremez; çıkışta yalnız stokta olan seri ve yeterli lot bakiyesi kullanılabilir. Gelen e-faturadaki lot/seri bilgisi alış faturasına ve stok hareketine taşınır; raporlarda hareket dökümü, miktar özeti ve son kullanma takvimi görülebilir.
+
+### Reçete ve üretim emri ile stok nasıl güncellenir?
+
+Ürün reçetesinde bileşenleri, miktarları ve fire oranını tanımlarsınız. Üretim emrini tamamladığınızda her bileşen için hammadde çıkışı (fire ayrıca izlenir) ve mamul için stok girişi tek işlemde yazılır; mamulün birim maliyeti tüketilen hammadde maliyetinden hesaplanır. Planlı emri stok hareketi oluşmadan iptal edebilirsiniz.
+
+### Faturalarda iskonto, ÖTV ve tevkifat nasıl hesaplanır?
+
+Beş kademeye kadar iskonto yüzdesi satır tutarına sırayla uygulanır. Ürün kartında ÖTV oranı varsa ÖTV hesaba katılır ve KDV matrahına dâhil edilir. Tevkifat kodu seçildiğinde tevkifat KDV üzerinden hesaplanır; cari kartındaki çalışma koşulları (iskonto kademeleri, tevkifat oranı, KDV muafiyeti) uygun fatura türünde hesaba yansıtılır.
+
+### Dönem kapanışı ve cari mutabakat nedir?
+
+Cari mutabakatı, cari hesap bakiyenizi karşı tarafın onayına açtığınız takip kaydıdır; onay veya itiraz sonucu cariye işlenir. Dönem kapanışında o ayın yevmiye fişleri değişmez bir anlık görüntü olarak dondurulur ve dönem kilitlenir; kapanan aya sonradan belge yazılamaz.
+
 ### Ürün ve geçiş süreci için nasıl bilgi alabilirim?
 
 Tanıtım sayfasındaki Beyoğlu Teknoloji iletişim numarasından ihtiyaç duyduğunuz kapsam hakkında bilgi alabilirsiniz. Hesabınızdaki destek alanından da talep oluşturup yanıtları takip edebilirsiniz. Aktarım ve e-belge ihtiyaçları kullanılan veri türüne ve hizmet bağlantısına göre değerlendirilir.
 
-Son içerik güncellemesi: 2026-12-15
+Son içerik güncellemesi: 2026-12-23

@@ -105,3 +105,11 @@ Web: isbey.com.tr | Telefon: 0537 512 78 10 (Beyoğlu Teknoloji)
 * **Başlık 3:** 14 Gün Ücretsiz Deneyin
 * **Açıklama 1:** Fatura, cari, stok, kasa ve banka tek ekranda. Kurulum yok, anında başlayın.
 * **Açıklama 2:** 14 gün ücretsiz deneme; e-Fatura ve e-Arşiv Hızlı Bilişim entegrasyonuyla.
+
+---
+
+## EK (2026-12-23): YENİ ÖZELLİK MESAJLARI (KISA)
+- "Seri numarası ve lot takibiyle her ürünün izini sürün; gelen e-faturadaki lot/seri bilgisi otomatik alış faturasına taşınır."
+- "Reçete ve üretim emriyle hammadde çıkışını, fireyi ve mamul girişini tek adımda işleyin; mamul maliyeti kendiliğinden hesaplanır."
+- "Beş kademe iskonto, ÖTV ve tevkifat fatura hesabına yansır; cari çalışma koşulları uygun belgede devreye girer."
+- "Cari mutabakatı karşı tarafın onayına açın; dönemi kapatınca yevmiye defteri değişmez olarak dondurulur."

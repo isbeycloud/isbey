@@ -41,6 +41,10 @@ Bugün binlerce işletme şu darboğazlarla zaman ve para kaybetmektedir:
 | **Kasa & Banka & Çek** | Tüm banka hesapları, nakit kasalar, alınan/verilen çek-senet portföy otomasyonu. |
 | **B2B Müşteri Portalı** | Müşterilerinizin kendi ekstrelerini görebileceği ve kartla borç ödeyebileceği özel portal. |
 | **AI Finans Raporları** | Ciro, brüt/net kâr, KDV özetleri, stok devir hızı ve anlık finansal sağlık skoru. |
+| **Seri / Lot Takibi** | Takip açılan ürünlerde seri numarası, lot ve son kullanma tarihi izlenir; gelen e-faturadaki lot/seri bilgisi alış faturasına ve stoğa taşınır. |
+| **Reçete ve Üretim Emri** | Çok seviyeli reçete, fire oranı; üretim emriyle hammadde çıkışı + mamul girişi ve mamul birim maliyeti. |
+| **e-Mutabakat ve Dönem Kapanışı** | Cari mutabakatı karşı tarafın onayına açılır; dönem kapatılınca yevmiye defteri değişmez olarak dondurulur. |
+| **Fatura Hesabı** | 5 kademeye kadar iskonto, ÖTV'nin KDV matrahına dâhil edilmesi, tevkifat ve cari çalışma koşulları hesaba yansır. |
 
 ---
 
@@ -106,3 +110,12 @@ Bugün binlerce işletme şu darboğazlarla zaman ve para kaybetmektedir:
 * **Kredi kartı gerekmeden 14 gün boyunca tüm modülleri sınırsız deneyin.**
 * **e-Fatura geçiş kampanyası** (1.000 kontör · 6.500 TL) ve 14 gün ücretsiz deneme ile ilk e-faturanızı bugün kesin.
 * Kurumsal danışmanlarımız işletmenizi ziyaret etsin veya online ekran paylaşımı ile size özel 15 dakikalık canlı demo sunsun.
+
+---
+
+## EK (2026-12-23): YENİ YETENEKLER — DÜRÜST SINIRLAR
+- **Seri/lot:** Takip bayrağı açık ürünlerde seri numarası benzersizdir; aynı seri stoğa ikinci kez giremez, çıkışta yalnız stokta olan seri ve yeterli lot bakiyesi kullanılabilir. Takip kapalı ürünlerde davranış değişmedi (alanlar bilgi amaçlı taşınır).
+- **Üretim emri:** Reçeteden hammadde çıkışı (fire ayrı izlenir) ve mamul girişi tek işlemdedir; planlı emir stok hareketi oluşmadan iptal edilebilir. Üretim muhasebe fişi otomatik kesilmez (stok/maliyet etkisi işlenir).
+- **Dönem kapanışı:** Kapanan döneme belge yazılamaz (409). Kapanmış dönem yevmiyesi snapshot'tan okunur; sonradan kayıt değişse bile defter değişmez. Dönem kilidi bu sürümde geri açılabilir; snapshot'lı dönem geri açılmaz (yeni dönem için yeni kapanış gerekir).
+- **e-Mutabakat:** Takip kaydıdır; onay/itiraz sonucu cari hareket etkisi sürümlenir. E-posta gönderimi SMTP yapılandırılmadıysa KUYRUKTA kalır, "gönderildi" denmez.
+- **Fatura hesabı:** Yeni alanlar boşken eski hesap sonucu birebir aynıdır. ÖTV ürün kartından, iskonto kademeleri ve cari tevkifat/KDV muafiyeti satırdan/cari karttan açıkça verildiğinde uygulanır.

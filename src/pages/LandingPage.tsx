@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Check, ChevronDown, FileText, Landmark, Menu, Package, ShieldCheck, Users, X, BarChart3, Cloud, Phone } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, FileText, Landmark, Menu, Package, ShieldCheck, Users, X, BarChart3, Cloud, Phone, Boxes, Factory, Handshake } from 'lucide-react';
 import { BrandLogo } from '../components/common/BrandLogo';
 import { checkoutDocumentLinks } from '../data/checkoutDocumentLinks';
 import { marketing, marketingCampaign, marketingFaqs, marketingFeatures, marketingUseCases, marketingTrust } from '../data/marketingContent';
@@ -9,7 +9,7 @@ import { LandingNeedsGuide } from './LandingNeedsGuide';
 import './LandingPage.css';
 
 interface LandingPageProps { onLoginClick: () => void; onRegisterClick: () => void }
-const icons = [Users, FileText, Package, Landmark, Cloud, BarChart3];
+const icons = [Users, FileText, Package, Landmark, Cloud, BarChart3, Boxes, Factory, Handshake];
 const solutionGroups = [
   { title: 'Ön muhasebe', text: 'Günlük ticari işlerinizi takip etmek için.', items: ['Cari hesap ve alacak / borç takibi', 'Alış, satış ve ürün kayıtları', 'Kasa, banka ve dönem raporları'] },
   { title: 'e-Dönüşüm', text: 'Firmanızın e-belge süreçlerini yönetmek için.', items: ['e-Fatura ve e-Arşiv işlemleri', 'Gelen ve giden belge takibi', 'Firmaya özel entegratör bağlantısı'] },
