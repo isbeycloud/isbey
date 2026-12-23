@@ -2458,6 +2458,14 @@ export interface DatabaseState {
   fxDifferenceNotes?: FxDifferenceNote[];
   /** 2026-12-17: kilitli muhasebe dönemleri (ay) — kilitli aya belge yazılamaz. Opsiyonel. */
   accountingPeriodLocks?: PeriodLock[];
+  /**
+   * 2026-12-23 (D5): KALICI YEVMMİYE ANLIK GÖRÜNTÜLERİ (dönem kapanışı).
+   * Bir dönem kapatıldığında o dönemin TÜRETİLMİŞ yevmiye fişleri DEĞİŞMEZ
+   * olarak saklanır (immutable snapshot + sha256). Kapanmış dönemin yevmiyesi
+   * artık yeniden türetilmez; sonradan bir kayıt değişse bile o dönemin
+   * defteri aynı kalır. Opsiyonel koleksiyon (eski DB'lerde yok).
+   */
+  accountingJournalSnapshots?: AccountingJournalSnapshot[];
   /** 2026-12-17: ürün reçeteleri / BOM (Logo Cloud "Hızlı Üretim" uyarlaması). Opsiyonel. */
   productRecipes?: ProductRecipe[];
   /** 2026-12-23 (D4): üretim emirleri — reçeteden hammadde çıkışı + mamul girişi + fire. Opsiyonel. */
@@ -2650,6 +2658,38 @@ export interface PeriodLock {
   note?: string;
   lockedBy?: string;
   lockedAt: string;
+}
+
+/**
+ * 2026-12-23 (D5) — KALICI YEVMMİYE ANLIK GÖRÜNTÜSÜ (dönem kapanışı).
+ *
+ * Bir dönem kapatıldığında o dönemin yevmiye fişleri dondurulur: sonradan
+ * kaynak belgeler değişse/silinse bile kapanmış dönemin defteri DEĞİŞMEZ.
+ * `hash` = fişlerin kanonik JSON'unun sha256'sı (bütünlük kanıtı); okuma
+ * sırasında yeniden hesaplanıp doğrulanır.
+ */
+export interface AccountingJournalSnapshot {
+  id: string;
+  tenantId: string;
+  /** 'YYYY-MM' kapanan dönem. */
+  period: string;
+  /** Dönem içindeki fişler (kanonik kopya). */
+  entries: Array<{
+    id: string; sourceKey: string; source: string; documentNo: string; documentId: string;
+    date: string; description: string;
+    lines: Array<{ id: string; accountCode: string; accountName: string; debit: number; credit: number; description?: string; ref?: string }>;
+    createdBy?: string; approximate?: boolean;
+  }>;
+  skipped: Array<{ source: string; documentNo: string; reason: string }>;
+  /** Fiş sayısı, borç/alacak toplamı, denklik. */
+  entryCount: number;
+  debitTotal: number;
+  creditTotal: number;
+  balanced: boolean;
+  /** Kanonik JSON'un sha256'sı (bütünlük). */
+  hash: string;
+  closedBy?: string;
+  closedAt: string;
 }
 
 /**

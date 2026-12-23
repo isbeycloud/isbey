@@ -23,15 +23,20 @@
 
 import { Router, type Request, type Response } from 'express';
 import { storage } from '../../db/storage';
-import type { AccountingAccount, AccountingTemplate, FxDifferenceNote, FixedAsset, PeriodLock } from '../../db/schema';
+import type { AccountingAccount, AccountingTemplate, FxDifferenceNote, FixedAsset, PeriodLock, DatabaseState } from '../../db/schema';
 import { validateFixedAssetInput, ownedFixedAssets, decorateFixedAssets, FixedAssetError } from '../../services/fixedAsset';
 import { isRealPeriod, listPeriodLocks, validatePeriodLockInput, PeriodLockError } from '../../services/periodLock';
+// 2026-12-23 (D5): kalıcı yevmiye — dönem kapanışı snapshot'ı.
+import {
+  closePeriodInDraft, unlockClosedPeriodInDraft, verifyJournalSnapshot,
+  journalEntriesForPeriod, JournalSnapshotError,
+} from '../../services/journalSnapshot';
 import { PERMISSIONS, requireAuth, resolveTenant } from '../../middleware/authGuards';
 import { resolveRequestTenantId } from '../../security/policies';
 import { moduleGate } from '../../middleware/moduleGate';
 import {
   DEFAULT_CHART, DEFAULT_TEMPLATES, deriveJournal, trialBalance, generalLedger, incomeStatement,
-  balanceSheet, realizedFxDifference, isForeignCurrency,
+  balanceSheet, realizedFxDifference, isForeignCurrency, type JournalEntry,
 } from '../../services/accountingLedger';
 
 export const v1AccountingRouter = Router();
@@ -196,10 +201,95 @@ v1AccountingRouter.get('/journal', (req: Request, res: Response) => {
   const range = parseRange(req);
   if ('error' in range) return res.status(400).json({ success: false, message: range.error });
   const db = storage.getState();
-  const { entries, skipped } = deriveJournal(db, tenantId);
+  const merged = entriesWithClosedPeriods(db, tenantId);
+  const entries = merged.entries;
+  const { skipped } = deriveJournal(db, tenantId);
   const filtered = entries.filter(e => (!range.from || e.date >= range.from) && (!range.to || e.date <= range.to));
   const accounts = accountsOf(db, tenantId);
-  res.json({ success: true, entries: filtered, skipped, accounts });
+  res.json({ success: true, entries: filtered, skipped, accounts, frozenPeriods: merged.frozenPeriods, ...(merged.invalidSnapshots.length ? { invalidSnapshots: merged.invalidSnapshots } : {}) });
+});
+
+/**
+ * 2026-12-23 (D5): türetilmiş yevmiye fişlerini, kapanmış dönemler için
+ * snapshot'taki DONMUŞ fişlerle DEĞİŞTİRİR. Kapanmış dönem dışındaki ay
+ * türetilmiş kalır. Böylece kapanmış dönemin defteri sonradan değişmez.
+ */
+function entriesWithClosedPeriods(
+  db: DatabaseState, tenantId: string,
+): { entries: JournalEntry[]; frozenPeriods: string[]; invalidSnapshots: string[] } {
+  const derived = deriveJournal(db, tenantId);
+  const snaps = (db.accountingJournalSnapshots || []).filter(s =>
+    (s.tenantId || '') === tenantId || (!s.tenantId && tenantId === 'tnt-isbey'));
+  const closedPeriods = new Set(snaps.map(s => s.period));
+  const frozen: JournalEntry[] = [];
+  const invalidSnapshots: string[] = [];
+  for (const s of snaps) {
+    if (!verifyJournalSnapshot(s)) invalidSnapshots.push(s.period);
+    for (const e of s.entries) frozen.push(e as unknown as JournalEntry);
+  }
+  const openEntries = derived.entries.filter(e => !closedPeriods.has((e.date || '').slice(0, 7)));
+  const entries = [...frozen, ...openEntries].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id.localeCompare(b.id)));
+  return { entries, frozenPeriods: [...closedPeriods].sort(), invalidSnapshots };
+}
+
+// ─── DÖNEM SONU: KALICI YEVMMİYE SNAPSHOT'U (D5, 2026-12-23) ────────────────
+// GET  /journal/snapshots                  → kapanmış dönemlerin listesi (hash/denge)
+// GET  /journal/period?period=YYYY-MM      → o dönemin yevmiyesi (kapalıysa DONMUŞ)
+// POST /journal/period-close               → dönemi kapat (snapshot + kilit)
+// POST /journal/period-unlock              → snapshot yoksa kilidi aç
+v1AccountingRouter.get('/journal/snapshots', (req: Request, res: Response) => {
+  const tenantId = resolveRequestTenantId(req);
+  const db = storage.getState();
+  const list = (db.accountingJournalSnapshots || [])
+    .filter(s => (s.tenantId || '') === tenantId || (!s.tenantId && tenantId === 'tnt-isbey'))
+    .map(s => ({
+      id: s.id, period: s.period, entryCount: s.entryCount, debitTotal: s.debitTotal, creditTotal: s.creditTotal,
+      balanced: s.balanced, hash: s.hash, closedBy: s.closedBy, closedAt: s.closedAt,
+      hashValid: verifyJournalSnapshot(s),
+    }))
+    .sort((a, b) => b.period.localeCompare(a.period));
+  res.json({ success: true, snapshots: list });
+});
+
+v1AccountingRouter.get('/journal/period', (req: Request, res: Response) => {
+  const tenantId = resolveRequestTenantId(req);
+  const period = String(req.query.period || '').trim();
+  if (!isRealPeriod(period)) return res.status(400).json({ success: false, message: 'Dönem YYYY-AA biçiminde olmalıdır (ör. 2026-11).' });
+  const db = storage.getState();
+  const result = journalEntriesForPeriod(db, tenantId, period);
+  res.json({ success: true, period, ...result });
+});
+
+v1AccountingRouter.post('/journal/period-close', requireAccountingWrite, async (req: Request, res: Response) => {
+  const tenantId = resolveRequestTenantId(req);
+  const user = req.user!;
+  const period = String(req.body?.period || req.body?.month || '').trim();
+  const note = typeof req.body?.note === 'string' ? req.body.note : undefined;
+  try {
+    const out = await storage.runTransaction(draft => closePeriodInDraft(draft, tenantId, period, user.fullName || user.username, note));
+    storage.addAuditLog({ userId: user.id, username: user.fullName || user.username, companyId: tenantId,
+      action: 'UPDATE', module: 'ACCOUNTING', documentNo: out.snapshot.period, ipAddress: req.ip || '127.0.0.1',
+      details: `Dönem kapatıldı: ${out.snapshot.period} — ${out.snapshot.entryCount} fiş, borç ${out.snapshot.debitTotal}, alacak ${out.snapshot.creditTotal}, hash ${out.snapshot.hash.slice(0, 12)}…` });
+    res.status(201).json({ success: true, snapshot: out.snapshot, lock: out.lock, message: `${out.snapshot.period} dönemi kapatıldı; yevmiye ${out.snapshot.entryCount} fişle donduruldu.` });
+  } catch (err: any) {
+    res.status(err instanceof JournalSnapshotError ? err.statusCode : (err?.statusCode || 400)).json({ success: false, code: err?.code, message: err?.message || 'Dönem kapatılamadı.' });
+  }
+});
+
+v1AccountingRouter.post('/journal/period-unlock', requireAccountingWrite, async (req: Request, res: Response) => {
+  const tenantId = resolveRequestTenantId(req);
+  const user = req.user!;
+  const period = String(req.body?.period || req.body?.month || '').trim();
+  if (!isRealPeriod(period)) return res.status(400).json({ success: false, message: 'Dönem YYYY-AA biçiminde olmalıdır.' });
+  try {
+    await storage.runTransaction(draft => unlockClosedPeriodInDraft(draft, tenantId, period));
+    storage.addAuditLog({ userId: user.id, username: user.fullName || user.username, companyId: tenantId,
+      action: 'UPDATE', module: 'ACCOUNTING', documentNo: period, ipAddress: req.ip || '127.0.0.1',
+      details: `Dönem kilidi açıldı (snapshot'sız kilit): ${period}` });
+    res.json({ success: true, message: `${period} döneminin kilidi açıldı.` });
+  } catch (err: any) {
+    res.status(err instanceof JournalSnapshotError ? err.statusCode : (err?.statusCode || 400)).json({ success: false, code: err?.code, message: err?.message || 'Kilit açılamadı.' });
+  }
 });
 
 // ─── Mizan ──────────────────────────────────────────────────────────────────
@@ -209,7 +299,7 @@ v1AccountingRouter.get('/trial-balance', (req: Request, res: Response) => {
   const range = parseRange(req);
   if ('error' in range) return res.status(400).json({ success: false, message: range.error });
   const db = storage.getState();
-  const { entries } = deriveJournal(db, tenantId);
+  const { entries } = entriesWithClosedPeriods(db, tenantId);
   const accounts = accountsOf(db, tenantId);
   res.json({ success: true, ...trialBalance(entries, accounts, range.from, range.to), from: range.from, to: range.to });
 });
@@ -223,7 +313,7 @@ v1AccountingRouter.get('/ledger', (req: Request, res: Response) => {
   const code = String(req.query.code || '').trim();
   if (!code) return res.status(400).json({ success: false, message: 'Hesap kodu (code) zorunludur.' });
   const db = storage.getState();
-  const { entries } = deriveJournal(db, tenantId);
+  const { entries } = entriesWithClosedPeriods(db, tenantId);
   const accounts = accountsOf(db, tenantId);
   res.json({ success: true, ledger: generalLedger(entries, code, accounts, range.from, range.to) });
 });
@@ -235,7 +325,7 @@ v1AccountingRouter.get('/income-statement', (req: Request, res: Response) => {
   const range = parseRange(req);
   if ('error' in range) return res.status(400).json({ success: false, message: range.error });
   const db = storage.getState();
-  const { entries } = deriveJournal(db, tenantId);
+  const { entries } = entriesWithClosedPeriods(db, tenantId);
   res.json({ success: true, ...incomeStatement(entries, range.from, range.to), from: range.from, to: range.to });
 });
 
@@ -244,7 +334,7 @@ v1AccountingRouter.get('/balance-sheet', (req: Request, res: Response) => {
   const range = parseRange(req);
   if ('error' in range) return res.status(400).json({ success: false, message: range.error });
   const db = storage.getState();
-  const { entries } = deriveJournal(db, tenantId);
+  const { entries } = entriesWithClosedPeriods(db, tenantId);
   const accounts = accountsOf(db, tenantId);
   res.json({ success: true, ...balanceSheet(entries, accounts, range.from, range.to), from: range.from, to: range.to });
 });

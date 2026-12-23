@@ -60,6 +60,8 @@ const suites = [
   'productionOrderTest.ts',
   // 2026-12-23 (D3): fatura satır hesabı — 5 kademe iskonto + ÖTV + tevkifat/muafiyet.
   'invoiceLineMathTest.ts',
+  // 2026-12-23 (D5): kalıcı yevmiye / dönem kapanışı snapshot'ı.
+  'journalSnapshotTest.ts',
   // 2026-12-04: KONTÖR BAKİYE VE HAREKET TAKİBİ. Üç bakiye (uygulama içi /
   // bayi tahsisi / sağlayıcı) AYRI tutulur; sağlayıcı bakiyesi yalnız yetkili
   // role döner. Sağlayıcı yanıtı `kalanKontor: "2088,00"` (Türkçe ondalık,

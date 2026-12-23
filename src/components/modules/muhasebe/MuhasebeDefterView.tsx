@@ -71,10 +71,24 @@ export const MuhasebeDefterView: React.FC = () => {
   const [lockPeriod, setLockPeriod] = useState(() => new Date().toISOString().slice(0, 7));
   const [lockNote, setLockNote] = useState('');
   const [lockSaving, setLockSaving] = useState(false);
+  // 2026-12-23 (D5): dönem kapanışı — yevmiye snapshot'ı (kalıcı, hash'li) + dönem kilidi.
+  const [journalSnapshots, setJournalSnapshots] = useState<Array<{ id: string; period: string; entryCount: number; debitTotal: number; creditTotal: number; balanced: boolean; hash: string; closedBy?: string; closedAt: string; hashValid: boolean }>>([]);
+  const closePeriod = async () => {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(lockPeriod)) { showToast('Dönem YYYY-AA biçiminde olmalıdır (ör. 2026-11).', 'warning'); return; }
+    if (!window.confirm(`${lockPeriod} dönemi KAPATILSIN mı? Yevmiye fişleri değişmez olarak dondurulur ve dönem kilitlenir. Bu işlem geri alınamaz.`)) return;
+    setLockSaving(true);
+    try {
+      const res = await api.closeJournalPeriod({ period: lockPeriod, ...(lockNote.trim() ? { note: lockNote.trim() } : {}) });
+      showToast(res.message || 'Dönem kapatıldı.', 'success');
+      setLockNote(''); setRefresh(r => r + 1);
+    } catch (e) { showToast((e as Error).message || 'Dönem kapatılamadı.', 'error'); }
+    finally { setLockSaving(false); }
+  };
   useEffect(() => {
     if (activeTab !== 'donemkilit') return;
     let alive = true;
     api.getPeriodLocks().then(res => { if (alive) setPeriodLocks(res.locks || []); }).catch(e => { if (alive) showToast((e as Error).message, 'error'); });
+    api.getJournalSnapshots().then(res => { if (alive) setJournalSnapshots(res.snapshots || []); }).catch(() => { /* snapshot listesi yüklenemedi */ });
     return () => { alive = false; };
   }, [activeTab, refresh, showToast]);
   const createPeriodLock = async () => {
@@ -689,7 +703,8 @@ export const MuhasebeDefterView: React.FC = () => {
             <label style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'grid', gap: '4px', minWidth: '200px' }}>Not (opsiyonel)
               <input type="text" aria-label="Dönem kilidi notu" value={lockNote} onChange={e => setLockNote(e.target.value)} placeholder="ör. Kasım kapanışı" style={inputStyle} />
             </label>
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => void createPeriodLock()} disabled={lockSaving}>{lockSaving ? 'Kilitleniyor…' : 'Dönemi Kilitle'}</button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void createPeriodLock()} disabled={lockSaving}>{lockSaving ? 'Kilitleniyor…' : 'Dönemi Kilitle (basit)'}</button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => void closePeriod()} disabled={lockSaving} title="Yevmiyeyi değişmez snapshot olarak dondurur ve dönemi kilitler">{lockSaving ? 'Kapatılıyor…' : 'Dönemi Kapat (yevmiye dondur)'}</button>
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => setRefresh(r => r + 1)}><RefreshCw size={13} /> Yenile</button>
           </div>
           <p role="note" style={{ margin: 0, fontSize: '12px', color: 'var(--text-muted)' }}>
@@ -711,6 +726,34 @@ export const MuhasebeDefterView: React.FC = () => {
                   </tr>
                 ))}
                 {periodLocks.length === 0 && <tr><td colSpan={5} style={{ ...tdStyle, textAlign: 'center', color: 'var(--text-muted)', padding: '24px' }}>Kilitli dönem yok — tüm aylara belge yazılabilir.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          {/* 2026-12-23 (D5): KAPANMIŞ DÖNEMLER — yevmiye snapshot'ları (kalıcı, hash'li). */}
+          <div style={cardStyle} data-testid="journal-snapshots-card">
+            <div style={{ padding: '8px 12px', fontWeight: 700, fontSize: '12px', background: 'var(--bg-surface-secondary)' }}>
+              Kapanmış Dönemler — Kalıcı Yevmiye Snapshot'ları ({journalSnapshots.length})
+            </div>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <thead><tr style={{ background: 'var(--bg-surface-secondary)' }}>
+                <th style={thStyle}>Dönem</th><th style={thStyle}>Fiş</th><th style={thStyle}>Borç</th><th style={thStyle}>Alacak</th><th style={thStyle}>Denge</th><th style={thStyle}>Hash</th><th style={thStyle}>Kapatan</th><th style={thStyle}>Kapanış</th>
+              </tr></thead>
+              <tbody>
+                {journalSnapshots.map(sn => (
+                  <tr key={sn.id}>
+                    <td style={{ ...tdStyle, fontWeight: 700, fontFamily: 'monospace' }}>{sn.period}</td>
+                    <td style={tdStyle}>{sn.entryCount}</td>
+                    <td style={tdStyle}>{fmt(sn.debitTotal)} ₺</td>
+                    <td style={tdStyle}>{fmt(sn.creditTotal)} ₺</td>
+                    <td style={{ ...tdStyle, color: sn.balanced && sn.hashValid ? 'var(--success-text)' : 'var(--danger-text)', fontWeight: 700 }}>
+                      {sn.balanced ? (sn.hashValid ? 'Dengeli ✓' : 'HASH HATASI') : 'Dengesiz'}
+                    </td>
+                    <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '10px' }} title={sn.hash}>{sn.hash.slice(0, 12)}…</td>
+                    <td style={tdStyle}>{sn.closedBy || '—'}</td>
+                    <td style={tdStyle}>{String(sn.closedAt || '').slice(0, 16).replace('T', ' ')}</td>
+                  </tr>
+                ))}
+                {journalSnapshots.length === 0 && <tr><td colSpan={8} style={{ ...tdStyle, textAlign: 'center', color: 'var(--text-muted)', padding: '24px' }}>Henüz kapatılmış dönem yok. "Dönemi Kapat" ile bir ayın yevmiyesini dondurun.</td></tr>}
               </tbody>
             </table>
           </div>

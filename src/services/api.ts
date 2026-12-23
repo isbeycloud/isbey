@@ -3218,6 +3218,15 @@ export const api = {
     request<{ success: boolean; lock: any; message: string }>('/v1/accounting/period-locks', { method: 'POST', body: JSON.stringify(data) }),
   deletePeriodLock: (period: string) =>
     request<{ success: boolean; message: string }>(`/v1/accounting/period-locks/${encodeURIComponent(period)}`, { method: 'DELETE' }),
+  // 2026-12-23 (D5): KALICI YEVMMİYE — dönem kapanışı snapshot'ı (yevmiye donar + dönem kilitlenir).
+  getJournalSnapshots: () =>
+    request<{ success: boolean; snapshots: Array<{ id: string; period: string; entryCount: number; debitTotal: number; creditTotal: number; balanced: boolean; hash: string; closedBy?: string; closedAt: string; hashValid: boolean }> }>('/v1/accounting/journal/snapshots'),
+  getJournalPeriod: (period: string) =>
+    request<{ success: boolean; period: string; entries: any[]; skipped: any[]; frozen: boolean; snapshotValid?: boolean }>(`/v1/accounting/journal/period?period=${encodeURIComponent(period)}`),
+  closeJournalPeriod: (data: { period: string; note?: string }) =>
+    request<{ success: boolean; snapshot: any; lock: any; message: string }>('/v1/accounting/journal/period-close', { method: 'POST', body: JSON.stringify(data) }),
+  unlockJournalPeriod: (period: string) =>
+    request<{ success: boolean; message: string }>('/v1/accounting/journal/period-unlock', { method: 'POST', body: JSON.stringify({ period }) }),
 
   // ─── Maliyet Katmanı Raporları (2026-12-16 — Logo Cloud uyarlaması) ──────
   // FIFO / LIFO / hareketli ortalama / son alış — stok hareketlerinden türetilir.
