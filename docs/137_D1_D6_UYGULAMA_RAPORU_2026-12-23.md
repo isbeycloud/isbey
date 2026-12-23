@@ -62,6 +62,23 @@ Mevcut çalışan özellikler korundu; tüm yeni alanlar eklemeli/opsiyonel, muh
 - Etkilenen süitler: `periodLockTest`, `accountingLedgerTest`, `recipeTest`, `documentConversionPersistenceTest`, `approvalFlowTest`, `customerPriceCurrencyTest`, `productRatesTest`, `invoiceSubTypeTest`, `companyPackageManagementTest`, `serviceEntitlementsTest` — PASS.
 - Chromium: tüm 53 spec (231 test) 23 Aralık koşusunda geçti (prerender'lı build).
 
-## Yayın (henüz yapılmadı)
-- Yerel `main` = `ed1fcf5` + D6 commit (bu belge), `origin/main` = `c43efea`.
-- Push = canlı dağıtım; yayın kapısı + canlı DB yedeği (SHA256) + kullanıcı onayı gerekir.
+## Canlı yayın — 23 Aralık 2026
+
+Kullanıcı onayıyla main dalı c43efea sürümünden [fb3bba6](https://github.com/isbeycloud/isbey/commit/fb3bba6bbe4da7c998fee1ee83470b99021fa86d) sürümüne ilerledi. Dokuz bekleyen commit ve bir düzeltme yayımlandı.
+
+- Fatura ekranı ÖTV dahil satır toplamlarını kullanıyor. TL dönüşümü beş iskonto kademesini, ÖTV ve muafiyet bilgisini koruyor. Testte 1.108,08 USD tutarındaki belge 2 TL kurla 2.216,16 TL verdi.
+- Eski kilit açma ucu da kapanış kaydı olan dönem için 409 döndürüyor. Üretim emri tamamlanırken dönem kontrol ediliyor.
+- Windows üzerinde yayın öncesinde ve gönderimde 7/7 adım ve 141/141 süit geçti. Bağımlılık denetimi sıfır bulgu verdi. Bu turda seçilen 35 Chromium senaryosu geçti. Tam Playwright paketi yeniden çalıştırılmadı.
+
+Sunucu yedeği database.prod.json.bak-20261223-152213Z okunabilir JSON olarak doğrulandı. Python ve sha256sum kaynak ve kopya için aynı SHA256 değerini verdi.
+
+a49d36ae6e87494ab0232fc2ac1eb41f1e92ca30c20d641962e8b1d044941bfc
+
+Önceki index-DUia9e1O.js ve App-CO0vqExq.js değişti. Canlı paketler yerel üretim derlemesiyle eşleşti.
+
+| Paket | SHA256 |
+|---|---|
+| index-DZhm-Qa8.js | aebe04d2aaa99bf6366e86d85b571f2cb03be551a0642de89bb0778f0c5e4ef6 |
+| App-BDfu4dxJ.js | 6937bee211b925cda431399182e95576d976ca5f8bdf9cbff5b0ebc3321c1618 |
+
+bey360.com üzerinde 12 sunucu dosyası ve iki ortak hesaplama dosyası Git ile eşleşti. /api/health 200 healthy (2.0.0) döndürdü. /api/v1/accounting/journal/snapshots ve /api/v1/production-orders dahil kontrol edilen dokuz uç oturumsuz isteklere 401 döndürdü. Canlıda belge oluşturulmadı, üretim emri çalıştırılmadı ve dönem kapatılmadı.
