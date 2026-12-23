@@ -82,3 +82,21 @@ a49d36ae6e87494ab0232fc2ac1eb41f1e92ca30c20d641962e8b1d044941bfc
 | App-BDfu4dxJ.js | 6937bee211b925cda431399182e95576d976ca5f8bdf9cbff5b0ebc3321c1618 |
 
 bey360.com üzerinde 12 sunucu dosyası ve iki ortak hesaplama dosyası Git ile eşleşti. /api/health 200 healthy (2.0.0) döndürdü. /api/v1/accounting/journal/snapshots ve /api/v1/production-orders dahil kontrol edilen dokuz uç oturumsuz isteklere 401 döndürdü. Canlıda belge oluşturulmadı, üretim emri çalıştırılmadı ve dönem kapatılmadı.
+
+## Tam Playwright koşumu — 23 Aralık 2026 (yayın sonrası, fb3bba6)
+
+Mevcut canlı sürüm korunarak, sonraki kod yayını öncesi tam Playwright paketi koşuldu.
+
+| Kontrol | Sonuç |
+|---|---|
+| Spec dosyası | 53 / 53 (tamamı kapsandı, `diff` ile doğrulandı) |
+| Test | **231 passed / 0 failed** |
+| Proje | `chromium` (225) + `chromium-auth` (6, `application.spec.ts`) |
+| Build | `vite build` → `/tmp/pw-dist`; prerender `tools/prerender-landing.mjs` (18 SSS, sitemap lastmod 2026-12-23) |
+| Ortam | VM'de Chromium headless shell + `libXdamage.so.1` (`/tmp/xlib`, `LD_LIBRARY_PATH`); `ISBEY_DIST_DIR=/tmp/prerender-work/dist` |
+
+Notlar:
+- Koşum dosya-bazlı parçalara bölündü (VM komut süresi sınırı nedeniyle); her parça `--reporter=line` ile koşuldu ve `passed/failed` satırları toplandı. Toplam 231 passed / 0 failed.
+- İki geçici zaman aşımı (çok dosyalı gruplar) sonrası aynı dosyalar tek/iki dosyalık gruplarla yeniden koşuldu; sonuçlar yukarıdaki toplama dâhildir (çift sayım yok: her dosya bir kez başarılı koşuldu).
+- 24-marketing-seo (13 test) prerender'lı build ile geçti (önceki turda prerender'sız dist nedeniyle yanlış kırmızı olmuştu; bu koşumda taze prerender ile yeşil).
+- Canlıya müdahale edilmedi; push yapılmadı; canlı sürüm `fb3bba6` olarak korunuyor.
