@@ -84,3 +84,22 @@ mantığı ve DB şeması DEĞİŞMEDİ; yalnız eklemeli alanlar ve davranış 
   ilk alım başarılı, ikinci red, bırakma, var olan canlı kayıt ezilmez) — PASS.
 - Bu ortamda 17 süitin tamamı tekrar PASS; kilit kodunda `linkSync` başka
   yerde kullanılmıyor.
+
+## 23 Aralık 2026 — Canlı yayın doğrulaması
+
+GitHub main dalı 64670cd sürümünden [c43efea](https://github.com/isbeycloud/isbey/commit/c43efea0b14e75c44ca8968d36bf7b7a4be92080) sürümüne ilerledi. Altı commit yayımlandı.
+
+Yayın öncesinde ve Git gönderiminde 7/7 kontrol, 137/137 yerel süit geçti. Bağımlılık denetimi sıfır bulgu verdi. Windows üzerinde doğrudan bağlantı oluşturma işlemi başarılı oldu. EPERM hatasını taklit eden testte O_EXCL yöntemi çalıştı. Chromium ile gelen belgeler ve cari döviz için seçilen sekiz senaryo geçti. Tam Playwright paketi çalıştırılmadı.
+
+Sunucudaki özel yedek dizininde database.prod.json.bak-20261223-025054Z oluşturuldu. JSON okundu. Python ve sha256sum kaynak ile yedekte aynı SHA256 değerini verdi.
+
+a49d36ae6e87494ab0232fc2ac1eb41f1e92ca30c20d641962e8b1d044941bfc
+
+Önceki index-DAfc86xx.js ve App-DlHbUoCf.js değişti. Yeni paketler yerel üretim derlemesiyle eşleşti.
+
+| Paket | SHA256 |
+|---|---|
+| index-DUia9e1O.js | a90cc01c9f4575f14d4a12677721627186725c9b19987bc046c0b2e1105b12b6 |
+| App-CO0vqExq.js | 5fff3648a5a345698d52b6743c72fdb9c5a09fd0f58158019e52d4317a2b4e90 |
+
+bey360.com üzerinde değişen 12 sunucu dosyası Git ile eşleşti. /api/health 200 healthy (2.0.0) döndürdü. Oturumsuz /api/v1/product-categories, /api/v1/customers, /api/v1/quotes, /api/v1/stock-counts, /api/v1/stock-counts/variance-slips, /api/v1/product-brands ve /api/exchange-rates/daily?currency=USD istekleri 401 döndürdü. Canlıda ticari işlem yapılmadı.
