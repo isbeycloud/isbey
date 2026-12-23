@@ -131,3 +131,28 @@ Hesap: 3 kullanıcılı, e-Fatura dahil, ayda ~150 e-belge düzenleyen bir KOBİ
 - Logo Netsis Wings fiyat listesi (7 Ocak 2026): https://cdn.logo.com.tr/files/logocomtr/Uploads/Documents/logo-netsis-wings-fiyat-listesi.pdf
 - Karşılaştırma: https://ticarios.com/blog/on-muhasebe-programi-fiyatlari.html (Ekim 2026 özet; Logo İşbaşı 620 ₺/ay)
 - İŞBEY iç kaynak: `server/db/seed.ts` (plan fiyatları), `docs/126_LOGO_CLOUD_UYARLAMA_RAPORU_2026-12-16.md` (§4–§8), `docs/06_PAZARLAMA_VE_SOSYAL_MEDYA_KITI.md`
+
+---
+
+## 7. YENİLEME TAKVİMİ (D6 KARARI, 2026-12-23)
+
+Kullanıcı kararı (D6): **rakip fiyatları ÜÇ AYDA BİR güncellenir.**
+
+| Alan | Değer |
+|---|---|
+| Son ölçüm | 2026-12-17 |
+| Sonraki yenileme | **2027-03-17** (± 1 hafta) |
+| Sonraki yenileme | 2027-06-17 |
+| Sonraki yenileme | 2027-09-17 |
+| Sonraki yenileme | 2027-12-17 |
+
+Yenileme adımları: (1) Logo Cloud, Paraşüt, BizimHesap, KolayBi, Mikro, Logo İşbaşı fiyat sayfalarını oku; (2) fiyat/özellik değişikliklerini §1.1 ve §2 tablolarına işle; (3) İŞBEY tarafını güncelle (plan fiyatları `subscriptionPlans` kanonik — D1); (4) bu bölümün tarih satırını güncelle ve "Son ölçüm" tarihini değiştir.
+
+Ara hatırlatma: Logo Cloud fiyat listesi Eylül ayında güncellenmişti (3 Eylül 2026); kampanya bitişleri (ör. Paraşüt 31 Aralık 2026) tarihlerinden ÖNCE kontrol edilir.
+
+### 2026-12-23 notu — D1–D5 sonrası rekabet etkisi
+- **D1 (plan kataloğu):** `subscriptionPlans` kanonik; `plans` görünümü türetildi → Z4'teki iki farklı fiyat çelişkisi giderildi (Başlangıç paketi tek fiyat: 390 ₺/ay).
+- **D3 (iskonto/ÖTV/tevkifat):** Z2'deki "5 kademe iskonto, ÖTV, tevkifat yok" zayıflığı kapandı.
+- **D4 (üretim emri):** Z1'deki "üretim yok" zayıflığı kısmen kapandı (reçete + üretim emri; MRP/planlama değil).
+- **D5 (dönem kapanışı):** kalıcı yevmiye snapshot + dönem kilidi eklendi.
+- Açık kalan zayıflıklar: dış ticaret, bütçe modülü, MRP/planlama (Z1 kalanı).
