@@ -107,8 +107,10 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
     if (submitting) return;
     setFormError('');
     if (!formData.title.trim() || !formData.phone.trim()) {
+      // 2026-12-23: Alan doğrulaması alanın kendi göstergesinde kalır; form-içi
+      // kutu yalnız SUNUCU/kayıt hataları için (alert tekilliği + çift mesaj yok).
       const m = 'Lütfen Ünvan ve Telefon alanlarını doldurunuz.';
-      setFormError(m); showToast(m, 'warning');
+      showToast(m, 'warning');
       return;
     }
 
@@ -116,8 +118,9 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
     if (!customerToEdit || formData.taxNumber !== (customerToEdit.taxNumber || '')) {
       const validation = validateCustomerTaxId(formData.taxNumber);
       if (validation.error) {
+        // 2026-12-23: Hata ALANIN kendi göstergesinde kalır (tek role=alert);
+        // formError'a da yazmak aynı metni iki kez gösterip alert'i çoğaltıyordu.
         setTaxIdError(validation.error);
-        setFormError(validation.error);
         return;
       }
       taxNumber = validation.value;

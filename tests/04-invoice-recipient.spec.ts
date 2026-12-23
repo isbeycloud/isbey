@@ -42,7 +42,13 @@ test('sorgu hatasında taslak kaydı ve gönderim durur; tekrar sorgulanabilir',
   expect(writes).toBe(0);
   failed = false; await page.getByRole('button', { name: 'Tekrar sorgula' }).click();
   await expect(profile(page)).toHaveValue('EARSIVFATURA');
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  // 2026-12-23: Hata toast'ı artık KALICI (kullanıcı "hata mesajları görünmüyor"
+  // dedi; kapatılana kadar ekranda kalır) — bu yüzden "Tekrar sorgula" sonrası
+  // eski hata bildirimi kendiliğinden kaybolmaz; kullanıcı kapatabilir.
+  const staleError = page.getByRole('region', { name: 'Bildirimler' }).getByRole('alert').filter({ hasText: 'Sorgu geçici olarak' });
+  await expect(staleError).toBeVisible();
+  await staleError.getByRole('button', { name: 'Bildirimi kapat' }).click();
+  await expect(staleError).toHaveCount(0);
 });
 test('önceki alıcının geç gelen sorgusu yeni alıcının profilini değiştirmez', async ({ page }) => {
   let release!: () => void;
