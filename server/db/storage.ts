@@ -12,6 +12,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { DatabaseState, AuditLog } from './schema';
+import { syncPlanCatalogInDraft } from '../services/planCatalogSync';
 import { initialDatabaseState as developmentSeed } from './seed';
 import { createProductionDefaults } from './productionDefaults';
 import { XsltEngineService } from '../services/xsltEngineService';
@@ -621,6 +622,9 @@ class StorageManager {
     if (!state.subscriptionPlans || state.subscriptionPlans.length === 0) {
       state.subscriptionPlans = initialDatabaseState.subscriptionPlans || [];
     }
+    // 2026-12-23 (D1): `plans` görünümü kanonik `subscriptionPlans`ten TÜRETİLİR
+    // (iki koleksiyon açılışta tek kaynağa eşitlenir; eski farklı kopya gider).
+    syncPlanCatalogInDraft(state);
     if (!state.planFeatures || state.planFeatures.length === 0) {
       state.planFeatures = initialDatabaseState.planFeatures || [];
     }

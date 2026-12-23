@@ -11,6 +11,7 @@ import { switchCompany } from './auth';
 import { isPlatformUser, membershipFor, companyIdentity } from '../security/memberships';
 import { Router, Request, Response } from 'express';
 import { storage } from '../db/storage';
+import { derivePlanCatalog } from '../services/planCatalogSync';
 import { matchesLoginAlias, userAccounts } from '../services/userAccounts';
 import { requireAuth, requireRole } from '../middleware/authGuards';
 import bcrypt from 'bcryptjs';
@@ -277,7 +278,10 @@ companiesRouter.post('/', requireAuth, requireRole('SUPER_ADMIN', 'ADMIN'), asyn
         : new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]);
 
       // 2. Resolve initial services based on Plan
-      const selectedPlan = draft.plans?.find(p => p.code === plan) || draft.plans?.[1];
+      // 2026-12-23 (D1): kanonik `subscriptionPlans`ten türetilmiş `plans` görünümü.
+      // Eskiden `draft.plans` ayrı (ve farklı fiyat/servisli) kopyayı okuyordu.
+      const derivedPlans = derivePlanCatalog(draft.subscriptionPlans);
+      const selectedPlan = derivedPlans.find(p => p.code === plan) || derivedPlans[1];
       const includedCodes = selectedPlan?.includedServices || ['PRE_ACCOUNTING', 'CARI', 'STOK', 'FATURA', 'KASA', 'BANKA', 'RAPOR'];
 
       const initialServices: CompanyService[] = includedCodes.map(code => {
