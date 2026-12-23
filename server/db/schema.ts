@@ -644,10 +644,17 @@ export interface InvoiceItem {
   unitPrice: number;
   discount1: number;
   discount2: number;
+  /** 2026-12-23 (D3): 3-5. iskonto kademeleri (yüzde, kademeli). Opsiyonel. */
+  discount3?: number;
+  discount4?: number;
+  discount5?: number;
   discountAmount: number;
   vatRate: number;
   vatAmount: number;
   vatIncluded: boolean;
+  /** 2026-12-23 (D3): ÖTV oranı % ve tutarı — KDV matrahına dâhil. Opsiyonel. */
+  otvRate?: number;
+  otvAmount?: number;
   withholdingCode?: string;
   withholdingRate?: number;
   withholdingAmount?: number;

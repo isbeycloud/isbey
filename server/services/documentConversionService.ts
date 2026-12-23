@@ -14,6 +14,8 @@ import { ProviderFactory } from './providers/providerFactory';
 import { isOwnedBy, assertOwnedWarehouse, stockMovementOwnedFields } from '../security/tenantOwnership';
 import { assertZeroTotalAllowed, type ZeroPriceLineInput } from './zeroPriceGate';
 import { validateSerialLotLine, cleanSerialLotFields, deriveSerialLotLedger, availableSerialNumbers, lotBalanceMap } from './serialLotService';
+// 2026-12-23 (D3): 5 kademe iskonto + ÖTV + tevkifat/muafiyet hesabı (paylaşılan saf fonksiyon).
+import { calculateInvoiceLine } from '../../src/utils/invoiceLineMath';
 import { assertPeriodOpen } from './periodLock';
 import { assertDocumentApproved } from './approvalFlow';
 import { allocateInvoiceNumber, resolveInvoiceChoices } from './invoicePreferences';
@@ -166,6 +168,7 @@ export class DocumentConversionService {
     let subTotal = 0;
     let totalDiscount = 0;
     let totalVat = 0;
+    let totalOtv = 0;
     let totalWithholding = 0;
 
     const formattedItems: InvoiceItem[] = [];
@@ -211,26 +214,35 @@ export class DocumentConversionService {
       const vatR = it.vatRate !== undefined ? Number(it.vatRate) : (product.vatRate || 20);
       const d1 = Number(it.discount1) || 0;
       const d2 = Number(it.discount2) || 0;
+      // 2026-12-23 (D3): 3-5 kademe + ÖTV + cari tevkifat/muafiyet.
+      const d3 = Number((it as any).discount3) || 0;
+      const d4 = Number((it as any).discount4) || 0;
+      const d5 = Number((it as any).discount5) || 0;
+      const otvRate = Number((it as any).otvRate ?? product.otvRate) || 0;
+      // Tevkifat oranı: satırda `withholdingRate` 0..1 oran (eski motor %10
+      // böleniyle uyumlu: 0.5 → 0.05 gibiydi!). Yeni fonksiyon 0..1 bekler;
+      // satır oranı `it.withholdingRate` zaten 0..1 (ör. 0.5 = %50).
+      const lineWithholdingRate = Math.max(0, Math.min(1, Number(it.withholdingRate) || 0));
+      const vatExempt = Boolean(customer?.vatExempt) && !it.withholdingCode && type !== 'PURCHASE' && lineWithholdingRate === 0;
 
-      const rawTotal = qty * price;
-      const d1Amount = rawTotal * (d1 / 100);
-      const afterD1 = rawTotal - d1Amount;
-      const d2Amount = afterD1 * (d2 / 100);
-      const lineDiscTotal = d1Amount + d2Amount;
-      const lineNet = rawTotal - lineDiscTotal;
-      const lineVat = lineNet * (vatR / 100);
-
-      let lineWithholding = 0;
-      if (it.withholdingRate && it.withholdingRate > 0) {
-        lineWithholding = lineVat * (it.withholdingRate / 10);
-      }
+      const lineMath = calculateInvoiceLine({
+        quantity: qty, unitPrice: price,
+        discount1: d1, discount2: d2, discount3: d3, discount4: d4, discount5: d5,
+        vatRate: vatR, vatIncluded: false, otvRate, withholdingRate: lineWithholdingRate, vatExempt,
+      });
+      const lineDiscTotal = lineMath.discountAmount;
+      const lineNet = lineMath.lineTotal;
+      const lineVat = lineMath.vatAmount;
+      const lineWithholding = lineMath.withholdingAmount;
 
       subTotal += lineNet;
       totalDiscount += lineDiscTotal;
       totalVat += lineVat;
+      // 2026-12-23 (D3): ÖTV toplamı (KDV matrahına dâhil; genel toplama ayrıca eklenir).
+      totalOtv += lineMath.otvAmount || 0;
       totalWithholding += lineWithholding;
 
-      const lineGrand = lineNet + lineVat;
+      const lineGrand = lineMath.lineGrandTotal;
 
       formattedItems.push({
         id: `item-${Date.now()}-${i}`,
@@ -248,9 +260,13 @@ export class DocumentConversionService {
         unitPrice: price,
         discount1: d1,
         discount2: d2,
+        ...(d3 ? { discount3: d3 } : {}),
+        ...(d4 ? { discount4: d4 } : {}),
+        ...(d5 ? { discount5: d5 } : {}),
         discountAmount: lineDiscTotal,
         vatRate: vatR,
         vatAmount: lineVat,
+        ...(lineMath.otvAmount > 0 ? { otvRate, otvAmount: lineMath.otvAmount } : {}),
         vatIncluded: false,
         withholdingCode: it.withholdingCode,
         withholdingRate: it.withholdingRate,
@@ -313,7 +329,8 @@ export class DocumentConversionService {
     }
 
     const payableVat = totalVat - totalWithholding;
-    const grandTotal = subTotal + payableVat;
+    // 2026-12-23 (D3): ÖTV genel toplama dâhil (satır toplamıyla tutarlı: net + ÖTV + KDV − tevkifat).
+    const grandTotal = subTotal + totalOtv + payableVat;
 
     // 2026-12-17: ONAY KAPISI (kural tabanlı) — kural yoksa no-op (eski davranış).
     // Kural eşleşiyor ve bu fatura için APPROVED talep yoksa 409 APPROVAL_REQUIRED.

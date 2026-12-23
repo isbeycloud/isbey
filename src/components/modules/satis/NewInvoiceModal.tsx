@@ -25,7 +25,9 @@ import { QuantityInput } from '../../common/QuantityInput';
 import { UnitPricePicker } from '../../common/UnitPricePicker';
 import { InvoicePreferenceSelects } from '../../common/InvoicePreferenceSelects';
 import { validQuantity } from '../../../utils/quantityUnits';
-import { allowsExemption, calculateInvoiceLineTax, findWithholding, validateInvoiceTaxes, VAT_RATES, zeroVatReason } from '../../../utils/invoiceTaxes';
+import { allowsExemption, findWithholding, validateInvoiceTaxes, VAT_RATES, zeroVatReason } from '../../../utils/invoiceTaxes';
+// 2026-12-23 (D3): 5 kademe iskonto + ÖTV + cari tevkifat/muafiyet hesabı.
+import { calculateInvoiceLine } from '../../../utils/invoiceLineMath';
 import { Plus, Trash2, Search, Barcode, Package, ShieldAlert, Building, AlertTriangle } from 'lucide-react';
 
 interface NewInvoiceModalProps {
@@ -514,18 +516,34 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
     setItems(items.filter((_, i) => i !== index));
   };
 
-  // Math Calculations
+  // Math Calculations — 2026-12-23 (D3): tek saf fonksiyon (5 kademe iskonto +
+  // ÖTV + tevkifat + cari KDV muafiyeti). Tüm yeni alanlar boşsa eski sonuçla birebir aynı.
+  const customerVatExempt = Boolean(selectedCustomer?.vatExempt) && invoiceCategory !== 'TEVKIFAT';
+  const customerWithholdingPct = Number(selectedCustomer?.withholdingRate) || 0;
   const calculatedItems = items.map(item => {
-    const rawTotal = Number(item.quantity) * Number(item.unitPrice);
-    const discounted = rawTotal * (1 - Number(item.discount1 || 0) / 100) * (1 - Number(item.discount2 || 0) / 100);
     const vatRate = item.exemptionReasonCode ? 0 : Number(item.vatRate);
-    const withholdingRate = (findWithholding(item.withholdingCode)?.Orani ?? 0) / 100;
+    const codeWithholding = (findWithholding(item.withholdingCode)?.Orani ?? 0) / 100;
+    // Cari tevkifatı yalnız TEVKİFAT kategorisinde, satırda kod yokken devreye girer.
+    const withholdingRate = codeWithholding > 0 ? codeWithholding
+      : (invoiceCategory === 'TEVKIFAT' && customerWithholdingPct > 0 ? Math.min(100, customerWithholdingPct) / 100 : 0);
+    const otvRate = Number((item as any).otvRate ?? 0) || 0;
+    const math = calculateInvoiceLine({
+      quantity: Number(item.quantity), unitPrice: Number(item.unitPrice),
+      discount1: Number(item.discount1 || 0), discount2: Number(item.discount2 || 0),
+      discount3: Number(item.discount3 || 0), discount4: Number(item.discount4 || 0), discount5: Number(item.discount5 || 0),
+      vatRate, vatIncluded: Boolean(item.vatIncluded), otvRate,
+      withholdingRate, vatExempt: customerVatExempt,
+    });
     return {
       ...item,
       vatRate,
       withholdingRate,
-      discountAmount: rawTotal - discounted,
-      ...calculateInvoiceLineTax(discounted, vatRate, Boolean(item.vatIncluded), withholdingRate),
+      discountAmount: math.discountAmount,
+      lineTotal: math.lineTotal,
+      vatAmount: math.vatAmount,
+      withholdingAmount: math.withholdingAmount,
+      lineGrandTotal: math.lineGrandTotal,
+      ...(math.otvAmount > 0 ? { otvRate, otvAmount: math.otvAmount } : {}),
     };
   });
   const subTotal = calculatedItems.reduce((sum, it) => sum + it.lineTotal, 0);
@@ -1262,15 +1280,38 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
                         {item.priceOrigin && <button type="button" className="btn btn-secondary" style={{fontSize:10}} onClick={()=>refreshItemPrice(idx)}>Fiyatı güncelle</button>}
                       </td>
                       <td>
+                        {/* 2026-12-23 (D3): 5 kademe iskonto — kademeler kalan tutara sırayla.
+                            İlk kademe her zaman görünür (eski görünüm korunur); 2-5 kademeler
+                            `details` içinde (kapalıysa hiçbir şey değişmez). */}
                         <input
                           type="number"
                           min="0"
                           max="100"
                           className="form-input"
+                          aria-label={`${item.productName} 1. iskonto %`}
                           style={{ width: '100%', padding: '4px', textAlign: 'center', fontSize: '12px' }}
                           value={item.discount1}
                           onChange={e => updateItem(idx, 'discount1', e.target.value)}
                         />
+                        <details>
+                          <summary style={{ fontSize: '9px', color: 'var(--text-muted)', cursor: 'pointer', listStyle: 'none' }}>
+                            {[item.discount2, item.discount3, item.discount4, item.discount5].some(v => Number(v) > 0) ? '2-5. kademe ▾' : '+ kademe'}
+                          </summary>
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2px', marginTop: '2px' }}>
+                            {([2, 3, 4, 5] as const).map((k) => {
+                              const field = `discount${k}` as 'discount2' | 'discount3' | 'discount4' | 'discount5';
+                              return (
+                                <input key={k} type="number" min="0" max="100" className="form-input"
+                                  aria-label={`${item.productName} ${k}. iskonto %`}
+                                  title={`${k}. kademe iskonto %`}
+                                  style={{ width: '100%', padding: '2px', textAlign: 'center', fontSize: '10px' }}
+                                  value={(item as any)[field] ?? ''}
+                                  placeholder={`${k}. %`}
+                                  onChange={e => updateItem(idx, field, e.target.value)} />
+                              );
+                            })}
+                          </div>
+                        </details>
                       </td>
                       <td>
                         <select

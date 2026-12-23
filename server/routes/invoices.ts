@@ -16,7 +16,9 @@ import { validateSerialLotLine, cleanSerialLotFields, deriveSerialLotLedger, ava
 import { allocateInvoiceNumber, resolveInvoiceChoices } from '../services/invoicePreferences';
 import { preserveOpeningStock, stockAtWarehouse } from '../services/warehouseStock';
 import { retailPaymentAccounts } from '../services/retailPaymentAccounts';
-import { calculateInvoiceLineTax, findWithholding, validateInvoiceTaxes } from '../../src/utils/invoiceTaxes';
+import { findWithholding, validateInvoiceTaxes } from '../../src/utils/invoiceTaxes';
+// 2026-12-23 (D3): 5 kademe iskonto + ÖTV + cari tevkifat/muafiyet hesaplama (paylaşılan saf fonksiyon).
+import { calculateInvoiceLine } from '../../src/utils/invoiceLineMath';
 import { roundStockQuantity, validQuantity } from '../../src/utils/quantityUnits';
 import { parseRetailUnitPrice, validRetailUnitPrice } from '../../src/utils/retailPricing';
 import { serviceAllowsView } from '../../src/data/serviceAccess';
@@ -322,19 +324,35 @@ export const createInvoice: RequestHandler = async (req, res) => {
         }
         const discount1 = Number(itemInput.discount1) || 0;
         const discount2 = Number(itemInput.discount2) || 0;
+        // 2026-12-23 (D3): 3-5. kademe iskonto (opsiyonel; boşsa eski davranış).
+        const discount3 = Number(itemInput.discount3) || 0;
+        const discount4 = Number(itemInput.discount4) || 0;
+        const discount5 = Number(itemInput.discount5) || 0;
         const lineExemptionCode = itemInput.exemptionReasonCode ?? exemptionCode;
         const lineWithholdingCode = itemInput.withholdingCode ?? withholdingCode;
-        const lineWithholdingRate = (findWithholding(lineWithholdingCode)?.Orani ?? 0) / 100;
+        // D3: cari kartı çalışma koşulları — satırda açık kod/oran yoksa devreye girer.
+        const customer = (draft.customers || []).find(c => c.id === customerId && isOwnedBy(c, tenantId));
+        const customerWithholdingPct = Number(customer?.withholdingRate) || 0;
+        const lineWithholdingRate = lineWithholdingCode
+          ? (findWithholding(lineWithholdingCode)?.Orani ?? 0) / 100
+          : (customerWithholdingPct > 0 && invoiceCategory === 'TEVKIFAT' ? Math.min(100, customerWithholdingPct) / 100 : 0);
         const vatRate = Number(itemInput.vatRate ?? (lineExemptionCode ? 0 : product.vatRate));
         const vatIncluded = Boolean(itemInput.vatIncluded);
+        // D3: ÖTV ürün kartından (varsa); cari muafiyeti KDV'yi 0'lar.
+        const otvRate = Number(itemInput.otvRate ?? product.otvRate) || 0;
+        const vatExempt = vatIncluded === false && Boolean(customer?.vatExempt) && !lineWithholdingCode && invoiceCategory !== 'TEVKIFAT';
 
-        // Price before discount
-        const rawTotal = quantity * unitPrice;
-        // Apply tiered discount
-        const discountedTotal = rawTotal * (1 - discount1 / 100) * (1 - discount2 / 100);
-        const discAmount = rawTotal - discountedTotal;
-        const { lineTotal: lineNet, vatAmount: lineVatAmt, lineGrandTotal: lineGross, withholdingAmount: lineWithholding }
-          = calculateInvoiceLineTax(discountedTotal, vatRate, vatIncluded, lineWithholdingRate);
+        // 2026-12-23 (D3): kademeli 5 iskonto + ÖTV + tevkifat/muafiyet TEK fonksiyonda.
+        const lineMath = calculateInvoiceLine({
+          quantity, unitPrice,
+          discount1, discount2, discount3, discount4, discount5,
+          vatRate, vatIncluded, otvRate, withholdingRate: lineWithholdingRate, vatExempt,
+        });
+        const discAmount = lineMath.discountAmount;
+        const lineNet = lineMath.lineTotal;
+        const lineVatAmt = lineMath.vatAmount;
+        const lineGross = lineMath.lineGrandTotal;
+        const lineWithholding = lineMath.withholdingAmount;
 
         subTotal += lineNet;
         totalDiscount += discAmount;
@@ -357,9 +375,13 @@ export const createInvoice: RequestHandler = async (req, res) => {
           unitPrice,
           discount1,
           discount2,
+          ...(discount3 ? { discount3 } : {}),
+          ...(discount4 ? { discount4 } : {}),
+          ...(discount5 ? { discount5 } : {}),
           discountAmount: Math.round(discAmount * 100) / 100,
           vatRate,
           vatAmount: lineVatAmt,
+          ...(lineMath.otvAmount > 0 ? { otvRate, otvAmount: lineMath.otvAmount } : {}),
           vatIncluded,
           withholdingCode: lineWithholdingCode || undefined,
           withholdingRate: lineWithholdingRate || undefined,

@@ -532,7 +532,8 @@ export interface StockMovement {
   warehouseName?: string;
   documentNo: string;
   documentType: 'INVOICE' | 'WAYBILL' | 'TRANSFER' | 'ADJUSTMENT';
-  movementType: 'PURCHASE' | 'SALE' | 'PURCHASE_RETURN' | 'SALE_RETURN' | 'TRANSFER_IN' | 'TRANSFER_OUT' | 'COUNT_ADJUSTMENT';
+  movementType: 'PURCHASE' | 'SALE' | 'PURCHASE_RETURN' | 'SALE_RETURN' | 'TRANSFER_IN' | 'TRANSFER_OUT' | 'COUNT_ADJUSTMENT'
+    | 'PRODUCTION_IN' | 'PRODUCTION_OUT' | 'PRODUCTION_SCRAP';
   quantity: number;
   direction: 'IN' | 'OUT';
   unitPrice: number;
@@ -579,7 +580,13 @@ export interface InvoiceItem {
   unitPrice: number;
   discount1: number;
   discount2: number;
+  discount3?: number;
+  discount4?: number;
+  discount5?: number;
   discountAmount: number;
+  /** 2026-12-23 (D3): ÖTV oranı % ve tutarı (KDV matrahına dâhil). */
+  otvRate?: number;
+  otvAmount?: number;
   vatRate: number;
   vatAmount: number;
   vatIncluded: boolean;
