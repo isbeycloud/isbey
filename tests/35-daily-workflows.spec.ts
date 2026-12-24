@@ -283,10 +283,18 @@ test('havuzdan geçen firmanın yetkili kullanıcı adı ve şifre e-postası g�
   await page.getByRole('button', { name: 'Firma Oluştur', exact: true }).click();
   const form = page.getByRole('dialog', { name: /İŞBEY Firması Oluştur/ });
   const preview = form.getByRole('textbox', { name: 'Kullanıcı adı (otomatik)' });
-  await expect(preview).toHaveValue('irem.ozturk');
+  // 2026-12-24: önizleme yetkili adından değil e-posta yerel parçasından türetilir.
+  await expect(preview).toHaveValue('yetkili');
   await expect(form.getByPlaceholder('yetkili@firma.com')).toHaveValue(customer.email);
+  // Ad değişse bile e-posta öncelikli kalır.
   await form.getByPlaceholder('Ad Soyad').fill('Şule Yıldız');
-  await expect(preview).toHaveValue('sule.yildiz');
+  await expect(preview).toHaveValue('yetkili');
+  // E-posta yerel parçası kullanılamıyorsa firma adına düşer.
+  await form.getByPlaceholder('yetkili@firma.com').fill('...@firma.com');
+  await expect(preview).toHaveValue('aktarim.test.firmasi');
+  // Gönderim, gerçek yetkili e-postasıyla yapılır (sunucu tarafı e-posta önceliği).
+  await form.getByPlaceholder('yetkili@firma.com').fill(customer.email);
+  await expect(preview).toHaveValue('yetkili');
   await form.getByRole('checkbox', { name: /Aktarım Test Paketi/ }).check();
   await form.getByRole('button', { name: 'FİRMA + KULLANICI OLUŞTUR' }).click();
   const result = page.getByRole('dialog', { name: /İŞBEY Firması ve Kullanıcısı Başarıyla Kuruldu/ });

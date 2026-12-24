@@ -5,7 +5,7 @@ import { api } from '../../../services/api';
 import { useToast } from '../../../context/ToastContext';
 import { useApp } from '../../../context/AppContext';
 import type { CompanyHizliIntegration, ExternalCustomer, SubscriptionPlan, Tenant, User } from '../../../types';
-import { companyAdminUsername } from '../../../utils/companyAdminUsername';
+import { poolAdminUsernameBase } from '../../../utils/companyAdminUsername';
 import {
   Building,
   UserCheck,
@@ -299,11 +299,11 @@ export const ConvertToCompanyModal: React.FC<ConvertToCompanyModalProps> = ({
                   </div>
                   <label className="form-group" style={{ margin: 0 }}>
                     <span className="form-label">Kullanıcı adı (otomatik)</span>
-                    <input className="form-input" value={companyAdminUsername(customAdminFullName)} readOnly />
+                    <input className="form-input" value={poolAdminUsernameBase({ email: customAdminEmail, companyName: customer.companyName, contactName: customAdminFullName })} readOnly />
                   </label>
                 </div>
                 <div style={{ color: 'var(--text-muted)' }}>
-                  Kullanıcı adı aynıysa sonuna sıra numarası eklenir. İŞBEY, yetkilinin e-posta adresine 24 saat geçerli şifre oluşturma bağlantısı gönderir.
+                  Kullanıcı adı e-postanın @ öncesindeki kısmından, bu kullanılamıyorsa firma adından türetilir. Aynıysa sonuna sıra numarası eklenir. İŞBEY, yetkilinin e-posta adresine 24 saat geçerli şifre oluşturma bağlantısı gönderir.
                 </div>
               </div>
             )}

@@ -35,10 +35,19 @@ try {
   const mapped = HizliBilisimMapper.mapToCompanyAdmin(external, 'pending-activation');
   assert.match(mapped.user.passwordHash,/^\$2[aby]\$10\$[./A-Za-z0-9]{53}$/,'Pending activation account must have a valid bcrypt placeholder');
   for(const candidate of ['', '123', 'password', mapped.token])assert.equal(bcrypt.compareSync(candidate,mapped.user.passwordHash),false,'An activation account accepted a known/default credential');
-  const mappedAgain = HizliBilisimMapper.mapToCompanyAdmin(external, 'pending-activation', new Set(['fixture.person']));
+  // 2026-12-24: Kullanıcı adı yetkilinin ad-soyadından DEĞİL, e-postanın @ öncesi
+  // kısmından üretilir (activation@example.test → activation). Görünen ad değişmez.
+  const mappedAgain = HizliBilisimMapper.mapToCompanyAdmin(external, 'pending-activation', new Set(['activation']));
   assert.notEqual(mappedAgain.user.passwordHash, mapped.user.passwordHash);
-  assert.equal(mapped.user.username, 'fixture.person');
-  assert.equal(mappedAgain.user.username, 'fixture.person.2');
+  assert.equal(mapped.user.username, 'activation', 'email local-part must win over contact name');
+  assert.equal(mappedAgain.user.username, 'activation.2', 'collision suffix keeps working');
+  assert.equal(mapped.user.fullName, 'Fixture Person', 'display name stays the real contact');
+  assert.notEqual(mapped.user.username, 'fixture.person', 'contact-name-derived username must not be the default');
+  // E-posta yerel parçası kullanılamıyorsa firma adından türetilir.
+  const noEmail = { id: 'external-no-email', companyName: 'Deneme Mobilya', taxNumber: '1000000009', contactName: 'Abdulkadir Sezer', email: 'not-an-email', phone: '' } as never;
+  assert.equal(HizliBilisimMapper.mapToCompanyAdmin(noEmail, 'pending-activation').user.username, 'deneme.mobilya', 'fallback to company slug');
+  const emptyBoth = { id: 'external-empty', companyName: '...', taxNumber: '1000000008', contactName: 'Abdulkadir Sezer', email: '', phone: '' } as never;
+  assert.equal(HizliBilisimMapper.mapToCompanyAdmin(emptyBoth, 'pending-activation').user.username, 'abdulkadir.sezer', 'contact name is last resort only');
   assert.match(mapped.token, /^[A-Za-z0-9_-]{43}$/);
   assert(Date.parse(mapped.expiresAt) > Date.now());
   assert.equal(mapped.user.active, true, 'Activation workflow changed');

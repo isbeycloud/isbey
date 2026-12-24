@@ -1,6 +1,6 @@
 import type { DatabaseState, EmailOutboxItem, ExternalCustomer, Tenant } from '../../db/schema';
 import { migrateMemberships } from '../../security/memberships';
-import { companyAdminUsername } from '../../../src/utils/companyAdminUsername';
+import { poolAdminUsernameBase } from '../../../src/utils/companyAdminUsername';
 import { companySetupTokenId } from '../companyPasswordSetup';
 import { attemptDelivery, enqueueMail } from '../emailOutboxService';
 import { companyPasswordSetupMail, passwordSetupUrl } from '../mailService';
@@ -14,8 +14,10 @@ export class HizliOnboardingError extends Error {
 export function createHizliCompanyAdmin(draft: DatabaseState, customer: ExternalCustomer, company: Tenant) {
   const fullName = customer.contactName?.trim() || '';
   const email = customer.email?.trim().toLowerCase() || '';
+  // 2026-12-24: Kullanıcı adı tabanı e-posta yerel parçası (yoksa firma adı)
+  // üzerinden üretilir; kişi adı yalnız son çare. Görünen ad kuralı değişmez.
   if (fullName.length > 120 || /[\x00-\x1f\x7f<>]/.test(fullName) || fullName.split(/\s+/).filter(word => /\p{L}/u.test(word)).length < 2 ||
-      !companyAdminUsername(fullName) || email.length > 254 || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email)) {
+      !poolAdminUsernameBase({ email, companyName: customer.companyName, contactName: fullName }) || email.length > 254 || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email)) {
     throw new HizliOnboardingError('Yetkilinin adı, soyadı ve geçerli e-posta adresi zorunludur.', 400);
   }
   const accounts = userAccounts.effectiveUsers(draft.users);
@@ -26,7 +28,7 @@ export function createHizliCompanyAdmin(draft: DatabaseState, customer: External
   const { user, token, expiresAt } = HizliBilisimMapper.mapToCompanyAdmin({ ...customer, contactName: fullName, email }, company.id, usedNames);
 
   // 2026-12-02 (birlestirme): origin/main'deki "elle kullanıcı adı seçme"
-  // davranışı korunur. Verilmezse mapToCompanyAdmin ad-soyaddan turetir.
+  // davranışı korunur. Verilmezse mapToCompanyAdmin e-posta/firma adından turetir.
   const secilenAd = (customer as ExternalCustomer & { username?: string }).username?.trim();
   if (secilenAd) {
     if (secilenAd.length > 48 || /[^A-Za-z0-9._-]/.test(secilenAd)) {

@@ -2,7 +2,7 @@ import { randomUUID, randomBytes } from 'node:crypto';
 import { ExternalCustomer, Tenant, User, TenantPlan, CompanyService, Warehouse, CashRegister, BankAccount } from '../../db/schema';
 import { storage } from '../../db/storage';
 import bcrypt from 'bcryptjs';
-import { companyAdminUsername } from '../../../src/utils/companyAdminUsername';
+import { poolAdminUsernameBase } from '../../../src/utils/companyAdminUsername';
 
 export class HizliBilisimMapper {
   /**
@@ -210,11 +210,14 @@ export class HizliBilisimMapper {
     token: string;
     expiresAt: string;
   } {
-    const base = companyAdminUsername(ext.contactName);
+    // 2026-12-24: Kullanıcı adı artık yetkilinin ad-soyadından değil, önce
+    // e-postanın @ öncesindeki kısmından, o yoksa firma adından türetilir.
+    // Görünen ad (`fullName`) yine gerçek yetkili/firma bilgisidir.
+    const base = poolAdminUsernameBase(ext);
     let uniqueUsername = base;
     for (let sequence = 2; usedNames.has(uniqueUsername); sequence++) {
       const suffix = `.${sequence}`;
-      uniqueUsername = `${base.slice(0, 48 - suffix.length).replace(/\.$/, '')}${suffix}`;
+      uniqueUsername = `${base.slice(0, 48 - suffix.length).replace(/[._-]$/, '')}${suffix}`;
     }
     const token = randomBytes(32).toString('base64url');
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();

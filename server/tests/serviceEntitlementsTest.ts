@@ -257,13 +257,13 @@ try {
   assert.equal(created.hizliIntegration.webServiceUsername, created.company.taxNumber);
   assert.equal(created.hizliIntegration.webServiceConfigured, false);
   assert.deepEqual(created.company.selectedServicePlanIds, ['stok']); assert.equal('passwordHash' in created.user, false);
-  assert.equal(created.user.username, 'irem.ozturk');
+  assert.equal(created.user.username, 'portfolio', 'username derives from email local-part');
   assert.equal(created.mailStatus, 'SENT');
   assert.equal(created.activationLink, undefined);
   assert.equal(delivered.length, 1);
   assert.equal(delivered[0].to, 'portfolio@example.test');
   assert.equal(delivered[0].subject, 'isbey.com.tr şifre oluşturma bağlantısı');
-  assert.match(delivered[0].text, /Kullanıcı adınız: irem\.ozturk/);
+  assert.match(delivered[0].text, /Kullanıcı adınız: portfolio/);
   const setupLink = (body: string) => new URL(body.split('\n').find(line => line.includes('/reset-password#token='))!);
   const url = setupLink(delivered[0].text);
   assert.equal(url.origin, 'https://isbey.com.tr');
@@ -299,7 +299,7 @@ try {
   await call('/api/account-password-reset', '', 'POST', { ...setup, token: resetToken }, 400);
   await call('/api/account-password-reset', '', 'POST', setup);
   await call('/api/account-password-reset', '', 'POST', setup, 400);
-  const loggedIn = await call('/api/auth/login', '', 'POST', { username: 'irem.ozturk', password: setup.newPassword });
+  const loggedIn = await call('/api/auth/login', '', 'POST', { username: 'portfolio', password: setup.newPassword });
   assert.equal(loggedIn.user.id, created.user.id);
   const newUser = storage.getState().users.find(u => u.id === created.user.id)!;
   tokens.new = loggedIn.token;
@@ -319,7 +319,7 @@ try {
   await call('/api/admin/hizli-bilisim/match-company', 'admin', 'POST', { customerId: 'ext-link', companyId: 'b' });
   const createUser = '/api/admin/hizli-bilisim/create-user';
   const linked = await call(createUser, 'admin', 'POST', { customerId: 'ext-link' });
-  assert.equal(linked.user.username, 'irem.ozturk.2');
+  assert.equal(linked.user.username, 'linked', 'username derives from the linked email local-part');
   assert.equal(linked.mailStatus, 'QUEUED');
   assert.equal(membershipFor(storage.getState(), linked.user.id, 'b')?.status, 'active');
   const queued = storage.getState().emailOutbox!.find(item => item.recipientUserId === linked.user.id)!;
@@ -332,7 +332,7 @@ try {
   await call(createUser, 'admin', 'POST', { customerId: 'ext-link' }, 409);
   const bulk = await call('/api/admin/hizli-bilisim/bulk-convert', 'admin', 'POST', { customerIds: ['ext-bulk'], planIds: ['stok'] });
   assert.equal(bulk.mailQueuedCount, 1);
-  assert.equal(storage.getState().externalCustomers!.find(customer => customer.id === 'ext-bulk')?.isbeyUsername, 'irem.ozturk.3');
+  assert.equal(storage.getState().externalCustomers!.find(customer => customer.id === 'ext-bulk')?.isbeyUsername, 'bulk', 'bulk conversion uses the email-derived username');
   storage.update(db => { db.passwordResetTokens!.find(reset => reset.userId === linked.user.id)!.expiresAt = '2000-01-01T00:00:00.000Z'; });
   await call('/api/account-password-reset', '', 'POST', { ...setup, token: pendingToken }, 400);
   await retryQueuedMails();

@@ -390,7 +390,7 @@ hizliBilisimRouter.post('/create-company', requireAuth, requireRole('SUPER_ADMIN
       const admin = createAdminUser ? createHizliCompanyAdmin(draft, {
         ...ext, contactName: adminFullName, email: adminEmail, phone: adminPhone,
         // 2026-12-02 (birlestirme): origin/main'deki elle kullanici adi secimi
-        // korunur. Verilmezse `companyAdminUsername(adSoyad)` turetilir.
+        // korunur. Verilmezse e-posta yerel parcasi, yoksa firma adi turetilir.
         username: customAdminUsername?.trim() || undefined,
       } as ExternalCustomer, tenant) : undefined;
 
