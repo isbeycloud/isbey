@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { marketing, marketingFaqs, marketingUseCases } from '../src/data/marketingContent';
+import { marketing, marketingAccountingBenefits, marketingFaqs, marketingPromoVideo, marketingScreens, marketingUseCases } from '../src/data/marketingContent';
 
 test('promotion slides rotate, pause on interaction and keep working on mobile', async ({ page }) => {
   await page.clock.install();
@@ -128,11 +128,24 @@ test('modern landing is responsive, interactive and loads the ERP only when requ
   await page.goto('/');
   await expect(page).toHaveTitle(marketing.title);
   await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
-  await expect(page.getByRole('tab', { name: 'Cari', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await page.getByRole('tab', { name: 'Stok', exact: true }).click();
-  await expect(page.getByRole('tabpanel')).toContainText('128 ürün');
-  await page.getByRole('tab', { name: 'Stok', exact: true }).press('ArrowRight');
-  await expect(page.getByRole('tab', { name: 'Nakit', exact: true })).toHaveAttribute('aria-selected', 'true');
+  // Gerçek ekran görüntüsü hero'da (alt metin, yükleme durumu ve boyut doğrulanır).
+  const heroImg = page.locator('.lp-hero-screen img');
+  await expect(heroImg).toBeVisible();
+  await expect(heroImg).toHaveAttribute('src', '/ekranlar/ana-sayfa.webp');
+  expect(await heroImg.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+  // Galeri: gerçek ekranlar + muhasebe önemi bölümleri.
+  const gallery = page.getByRole('region', { name: 'Temsili değil, ürünün kendisi.', exact: true });
+  await expect(gallery.locator('.lp-screen-card')).toHaveCount(4);
+  await expect(gallery.getByRole('img', { name: marketingScreens[1].alt })).toBeVisible();
+  const accounting = page.getByRole('region', { name: 'Ön muhasebe, işletmenin hafızasıdır.', exact: true });
+  await expect(accounting.locator('article')).toHaveCount(marketingAccountingBenefits.length);
+  await expect(accounting).toContainText('Nakit akışını net görürsünüz');
+  // Video: kontroller + poster, otomatik oynatma yok.
+  const video = gallery.locator('video');
+  await expect(video).toHaveAttribute('poster', marketingPromoVideo.poster);
+  await expect(video).toHaveAttribute('preload', 'none');
+  expect(await video.evaluate((v: HTMLVideoElement) => v.paused)).toBe(true);
+  expect(await video.locator('source').getAttribute('src')).toBe(marketingPromoVideo.url);
   expect(scripts.some(url => /\/App-[^/]+\.js/.test(url))).toBe(false);
   await page.screenshot({ path: '.verify-tmp/landing-modern-desktop.png', fullPage: true });
   for (const width of [390, 320]) {

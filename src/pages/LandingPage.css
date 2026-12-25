@@ -112,3 +112,21 @@ body:has(.landing-page){height:auto!important;overflow:auto!important}html:has(.
 .lp-campaign .lp-button-primary{color:#fff}
 .lp-hero-campaign{margin-top:16px;min-height:44px;color:var(--lp-accent)!important;font-size:12px!important;max-width:100%;line-height:1.7}
 .lp-hero-campaign svg{flex-shrink:0}
+.lp-hero-screen{margin:0;border:1px solid #d9dfdd;border-radius:12px;background:#fff;box-shadow:0 25px 60px #20332b12;overflow:hidden;transform:rotate(-1deg)}
+.lp-hero-screen img{display:block;width:100%;height:auto;aspect-ratio:8/5;object-fit:cover}
+.lp-hero-screen figcaption{padding:7px 16px;border-top:1px solid #edf0ed;font-size:9px;color:#6f7973;text-align:right}
+.lp-screen-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}
+.lp-screen-card{margin:0;border:1px solid var(--lp-line);border-radius:12px;background:#fff;overflow:hidden;display:flex;flex-direction:column}
+.lp-screen-card img{display:block;width:100%;height:auto;aspect-ratio:8/5;object-fit:cover}
+.lp-screen-card figcaption{padding:20px 22px}
+.lp-screen-card figcaption h3{margin-bottom:8px}
+.lp-screen-card figcaption p{font-size:13px;color:var(--lp-muted);line-height:1.8}
+.lp-video-wrap{margin-top:56px;display:grid;grid-template-columns:.85fr 1.15fr;gap:56px;align-items:center}
+.lp-video-wrap h3{font-size:clamp(22px,2.4vw,30px);margin:14px 0 12px;letter-spacing:-1px}
+.lp-video-wrap p:not(.lp-eyebrow){font-size:14px;color:var(--lp-muted);line-height:1.9;max-width:440px}
+.lp-video-wrap video{display:block;width:100%;height:auto;aspect-ratio:8/5;border:1px solid #d9dfdd;border-radius:12px;background:#000;box-shadow:0 20px 50px #20332b14}
+.lp-import-note{display:flex;align-items:center;gap:12px;margin-top:34px;padding:20px 22px;border:1px solid var(--lp-line);border-radius:10px;background:#fff;font-size:13px;line-height:1.8;color:var(--lp-muted)}
+.lp-import-note svg{flex-shrink:0;color:var(--lp-accent)}
+@media(max-width:1000px){.lp-screen-grid{gap:20px}.lp-video-wrap{gap:32px}}
+@media(max-width:760px){.lp-hero-screen{transform:none}.lp-screen-grid{grid-template-columns:1fr}.lp-video-wrap{grid-template-columns:1fr;margin-top:40px}}
+@media(max-width:420px){.lp-screen-card figcaption{padding:17px}}

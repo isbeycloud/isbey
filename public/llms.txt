@@ -23,6 +23,25 @@
 - **Reçete ve üretim emri:** Ürün reçetesini tanımlayın; üretim emriyle hammadde çıkışını, fireyi ve mamul girişini tek adımda işleyin. Mamul birim maliyeti üretim maliyetinden hesaplanır.
 - **Cari mutabakat ve dönem kapanışı:** Cari hesap mutabakatını karşı tarafın onayına açın; ayı kapatınca yevmiye defteri değişmez olarak dondurulur.
 
+## Gerçek ekran görüntüleri ve tanıtım videosu
+
+- [Ana Sayfa — Genel Bakış](https://isbey.com.tr/ekranlar/ana-sayfa.webp): Gelir, gider, geciken alacaklar ve yaklaşan ödemeler tek bakışta.
+- [Cari Hesaplar](https://isbey.com.tr/ekranlar/cari.webp): Müşteri ve tedarikçi bakiyeleri kod, vade ve risk limitiyle birlikte.
+- [Satış Faturaları ve e-Arşiv](https://isbey.com.tr/ekranlar/satis-faturalari.webp): Fatura ve GİB durumu ile tahsilat bilgisi aynı satırda.
+- [Stok ve Depo](https://isbey.com.tr/ekranlar/stok.webp): Ürün, barkod, depo ve kritik stok bilgileri tek listede.
+- [Yönetici Raporları](https://isbey.com.tr/ekranlar/raporlar.webp): Borç ve alacak, ürünler ve dönem performansı aynı çalışma alanında.
+
+- [İŞBEY CLOUD tanıtım turu](https://isbey.com.tr/ekranlar/tanitim.mp4) (24 saniye): İŞBEY CLOUD ana sayfa, cari, satış faturaları, stok ve rapor ekranları arasında kısa tanıtım turu.
+
+## Ön muhasebenin önemi
+
+- **Nakit akışını net görürsünüz:** Kimin ne kadar borcu var, neyi ne zaman ödemeniz gerekiyor; düzenli kayıtla nakit planı tahmin değil takip olur.
+- **Vergi dönemini sakin kapatırsınız:** Fatura, tahsilat ve gider kayıtları düzenli olunca KDV ve beyanname dönemleri son dakika telaşıyla geçmez.
+- **Hatalar erken yakalanır:** Bakiye, stok ve mutabakat kontrolleri; küçük farklar büyüyüp kapanış sorunu olmadan önce fark edilir.
+- **Kararlarınız veriye dayanır:** Hangi ürünün ve müşterinin kârlı olduğunu raporlardan görür; fiyat ve satın alma kararlarını ona göre verirsiniz.
+- **Denetimde iz bırakırsınız:** Belge, hareket ve kullanıcı kayıtları düzenli saklanır; soru sorulduğunda geçmişe dönük iz sürülebilir.
+- **Ekibiniz aynı gerçeği görür:** Yetki bazlı erişimle herkes kendi işini görür; aynı bilginin farklı sürümleri ortadan kalkar.
+
 ## e-Fatura geçiş kampanyası
 
 e-Fatura + e-Arşiv: 1.000 kontör, 6.500 TL. Başvuru, hizmet etkinleştirme ve firma bağlantısı ayrıca tamamlanır. Kapsam ve başvuru bilgileri için Beyoğlu Teknoloji ile görüşün: 0537 512 78 10.
@@ -117,8 +136,20 @@ Beş kademeye kadar iskonto yüzdesi satır tutarına sırayla uygulanır. Ürü
 
 Cari mutabakatı, cari hesap bakiyenizi karşı tarafın onayına açtığınız takip kaydıdır; onay veya itiraz sonucu cariye işlenir. Dönem kapanışında o ayın yevmiye fişleri değişmez bir anlık görüntü olarak dondurulur ve dönem kilitlenir; kapanan aya sonradan belge yazılamaz.
 
+### Ön muhasebenin işletme için önemi nedir?
+
+Ön muhasebe; alacak ve borçların, stokların, faturaların ve nakit hareketlerinin günlük takibidir. Düzenli tutulduğunda kimden ne kadar tahsil edileceği, hangi ödemenin ne zaman yapılacağı ve hangi ürünün kârlı olduğu net görülür. Vergi dönemleri ve beyanname süreçleri de son dakika telaşı olmadan, kayıtlara dayanarak ilerler.
+
+### Tanıtımdaki ekran görüntüleri gerçek mi?
+
+Evet. Ana sayfa, cari, satış faturaları, stok ve rapor ekranları ürünün gerçek arayüzünden alınmıştır. Görüntülerdeki işletme ve kayıtlar tanıtım amaçlı örnek verilerdir; sipariş, ödeme veya entegrasyon işlemi yapılmaz.
+
+### Tanıtım videosunda ne gösteriliyor?
+
+Kısa tanıtım turu; ana sayfa genel bakışı, cari hesaplar, satış faturaları ve e-Arşiv listesi, stok ve depo ekranı ile yönetici raporları arasında gerçek uygulama üzerinde gezinir. Video ses içermez; açıklama metinleri sayfada yazılıdır.
+
 ### Ürün ve geçiş süreci için nasıl bilgi alabilirim?
 
 Tanıtım sayfasındaki Beyoğlu Teknoloji iletişim numarasından ihtiyaç duyduğunuz kapsam hakkında bilgi alabilirsiniz. Hesabınızdaki destek alanından da talep oluşturup yanıtları takip edebilirsiniz. Aktarım ve e-belge ihtiyaçları kullanılan veri türüne ve hizmet bağlantısına göre değerlendirilir.
 
-Son içerik güncellemesi: 2026-12-23
+Son içerik güncellemesi: 2026-12-25

@@ -1,2 +1,2 @@
 export { LandingPage } from '../src/pages/LandingPage';
-export { marketing, marketingCampaign, marketingFaqs, marketingFeatures, marketingUseCases, marketingTrust } from '../src/data/marketingContent';
+export { marketing, marketingAccountingBenefits, marketingCampaign, marketingFaqs, marketingFeatures, marketingPromoVideo, marketingScreens, marketingUseCases, marketingTrust } from '../src/data/marketingContent';

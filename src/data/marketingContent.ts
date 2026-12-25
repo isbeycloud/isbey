@@ -4,7 +4,7 @@ export const marketing = {
   url: 'https://isbey.com.tr',
   title: 'Ön Muhasebe ve e-Fatura Programı | İŞBEY CLOUD',
   description: 'Cari hesap, stok, fatura, kasa ve banka takibini İŞBEY CLOUD’da bir araya getirin. Hızlı Bilişim ile e-Fatura ve e-Arşiv. 14 gün ücretsiz deneyin.',
-  updated: '2026-12-23',
+  updated: '2026-12-25',
   primaryImage: '/brand/isbey-tanitim.png',
   contactName: 'Beyoğlu Teknoloji',
   phone: '+905375127810',
@@ -43,6 +43,31 @@ export const marketingTrust = [
   { title: 'Kontrol ederek aktarım', description: 'Desteklenen dosyalarda kolonları ve cari eşlemelerini önizleyin; uygun kayıtları onaylayarak uygulayın.' },
 ];
 
+export const marketingScreens = [
+  { id: 'ana-sayfa', tab: 'Ana Sayfa', title: 'Ana Sayfa — Genel Bakış', caption: 'Gelir, gider, geciken alacaklar ve yaklaşan ödemeler tek bakışta.', image: '/ekranlar/ana-sayfa.webp', alt: 'İŞBEY CLOUD ana sayfa genel bakış ekranı: geciken alacaklar, gelir ve gider özeti ile aylık finansal grafik' },
+  { id: 'cari', tab: 'Cari', title: 'Cari Hesaplar', caption: 'Müşteri ve tedarikçi bakiyeleri kod, vade ve risk limitiyle birlikte.', image: '/ekranlar/cari.webp', alt: 'İŞBEY CLOUD cari hesaplar ekranı: cari kart listesi, vade ve güncel bakiyeler' },
+  { id: 'satis', tab: 'Satış Faturaları', title: 'Satış Faturaları ve e-Arşiv', caption: 'Fatura ve GİB durumu ile tahsilat bilgisi aynı satırda.', image: '/ekranlar/satis-faturalari.webp', alt: 'İŞBEY CLOUD satış faturaları ekranı: fatura listesi, GİB durumu, KDV ve genel toplam' },
+  { id: 'stok', tab: 'Stok', title: 'Stok ve Depo', caption: 'Ürün, barkod, depo ve kritik stok bilgileri tek listede.', image: '/ekranlar/stok.webp', alt: 'İŞBEY CLOUD stok ekranı: ürün kartları, depolar ve mevcut stok miktarları' },
+  { id: 'raporlar', tab: 'Raporlar', title: 'Yönetici Raporları', caption: 'Borç ve alacak, ürünler ve dönem performansı aynı çalışma alanında.', image: '/ekranlar/raporlar.webp', alt: 'İŞBEY CLOUD yönetici raporları ekranı: dönem özeti ve rapor filtreleri' },
+];
+
+export const marketingAccountingBenefits = [
+  { title: 'Nakit akışını net görürsünüz', text: 'Kimin ne kadar borcu var, neyi ne zaman ödemeniz gerekiyor; düzenli kayıtla nakit planı tahmin değil takip olur.' },
+  { title: 'Vergi dönemini sakin kapatırsınız', text: 'Fatura, tahsilat ve gider kayıtları düzenli olunca KDV ve beyanname dönemleri son dakika telaşıyla geçmez.' },
+  { title: 'Hatalar erken yakalanır', text: 'Bakiye, stok ve mutabakat kontrolleri; küçük farklar büyüyüp kapanış sorunu olmadan önce fark edilir.' },
+  { title: 'Kararlarınız veriye dayanır', text: 'Hangi ürünün ve müşterinin kârlı olduğunu raporlardan görür; fiyat ve satın alma kararlarını ona göre verirsiniz.' },
+  { title: 'Denetimde iz bırakırsınız', text: 'Belge, hareket ve kullanıcı kayıtları düzenli saklanır; soru sorulduğunda geçmişe dönük iz sürülebilir.' },
+  { title: 'Ekibiniz aynı gerçeği görür', text: 'Yetki bazlı erişimle herkes kendi işini görür; aynı bilginin farklı sürümleri ortadan kalkar.' },
+];
+
+export const marketingPromoVideo = {
+  title: 'İŞBEY CLOUD tanıtım turu',
+  description: 'İŞBEY CLOUD ana sayfa, cari, satış faturaları, stok ve rapor ekranları arasında kısa tanıtım turu.',
+  url: '/ekranlar/tanitim.mp4',
+  poster: '/ekranlar/tanitim-poster.jpg',
+  durationSeconds: 24,
+};
+
 export const marketingFaqs = [
   { question: 'İŞBEY CLOUD nedir?', answer: 'İŞBEY CLOUD, işletmelerin cari hesap, stok, fatura, kasa ve banka kayıtlarını tarayıcı üzerinden yönetmesine yardımcı olan bulut ön muhasebe ve ERP yazılımıdır. e-belge hizmetleri ilgili paket ve entegratör bağlantısıyla kullanılır.' },
   { question: 'Ön muhasebe programı hangi işlemler için kullanılır?', answer: 'Ön muhasebe programı; müşteri ve tedarikçi hesaplarını, alış ve satış faturalarını, stokları, tahsilatları, ödemeleri ve giderleri düzenli takip etmek için kullanılır. İŞBEY CLOUD bu kayıtları, seçilen hizmetlerin kapsamına göre aynı çalışma alanında bir araya getirir.' },
@@ -61,5 +86,8 @@ export const marketingFaqs = [
   { question: 'Reçete ve üretim emri ile stok nasıl güncellenir?', answer: 'Ürün reçetesinde bileşenleri, miktarları ve fire oranını tanımlarsınız. Üretim emrini tamamladığınızda her bileşen için hammadde çıkışı (fire ayrıca izlenir) ve mamul için stok girişi tek işlemde yazılır; mamulün birim maliyeti tüketilen hammadde maliyetinden hesaplanır. Planlı emri stok hareketi oluşmadan iptal edebilirsiniz.' },
   { question: 'Faturalarda iskonto, ÖTV ve tevkifat nasıl hesaplanır?', answer: 'Beş kademeye kadar iskonto yüzdesi satır tutarına sırayla uygulanır. Ürün kartında ÖTV oranı varsa ÖTV hesaba katılır ve KDV matrahına dâhil edilir. Tevkifat kodu seçildiğinde tevkifat KDV üzerinden hesaplanır; cari kartındaki çalışma koşulları (iskonto kademeleri, tevkifat oranı, KDV muafiyeti) uygun fatura türünde hesaba yansıtılır.' },
   { question: 'Dönem kapanışı ve cari mutabakat nedir?', answer: 'Cari mutabakatı, cari hesap bakiyenizi karşı tarafın onayına açtığınız takip kaydıdır; onay veya itiraz sonucu cariye işlenir. Dönem kapanışında o ayın yevmiye fişleri değişmez bir anlık görüntü olarak dondurulur ve dönem kilitlenir; kapanan aya sonradan belge yazılamaz.' },
+  { question: 'Ön muhasebenin işletme için önemi nedir?', answer: 'Ön muhasebe; alacak ve borçların, stokların, faturaların ve nakit hareketlerinin günlük takibidir. Düzenli tutulduğunda kimden ne kadar tahsil edileceği, hangi ödemenin ne zaman yapılacağı ve hangi ürünün kârlı olduğu net görülür. Vergi dönemleri ve beyanname süreçleri de son dakika telaşı olmadan, kayıtlara dayanarak ilerler.' },
+  { question: 'Tanıtımdaki ekran görüntüleri gerçek mi?', answer: 'Evet. Ana sayfa, cari, satış faturaları, stok ve rapor ekranları ürünün gerçek arayüzünden alınmıştır. Görüntülerdeki işletme ve kayıtlar tanıtım amaçlı örnek verilerdir; sipariş, ödeme veya entegrasyon işlemi yapılmaz.' },
+  { question: 'Tanıtım videosunda ne gösteriliyor?', answer: 'Kısa tanıtım turu; ana sayfa genel bakışı, cari hesaplar, satış faturaları ve e-Arşiv listesi, stok ve depo ekranı ile yönetici raporları arasında gerçek uygulama üzerinde gezinir. Video ses içermez; açıklama metinleri sayfada yazılıdır.' },
   { question: 'Ürün ve geçiş süreci için nasıl bilgi alabilirim?', answer: 'Tanıtım sayfasındaki Beyoğlu Teknoloji iletişim numarasından ihtiyaç duyduğunuz kapsam hakkında bilgi alabilirsiniz. Hesabınızdaki destek alanından da talep oluşturup yanıtları takip edebilirsiniz. Aktarım ve e-belge ihtiyaçları kullanılan veri türüne ve hizmet bağlantısına göre değerlendirilir.' },
 ];

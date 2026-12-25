@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Check, ChevronDown, FileText, Landmark, Menu, Package, ShieldCheck, Users, X, BarChart3, Cloud, Phone, Boxes, Factory, Handshake } from 'lucide-react';
+import { ArrowRight, BookOpenCheck, Check, ChevronDown, FileText, Landmark, Menu, Package, ShieldCheck, Users, X, BarChart3, Cloud, Phone, Boxes, Factory, Handshake, Play } from 'lucide-react';
 import { BrandLogo } from '../components/common/BrandLogo';
 import { checkoutDocumentLinks } from '../data/checkoutDocumentLinks';
-import { marketing, marketingCampaign, marketingFaqs, marketingFeatures, marketingUseCases, marketingTrust } from '../data/marketingContent';
-import { LandingWorkspacePreview } from './LandingWorkspacePreview';
+import { marketing, marketingAccountingBenefits, marketingCampaign, marketingFaqs, marketingFeatures, marketingPromoVideo, marketingScreens, marketingUseCases, marketingTrust } from '../data/marketingContent';
 import { LandingPromoSlider } from './LandingPromoSlider';
 import { LandingNeedsGuide } from './LandingNeedsGuide';
 import './LandingPage.css';
@@ -41,7 +40,7 @@ export const LandingPage = ({ onLoginClick, onRegisterClick }: LandingPageProps)
       <div className="lp-container lp-nav">
         <a href="#" aria-label="İŞBEY CLOUD ana sayfa"><BrandLogo width={205} /></a>
         <nav id="landing-navigation" className={`lp-links ${mobileMenu ? 'lp-links-open' : ''}`} aria-label="Tanıtım menüsü">
-          {[['#ozellikler', 'Özellikler'], ['#nasil-calisir', 'Nasıl çalışır?'], ['#paketler', 'Çözümler'], ['#sss', 'Sık sorulanlar'], ['#destek', 'İletişim']].map(([href, label]) => <a key={href} href={href} onClick={() => setMobileMenu(false)}>{label}</a>)}
+          {[['#ozellikler', 'Özellikler'], ['#ekranlar', 'Ekranlar'], ['#muhasebe-onemi', 'Muhasebe'], ['#nasil-calisir', 'Nasıl çalışır?'], ['#paketler', 'Çözümler'], ['#sss', 'Sık sorulanlar'], ['#destek', 'İletişim']].map(([href, label]) => <a key={href} href={href} onClick={() => setMobileMenu(false)}>{label}</a>)}
         </nav>
         <div className="lp-nav-actions"><button className="lp-login" type="button" onClick={onLoginClick}>Giriş Yap <ArrowRight size={15} /></button><button className="lp-button lp-button-primary lp-header-trial" type="button" onClick={onRegisterClick}>Ücretsiz Başla</button><button ref={menuToggle} className="lp-menu-toggle" type="button" aria-controls="landing-navigation" aria-label={mobileMenu ? 'Menüyü kapat' : 'Menüyü aç'} aria-expanded={mobileMenu} onClick={() => setMobileMenu(!mobileMenu)}>{mobileMenu ? <X size={22} /> : <Menu size={22} />}</button></div>
       </div>
@@ -54,7 +53,12 @@ export const LandingPage = ({ onLoginClick, onRegisterClick }: LandingPageProps)
           <div className="lp-hero-actions"><button type="button" className="lp-button lp-button-primary" onClick={onRegisterClick}>Ücretsiz Dene <ArrowRight size={18} /></button><a className="lp-text-link" href="#nasil-calisir">Nasıl çalıştığını görün <ChevronDown size={16} /></a></div>
           <ul className="lp-assurances"><li><Check size={15} />14 gün ücretsiz deneme</li><li><Check size={15} />Kayıtta ödeme alınmaz</li><li><Check size={15} />Tarayıcıdan erişim</li></ul><a className="lp-text-link lp-hero-campaign" href="#efatura-kampanyasi">e-Fatura geçiş kampanyası: {marketingCampaign.credits.toLocaleString('tr-TR')} kontör · {marketingCampaign.price.toLocaleString('tr-TR')} TL <ArrowRight size={16} /></a>
         </div>
-        <div className="lp-hero-visual"><div className="lp-visual-label"><span>DAHA AZ KARMAŞA</span><span>DAHA NET BİR BAKIŞ ↘</span></div><LandingWorkspacePreview /><div className="lp-visual-foot"><ShieldCheck size={16} /> Yalnızca paketinize ve yetkilerinize uygun iş menüleri.</div></div>
+        <div className="lp-hero-visual"><div className="lp-visual-label"><span>GERÇEK ÜRÜN EKRANI</span><span>DAHA NET BİR BAKIŞ ↘</span></div>
+          <figure className="lp-hero-screen">
+            <img src="/ekranlar/ana-sayfa.webp" alt="İŞBEY CLOUD ana sayfa genel bakış ekranı: geciken alacaklar, gelir ve gider özeti" width={1440} height={900} loading="eager" fetchPriority="high" decoding="async" />
+            <figcaption>Gerçek ürün ekranı · Örnek veriler</figcaption>
+          </figure>
+          <div className="lp-visual-foot"><ShieldCheck size={16} /> Yalnızca paketinize ve yetkilerinize uygun iş menüleri.</div></div>
       </section></div>
       <div className="lp-fit-strip"><div className="lp-container"><p>Günlük ticari işler için tek bir merkez.</p><div><a href="#kullanim-ticaret">Perakende ve toptan ticaret</a><i /><a href="#kullanim-hizmet">Hizmet işletmeleri</a><i /><a href="#kullanim-ekip">Firma yöneticileri</a></div></div></div>
       <section id="efatura-kampanyasi" className="lp-container lp-campaign" aria-labelledby="campaign-title">
@@ -68,6 +72,25 @@ export const LandingPage = ({ onLoginClick, onRegisterClick }: LandingPageProps)
       <section id="isletmenize-gore" className="lp-audiences" aria-labelledby="audiences-title"><div className="lp-container">
         <div className="lp-section-heading"><div><p className="lp-eyebrow">SİZİN GÜNLÜK İŞİNİZ</p><h2 id="audiences-title">İşletmenize uygun bir başlangıç.</h2></div><p>Ürün listesinden önce günlük ihtiyacınıza bakın. Kullanım senaryonuzdan ilgili özelliklere geçin.</p></div>
         <div className="lp-audience-grid">{marketingUseCases.map((item, index) => <article id={`kullanim-${item.id}`} key={item.id}><span className="lp-solution-index">0{index + 1} / KULLANIM</span><h3>{item.title}</h3><p>{item.description}</p><ul>{item.items.map(text => <li key={text}><Check size={15} />{text}</li>)}</ul><a href={item.href}>{item.action}<ArrowRight size={16} /></a></article>)}</div>
+      </div></section>
+      <section id="ekranlar" className="lp-container lp-section" aria-labelledby="screens-title">
+        <div className="lp-section-heading"><div><p className="lp-eyebrow">GERÇEK EKRANLAR</p><h2 id="screens-title">Temsili değil, ürünün kendisi.</h2></div><p>Ana sayfadan cari hesaplara, satış faturalarından stok ve raporlara — aşağıdaki görüntüler İŞBEY CLOUD arayüzünden alınmıştır. Kayıtlar tanıtım amaçlı örnek verilerdir.</p></div>
+        <div className="lp-screen-grid">{marketingScreens.slice(1).map(screen => <figure key={screen.id} className="lp-screen-card">
+          <img src={screen.image} alt={screen.alt} width={1440} height={900} loading="lazy" decoding="async" />
+          <figcaption><h3>{screen.title}</h3><p>{screen.caption}</p></figcaption>
+        </figure>)}</div>
+        <div className="lp-video-wrap">
+          <div><p className="lp-eyebrow"><Play size={14} /> KISA TANITIM TURU</p><h3 id="video-title">24 saniyede çalışma alanı turu</h3><p>{marketingPromoVideo.description} Video sessizdir; ekranlardaki işlemler gerçek arayüzde gezinerek gösterilir.</p></div>
+          <video controls preload="none" poster={marketingPromoVideo.poster} aria-labelledby="video-title" playsInline>
+            <source src={marketingPromoVideo.url} type="video/mp4" />
+            Tarayıcınız video oynatmayı desteklemiyor. Ekran görüntüleri yukarıdadır.
+          </video>
+        </div>
+      </section>
+      <section id="muhasebe-onemi" className="lp-audiences" aria-labelledby="accounting-title"><div className="lp-container">
+        <div className="lp-section-heading"><div><p className="lp-eyebrow">NEDEN DÜZENLİ KAYIT?</p><h2 id="accounting-title">Ön muhasebe, işletmenin hafızasıdır.</h2></div><p>Ön muhasebe; alacak ve borçlarınızı, stoklarınızı, faturalarınızı ve nakit hareketlerinizi günlük düzende tutar. Kararlar tahminle değil, kayıtla verilir.</p></div>
+        <div className="lp-audience-grid">{marketingAccountingBenefits.map((item, index) => <article key={item.title}><span className="lp-solution-index">0{index + 1} / NEDEN ÖNEMLİ?</span><h3>{item.title}</h3><p>{item.text}</p></article>)}</div>
+        <p className="lp-import-note"><BookOpenCheck size={16} /> Düzenli ön muhasebe; vergi dönemlerinde, kredi ve tedarikçi görüşmelerinde ve ay kapanışında size zaman ve güven kazandırır.</p>
       </div></section>
       <section id="nasil-calisir" className="lp-workflow" aria-labelledby="workflow-title"><div className="lp-container lp-workflow-grid">
         <div><p className="lp-eyebrow">BAŞLAMAK İÇİN</p><h2 id="workflow-title">İşinize uygun kapsam.<br />Size ait bir çalışma alanı.</h2><p>Hesabınızı oluşturun, e-postanızı doğrulayın ve ihtiyacınıza uygun paketi seçin. Ön muhasebe denemeniz kayıt tarihinden itibaren 14 gün sürer.</p><button type="button" className="lp-button lp-button-primary" onClick={onRegisterClick}>Denemeyi başlat <ArrowRight size={17} /></button></div>
