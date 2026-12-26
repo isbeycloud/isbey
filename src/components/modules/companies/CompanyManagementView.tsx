@@ -15,32 +15,27 @@ import {
   Building,
   Plus,
   Search,
-  Filter,
   RefreshCw,
-  Edit2,
   Trash2,
-  Eye,
   CheckCircle2,
   XCircle,
-  AlertCircle,
   Clock,
   Shield,
-  Layers,
   ArrowRightLeft,
   Users,
-  Coins,
-  DollarSign,
   TrendingUp,
   Sliders,
   Power,
-  ExternalLink,
   Crown,
-  Key,
+  X,
 } from 'lucide-react';
+
+const norm = (v: unknown) => String(v ?? '').toLocaleLowerCase('tr-TR');
+const digits = (v: unknown) => String(v ?? '').replace(/\D/g, '');
 
 export const CompanyManagementView: React.FC = () => {
   const { showToast } = useToast();
-  const { activeTenantId, switchTenant, triggerRefresh, refreshKey } = useApp();
+  const { activeTenantId, triggerRefresh, refreshKey } = useApp();
   const { canAccessModule, switchCompany } = useAuth();
 
   const [companies, setCompanies] = useState<Tenant[]>([]);
@@ -62,35 +57,65 @@ export const CompanyManagementView: React.FC = () => {
   const [packageCompanyId, setPackageCompanyId] = useState<string | null>(null);
   const [supportCompany, setSupportCompany] = useState<Tenant | null>(null);
   const [billingFilter, setBillingFilter] = useState('ALL');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const latestRequest = React.useRef(0);
   const canManagePackages = canAccessModule('platform-admin');
 
+  // Yazarken debounce ile sunucudan ara; filtre değişince de aynı yol kullanılır.
   useEffect(() => {
-    loadData();
-  }, [statusFilter, planFilter, refreshKey]);
+    const t = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 250);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
 
-  const loadData = async () => {
+  const loadData = React.useCallback(async () => {
+    const requestId = ++latestRequest.current;
     setLoading(true);
     try {
       const res = await api.getCompanies({
         status: statusFilter,
         plan: planFilter,
-        search: searchQuery,
+        search: debouncedSearch || undefined,
       });
-      if (res.success) {
+      if (requestId === latestRequest.current && res.success) {
         setCompanies(res.companies);
         setKpis(res.kpis);
       }
     } catch (err: any) {
-      showToast(err.message || 'Firma listesi yüklenemedi.', 'error');
+      if (requestId === latestRequest.current) showToast(err.message || 'Firma listesi yüklenemedi.', 'error');
     } finally {
-      setLoading(false);
+      if (requestId === latestRequest.current) setLoading(false);
     }
+  }, [statusFilter, planFilter, debouncedSearch, showToast]);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData, refreshKey]);
+
+  const clearFilters = () => {
+    setSearchQuery('');
+    setDebouncedSearch('');
+    setStatusFilter('ALL');
+    setPlanFilter('ALL');
+    setBillingFilter('ALL');
+  };
+  const hasActiveFilters = searchQuery.trim() !== '' || statusFilter !== 'ALL' || planFilter !== 'ALL' || billingFilter !== 'ALL';
+  const STATUS_LABELS: Record<string, string> = { ACTIVE: 'Aktif', INACTIVE: 'Pasif', TRIAL: 'Deneme', SUSPENDED: 'Askıda', EXPIRED: 'Süresi Dolmuş' };
+  const PLAN_LABELS: Record<string, string> = { STARTER: 'Starter', PRO: 'Pro', ENTERPRISE: 'Enterprise' };
+  const BILLING_LABELS: Record<string, string> = { FREE: 'Ücretsiz', PAID: 'Ücretli', TRIAL: 'Deneme', UNSPECIFIED: 'Belirtilmemiş' };
+  const matchesSearch = (c: Tenant) => {
+    const q = norm(debouncedSearch);
+    if (!q) return true;
+    const qd = /^[+\d().\s-]+$/.test(q) ? digits(q) : '';
+    return [
+      c.name, c.title, c.companyCode, c.ownerName, c.email, c.ownerEmail, c.taxOffice,
+      c.authorizedPerson?.firstName, c.authorizedPerson?.lastName,
+      [c.authorizedPerson?.firstName, c.authorizedPerson?.lastName].filter(Boolean).join(' '),
+      c.authorizedPerson?.email,
+    ].some(v => norm(v).includes(q)) ||
+      (c.taxNumber || '').includes(debouncedSearch) ||
+      (qd !== '' && (digits(c.taxNumber).includes(qd) || digits(c.phone).includes(qd) || digits(c.authorizedPerson?.phone).includes(qd) || digits(c.ownerPhone).includes(qd)));
   };
 
-  const handleSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    loadData();
-  };
 
   const handleSwitch = async (comp: Tenant) => {
     if (comp.status === 'SUSPENDED') {
@@ -198,14 +223,13 @@ export const CompanyManagementView: React.FC = () => {
     {
       key: 'name',
       title: 'Firma & Unvan',
-      width: '280px',
+      width: '300px',
       render: c => {
         const isCurrent = c.id === activeTenantId;
         return (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
             <div style={{
               width: '32px', height: '32px', borderRadius: '8px',
-              // 2026-09-13 (tasarım sadeleştirmesi): dekoratif gradyan yerine düz birincil token (aktif firma avatarı).
               background: isCurrent ? 'var(--primary)' : 'var(--bg-surface-secondary)',
               border: isCurrent ? '1.5px solid var(--info-border)' : '1px solid var(--border-color)',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -218,16 +242,16 @@ export const CompanyManagementView: React.FC = () => {
                 c.name.slice(0, 2).toUpperCase()
               )}
             </div>
-            <div style={{ maxWidth: 280, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
+            <div style={{ minWidth: 0 }}>
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px' }}>
-                <span title={c.title} style={{ fontWeight: 800, fontSize: '12.5px', color: 'var(--text-main)' }}>{c.name}</span>
+                <span title={c.title || c.name} style={{ fontWeight: 800, fontSize: '12.5px', color: 'var(--text-main)', overflowWrap: 'break-word' }}>{c.name}</span>
                 {isCurrent && (
                   <span className="badge badge-success" style={{ fontSize: '9px', padding: '1px 5px' }}>
                     Bu firma
                   </span>
                 )}
               </div>
-              <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{c.companyCode || '—'} · VKN/TCKN: {c.taxNumber || '—'}</div>
+              <div style={{ fontSize: '11px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{c.companyCode || '—'} · VKN/TCKN: {c.taxNumber || '—'}</div>
             </div>
           </div>
         );
@@ -236,24 +260,27 @@ export const CompanyManagementView: React.FC = () => {
     {
       key: 'taxNumber',
       title: 'Vergi No / Daire',
-      width: '140px',
+      width: '200px',
       render: c => (
-        <div>
-          <div style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, fontSize: '11.5px' }}>{c.taxNumber}</div>
-          <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>{c.taxOffice} V.D.</div>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, fontSize: '11.5px', whiteSpace: 'nowrap' }}>{c.taxNumber || '—'}</div>
+          <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', overflowWrap: 'break-word' }}>{c.taxOffice}{c.taxOffice ? ' V.D.' : ''}</div>
         </div>
       ),
     },
     {
       key: 'ownerName',
       title: 'Yetkili & İletişim',
-      width: '150px',
-      render: c => (
-        <div>
-          <div style={{ fontWeight: 700, fontSize: '11.5px' }}>{c.authorizedPerson?.firstName || c.ownerName} {c.authorizedPerson?.lastName || ''}</div>
-          <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>{c.authorizedPerson?.phone || c.phone || c.email}</div>
-        </div>
-      ),
+      width: '200px',
+      render: c => {
+        const fullName = [c.authorizedPerson?.firstName || c.ownerName, c.authorizedPerson?.lastName].filter(Boolean).join(' ');
+        return (
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontWeight: 700, fontSize: '11.5px', overflowWrap: 'break-word' }}>{fullName || '—'}</div>
+            <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{c.authorizedPerson?.phone || c.phone || c.email || '—'}</div>
+          </div>
+        );
+      },
     },
     {
       key: 'plan',
@@ -282,21 +309,21 @@ export const CompanyManagementView: React.FC = () => {
       key: 'actions',
       title: 'İşlemler',
       sortable: false,
-      width: '350px',
+      width: '270px',
       render: c => {
         const isCurrent = c.id === activeTenantId;
         return (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }} onClick={e => e.stopPropagation()}>
-            {canManagePackages && <button className="btn btn-secondary btn-sm" title="Paket yükseltme, değiştirme ve ücret yönetimi" onClick={() => setPackageCompanyId(c.id)}><Crown size={12} /> Paket / Ücret</button>}
             <button
               className="btn btn-primary btn-sm"
               title="Firma bilgileri ve kullanıcı yönetimi"
               onClick={() => setDetailCompanyId(c.id)}
-              style={{ fontSize: '11px', padding: '4px 8px' }}
+              style={{ fontSize: '11px', padding: '4px 8px', whiteSpace: 'nowrap' }}
             >
               <Sliders size={11} />
               <span>Firma Detayı</span>
             </button>
+            {canManagePackages && <button className="btn btn-secondary btn-sm" title="Paket yükseltme, değiştirme ve ücret yönetimi" onClick={() => setPackageCompanyId(c.id)} style={{ whiteSpace: 'nowrap' }}><Crown size={12} /> Paket / Ücret</button>}
 
             {!isCurrent ? (
               <button
@@ -338,6 +365,10 @@ export const CompanyManagementView: React.FC = () => {
   ];
   const orderedColumns = ['name', 'actions', 'plan', 'status', 'currentUsers', 'companyCode', 'taxNumber', 'ownerName']
     .map(key => columns.find(column => column.key === key)).filter(column => column !== undefined);
+  const visibleCompanies = companies.filter(c =>
+    matchesSearch(c) &&
+    (billingFilter === 'ALL' || (c.commercialSubscription?.billingMode || (c.status === 'TRIAL' ? 'TRIAL' : c.plan === 'FREE' ? 'FREE' : 'UNSPECIFIED')) === billingFilter)
+  );
 
   return (
     <div className="view-content-container">
@@ -369,100 +400,101 @@ export const CompanyManagementView: React.FC = () => {
       </div>
 
       {/* ─── İşlem Çubuğu & Filtreler ─── */}
-      <div style={{
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        gap: '12px',
-        marginBottom: '14px',
-        flexWrap: 'wrap',
-      }}>
-        {/* Sol: Yeni Firma & Toplu İşlemler */}
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-          {canManagePackages && <button
-            className="btn btn-primary"
-            onClick={() => setIsNewModalOpen(true)}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '7px',
-              fontWeight: 800,
-              // 2026-09-13 (tasarım sadeleştirmesi): dekoratif gradyan yerine düz birincil token.
-              background: 'var(--primary)',
-              padding: '9px 16px',
-            }}
-          >
-            <Plus size={15} />
-            <span>+ Yeni Firma Kaydı</span>
-          </button>}
-
-          {selectedIds.length > 0 && (
-            <div style={{ display: 'flex', gap: '6px', alignItems: 'center', background: 'var(--bg-surface-secondary)', padding: '4px 8px', borderRadius: '6px' }}>
-              <span style={{ fontSize: '11.5px', fontWeight: 700 }}>{selectedIds.length} Seçili:</span>
-              <button className="btn btn-secondary btn-sm" onClick={() => handleBulkAction('ACTIVATE')}>
-                Toplu Aktifleştir
-              </button>
-              <button className="btn btn-secondary btn-sm" onClick={() => handleBulkAction('DEACTIVATE')}>
-                Toplu Pasife Al
-              </button>
-            </div>
-          )}
+      <div className="card-panel" style={{ padding: '12px 14px', marginBottom: '14px', display: 'grid', gap: '12px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+            {canManagePackages && <button
+              className="btn btn-primary"
+              onClick={() => setIsNewModalOpen(true)}
+              style={{ display: 'flex', alignItems: 'center', gap: '7px', fontWeight: 800, background: 'var(--primary)', padding: '9px 16px' }}
+            >
+              <Plus size={15} /><span>+ Yeni Firma Kaydı</span>
+            </button>}
+            {selectedIds.length > 0 && (
+              <div style={{ display: 'flex', gap: '6px', alignItems: 'center', background: 'var(--bg-surface-secondary)', padding: '4px 8px', borderRadius: '6px' }}>
+                <span style={{ fontSize: '11.5px', fontWeight: 700 }}>{selectedIds.length} Seçili:</span>
+                <button className="btn btn-secondary btn-sm" onClick={() => handleBulkAction('ACTIVATE')}>Toplu Aktifleştir</button>
+                <button className="btn btn-secondary btn-sm" onClick={() => handleBulkAction('DEACTIVATE')}>Toplu Pasife Al</button>
+              </div>
+            )}
+          </div>
+          <span className="text-sm text-muted" role="status" aria-live="polite">
+            {loading ? 'Yükleniyor…' : `${visibleCompanies.length} firma gösteriliyor${hasActiveFilters ? ' (filtreli)' : ''}`}
+          </span>
         </div>
 
-        {/* Sağ: Arama & Filtreler */}
-        <form onSubmit={handleSearch} style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-          <div style={{ position: 'relative' }}>
-            <input
-              type="text"
-              className="form-input"
-              placeholder="Kod, firma adı, VKN, yetkili ara..."
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              style={{ width: '260px', paddingLeft: '30px' }}
-            />
-            <Search size={13} style={{ position: 'absolute', left: '10px', top: '10px', color: 'var(--text-muted)' }} />
+        <form onSubmit={e => e.preventDefault()} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '10px' }}>
+          <label style={{ display: 'grid', gap: '4px', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)' }}>
+            Firma ara
+            <span style={{ position: 'relative' }}>
+              <input
+                type="search"
+                aria-label="Firma ara"
+                className="form-input"
+                placeholder="Kod, firma adı, VKN, yetkili, vergi dairesi..."
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                style={{ width: '100%', paddingLeft: '30px', paddingRight: searchQuery ? '32px' : undefined }}
+              />
+              <Search size={13} style={{ position: 'absolute', left: '10px', top: '11px', color: 'var(--text-muted)', pointerEvents: 'none' }} />
+              {searchQuery && <button type="button" className="btn btn-secondary btn-sm" aria-label="Aramayı temizle" title="Aramayı temizle" onClick={() => setSearchQuery('')} style={{ position: 'absolute', right: '4px', top: '3px', padding: '2px 6px' }}><X size={12} /></button>}
+            </span>
+          </label>
+
+          <label style={{ display: 'grid', gap: '4px', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)' }}>
+            Durum
+            <select aria-label="Durum filtresi" className="form-input" value={statusFilter} onChange={e => setStatusFilter(e.target.value)} style={{ width: '100%', fontSize: '12px' }}>
+              <option value="ALL">Tüm Durumlar</option>
+              <option value="ACTIVE">Aktif</option>
+              <option value="INACTIVE">Pasif</option>
+              <option value="TRIAL">Deneme</option>
+              <option value="SUSPENDED">Askıda</option>
+              <option value="EXPIRED">Süresi Dolmuş</option>
+            </select>
+          </label>
+
+          <label style={{ display: 'grid', gap: '4px', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)' }}>
+            Paket
+            <select aria-label="Paket filtresi" className="form-input" value={planFilter} onChange={e => setPlanFilter(e.target.value)} style={{ width: '100%', fontSize: '12px' }}>
+              <option value="ALL">Tüm Paketler</option>
+              <option value="STARTER">Starter</option>
+              <option value="PRO">Pro</option>
+              <option value="ENTERPRISE">Enterprise</option>
+            </select>
+          </label>
+
+          <label style={{ display: 'grid', gap: '4px', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)' }}>
+            Kullanım türü
+            <select aria-label="Kullanım türü filtresi" className="form-input" value={billingFilter} onChange={e => setBillingFilter(e.target.value)} style={{ width: '100%', fontSize: '12px' }}>
+              <option value="ALL">Tüm kullanım türleri</option><option value="FREE">Ücretsiz</option><option value="PAID">Ücretli</option><option value="TRIAL">Deneme</option><option value="UNSPECIFIED">Belirtilmemiş</option>
+            </select>
+          </label>
+
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'end' }}>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void loadData()} title="Listeyi yenile"><RefreshCw size={13} /> Yenile</button>
+            {hasActiveFilters && <button type="button" className="btn btn-secondary btn-sm" onClick={clearFilters}><X size={13} /> Filtreleri temizle</button>}
           </div>
-
-          <select
-            className="form-input"
-            value={statusFilter}
-            onChange={e => setStatusFilter(e.target.value)}
-            style={{ width: '130px', fontSize: '12px' }}
-          >
-            <option value="ALL">Tüm Durumlar</option>
-            <option value="ACTIVE">Aktif</option>
-            <option value="INACTIVE">Pasif</option>
-            <option value="TRIAL">Deneme</option>
-            <option value="SUSPENDED">Askıda</option>
-            <option value="EXPIRED">Süresi Dolmuş</option>
-          </select>
-
-          <select
-            className="form-input"
-            value={planFilter}
-            onChange={e => setPlanFilter(e.target.value)}
-            style={{ width: '130px', fontSize: '12px' }}
-          >
-            <option value="ALL">Tüm Paketler</option>
-            <option value="STARTER">Starter</option>
-            <option value="PRO">Pro</option>
-            <option value="ENTERPRISE">Enterprise</option>
-          </select>
-
-          <select aria-label="Kullanım türü filtresi" className="form-input" value={billingFilter} onChange={e => setBillingFilter(e.target.value)} style={{ width: 180 }}>
-            <option value="ALL">Tüm kullanım türleri</option><option value="FREE">Ücretsiz</option><option value="PAID">Ücretli</option><option value="TRIAL">Deneme</option><option value="UNSPECIFIED">Belirtilmemiş</option>
-          </select>
-          <button type="submit" className="btn btn-secondary btn-sm" title="Yenile">
-            <RefreshCw size={13} />
-          </button>
         </form>
+
+        {hasActiveFilters && (
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }} aria-label="Aktif filtreler">
+            <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)' }}>Aktif filtreler:</span>
+            {searchQuery.trim() && <span className="badge badge-secondary">Arama: “{searchQuery.trim()}” <button type="button" aria-label="Arama filtresini kaldır" title="Arama filtresini kaldır" onClick={() => setSearchQuery('')} style={{ border: 0, background: 'transparent', cursor: 'pointer', padding: 0, marginLeft: '4px' }}><X size={11} /></button></span>}
+            {statusFilter !== 'ALL' && <span className="badge badge-secondary">Durum: {STATUS_LABELS[statusFilter] || statusFilter} <button type="button" aria-label="Durum filtresini kaldır" title="Durum filtresini kaldır" onClick={() => setStatusFilter('ALL')} style={{ border: 0, background: 'transparent', cursor: 'pointer', padding: 0, marginLeft: '4px' }}><X size={11} /></button></span>}
+            {planFilter !== 'ALL' && <span className="badge badge-secondary">Paket: {PLAN_LABELS[planFilter] || planFilter} <button type="button" aria-label="Paket filtresini kaldır" title="Paket filtresini kaldır" onClick={() => setPlanFilter('ALL')} style={{ border: 0, background: 'transparent', cursor: 'pointer', padding: 0, marginLeft: '4px' }}><X size={11} /></button></span>}
+            {billingFilter !== 'ALL' && <span className="badge badge-secondary">Kullanım: {BILLING_LABELS[billingFilter] || billingFilter} <button type="button" aria-label="Kullanım filtrisini kaldır" title="Kullanım filtrisini kaldır" onClick={() => setBillingFilter('ALL')} style={{ border: 0, background: 'transparent', cursor: 'pointer', padding: 0, marginLeft: '4px' }}><X size={11} /></button></span>}
+            <button type="button" className="btn btn-secondary btn-sm" onClick={clearFilters}>Tümünü temizle</button>
+          </div>
+        )}
       </div>
 
       {/* ─── DataGrid Tablosu ─── */}
       <div className="card-panel" style={{ padding: '0' }}>
         <DataGrid
+          key={JSON.stringify([debouncedSearch, statusFilter, planFilter, billingFilter])}
+          hideSearch
           columns={orderedColumns}
-          data={companies.filter(c => billingFilter === 'ALL' || (c.commercialSubscription?.billingMode || (c.status === 'TRIAL' ? 'TRIAL' : c.plan === 'FREE' ? 'FREE' : 'UNSPECIFIED')) === billingFilter)}
+          data={visibleCompanies}
           rowKey="id"
           loading={loading}
           emptyMessage="Kriterlere uygun kayıtlı firma bulunamadı."

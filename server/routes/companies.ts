@@ -20,7 +20,6 @@ import type {
   TenantPlan,
   TenantStatus,
   CompanyService,
-  CompanyBranch,
   CashRegister,
   BankAccount,
 } from '../db/schema';
@@ -85,15 +84,18 @@ companiesRouter.get('/', requireAuth, (req: Request, res: Response) => {
     }
 
     if (search) {
-      const q = String(search).toLowerCase();
+      const q = String(search).trim().toLocaleLowerCase('tr-TR');
+      const numericQuery = /^[+\d().\s-]+$/.test(q) ? q.replace(/\D/g, '') : '';
+      const hit = (...vals: Array<string | undefined | null>) =>
+        vals.some(v => (v || '').toLocaleLowerCase('tr-TR').includes(q));
       list = list.filter(t =>
-        (t.name || '').toLowerCase().includes(q) ||
-        (t.title || '').toLowerCase().includes(q) ||
+        hit(t.name, t.title, t.companyCode, t.ownerName, t.email, t.taxOffice,
+          t.authorizedPerson?.firstName, t.authorizedPerson?.lastName,
+          [t.authorizedPerson?.firstName, t.authorizedPerson?.lastName].filter(Boolean).join(' '),
+          t.authorizedPerson?.email, t.ownerEmail) ||
         (t.taxNumber || '').includes(q) ||
-        (t.companyCode || '').toLowerCase().includes(q) ||
-        (t.ownerName || '').toLowerCase().includes(q) ||
-        (t.email || '').toLowerCase().includes(q) ||
-        (t.phone || '').includes(q)
+        (numericQuery !== '' && [t.taxNumber, t.phone, t.authorizedPerson?.phone, t.ownerPhone]
+          .some(value => String(value ?? '').replace(/\D/g, '').includes(numericQuery)))
       );
     }
 

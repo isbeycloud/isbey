@@ -76,6 +76,54 @@ test('company administrator only sees their company and cannot enter platform or
   expect((await request.get('/api/v1/platform-admin/metrics')).status()).toBe(401);
 });
 
+test('firmalar canlı aranır; filtre temizlenince tam liste döner', async ({ page, request }) => {
+  const headers = { Authorization: `Bearer ${adminSession.token}` };
+  const { companies } = await (await request.get('/api/companies', { headers })).json();
+  const target = companies.find((c: any) => c.id !== adminSession.activeTenant.id && c.companyCode);
+  expect(target).toBeTruthy();
+  await page.addInitScript(token => { if (!localStorage.getItem('isbey_token')) localStorage.setItem('isbey_token', token); }, adminSession.token);
+  await page.goto('/');
+  await page.locator('aside').getByRole('button', { name: 'Müşteri & Firmalar', exact: true }).click();
+  const detailButtons = page.getByRole('button', { name: /^Firma Detayı(?: —|$)/ });
+  await expect(detailButtons.first()).toBeVisible();
+  const initialCount = await detailButtons.count();
+  expect(initialCount).toBeGreaterThan(1);
+
+  const numbered = companies.find((c: { taxNumber?: string }) => /^\d{10,11}$/.test(c.taxNumber ?? ''));
+  expect(numbered).toBeTruthy();
+  const formatted = numbered.taxNumber.replace(/^(\d{3})(\d{3})/, '$1 $2-');
+  const result = await request.get('/api/admin/companies', { headers, params: { search: formatted } });
+  expect(result.ok()).toBeTruthy();
+  expect((await result.json()).companies).toContainEqual(expect.objectContaining({ id: numbered.id }));
+
+  // Yazarken debounce ile sunucudan aranır; ayrıca sunucu tarafı arama yetkili/taxOffice alanlarını da kapsar.
+  const search = page.getByLabel('Firma ara', { exact: true });
+  await search.fill(target.companyCode);
+  await expect(detailButtons).toHaveCount(1);
+  await expect(page.getByRole('row').filter({ hasText: target.companyCode })).toBeVisible();
+  await expect(page.getByText(/1 firma gösteriliyor \(filtreli\)/)).toBeVisible();
+
+  // Durum filtresi de canlıdır; hedef aktifken "Pasif" seçimi sonucu boşaltır.
+  const statusFilter = page.getByLabel('Durum filtresi', { exact: true });
+  if (target.status === 'ACTIVE') {
+    await statusFilter.selectOption('INACTIVE');
+    await expect(detailButtons).toHaveCount(0);
+    await expect(page.getByText('Kriterlere uygun kayıtlı firma bulunamadı.')).toBeVisible();
+    await page.getByRole('button', { name: 'Durum filtresini kaldır' }).click();
+    await expect(detailButtons).toHaveCount(1);
+  }
+
+  // Arama × ile, filtreler tek dokunuşla temizlenir ve tam liste geri gelir.
+  await page.getByRole('button', { name: 'Aramayı temizle' }).click();
+  await expect(search).toHaveValue('');
+  await expect(detailButtons).toHaveCount(initialCount);
+  await search.fill(target.companyCode);
+  await expect(detailButtons).toHaveCount(1);
+  await page.getByRole('button', { name: 'Filtreleri temizle' }).click();
+  await expect(search).toHaveValue('');
+  await expect(detailButtons).toHaveCount(initialCount);
+});
+
 test('support access switches the real company context, records the reason and can return to the administrator', async ({ page, request }) => {
   const headers = { Authorization: `Bearer ${adminSession.token}` };
   const companies = (await (await request.get('/api/companies', { headers })).json()).companies;

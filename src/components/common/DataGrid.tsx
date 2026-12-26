@@ -4,7 +4,6 @@ import {
   ChevronDown,
   ChevronUp,
   Download,
-  Printer,
   SlidersHorizontal,
   PackageOpen,
   ArrowUpDown,
@@ -41,6 +40,7 @@ interface DataGridProps<T> {
   pageSize?: number;
   loading?: boolean;
   rowKey?: string;
+  hideSearch?: boolean;
   remote?: { query: GridQuery; onChange: (query: GridQuery) => void; total: number; totals?: Record<string, number>; exportRows: () => Promise<T[]> };
 }
 
@@ -58,6 +58,7 @@ export function DataGrid<T extends Record<string, any>>({
   pageSize = 15,
   loading = false,
   rowKey = 'id',
+  hideSearch = false,
   remote,
 }: DataGridProps<T>) {
   const [localSearch, setSearchTerm] = useState('');
@@ -77,16 +78,21 @@ export function DataGrid<T extends Record<string, any>>({
     else setLocalPage(value);
   };
 
-  // Search filtering
+  // Search filtering — nested objects (e.g. authorizedPerson) one level deep are flattened too.
   const filteredData = useMemo(() => {
     if (isRemote || !searchTerm.trim()) return data;
-    const q = searchTerm.toLowerCase();
-    return data.filter(row => {
-      return Object.values(row).some(val => {
-        if (val === null || val === undefined) return false;
-        return String(val).toLowerCase().includes(q);
-      });
-    });
+    const q = searchTerm.toLocaleLowerCase('tr-TR');
+    const flatIncludes = (val: unknown, depth: number): boolean => {
+      if (val === null || val === undefined) return false;
+      if (typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean') {
+        return String(val).toLocaleLowerCase('tr-TR').includes(q);
+      }
+      if (depth > 0 && typeof val === 'object') {
+        return Object.values(val as Record<string, unknown>).some(v => flatIncludes(v, depth - 1));
+      }
+      return false;
+    };
+    return data.filter(row => Object.values(row).some(val => flatIncludes(val, 1)));
   }, [data, searchTerm, isRemote]);
 
   // Sorting
@@ -197,7 +203,7 @@ export function DataGrid<T extends Record<string, any>>({
           gap: '10px',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, maxWidth: '360px' }}>
+        {!hideSearch && <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, maxWidth: '360px' }}>
           <div
             style={{
               position: 'relative',
@@ -235,7 +241,7 @@ export function DataGrid<T extends Record<string, any>>({
               }}
             />
           </div>
-        </div>
+        </div>}
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           {/* Yoğunluk Değiştirici */}
