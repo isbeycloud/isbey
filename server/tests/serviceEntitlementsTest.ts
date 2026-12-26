@@ -295,7 +295,8 @@ try {
   assert.equal(delivered[1].to, account.email);
   const newToken = new URLSearchParams(setupLink(delivered[1].text).hash.slice(1)).get('token')!;
   assert.notEqual(newToken, resetToken);
-  const setup = { token: newToken, newPassword: 'SecurePortfolio-Password123', confirmPassword: 'SecurePortfolio-Password123' };
+  const setup = { token: newToken, newPassword: 'Örnek8!a', confirmPassword: 'Örnek8!a' };
+  await call('/api/account-password-reset', '', 'POST', { token: newToken, newPassword: 'Örnek7!', confirmPassword: 'Örnek7!' }, 400);
   await call('/api/account-password-reset', '', 'POST', { ...setup, token: resetToken }, 400);
   await call('/api/account-password-reset', '', 'POST', setup);
   await call('/api/account-password-reset', '', 'POST', setup, 400);

@@ -107,9 +107,9 @@ function mutation(raw: unknown, extra: string[]) {
         return fail();
     return v;
 }
-function password(raw: Record<string, unknown>) {
-    if (typeof raw.newPassword !== 'string' || raw.newPassword !== raw.confirmPassword || Array.from(raw.newPassword).length < 12 || Buffer.byteLength(raw.newPassword, 'utf8') > 72)
-        return fail('Şifre en az 12 karakter, en fazla 72 UTF-8 baytı olmalı ve iki şifre aynı olmalı.');
+function password(raw: Record<string, unknown>, minimum = 12) {
+    if (typeof raw.newPassword !== 'string' || raw.newPassword !== raw.confirmPassword || Array.from(raw.newPassword).length < minimum || Buffer.byteLength(raw.newPassword, 'utf8') > 72)
+        return fail(`Şifre en az ${minimum} karakter, en fazla 72 UTF-8 baytı olmalı ve iki şifre aynı olmalı.`);
     return raw.newPassword;
 }
 function profileInput(v: Record<string, unknown>) {
@@ -516,7 +516,7 @@ export class UserAccountsStore {
     }
     async resetPassword(raw: unknown) {
         const v = object(raw, ['token', 'newPassword', 'confirmPassword']);
-        const next = password(v);
+        const next = password(v, 8);
         const invalid = () => fail('Bağlantı geçersiz veya süresi dolmuş.', 400);
         if (typeof v.token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(v.token))
             return invalid();

@@ -36,8 +36,8 @@ export const PasswordSetupPage: React.FC = () => {
     event.preventDefault();
     if (!token || saving.current) return;
     setError('');
-    if (Array.from(password).length < 12) {
-      setError('Yeni parola en az 12 karakter olmalıdır.'); return;
+    if (Array.from(password).length < 8) {
+      setError('Yeni parola en az 8 karakter olmalıdır.'); return;
     }
     if (new TextEncoder().encode(password).length > 72) {
       setError('Parola en fazla 72 bayt olabilir. Türkçe karakterler ve emojiler bu sınıra daha hızlı ulaşabilir.'); return;
@@ -72,14 +72,14 @@ export const PasswordSetupPage: React.FC = () => {
         <a href="/">Giriş ekranına dön</a>
       </> : <>
         <p className="password-setup-intro">Hesabınıza giriş yapmak için yeni bir parola belirleyin.</p>
-        <p id="password-setup-help" className="password-setup-help">En az 12 karakter kullanın. Parola en fazla 72 bayt olabilir; Türkçe karakterler ve emojiler birden fazla bayt kullanabilir.</p>
+        <p id="password-setup-help" className="password-setup-help">En az 8 karakter kullanın. Parola en fazla 72 bayt olabilir; Türkçe karakterler ve emojiler birden fazla bayt kullanabilir.</p>
         <form onSubmit={submit}>
           {error && <p role="alert" className="password-setup-error">{error}</p>}
           <fieldset disabled={busy}>
             <label htmlFor="password-setup-new">Yeni parola</label>
-            <input ref={firstInput} id="password-setup-new" type={revealed ? 'text' : 'password'} autoComplete="new-password" required minLength={12} maxLength={72} value={password} onChange={event => setPassword(event.target.value)} aria-describedby="password-setup-help" spellCheck={false} autoCapitalize="none" />
+            <input ref={firstInput} id="password-setup-new" type={revealed ? 'text' : 'password'} autoComplete="new-password" required minLength={8} maxLength={72} value={password} onChange={event => setPassword(event.target.value)} aria-describedby="password-setup-help" spellCheck={false} autoCapitalize="none" />
             <label htmlFor="password-setup-confirm">Yeni parola tekrar</label>
-            <input id="password-setup-confirm" type={revealed ? 'text' : 'password'} autoComplete="new-password" required minLength={12} maxLength={72} value={confirmation} onChange={event => setConfirmation(event.target.value)} spellCheck={false} autoCapitalize="none" />
+            <input id="password-setup-confirm" type={revealed ? 'text' : 'password'} autoComplete="new-password" required minLength={8} maxLength={72} value={confirmation} onChange={event => setConfirmation(event.target.value)} spellCheck={false} autoCapitalize="none" />
             <label className="password-setup-reveal"><input type="checkbox" checked={revealed} onChange={event => setRevealed(event.target.checked)} /> Parolaları göster</label>
             <button type="submit">{busy ? 'Kaydediliyor…' : 'Parolayı Oluştur'}</button>
           </fieldset>

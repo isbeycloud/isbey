@@ -7,7 +7,7 @@ import bcrypt from 'bcryptjs';
 import { UserAccountsStore } from '../server/services/userAccounts';
 
 const token = 'aB9_-'.repeat(8) + 'xyA';
-const validPassword = 'YeniParola-2026!';
+const validPassword = 'Örnek8!a';
 
 test('password setup rejects missing or malformed fragments and removes sensitive URL parts', async ({ page }) => {
   let writes = 0;
@@ -84,6 +84,12 @@ test('password setup validates UTF-8 size, retains failed inputs and clears them
   const confirmation = page.getByLabel('Yeni parola tekrar', { exact: true });
   await expect(password).toBeVisible();
   expect(page.url()).toMatch(/\/reset-password$/);
+  await expect(password).toHaveAttribute('minlength', '8');
+  await expect(confirmation).toHaveAttribute('minlength', '8');
+  await password.fill('Örnek7!'); await confirmation.fill('Örnek7!');
+  await page.getByRole('button', { name: 'Parolayı Oluştur', exact: true }).click();
+  expect(await password.evaluate((input: HTMLInputElement) => input.validity.tooShort)).toBe(true);
+  expect(writes).toBe(0);
   await password.fill('ü'.repeat(37)); await confirmation.fill('ü'.repeat(37));
   await page.getByRole('button', { name: 'Parolayı Oluştur', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('72'); expect(writes).toBe(0);
