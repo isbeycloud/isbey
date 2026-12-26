@@ -464,7 +464,6 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
               </button>
             </div>
           </div>
-
           <div className="form-group">
             <label className="form-label required">Ürün Grubu / Kategori</label>
             <select
@@ -479,7 +478,6 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
               ))}
             </select>
           </div>
-
           <div className="form-group">
             <label className="form-label">Ürün Kategorisi</label>
             <select
@@ -493,38 +491,41 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
             </select>
             {categories.length === 0 && <span style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text-muted)' }}>Kategori eklemek için Stok → Kategoriler sekmesini kullanın.</span>}
           </div>
+        </div>
 
           {/* 2026-12-16: SINIFLANDIRMA + SERİ/LOT (Logo Cloud uyarlaması) */}
-          <div className="form-grid-3">
-            <div className="form-group">
+
+        <div className="form-grid-3">
+          <div className="form-group">
               <label className="form-label">Marka</label>
               <input type="text" className="form-input" aria-label="Marka" placeholder="örn. Samsung" value={formData.brand} onChange={e => setFormData({ ...formData, brand: e.target.value })} />
             </div>
-            <div className="form-group">
+          <div className="form-group">
               <label className="form-label">Model</label>
               <input type="text" className="form-input" aria-label="Model" placeholder="örn. S24 Ultra" value={formData.model} onChange={e => setFormData({ ...formData, model: e.target.value })} />
             </div>
-            <div className="form-group">
+          <div className="form-group">
               <label className="form-label">SKU</label>
               <input type="text" className="form-input" aria-label="SKU" placeholder="Stok takip birimi" value={formData.sku} onChange={e => setFormData({ ...formData, sku: e.target.value })} />
             </div>
           </div>
-          <div className="form-grid-3">
-            <div className="form-group">
+
+        <div className="form-grid-3">
+          <div className="form-group">
               <label className="form-label">Seri Numarası Takibi</label>
               <select className="form-select" aria-label="Seri numarası takibi" value={formData.trackSerial ? 'EVET' : 'HAYIR'} onChange={e => setFormData({ ...formData, trackSerial: e.target.value === 'EVET' })}>
                 <option value="HAYIR">Hayır</option>
                 <option value="EVET">Evet — her birim için seri no zorunlu</option>
               </select>
             </div>
-            <div className="form-group">
+          <div className="form-group">
               <label className="form-label">Lot Numarası Takibi</label>
               <select className="form-select" aria-label="Lot numarası takibi" value={formData.trackLot ? 'EVET' : 'HAYIR'} onChange={e => setFormData({ ...formData, trackLot: e.target.value === 'EVET' })}>
                 <option value="HAYIR">Hayır</option>
                 <option value="EVET">Evet — lot no zorunlu, lot bakiyesi izlenir</option>
               </select>
             </div>
-            <div className="form-group">
+          <div className="form-group">
               {/* 2026-12-17: Raf ömrü (gün) — Logo Cloud "Raf Ömrü (gün)":
                   SKT önerisi = üretim tarihi + raf ömrü. Yalnız seri/lot takipli
                   ürünlerde anlamlı; boş bırakılırsa öneri üretilmez. */}
@@ -536,6 +537,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
             </div>
           </div>
 
+        <div className="form-grid-3">
           <div className="form-group">
             <label className="form-label required">Birim</label>
             <select
@@ -551,9 +553,6 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
               <option value="Litre">Litre</option>
             </select>
           </div>
-        </div>
-
-        <div className="form-grid-3">
           <div className="form-group">
             <label className="form-label">Satın Alma Fiyatı (TL)</label>
             <input
@@ -564,7 +563,6 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
               onChange={e => setFormData({ ...formData, purchasePrice: Number(e.target.value) })}
             />
           </div>
-
           <div className="form-group">
             {/* 2026-10-12: `required` kaldırıldı — ürün yalnız fiyat listesi
                 fiyatlarıyla da tanımlanabilir. Zorunluluk artık "iki kanaldan
@@ -581,20 +579,6 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
             <span style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text-muted)' }}>
               Liste fiyatı yoksa geçerli
             </span>
-          </div>
-
-          <div className="form-group">
-            <label className="form-label required">KDV Oranı</label>
-            <select
-              className="form-select"
-              value={formData.vatRate}
-              onChange={e => setFormData({ ...formData, vatRate: Number(e.target.value) })}
-            >
-              <option value="0">%0</option>
-              <option value="1">%1</option>
-              <option value="10">%10</option>
-              <option value="20">%20</option>
-            </select>
           </div>
         </div>
 
@@ -732,6 +716,19 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
 
         <div className="form-grid-3">
           <div className="form-group">
+            <label className="form-label required">KDV Oranı</label>
+            <select
+              className="form-select"
+              value={formData.vatRate}
+              onChange={e => setFormData({ ...formData, vatRate: Number(e.target.value) })}
+            >
+              <option value="0">%0</option>
+              <option value="1">%1</option>
+              <option value="10">%10</option>
+              <option value="20">%20</option>
+            </select>
+          </div>
+          <div className="form-group">
             <label className="form-label">Kritik Stok Uyarısı</label>
             <input
               type="number"
@@ -749,8 +746,8 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
             </div>
           )}
 
-          <div className="form-group">
-            <label className="form-label" htmlFor="product-home-warehouse">Ana depo</label>
+          <div className="form-group" style={{ gridColumn: !productToEdit ? 'span 3' : undefined }}>
+            <label className="form-label" htmlFor="product-home-warehouse">Ana Depo</label>
             <select
               id="product-home-warehouse"
               className="form-select"
@@ -851,7 +848,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
             Boş bırakılan alan hesaplamayı DEĞİŞTİRMEZ; yalnız bilgi/ön dolgudur. */}
         <div className="form-group" style={{ marginTop: '4px' }}>
           <label className="form-label">Oranlar <span style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text-muted)', fontWeight: 400 }}>(isteğe bağlı — bilgi)</span></label>
-          <div className="form-grid-2">
+          <div className="form-grid-3">
             <div className="form-group">
               <label className="form-label" style={{ fontSize: 'var(--fs-xs)' }}>Tevkifat Oranı (%)</label>
               <input className="form-input" type="number" min="0" max="100" step="any" aria-label="Tevkifat oranı"

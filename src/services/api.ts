@@ -802,6 +802,8 @@ export const api = {
   },
   getQuoteById: (id: string) => request<{ success: boolean; quote: Quote }>(`/quotes/${id}`),
   createQuote: (data: any) => request<{ success: boolean; quote: Quote; message: string }>('/quotes', { method: 'POST', body: JSON.stringify(data) }),
+  updateQuote: (id: string, data: any) => request<{ success: boolean; quote: Quote; message: string }>(`/quotes/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteQuote: (id: string) => request<{ success: boolean; quote: Quote; message: string }>(`/quotes/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   updateQuoteStatus: (id: string, status: string) => request<{ success: boolean; quote: Quote; message: string }>(`/quotes/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
   convertQuoteToOrder: (id: string, data?: any) => request<{ success: boolean; message: string; data: any }>(`/quotes/${id}/convert-to-order`, { method: 'POST', body: JSON.stringify(data || {}) }),
   // 2026-10-17: `data` parametresi eklendi — sunucu artık faturalaştırmada

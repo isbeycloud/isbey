@@ -146,6 +146,129 @@ router.post('/', async (req: Request, res: Response) => {
   }
 });
 
+const ALLOWED_QUOTE_TEMPLATES = ['classic', 'modern', 'corporate', 'compact', 'professional'] as const;
+
+function processQuoteItemsForUpdate(draft: any, type: Quote['type'], items: any[]) {
+  if (!Array.isArray(items) || items.length === 0) throw new Error('Teklifte en az bir ürün kalemi olmalıdır.');
+  let subTotal = 0, totalDiscount = 0, totalVat = 0;
+  const processedItems: QuoteItem[] = items.map((item: any) => {
+    const product = draft.products.find((p: any) => p.id === item.productId && isOwnedBy(p, draft.tenantId || ''));
+    const variant = product?.variants?.find((row: any) => row.id === item.variantId && row.active !== false);
+    if (item.variantId && !variant) throw new Error('Teklif satırında geçerli varyant seçin.');
+    const qty = Number(item.quantity);
+    if (!validQuantity(qty, item.unit || product?.unit || 'Adet')) throw new Error('Teklif satırında geçerli bir miktar girin.');
+    const unitPrice = item.unitPrice == null || item.unitPrice === ''
+      ? (type === 'PURCHASE_QUOTE' ? product?.purchasePrice : product?.salePrice) ?? 0 : Number(item.unitPrice);
+    if (!Number.isFinite(unitPrice) || unitPrice < 0) throw new Error('Geçerli bir teklif fiyatı girin.');
+    const disc1 = Number(item.discount1) || 0;
+    const disc2 = Number(item.discount2) || 0;
+    const vatRate = Number(item.vatRate ?? product?.vatRate ?? 20);
+    const baseTotal = qty * unitPrice;
+    const afterDisc = baseTotal * (1 - disc1 / 100) * (1 - disc2 / 100);
+    const discAmount = baseTotal - afterDisc;
+    const vatAmount = Math.round(afterDisc * (vatRate / 100) * 100) / 100;
+    const lineTotal = Math.round(afterDisc * 100) / 100;
+    const lineGrandTotal = Math.round((lineTotal + vatAmount) * 100) / 100;
+    subTotal += lineTotal;
+    totalDiscount += discAmount;
+    totalVat += vatAmount;
+    return {
+      id: typeof item.id === 'string' && item.id ? item.id : `qi-${randomUUID()}`,
+      productId: item.productId, variantId: variant?.id, variantName: variant?.name,
+      productCode: item.productCode || product?.code || '', productName: item.productName || product?.name || '',
+      quantity: qty, unit: item.unit || product?.unit || 'Adet', unitPrice,
+      discount1: disc1, discount2: disc2, vatRate, vatAmount, lineTotal, lineGrandTotal,
+      priceListId: typeof item.priceListId === 'string' && item.priceListId.trim() ? item.priceListId.trim() : undefined,
+    };
+  });
+  return {
+    processedItems,
+    subTotal: Math.round(subTotal * 100) / 100,
+    totalDiscount: Math.round(totalDiscount * 100) / 100,
+    totalVat: Math.round(totalVat * 100) / 100,
+    grandTotal: Math.round((subTotal + totalVat) * 100) / 100,
+  };
+}
+
+// PUT /api/quotes/:id — mevcut teklifi günceller (yalnız dönüştürülmemiş/iptal edilmemiş kayıtlar).
+router.put('/:id', requirePermission(PERMISSIONS.QUOTES_UPDATE), async (req: Request, res: Response) => {
+  try {
+    const tenantId = resolveRequestTenantId(req);
+    const actingUserId = req.user?.id || 'system';
+    const result = await storage.runTransaction(async draft => {
+      const quote = draft.quotes.find(q => q.id === req.params.id && isOwnedBy(q, tenantId));
+      if (!quote) throw Object.assign(new Error('Teklif bulunamadı.'), { statusCode: 404 });
+      if (quote.status === 'CONVERTED') throw Object.assign(new Error('Dönüştürülmüş teklif düzenlenemez; silinemez.'), { statusCode: 409 });
+      if (quote.status === 'CANCELLED') throw Object.assign(new Error('İptal edilmiş teklif düzenlenemez.'), { statusCode: 409 });
+
+      const customerId = typeof req.body.customerId === 'string' && req.body.customerId ? req.body.customerId : quote.customerId;
+      const customer = draft.customers.find(c => c.id === customerId && isOwnedBy(c, tenantId) && !c.deletedAt);
+      if (!customer) throw new Error('Cari bulunamadı.');
+
+      const dateValue = req.body.date === undefined ? quote.date : String(req.body.date);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateValue)) throw new Error('Geçerli bir teklif tarihi girin.');
+      const validUntilValue = req.body.validUntil === undefined ? quote.validUntil : String(req.body.validUntil);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(validUntilValue)) throw new Error('Geçerli bir geçerlilik tarihi girin.');
+
+      const hasTemplateField = Object.prototype.hasOwnProperty.call(req.body, 'quoteTemplate');
+      const requestedQuoteTemplate = typeof req.body.quoteTemplate === 'string' ? req.body.quoteTemplate.trim().toLowerCase() : undefined;
+      if (hasTemplateField && requestedQuoteTemplate && !(ALLOWED_QUOTE_TEMPLATES as readonly string[]).includes(requestedQuoteTemplate)) {
+        throw Object.assign(new Error('Geçersiz teklif şablonu.'), { statusCode: 400 });
+      }
+      // Açıkça boş gönderilirse "Firma Varsayılanı" seçilmiş demektir; cari şablonu yeniden miras alınmaz.
+      const resolvedQuoteTemplate = hasTemplateField
+        ? requestedQuoteTemplate
+        : (quote.quoteTemplate || customer.quoteTemplate || undefined);
+
+      const totals = processQuoteItemsForUpdate({ ...draft, tenantId }, quote.type, req.body.items);
+
+      quote.customerId = customer.id;
+      quote.customerCode = customer.code;
+      quote.customerTitle = customer.title;
+      quote.date = dateValue;
+      quote.validUntil = validUntilValue;
+      if (req.body.termsAndConditions !== undefined) quote.termsAndConditions = req.body.termsAndConditions;
+      if (req.body.paymentTerms !== undefined) quote.paymentTerms = req.body.paymentTerms;
+      if (req.body.deliveryTerms !== undefined) quote.deliveryTerms = req.body.deliveryTerms;
+      if (req.body.notes !== undefined) quote.notes = req.body.notes;
+      if (resolvedQuoteTemplate) quote.quoteTemplate = resolvedQuoteTemplate; else delete quote.quoteTemplate;
+      quote.items = totals.processedItems;
+      quote.subTotal = totals.subTotal;
+      quote.totalDiscount = totals.totalDiscount;
+      quote.totalVat = totals.totalVat;
+      quote.grandTotal = totals.grandTotal;
+      quote.updatedAt = new Date().toISOString();
+      storage.addAuditLog({ userId: actingUserId, username: req.user?.username || 'system', action: 'UPDATE', module: 'TEKLIF', documentNo: quote.quoteNo, ipAddress: req.ip || '127.0.0.1', details: `${quote.quoteNo} - ${customer.title} - teklif güncellendi (${quote.grandTotal.toLocaleString('tr-TR')} TL)` });
+      return quote;
+    });
+    res.json({ success: true, message: 'Teklif güncellendi.', quote: result });
+  } catch (error: any) {
+    res.status(error?.statusCode || 400).json({ success: false, code: error?.code, message: error.message });
+  }
+});
+
+// DELETE /api/quotes/:id — dönüştürülmemiş teklifi siler.
+router.delete('/:id', requirePermission(PERMISSIONS.QUOTES_DELETE), async (req: Request, res: Response) => {
+  try {
+    const tenantId = resolveRequestTenantId(req);
+    const actingUserId = req.user?.id || 'system';
+    const result = await storage.runTransaction(async draft => {
+      const index = draft.quotes.findIndex(q => q.id === req.params.id && isOwnedBy(q, tenantId));
+      if (index < 0) throw Object.assign(new Error('Teklif bulunamadı.'), { statusCode: 404 });
+      const quote = draft.quotes[index];
+      if (quote.status === 'CONVERTED' || quote.convertedInvoiceId || quote.convertedOrderId || quote.convertedWaybillId) {
+        throw Object.assign(new Error('Dönüştürülmüş teklif silinemez.'), { statusCode: 409 });
+      }
+      draft.quotes.splice(index, 1);
+      storage.addAuditLog({ userId: actingUserId, username: req.user?.username || 'system', action: 'DELETE', module: 'TEKLIF', documentNo: quote.quoteNo, ipAddress: req.ip || '127.0.0.1', details: `${quote.quoteNo} - ${quote.customerTitle} - teklif silindi` });
+      return quote;
+    });
+    res.json({ success: true, message: 'Teklif silindi.', quote: result });
+  } catch (error: any) {
+    res.status(error?.statusCode || 400).json({ success: false, code: error?.code, message: error.message });
+  }
+});
+
 // PATCH /api/quotes/:id/status
 router.patch('/:id/status', requirePermission(PERMISSIONS.QUOTES_UPDATE), async (req: Request, res: Response) => {
   try {

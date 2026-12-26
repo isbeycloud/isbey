@@ -11,7 +11,8 @@ import { useAuth } from '../../../context/AuthContext';
 import { QuoteModal } from './QuoteModal';
 import { OrderFulfillmentModal } from './OrderFulfillmentModal';
 import { ReplenishmentPanel } from './ReplenishmentPanel';
-import { Plus, FileText, ArrowRight, Printer, CheckCircle2, ShoppingCart, Truck, PackageSearch } from 'lucide-react';
+import { Plus, FileText, ArrowRight, Printer, CheckCircle2, ShoppingCart, Truck, PackageSearch, Pencil, Trash2 } from 'lucide-react';
+import { CUSTOMER_QUOTE_TEMPLATE_OPTIONS } from '../../../utils/customerRegistration';
 
 const QUOTE_STATUS_LABELS: Record<string, { label: string; badge: string }> = {
   DRAFT: { label: 'Taslak', badge: 'badge-secondary' },
@@ -39,6 +40,7 @@ export const QuotesOrdersView: React.FC = () => {
   const { showToast } = useToast();
   const { user, activeTenant, canAccessModule } = useAuth();
   const canApprove = user?.role === 'SUPER_ADMIN' || user?.permissionCodes?.some(code => ['*', 'quotes.*', 'quotes.update'].includes(code));
+  const canDelete = user?.role === 'SUPER_ADMIN' || user?.permissionCodes?.some(code => ['*', 'quotes.*', 'quotes.delete'].includes(code));
   const canCreate = user?.role === 'SUPER_ADMIN' || user?.permissionCodes?.some(code => ['*', 'quotes.*', 'quotes.create'].includes(code));
   const canShip = canAccessModule('irsaliye') && (user?.role === 'SUPER_ADMIN' || user?.permissionCodes?.some(code => ['*', 'waybills.*', 'waybills.create'].includes(code)));
   const canCreateInvoice = user?.role === 'SUPER_ADMIN' || user?.permissionCodes?.some(code => ['*', 'invoices.*', 'invoices.create'].includes(code));
@@ -59,6 +61,9 @@ export const QuotesOrdersView: React.FC = () => {
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [warehouseId, setWarehouseId] = useState('');
   const [isReplenishmentOpen, setIsReplenishmentOpen] = useState(false);
+  const [editingQuote, setEditingQuote] = useState<Quote | null>(null);
+  const [deletingQuoteId, setDeletingQuoteId] = useState<string | null>(null);
+  const [printTemplateByQuote, setPrintTemplateByQuote] = useState<Record<string, string>>({});
 
   useEffect(() => {
     loadData();
@@ -180,6 +185,28 @@ export const QuotesOrdersView: React.FC = () => {
     }
   };
 
+  const handleDeleteQuote = async (quote: Quote) => {
+    if (deletingQuoteId || converting) return;
+    if (!window.confirm(`${quote.quoteNo} (${quote.customerTitle}) teklifi silinsin mi? Bu işlem geri alınamaz.`)) return;
+    setDeletingQuoteId(quote.id);
+    try {
+      const res = await api.deleteQuote(quote.id);
+      showToast(res.message || 'Teklif silindi.', 'success');
+      setQuotes(prev => prev.filter(q => q.id !== quote.id));
+      triggerRefresh();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Teklif silinemedi.', 'error');
+    } finally {
+      setDeletingQuoteId(null);
+    }
+  };
+
+  const printPayloadFor = (quote: Quote) => {
+    const chosen = printTemplateByQuote[quote.id];
+    const template = chosen === undefined ? quote.quoteTemplate : (chosen || undefined);
+    return template ? { ...quote, quoteTemplate: template } : { ...quote, quoteTemplate: undefined };
+  };
+
   const quoteColumns: Column<Quote>[] = [
     {
       key: 'quoteNo',
@@ -231,17 +258,30 @@ export const QuotesOrdersView: React.FC = () => {
       key: 'actions',
       title: 'İşlemler',
       sortable: false,
-      width: '220px',
+      width: '360px',
       render: q => (
         <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }} onClick={e => e.stopPropagation()}>
-          <button className="btn btn-secondary btn-sm" title="Yazdır / PDF" onClick={() => openPrintModal('QUOTE', `Teklif - ${q.quoteNo}`, q)}>
-            <Printer size={13} />
+          {canApprove && !['CONVERTED', 'CANCELLED'].includes(q.status) && <button type="button" className="btn btn-secondary btn-sm" title="Teklifi Düzenle"
+            disabled={!!converting || deletingQuoteId === q.id} onClick={() => setEditingQuote(q)}><Pencil size={13} /> Düzenle</button>}
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px', color: 'var(--text-muted)' }}>
+            Tasarım
+            <select className="form-select" aria-label={`${q.quoteNo} yazdırma tasarımı`} title="Yazdırma tasarımını seçin"
+              style={{ width: '150px', padding: '3px 6px', fontSize: '11px' }}
+              value={printTemplateByQuote[q.id] ?? (q.quoteTemplate || '')}
+              onChange={e => setPrintTemplateByQuote(prev => ({ ...prev, [q.id]: e.target.value }))}>
+              {CUSTOMER_QUOTE_TEMPLATE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+          </label>
+          <button className="btn btn-secondary btn-sm" title="Teklif Yazdır / PDF" onClick={() => openPrintModal('QUOTE', `Teklif - ${q.quoteNo}`, printPayloadFor(q))}>
+            <Printer size={13} /> Teklif
           </button>
           {/* 2026-12-21: PROFORMA çıktısı — aynı teklif verisinden, "mali değeri yoktur"
               bantlı proforma düzeni; muhasebe/stok/cari hareketi DOĞURMAZ. */}
-          <button className="btn btn-secondary btn-sm" title="Proforma Yazdır / PDF" onClick={() => openPrintModal('PROFORMA', `Proforma - ${q.quoteNo}`, q)}>
-            <FileText size={13} />
+          <button className="btn btn-secondary btn-sm" title="Proforma Yazdır / PDF" onClick={() => openPrintModal('PROFORMA', `Proforma - ${q.quoteNo}`, printPayloadFor(q))}>
+            <FileText size={13} /> Proforma
           </button>
+          {canDelete && q.status !== 'CONVERTED' && !q.convertedInvoiceId && !q.convertedOrderId && !q.convertedWaybillId && <button type="button" className="btn btn-secondary btn-sm" title="Teklifi Sil"
+            disabled={!!converting || deletingQuoteId === q.id} onClick={() => void handleDeleteQuote(q)} style={{ color: 'var(--danger-text)' }}><Trash2 size={13} /> {deletingQuoteId === q.id ? 'Siliniyor…' : 'Sil'}</button>}
           {canApprove && ['DRAFT', 'SENT', 'WAITING_APPROVAL'].includes(q.status) && <button type="button" className="btn btn-secondary btn-sm"
             disabled={!!converting} onClick={() => void approveOrShip(q, false)}>Onayla</button>}
           {canShip && q.status === 'ACCEPTED' && <button type="button" className="btn btn-primary btn-sm" title="İrsaliye Oluştur"
@@ -434,6 +474,7 @@ export const QuotesOrdersView: React.FC = () => {
         isOpen={isNewQuoteModalOpen}
         onClose={() => setIsNewQuoteModalOpen(false)}
       />
+      {editingQuote && <QuoteModal key={editingQuote.id} isOpen quoteToEdit={editingQuote} onClose={() => setEditingQuote(null)} />}
       {orderEntry && orderEntry.tenantId === activeTenant?.id && <QuoteModal isOpen orderEntry={orderEntry} onClose={() => setOrderEntry(undefined)} />}
       <ReplenishmentPanel isOpen={isReplenishmentOpen} onClose={() => setIsReplenishmentOpen(false)} warehouseId={warehouseId || undefined} />
       {selectedOrder && selectedOrder.tenantId === activeTenant?.id && <OrderFulfillmentModal key={selectedOrder.order.id}

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Modal } from '../../common/Modal';
-import type { Customer, Product, QuoteItem } from '../../../types';
+import type { Customer, Product, Quote, QuoteItem } from '../../../types';
 import { api } from '../../../services/api';
 import { useToast } from '../../../context/ToastContext';
 import { useApp } from '../../../context/AppContext';
@@ -23,6 +23,7 @@ interface QuoteModalProps {
   quoteType?: 'SALES_QUOTE' | 'PURCHASE_QUOTE';
   initialCustomer?: Customer;
   orderEntry?: { warehouseId: string };
+  quoteToEdit?: Quote | null;
 }
 
 const defaultTerms = '1. Fiyatlarımıza KDV dahildir.\n2. Teklifimiz 15 gün süreyle geçerlidir.\n3. Ödeme peşin veya 30 gün vadeli çek ile yapılacaktır.';
@@ -33,7 +34,10 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
   quoteType = 'SALES_QUOTE',
   initialCustomer,
   orderEntry,
+  quoteToEdit,
 }) => {
+  const isEdit = !!quoteToEdit && !orderEntry;
+  const effectiveQuoteType = quoteToEdit?.type ?? quoteType;
   const { showToast } = useToast();
   const { triggerRefresh, openPrintModal } = useApp();
 
@@ -42,7 +46,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
   const { resolvePrice, trackProduct, repriceItems } = usePriceListPricing({
     isOpen,
     customer: selectedCustomer,
-    isPurchase: quoteType === 'PURCHASE_QUOTE',
+    isPurchase: effectiveQuoteType === 'PURCHASE_QUOTE',
   });
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
   const [validUntil, setValidUntil] = useState(
@@ -60,8 +64,8 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
   const customerId = selectedCustomer?.id ?? resumedCustomerId.current;
   const hasDraft = !!customerId || !!notes || items.length > 0 || termsAndConditions !== defaultTerms ||
     date !== new Date().toISOString().slice(0, 10) || validUntil !== new Date(Date.now() + 15 * 86400000).toISOString().slice(0, 10);
-  const draft = useWorkspaceDraft(`quote-${quoteType}-${orderEntry?.warehouseId ?? 'offer'}-${initialCustomer?.id ?? ''}`,
-    isOpen, { customerId, date, validUntil, termsAndConditions, notes, quoteTemplate, items }, hasDraft);
+  const draft = useWorkspaceDraft(`quote-${effectiveQuoteType}-${orderEntry?.warehouseId ?? 'offer'}-${initialCustomer?.id ?? ''}${quoteToEdit ? `-${quoteToEdit.id}` : ''}`,
+    isOpen, { customerId, date, validUntil, termsAndConditions, notes, quoteTemplate, items }, hasDraft && !isEdit);
 
   // Modals state
   const [isCustomerSelectorOpen, setIsCustomerSelectorOpen] = useState(false);
@@ -73,6 +77,20 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
     if (!isOpen) return;
     let active = true;
     resumedCustomerId.current = undefined;
+    if (isEdit && quoteToEdit) {
+      setDate(quoteToEdit.date || new Date().toISOString().split('T')[0]);
+      setValidUntil(quoteToEdit.validUntil || new Date(Date.now() + 15 * 86400000).toISOString().split('T')[0]);
+      setTermsAndConditions(quoteToEdit.termsAndConditions || defaultTerms);
+      setNotes(quoteToEdit.notes || '');
+      setQuoteTemplate(quoteToEdit.quoteTemplate || '');
+      setItems((quoteToEdit.items || []).map(item => calculateDocumentLine({ ...item, priceListId: item.priceListId, priceLocked: true })));
+      void loadDraftCustomer(quoteToEdit.customerId).then(customer => {
+        if (active) setSelectedCustomer(customer);
+      }).catch(() => {
+        if (active) showToast('Teklifin cari kartı yüklenemedi. Cari kartını yeniden seçin.', 'warning');
+      });
+      return () => { active = false; };
+    }
     resetForm();
     draft.start(saved => {
       if (!Array.isArray(saved.items)) return;
@@ -91,7 +109,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
       }
     });
     return () => { active = false; };
-  }, [isOpen, initialCustomer, quoteType, orderEntry?.warehouseId]);
+  }, [isOpen, initialCustomer, quoteType, orderEntry?.warehouseId, quoteToEdit]);
 
   const resetForm = () => {
     setSelectedCustomer(initialCustomer ?? null);
@@ -176,19 +194,22 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
         onClose();
         return;
       }
-      const res = await api.createQuote({
-        type: quoteType,
+      const payload = {
+        type: effectiveQuoteType,
         customerId: selectedCustomer.id,
         date,
         validUntil,
         termsAndConditions,
         notes,
-        ...(quoteTemplate ? { quoteTemplate } : {}),
+        quoteTemplate,
         items: lines,
-      });
+      };
+      const res = isEdit && quoteToEdit
+        ? await api.updateQuote(quoteToEdit.id, payload)
+        : await api.createQuote(payload);
 
       if (res.success && res.quote) {
-        showToast(res.message, 'success');
+        showToast(isEdit ? 'Teklif güncellendi.' : res.message, 'success');
         triggerRefresh();
         onClose();
         openPrintModal('QUOTE', `Fiyat Teklifi (${res.quote.quoteNo})`, res.quote);
@@ -206,7 +227,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
       <Modal
         isOpen={isOpen}
         onClose={() => { if (!saving) onClose(); }}
-        title={orderEntry ? 'Yeni Sipariş' : `Yeni ${quoteType === 'SALES_QUOTE' ? 'Satış Teklifi (Müşteriye)' : 'Alış Teklifi (Tedarikçiden)'} Hazırla`}
+        title={orderEntry ? 'Yeni Sipariş' : isEdit ? `Teklifi Düzenle — ${quoteToEdit?.quoteNo}` : `Yeni ${effectiveQuoteType === 'SALES_QUOTE' ? 'Satış Teklifi (Müşteriye)' : 'Alış Teklifi (Tedarikçiden)'} Hazırla`}
         size="full"
         footer={
           <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center' }}>
@@ -218,7 +239,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
                 if (window.confirm('Bu belge taslağı silinsin mi?')) { draft.clear(); onClose(); }
               }}>Taslağı sil</button>}
               <button type="button" className="btn btn-primary" onClick={handleSubmit} disabled={saving}>
-                {orderEntry ? 'Siparişi Kaydet' : 'Teklifi Kaydet & Yazdır'}
+                {orderEntry ? 'Siparişi Kaydet' : isEdit ? 'Teklifi Güncelle & Yazdır' : 'Teklifi Kaydet & Yazdır'}
               </button>
             </div>
           </div>
@@ -489,7 +510,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
         isOpen={isCustomerSelectorOpen}
         onClose={() => setIsCustomerSelectorOpen(false)}
         onSelect={cust => { setSelectedCustomer(cust); if (cust.quoteTemplate) setQuoteTemplate(cust.quoteTemplate); }}
-        filterType={quoteType === 'PURCHASE_QUOTE' ? 'SUPPLIER' : 'CUSTOMER'}
+        filterType={effectiveQuoteType === 'PURCHASE_QUOTE' ? 'SUPPLIER' : 'CUSTOMER'}
       />
 
       <ProductSelectorModal
@@ -497,7 +518,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
         onClose={() => setIsProductSelectorOpen(false)}
         onSelect={handleAddProductToItems}
         onSelectMany={selection => selection.forEach(({ product, variant }) => handleAddProductToItems(product, variant))}
-        priceType={quoteType === 'PURCHASE_QUOTE' ? 'PURCHASE' : 'SALE'}
+        priceType={effectiveQuoteType === 'PURCHASE_QUOTE' ? 'PURCHASE' : 'SALE'}
       />
 
       <QuickCustomerCreateModal
