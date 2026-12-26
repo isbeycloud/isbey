@@ -29,10 +29,10 @@ export const GarantiPosPreparation: React.FC = () => {
           <li>İşyeri / terminal biçimi: <strong>{state.identifiersValid ? 'Uygun' : 'Kontrol bekliyor'}</strong></li>
           <li>Güvenli uygulama adresi: <strong>{state.publicUrlValid ? 'Tanımlandı' : 'Kontrol bekliyor'}</strong></li>
         </ul>
-        <p style={{ marginBottom: 0 }}>Bilgilerin tanımlanması banka bağlantısının doğrulandığı anlamına gelmez. Parolalar bu ekranda gösterilmez.</p>
+        <p style={{ margin: '12px 0 0', lineHeight: 1.6 }}>Bilgilerin tanımlanması banka bağlantısının doğrulandığı anlamına gelmez. Parolalar bu ekranda gösterilmez.</p>
         {!!state.setupChecks?.length && <>
-          <h3>Ödeme testine başlamadan önce</h3>
-          <ul style={{ paddingLeft: 20, lineHeight: 1.9 }}>
+          <h3 style={{ margin: '18px 0 8px' }}>Ödeme testine başlamadan önce</h3>
+          <ul style={{ paddingLeft: 20, lineHeight: 1.9, margin: '0 0 4px' }}>
             {state.setupChecks.map(check => <li key={check.key}>{check.label}: <strong>{check.configured ? 'Tamamlandı' : 'Bekleniyor'}</strong></li>)}
           </ul>
         </>}

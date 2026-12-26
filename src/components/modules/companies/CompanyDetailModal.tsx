@@ -304,6 +304,7 @@ export const CompanyDetailModal: React.FC<CompanyDetailModalProps> = ({
         {/* 11 Sekme Menüsü */}
         <div style={{
           display: 'flex',
+          flexWrap: 'wrap',
           gap: '4px',
           borderBottom: '2px solid var(--border-color)',
           paddingBottom: '0',
@@ -329,6 +330,7 @@ export const CompanyDetailModal: React.FC<CompanyDetailModalProps> = ({
                 cursor: 'pointer',
                 borderRadius: '6px 6px 0 0',
                 whiteSpace: 'nowrap',
+                flexShrink: 0,
                 marginBottom: '-2px',
               }}
             >
