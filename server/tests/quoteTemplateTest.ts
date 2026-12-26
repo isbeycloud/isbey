@@ -70,7 +70,7 @@ storage.update(db => {
   db.products = [{
     id: 'prd-qt', tenantId: T, code: 'URN-001', name: 'Ürün', unit: 'ADET',
     active: true, currentStock: 50, criticalStock: 1, purchasePrice: 10, salePrice: 20,
-    warehouseId: 'wh-qt',
+    warehouseId: 'wh-qt', imageUrl: '/uploads/ornek-urun.png',
   }] as any;
   db.warehouses = [{ id: 'wh-qt', tenantId: T, name: 'Depo', code: 'DEP-1', isDefault: true }] as any;
   db.currentTransactions = [];
@@ -209,6 +209,42 @@ try {
   assert.equal(v1Delete.status, 200, `v1 DELETE: ${JSON.stringify(v1Delete.body)}`);
   assert.ok(!storage.getState().quotes.some(q => q.id === q2Id), 'v1 DELETE kaydı siler');
 
+  // 12b. 2026-12-26: Baskı alanları — ödeme/teslim/dahil olmayanlar/hazırlayan + teklife özel logo.
+  const printItem = { ...item, imageUrl: '/uploads/ornek-urun.png' };
+  const qPrint = await call('POST', '/api/quotes', {
+    customerId: 'cus-qt', items: [printItem], quoteTemplate: 'reference',
+    paymentTerms: 'Nakit peşin.\nProje başlangıcında %60 tahsil edilir.',
+    deliveryTerms: 'Malzeme teslimi sonrası 3-5 iş günü.',
+    exclusions: 'Ürünlerin kargo bedelleri\nKazı işlemleri',
+    preparedBy: 'Test Hazırlayan',
+    quoteLogoDataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+  });
+  assert.equal(qPrint.status, 200, `baskı alanlarıyla teklif: ${JSON.stringify(qPrint.body)}`);
+  assert.equal(qPrint.body.quote.quoteTemplate, 'reference', 'reference şablonu kabul');
+  assert.equal(qPrint.body.quote.paymentTerms, 'Nakit peşin.\nProje başlangıcında %60 tahsil edilir.');
+  assert.equal(qPrint.body.quote.deliveryTerms, 'Malzeme teslimi sonrası 3-5 iş günü.');
+  assert.equal(qPrint.body.quote.exclusions, 'Ürünlerin kargo bedelleri\nKazı işlemleri');
+  assert.equal(qPrint.body.quote.preparedBy, 'Test Hazırlayan');
+  assert.ok(String(qPrint.body.quote.quoteLogoDataUrl).startsWith('data:image/png;'), 'özel logo saklanır');
+  assert.equal(qPrint.body.quote.items[0].imageUrl, '/uploads/ornek-urun.png', 'kalem görseli anlık görüntüsü saklanır');
+
+  // Geçersiz logo (data:image değil) → 400, kayıt yazılmaz.
+  const beforeBadLogo = storage.getState().quotes.length;
+  const badLogo = await call('POST', '/api/quotes', { customerId: 'cus-qt', items: [item], quoteLogoDataUrl: 'https://ornek.test/logo.png' });
+  assert.equal(badLogo.status, 400, 'URL logo 400 (dataURL zorunlu)');
+  assert.equal(storage.getState().quotes.length, beforeBadLogo, 'başarısız logo kaydı yazmaz');
+
+  // PUT ile baskı alanları güncellenir; logo boş gönderilirse özel logo TEMİZLENİR (firma logosuna döner).
+  const printId = qPrint.body.quote.id as string;
+  const putPrint = await call('PUT', `/api/quotes/${printId}`, {
+    customerId: 'cus-qt', items: [item], paymentTerms: 'Güncel ödeme koşulu', quoteLogoDataUrl: '',
+  });
+  assert.equal(putPrint.status, 200, `baskı PUT: ${JSON.stringify(putPrint.body)}`);
+  assert.equal(putPrint.body.quote.paymentTerms, 'Güncel ödeme koşulu');
+  assert.equal(putPrint.body.quote.quoteLogoDataUrl, undefined, 'boş logo özel logoyu temizler');
+  assert.equal(putPrint.body.quote.exclusions, 'Ürünlerin kargo bedelleri\nKazı işlemleri', 'gönderilmeyen alan korunur');
+
+  // void test start
   // 13. Legacy DELETE: dönüştürülmemiş teklif silinir; ikinci silme 404.
   const legacyDelete = await call('DELETE', `/api/quotes/${q1Id}`);
   assert.equal(legacyDelete.status, 200, `legacy DELETE: ${JSON.stringify(legacyDelete.body)}`);
@@ -216,7 +252,7 @@ try {
   const legacyDeleteAgain = await call('DELETE', `/api/quotes/${q1Id}`);
   assert.equal(legacyDeleteAgain.status, 404, 'silinmiş teklif ikinci kez silinemez (404)');
 
-  console.info('Quote template + PUT/DELETE (legacy & v1), 409 guards, 403 viewer, tenant isolation PASS.');
+  console.info('Quote template + PUT/DELETE (legacy & v1), 409 guards, 403 viewer, tenant isolation, print fields + special logo PASS.');
 } finally {
   server.close();
 }

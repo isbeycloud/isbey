@@ -10,7 +10,31 @@ import { validQuantity } from '../../../src/utils/quantityUnits';
 // 2026-12-26: v1 güncelle/sil paritesi — legacy /api/quotes ile AYNI kural:
 // sahiplik (isOwnedBy), yetki (quotes.update/delete), şablon doğrulama,
 // dönüştürülmüş kayıtta 409 ve tutarların sunucuda yeniden hesabı.
-const ALLOWED_QUOTE_TEMPLATES = ['classic', 'modern', 'corporate', 'compact', 'professional'] as const;
+const ALLOWED_QUOTE_TEMPLATES = ['classic', 'modern', 'corporate', 'compact', 'professional', 'reference'] as const;
+// 2026-12-26: teklif baskı alanları + teklife özel logo sınırı (300 KB dataURL).
+// Logo verilmezse baskıda firma logosu kullanılır; burada yalnız DOĞRULAMA yapılır.
+const QUOTE_LOGO_MAX = 400_000;
+function quotePrintFields(body: any) {
+  const text = (v: unknown, max: number) => typeof v === 'string' ? v.slice(0, max) : undefined;
+  const logoRaw = body?.quoteLogoDataUrl;
+  const logo = typeof logoRaw === 'string' && logoRaw ? logoRaw : undefined;
+  if (logo && (!logo.startsWith('data:image/') || logo.length > QUOTE_LOGO_MAX)) {
+    throw Object.assign(new Error('Teklif logosu en fazla 300 KB görsel (PNG/JPG/WebP/SVG) olabilir.'), { statusCode: 400 });
+  }
+  return {
+    paymentTerms: text(body?.paymentTerms, 4000),
+    deliveryTerms: text(body?.deliveryTerms, 4000),
+    exclusions: text(body?.exclusions, 4000),
+    preparedBy: text(body?.preparedBy, 120),
+    quoteLogoDataUrl: logo,
+  };
+}
+function quoteItemImage(item: any, product: any) {
+  const ref = typeof item?.imageUrl === 'string' && item.imageUrl ? item.imageUrl : product?.imageUrl;
+  if (typeof ref !== 'string' || !ref || ref.length > 600_000) return undefined;
+  return (ref.startsWith('data:image/') || ref.startsWith('/') || ref.startsWith('http://') || ref.startsWith('https://')) ? ref : undefined;
+}
+
 
 function processQuoteItemsForUpdate(draft: any, tenantId: string, type: Quote['type'], items: any[]) {
   if (!Array.isArray(items) || items.length === 0) throw new Error('Teklifte en az bir ürün kalemi olmalıdır.');
@@ -43,6 +67,7 @@ function processQuoteItemsForUpdate(draft: any, tenantId: string, type: Quote['t
       quantity: qty, unit: item.unit || product?.unit || 'Adet', unitPrice,
       discount1: disc1, discount2: disc2, vatRate, vatAmount, lineTotal, lineGrandTotal,
       priceListId: typeof item.priceListId === 'string' && item.priceListId.trim() ? item.priceListId.trim() : undefined,
+      imageUrl: quoteItemImage(item, product),
     };
   });
   return {
@@ -107,11 +132,13 @@ v1QuotesRouter.post('/', requirePermission(PERMISSIONS.QUOTES_CREATE), (req: Req
   const user = req.user!;
   const db = storage.getState();
 
-  const { customerId, validUntil, items = [], termsAndConditions, paymentTerms, deliveryTerms, notes } = req.body;
+  const { customerId, validUntil, items = [], termsAndConditions, notes } = req.body;
+  let printFields: ReturnType<typeof quotePrintFields>;
+  try { printFields = quotePrintFields(req.body); } catch (e: any) { return res.status(e?.statusCode || 400).json({ success: false, message: e.message }); }
   // 2026-12-21: teklif şablonu (v1 ucu da legacy ile aynı kuralı uygular):
   // açıkça verilen geçerli değer öncelikli; verilmezse cari kartındaki
   // `quoteTemplate` miras alınır; geçersiz değer 400.
-  const allowedQuoteTemplates = ['classic', 'modern', 'corporate', 'compact', 'professional'];
+  const allowedQuoteTemplates = ['classic', 'modern', 'corporate', 'compact', 'professional', 'reference'];
   const requestedQuoteTemplate = typeof req.body.quoteTemplate === 'string' ? req.body.quoteTemplate.trim().toLowerCase() : undefined;
   if (requestedQuoteTemplate && !allowedQuoteTemplates.includes(requestedQuoteTemplate)) {
     return res.status(400).json({ success: false, message: 'Geçersiz teklif şablonu.' });
@@ -129,6 +156,7 @@ v1QuotesRouter.post('/', requirePermission(PERMISSIONS.QUOTES_CREATE), (req: Req
   let totalVat = 0;
 
   const formattedItems = items.map((it: any, i: number) => {
+    const productForImage = (db.products || []).find(p => p.id === it.productId && isOwnedBy(p, tenantId));
     const qty = Number(it.quantity) || 1;
     const price = Number(it.unitPrice) || 0;
     const vatR = it.vatRate !== undefined ? Number(it.vatRate) : 20;
@@ -161,6 +189,7 @@ v1QuotesRouter.post('/', requirePermission(PERMISSIONS.QUOTES_CREATE), (req: Req
       vatAmount: vat,
       lineTotal: net,
       lineGrandTotal: net + vat,
+      imageUrl: quoteItemImage(it, productForImage),
     };
   });
 
@@ -181,8 +210,7 @@ v1QuotesRouter.post('/', requirePermission(PERMISSIONS.QUOTES_CREATE), (req: Req
     grandTotal: Math.round(grandTotal * 100) / 100,
     status: 'SENT' as const,
     termsAndConditions,
-    paymentTerms,
-    deliveryTerms,
+    ...printFields,
     notes,
     ...(requestedQuoteTemplate || customer.quoteTemplate ? { quoteTemplate: requestedQuoteTemplate || customer.quoteTemplate } : {}),
     items: formattedItems,
@@ -262,6 +290,12 @@ v1QuotesRouter.put('/:id', requirePermission(PERMISSIONS.QUOTES_UPDATE), async (
       if (req.body.paymentTerms !== undefined) quote.paymentTerms = req.body.paymentTerms;
       if (req.body.deliveryTerms !== undefined) quote.deliveryTerms = req.body.deliveryTerms;
       if (req.body.notes !== undefined) quote.notes = req.body.notes;
+      { const pf = quotePrintFields(req.body);
+        if (req.body.paymentTerms !== undefined) quote.paymentTerms = pf.paymentTerms;
+        if (req.body.deliveryTerms !== undefined) quote.deliveryTerms = pf.deliveryTerms;
+        if (req.body.exclusions !== undefined) quote.exclusions = pf.exclusions;
+        if (req.body.preparedBy !== undefined) quote.preparedBy = pf.preparedBy;
+        if (Object.prototype.hasOwnProperty.call(req.body, 'quoteLogoDataUrl')) { if (pf.quoteLogoDataUrl) quote.quoteLogoDataUrl = pf.quoteLogoDataUrl; else delete quote.quoteLogoDataUrl; } }
       if (resolvedQuoteTemplate) quote.quoteTemplate = resolvedQuoteTemplate; else delete quote.quoteTemplate;
       quote.items = totals.processedItems;
       quote.subTotal = totals.subTotal;

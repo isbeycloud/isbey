@@ -14,7 +14,8 @@ import { calculateDocumentLine } from '../../../utils/priceResolver';
 import { QuantityInput } from '../../common/QuantityInput';
 import { validQuantity } from '../../../utils/quantityUnits';
 import { QuickProductCreateModal } from '../../common/QuickProductCreateModal';
-import { Plus, Trash2, Search, Package, Building } from 'lucide-react';
+import { Plus, Trash2, Search, Package, Building, Upload } from 'lucide-react';
+import { useAuth } from '../../../context/AuthContext';
 import { CUSTOMER_QUOTE_TEMPLATE_OPTIONS } from '../../../utils/customerRegistration';
 
 interface QuoteModalProps {
@@ -40,6 +41,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
   const effectiveQuoteType = quoteToEdit?.type ?? quoteType;
   const { showToast } = useToast();
   const { triggerRefresh, openPrintModal } = useApp();
+  const { user } = useAuth();
 
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   // 2026-10-12: Fiyat listesi mantığı tek kaynakta (bkz. hooks/usePriceListPricing).
@@ -53,6 +55,12 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
     new Date(Date.now() + 15 * 86400000).toISOString().split('T')[0]
   );
   const [termsAndConditions, setTermsAndConditions] = useState(defaultTerms);
+  const [paymentTerms, setPaymentTerms] = useState('');
+  const [deliveryTerms, setDeliveryTerms] = useState('');
+  const [exclusions, setExclusions] = useState('');
+  const [preparedBy, setPreparedBy] = useState('');
+  const [quoteLogoDataUrl, setQuoteLogoDataUrl] = useState('');
+  const quoteLogoInputRef = useRef<HTMLInputElement>(null);
   const [notes, setNotes] = useState('');
   // 2026-12-21: bu teklifin basılacağı şablon. Boş = cari varsayılanı / firma varsayılanı.
   const [quoteTemplate, setQuoteTemplate] = useState('');
@@ -62,10 +70,10 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
   const [formError, setFormError] = useState('');
   const resumedCustomerId = useRef<string | undefined>(undefined);
   const customerId = selectedCustomer?.id ?? resumedCustomerId.current;
-  const hasDraft = !!customerId || !!notes || items.length > 0 || termsAndConditions !== defaultTerms ||
+  const hasDraft = !!customerId || !!notes || items.length > 0 || termsAndConditions !== defaultTerms || !!paymentTerms || !!deliveryTerms || !!exclusions || !!preparedBy || !!quoteLogoDataUrl ||
     date !== new Date().toISOString().slice(0, 10) || validUntil !== new Date(Date.now() + 15 * 86400000).toISOString().slice(0, 10);
   const draft = useWorkspaceDraft(`quote-${effectiveQuoteType}-${orderEntry?.warehouseId ?? 'offer'}-${initialCustomer?.id ?? ''}${quoteToEdit ? `-${quoteToEdit.id}` : ''}`,
-    isOpen, { customerId, date, validUntil, termsAndConditions, notes, quoteTemplate, items }, hasDraft && !isEdit);
+    isOpen, { customerId, date, validUntil, termsAndConditions, paymentTerms, deliveryTerms, exclusions, preparedBy, quoteLogoDataUrl, notes, quoteTemplate, items }, hasDraft && !isEdit);
 
   // Modals state
   const [isCustomerSelectorOpen, setIsCustomerSelectorOpen] = useState(false);
@@ -81,6 +89,11 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
       setDate(quoteToEdit.date || new Date().toISOString().split('T')[0]);
       setValidUntil(quoteToEdit.validUntil || new Date(Date.now() + 15 * 86400000).toISOString().split('T')[0]);
       setTermsAndConditions(quoteToEdit.termsAndConditions || defaultTerms);
+      setPaymentTerms(quoteToEdit.paymentTerms || '');
+      setDeliveryTerms(quoteToEdit.deliveryTerms || '');
+      setExclusions(quoteToEdit.exclusions || '');
+      setPreparedBy(quoteToEdit.preparedBy || '');
+      setQuoteLogoDataUrl(quoteToEdit.quoteLogoDataUrl || '');
       setNotes(quoteToEdit.notes || '');
       setQuoteTemplate(quoteToEdit.quoteTemplate || '');
       setItems((quoteToEdit.items || []).map(item => calculateDocumentLine({ ...item, priceListId: item.priceListId, priceLocked: true })));
@@ -97,6 +110,11 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
       setDate(saved.date);
       setValidUntil(saved.validUntil);
       setTermsAndConditions(saved.termsAndConditions);
+      setPaymentTerms(saved.paymentTerms || '');
+      setDeliveryTerms(saved.deliveryTerms || '');
+      setExclusions(saved.exclusions || '');
+      setPreparedBy(saved.preparedBy || '');
+      setQuoteLogoDataUrl(saved.quoteLogoDataUrl || '');
       setNotes(saved.notes);
       setQuoteTemplate(saved.quoteTemplate || '');
       setItems(saved.items);
@@ -116,9 +134,26 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
     setDate(new Date().toISOString().split('T')[0]);
     setValidUntil(new Date(Date.now() + 15 * 86400000).toISOString().split('T')[0]);
     setTermsAndConditions(defaultTerms);
+    setPaymentTerms('');
+    setDeliveryTerms('');
+    setExclusions('');
+    setPreparedBy(user?.fullName || '');
+    setQuoteLogoDataUrl('');
     setNotes('');
     setQuoteTemplate('');
     setItems([]);
+  };
+
+  // 2026-12-26: Bu teklife ÖZEL logo (ayrıca). Boş bırakılırsa baskıda firma logosu basılır.
+  const handleQuoteLogoFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) { showToast('Lütfen geçerli bir görsel seçin (PNG, JPG, SVG, WebP).', 'warning'); return; }
+    if (file.size > 300 * 1024) { showToast('Logo en fazla 300 KB olabilir (baskı performansı).', 'error'); return; }
+    const reader = new FileReader();
+    reader.onload = () => setQuoteLogoDataUrl(String(reader.result || ''));
+    reader.readAsDataURL(file);
   };
 
   const handleAddProductToItems = (p: Product, variant?: import('../../../types').ProductVariant) => {
@@ -131,7 +166,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
       productId: p.id, variantId: variant?.id, variantName: variant?.name,
       productCode: p.code, productName: label, quantity: 1, unit: p.unit,
       unitPrice, discount1: resolved.discountRate, discount2: 0, vatRate: p.vatRate ?? 20,
-      priceListId: resolved.priceListId,
+      priceListId: resolved.priceListId, imageUrl: variant?.imageUrl || p.imageUrl,
     });
     setItems(prev => {
       const existing = prev.find(row => row.productId === p.id && row.variantId === variant?.id);
@@ -200,6 +235,11 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
         date,
         validUntil,
         termsAndConditions,
+        ...(paymentTerms ? { paymentTerms } : {}),
+        ...(deliveryTerms ? { deliveryTerms } : {}),
+        ...(exclusions ? { exclusions } : {}),
+        ...(preparedBy ? { preparedBy } : {}),
+        ...(quoteLogoDataUrl ? { quoteLogoDataUrl } : {}),
         notes,
         quoteTemplate,
         items: lines,
@@ -354,6 +394,33 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
                   </select>
                 </div>
               )}
+
+              {!orderEntry && (
+                <>
+                  <div className="form-group" style={{ gridColumn: 'span 2' }}>
+                    <label className="form-label" htmlFor="quote-prepared-by">Teklifi Hazırlayan</label>
+                    <input id="quote-prepared-by" className="form-input" type="text" placeholder="örn. Adınız Soyadınız"
+                      value={preparedBy} onChange={e => setPreparedBy(e.target.value)} />
+                  </div>
+                  <div className="form-group" style={{ gridColumn: 'span 2' }}>
+                    <label className="form-label">Teklif Logosu (ayrıca — bu teklife özel)</label>
+                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                      <input ref={quoteLogoInputRef} type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" hidden onChange={handleQuoteLogoFile} aria-label="Teklif logosu yükle" />
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => quoteLogoInputRef.current?.click()}>
+                        <Upload size={13} /> {quoteLogoDataUrl ? 'Teklif Logosunu Değiştir' : 'Ayrıca Logo Yükle'}
+                      </button>
+                      {quoteLogoDataUrl ? (
+                        <>
+                          <img src={quoteLogoDataUrl} alt="Teklif logosu" style={{ height: '36px', maxWidth: '140px', objectFit: 'contain', border: '1px solid var(--border-color)', borderRadius: '6px', padding: '2px' }} />
+                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setQuoteLogoDataUrl('')}>Kaldır (firma logosu basılır)</button>
+                        </>
+                      ) : (
+                        <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>Boş bırakırsanız Ayarlar’daki firma logosu basılır. En fazla 300 KB.</span>
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
           </div>
 
@@ -471,14 +538,31 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
 
           {/* Şartname & Toplamlar */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 320px', gap: '16px' }}>
-            <div className="form-group" hidden={!!orderEntry}>
-              <label className="form-label" style={{ fontWeight: 600 }}>Teklif Şartnamesi & Genel Koşullar</label>
-              <textarea
-                className="form-textarea"
-                rows={3}
-                value={termsAndConditions}
-                onChange={e => setTermsAndConditions(e.target.value)}
-              />
+            <div hidden={!!orderEntry} style={{ display: orderEntry ? 'none' : 'flex', flexDirection: 'column', gap: '10px' }}>
+              <div className="form-group">
+                <label className="form-label" style={{ fontWeight: 600 }}>Teklifle İlgili Bilgiler (Şartlar)</label>
+                <textarea className="form-textarea" rows={3} aria-label="Teklif şartları"
+                  placeholder="Her satıra bir şart yazın (örn: Fiyatımıza %20 KDV dahil değildir.)"
+                  value={termsAndConditions} onChange={e => setTermsAndConditions(e.target.value)} />
+              </div>
+              <div className="form-group">
+                <label className="form-label" style={{ fontWeight: 600 }}>Ödeme Bilgileri</label>
+                <textarea className="form-textarea" rows={2} aria-label="Ödeme bilgileri"
+                  placeholder="örn: Proje başlangıcında tutarın %60’ı tahsil edilir; kalan ödeme teslimde."
+                  value={paymentTerms} onChange={e => setPaymentTerms(e.target.value)} />
+              </div>
+              <div className="form-group">
+                <label className="form-label" style={{ fontWeight: 600 }}>Teslim / Garanti</label>
+                <textarea className="form-textarea" rows={2} aria-label="Teslim ve garanti bilgileri"
+                  placeholder="örn: İş teslim süresi malzeme teslimi sonrası 3-5 iş günüdür; ürünler 2 yıl garantilidir."
+                  value={deliveryTerms} onChange={e => setDeliveryTerms(e.target.value)} />
+              </div>
+              <div className="form-group">
+                <label className="form-label" style={{ fontWeight: 600 }}>Dahil Olmayan Ürün, Hizmet ve Bedeller</label>
+                <textarea className="form-textarea" rows={2} aria-label="Dahil olmayanlar"
+                  placeholder="Her satıra bir madde yazın (örn: Ürünlerin kargo bedelleri)"
+                  value={exclusions} onChange={e => setExclusions(e.target.value)} />
+              </div>
             </div>
 
             <div style={{ background: 'var(--bg-surface-secondary)', padding: '14px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>

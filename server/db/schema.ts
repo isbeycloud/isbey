@@ -1181,6 +1181,8 @@ export interface QuoteItem {
   priceListId?: string;
   lineTotal: number;
   lineGrandTotal: number;
+  /** 2026-12-26: kalemin ürün görseli anlık görüntüsü (teklif tablosunda "Resim" kolonu). */
+  imageUrl?: string;
 }
 
 export type QuoteStatus = 'DRAFT' | 'SENT' | 'WAITING_APPROVAL' | 'ACCEPTED' | 'REJECTED' | 'EXPIRED' | 'CONVERTED' | 'CANCELLED';
@@ -1203,6 +1205,15 @@ export interface Quote {
   termsAndConditions?: string;
   paymentTerms?: string;
   deliveryTerms?: string;
+  /** 2026-12-26: dahil olmayan ürün/hizmet/bedeller (örnek teklifteki ayrı kutu). */
+  exclusions?: string;
+  /** 2026-12-26: teklifi hazırlayan kişi (yalnız baskıda görünür). */
+  preparedBy?: string;
+  /**
+   * 2026-12-26: Bu teklife ÖZEL logo (dataURL). Boşsa baskıda firma logosu
+   * (company.logoUrl) kullanılır; o da yoksa seçili tasarımın logosu.
+   */
+  quoteLogoDataUrl?: string;
   notes?: string;
   /** 2026-12-21: bu teklifin basılacağı şablon (InvoiceThemeId; classic... profil). Opsiyonel. */
   quoteTemplate?: string;

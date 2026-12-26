@@ -70,6 +70,15 @@ export const PrintModal: React.FC = () => {
 
   const { type, title, payload } = printData;
 
+  // 2026-12-26: Logo önceliği — teklife özel logo > seçili tasarımın logosu > firma logosu.
+  // (Önceden tasarım logosu yalnız Ayarlar önizlemesinde company.logoUrl'a çözülüyordu.)
+  const printCompany: Company | undefined = (() => {
+    if (!company) return company;
+    const specialLogo = typeof payload?.quoteLogoDataUrl === 'string' && payload.quoteLogoDataUrl ? payload.quoteLogoDataUrl : undefined;
+    const resolvedLogo = specialLogo || invoiceDesign?.logoDataUrl || company.logoUrl;
+    return resolvedLogo && resolvedLogo !== company.logoUrl ? { ...company, logoUrl: resolvedLogo } : company;
+  })();
+
   // 1. TARAYICI YAZDIRMA (Browser Print)
   const handleBrowserPrint = () => {
     window.print();
@@ -242,7 +251,7 @@ export const PrintModal: React.FC = () => {
             <DocumentTemplateEngine
               type={type}
               payload={payload}
-              company={company}
+              company={printCompany}
               bankAccounts={bankAccounts}
               settings={(() => {
                 const base = resolveDesignToTemplateSettings(

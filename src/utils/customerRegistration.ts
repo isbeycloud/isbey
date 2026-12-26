@@ -51,6 +51,7 @@ export const CUSTOMER_QUOTE_TEMPLATE_OPTIONS = [
   { value: 'classic', label: 'Minimal / Klasik' },
   { value: 'compact', label: 'E-Ticaret (Kompakt)' },
   { value: 'professional', label: 'Resmi Evrak' },
+  { value: 'reference', label: 'Örnek Teklif (Logo + Şartlar)' },
 ] as const;
 
 export function normalizeCustomerQuoteTemplate(raw: unknown): { value?: string; error?: string } {

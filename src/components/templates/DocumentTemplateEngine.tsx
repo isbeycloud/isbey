@@ -4,7 +4,7 @@ import { formatUnitLabel } from '../../utils/unitDisplay';
 import React from 'react';
 import type { Company, DocumentTemplateSettings, InvoiceTemplateType } from '../../types';
 import {
-  ClassicQuoteTemplate, ModernQuoteTemplate, CorporateQuoteTemplate, CompactQuoteTemplate, ProfessionalQuoteTemplate, ProformaTemplate,
+  ClassicQuoteTemplate, ModernQuoteTemplate, CorporateQuoteTemplate, CompactQuoteTemplate, ProfessionalQuoteTemplate, ReferenceQuoteTemplate, ProformaTemplate,
 } from './QuoteTemplates';
 import {
   ClassicInvoiceTemplate,
@@ -155,6 +155,8 @@ export const DocumentTemplateEngine: React.FC<DocumentTemplateEngineProps> = ({
         return <CorporateQuoteTemplate {...common} />;
       case 'compact':
         return <CompactQuoteTemplate {...common} />;
+      case 'reference':
+        return <ReferenceQuoteTemplate {...common} />;
       case 'professional':
       default:
         return <ProfessionalQuoteTemplate {...common} />;
