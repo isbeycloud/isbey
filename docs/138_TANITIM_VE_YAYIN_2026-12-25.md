@@ -36,3 +36,16 @@ Playwright ilk koşumda 225 başarılı ve 6 başarısız sonuç verdi. Dört is
 Yayın öncesinde canlı ana paket index-DZhm-Qa8.js ve uygulama paketi App-BDfu4dxJ.js idi. Çalışan uygulamanın veri yolu doğrulandı. Sunucuda 9.634.050 baytlık database.prod.json.bak-20261225-200034Z yedeği oluşturuldu. JSON okundu. Kaynak ve kopya için PHP ve sha256sum aynı SHA256 değerini verdi.
 
 ddb05424ee2657756afccece11c9b3ceb8399bf4d423d70585717fd9f542fd23
+
+## Canlı doğrulama · 25 Aralık 2026
+
+GitHub main dalı fb3bba6 sürümünden [2c82901](https://github.com/isbeycloud/isbey/commit/2c829016c2c69898b65a26e152d6b303af3fab21) sürümüne ilerledi. Gönderimde 7/7 kontrol ve 141/141 süit tekrar geçti. /api/health 200 healthy (2.0.0) döndürdü. Dokuz oturumsuz API isteği 401 döndürdü. Üç sunucu dosyası ve ortak kullanıcı adı yardımcı dosyası Git ile eşleşti.
+
+| Canlı paket | Yerel derlemeyle eşleşen SHA256 |
+|---|---|
+| index-AVl0f90R.js | 8ff6ba9d6d500de6782b6f81ce1a0a943bfc1c5b7fe354ad3a4476632be5a933 |
+| App-KAngxbq1.js | 160128450233345666d2f01a62bd7220690f35ead4212f5b75cc276517c6fc36 |
+
+https://isbey.com.tr/ üzerinde dört genişlikte de görseller ve poster yüklendi, yatay taşma ölçülmedi. 24,2 saniyelik tur Chrome’da sonuna kadar oynadı. İlk 100 bayt isteği HTTP 206 döndürdü. Beş WebP, MP4, llms.txt ve sitemap.xml dosyalarının SHA256 değerleri yerel derlemeyle eşleşti.
+
+JPEG posterin sunucudaki iki kopyası da yerel dosyayla aynıydı. HTTP üzerinden alınan kopya 123.805 yerine 117.944 bayttı. Çözünürlük 1280 × 800 kaldı. RGB kanallarında ortalama mutlak fark 255 üzerinden sırasıyla 0,54, 0,48 ve 0,50 olarak ölçüldü.
