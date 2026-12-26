@@ -223,11 +223,11 @@ export const CompanyManagementView: React.FC = () => {
     {
       key: 'name',
       title: 'Firma & Unvan',
-      width: '300px',
+      width: '340px',
       render: c => {
         const isCurrent = c.id === activeTenantId;
         return (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: '280px' }}>
             <div style={{
               width: '32px', height: '32px', borderRadius: '8px',
               background: isCurrent ? 'var(--primary)' : 'var(--bg-surface-secondary)',
@@ -244,7 +244,7 @@ export const CompanyManagementView: React.FC = () => {
             </div>
             <div style={{ minWidth: 0 }}>
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px' }}>
-                <span title={c.title || c.name} style={{ fontWeight: 800, fontSize: '12.5px', color: 'var(--text-main)', overflowWrap: 'break-word' }}>{c.name}</span>
+                <span title={c.title || c.name} style={{ fontWeight: 800, fontSize: '12.5px', color: 'var(--text-main)', lineHeight: 1.35 }}>{c.name}</span>
                 {isCurrent && (
                   <span className="badge badge-success" style={{ fontSize: '9px', padding: '1px 5px' }}>
                     Bu firma
@@ -493,6 +493,7 @@ export const CompanyManagementView: React.FC = () => {
         <DataGrid
           key={JSON.stringify([debouncedSearch, statusFilter, planFilter, billingFilter])}
           hideSearch
+          tableMinWidth="1240px"
           columns={orderedColumns}
           data={visibleCompanies}
           rowKey="id"

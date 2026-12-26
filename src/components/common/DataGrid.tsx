@@ -41,6 +41,7 @@ interface DataGridProps<T> {
   loading?: boolean;
   rowKey?: string;
   hideSearch?: boolean;
+  tableMinWidth?: number | string;
   remote?: { query: GridQuery; onChange: (query: GridQuery) => void; total: number; totals?: Record<string, number>; exportRows: () => Promise<T[]> };
 }
 
@@ -59,6 +60,7 @@ export function DataGrid<T extends Record<string, any>>({
   loading = false,
   rowKey = 'id',
   hideSearch = false,
+  tableMinWidth,
   remote,
 }: DataGridProps<T>) {
   const [localSearch, setSearchTerm] = useState('');
@@ -299,6 +301,7 @@ export function DataGrid<T extends Record<string, any>>({
         <table
           style={{
             width: '100%',
+            minWidth: tableMinWidth,
             borderCollapse: 'collapse',
             fontSize: density === 'compact' ? 'var(--fs-sm, 12px)' : 'var(--fs-base, 13px)',
             textAlign: 'left',
