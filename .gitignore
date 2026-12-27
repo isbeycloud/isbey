@@ -130,3 +130,6 @@ tools/.cok-surec-isci.mjs
 
 # 2026-12-26: claude-seo kurulumu (harici depo) - ISBEY gitine girmez
 /claude-seo/
+
+# 2026-12-27: Reachly kurulumu (harici depo, canlı müşteri keşfi) - ISBEY gitine girmez
+/reachly/
