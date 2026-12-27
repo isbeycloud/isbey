@@ -432,6 +432,9 @@ if (isProduction() || process.env.SERVE_STATIC === 'true') {
   const distPath = (process.env.NODE_ENV === 'test' && process.env.ISBEY_DIST_DIR)
     ? path.resolve(process.env.ISBEY_DIST_DIR)
     : path.resolve('dist');
+  app.get('/index.md', (_req, res) => {
+    res.type('text/markdown').sendFile(path.join(distPath, 'landing-markdown.txt'));
+  });
   app.use(express.static(distPath, { index: false, maxAge: 0 }));
   app.get('/{*path}', (req, res, next) => {
     if (path.extname(req.path)) return next();

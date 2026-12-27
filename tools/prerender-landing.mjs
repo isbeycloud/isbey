@@ -78,5 +78,8 @@ try {
     await fs.writeFile(path.resolve('dist', name), content);
     if (process.argv.includes('--sync-public')) await fs.writeFile(path.resolve('public', name), content);
   }
+  // Hostinger serves a physical /index.md as text/plain before Express runs.
+  // Keep the public URL on the Express route, even when Vite copied public/index.md.
+  await fs.rename(path.resolve('dist/index.md'), path.resolve('dist/landing-markdown.txt'));
   console.info(`Public landing page pre-rendered; canonical ${url}; ${marketingFaqs.length} visible FAQs and matching structured answers.`);
 } finally { await fs.rm(serverBundle, { force: true }); }

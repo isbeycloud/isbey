@@ -116,6 +116,9 @@ test('canonical, sitemap, crawler controls and AI summary use the approved domai
   const markdownResponse = await request.get('/index.md');
   expect(markdownResponse.status()).toBe(200);
   expect(markdownResponse.headers()['content-type']).toContain('text/markdown');
+  const markdownHead = await request.head('/index.md');
+  expect(markdownHead.status()).toBe(200);
+  expect(markdownHead.headers()['content-type']).toContain('text/markdown');
   const markdown = await markdownResponse.text();
   expect(markdown).toContain(`# ${marketing.name}`);
   expect(markdown).toContain(marketingFaqs[0].question);
