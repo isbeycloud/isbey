@@ -18,6 +18,8 @@ export interface Column<T> {
   sortable?: boolean;
   width?: string;
   align?: 'left' | 'center' | 'right';
+  /** true ise hücre içeriği kolon içinde sarılır; varsayılan tek satır davranışı korunur. */
+  wrap?: boolean;
 }
 export interface GridQuery {
   page: number;
@@ -422,7 +424,8 @@ export function DataGrid<T extends Record<string, any>>({
                           color: 'var(--ib-text, #1a1f2e)',
                           textAlign: isRight ? 'right' : isCenter ? 'center' : 'left',
                           borderRight: '1px solid var(--ib-border-light, #f1f5f9)',
-                          whiteSpace: 'nowrap',
+                          whiteSpace: col.wrap ? 'normal' : 'nowrap',
+                          overflowWrap: col.wrap ? 'break-word' : undefined,
                           fontVariantNumeric: isRight ? 'tabular-nums' : undefined,
                         }}
                       >

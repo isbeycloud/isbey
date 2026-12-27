@@ -223,11 +223,16 @@ export const CompanyManagementView: React.FC = () => {
     {
       key: 'name',
       title: 'Firma & Unvan',
-      width: '340px',
+      width: '380px',
+      // 2026-12-27: Ünvan uzun metindir; hücre sarılabilir olmalı (DataGrid varsayılanı nowrap).
+      wrap: true,
       render: c => {
         const isCurrent = c.id === activeTenantId;
+        // Birincil satır resmî ünvandır; kısa ad yalnızca farklıysa ikinci satırda gösterilir.
+        const primaryTitle = (c.title || c.name || '').trim();
+        const secondaryName = c.name && c.name.trim() !== primaryTitle ? c.name.trim() : '';
         return (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: '280px' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
             <div style={{
               width: '32px', height: '32px', borderRadius: '8px',
               background: isCurrent ? 'var(--primary)' : 'var(--bg-surface-secondary)',
@@ -239,19 +244,20 @@ export const CompanyManagementView: React.FC = () => {
               {c.logoUrl ? (
                 <img src={c.logoUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain', borderRadius: '6px' }} />
               ) : (
-                c.name.slice(0, 2).toUpperCase()
+                primaryTitle.slice(0, 2).toUpperCase()
               )}
             </div>
-            <div style={{ minWidth: 0 }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px' }}>
-                <span title={c.title || c.name} style={{ fontWeight: 800, fontSize: '12.5px', color: 'var(--text-main)', lineHeight: 1.35 }}>{c.name}</span>
+                <span title={primaryTitle} style={{ display: 'block', fontWeight: 800, fontSize: '12.5px', color: 'var(--text-main)', lineHeight: 1.35, overflowWrap: 'break-word', whiteSpace: 'normal' }}>{primaryTitle || '—'}</span>
                 {isCurrent && (
                   <span className="badge badge-success" style={{ fontSize: '9px', padding: '1px 5px' }}>
                     Bu firma
                   </span>
                 )}
               </div>
-              <div style={{ fontSize: '11px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{c.companyCode || '—'} · VKN/TCKN: {c.taxNumber || '—'}</div>
+              {secondaryName && <div title={secondaryName} style={{ fontSize: '11px', color: 'var(--text-muted)', overflowWrap: 'break-word', whiteSpace: 'normal' }}>{secondaryName}</div>}
+              <div style={{ fontSize: '11px', color: 'var(--text-muted)', overflowWrap: 'break-word', whiteSpace: 'normal' }}>{c.companyCode || '—'} · VKN/TCKN: {c.taxNumber || '—'}</div>
             </div>
           </div>
         );

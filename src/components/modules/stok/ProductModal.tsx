@@ -633,10 +633,11 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
                 </button>
               </div>
               {variants.length > 0 && (
-                <div style={{ border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', overflow: 'hidden' }}>
+                <div style={{ border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', overflowX: 'auto' }}>
                   <div
                     style={{
                       display: 'grid',
+                      minWidth: '520px',
                       gridTemplateColumns: '2fr 1fr 0.7fr 0.9fr 28px',
                       gap: '8px',
                       padding: '5px 8px',
@@ -657,6 +658,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
                       key={i}
                       style={{
                         display: 'grid',
+                        minWidth: '520px',
                         gridTemplateColumns: '2fr 1fr 0.7fr 0.9fr 28px',
                         gap: '8px',
                         padding: '4px 8px',
