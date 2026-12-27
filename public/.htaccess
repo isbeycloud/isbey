@@ -1,0 +1,2 @@
+# Hostinger serves public files before the Node application.
+AddType text/markdown .md
