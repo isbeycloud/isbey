@@ -98,6 +98,10 @@ test('use cases reach real product sections and contact actions preserve the act
 test('canonical, sitemap, crawler controls and AI summary use the approved domain and safe scope', async ({ request }) => {
   const robots = await (await request.get('/robots.txt')).text();
   expect(robots).toContain('OAI-SearchBot');
+  // 2026-12-27 (claude-seo agentic bulgusu): AI arama botları + Content-Signal beyanı.
+  expect(robots).toContain('ClaudeBot');
+  expect(robots).toContain('GPTBot');
+  expect(robots).toContain('Content-Signal: search=yes, ai-input=yes, ai-train=no');
   expect(robots).toContain('Disallow: /api/');
   expect(robots).toContain(`Sitemap: ${marketing.url}/sitemap.xml`);
   const sitemap = await (await request.get('/sitemap.xml')).text();
@@ -106,6 +110,16 @@ test('canonical, sitemap, crawler controls and AI summary use the approved domai
   expect(sitemap).not.toContain('#');
   expect(sitemap).toContain('xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"');
   expect(sitemap).toContain(`<image:loc>${marketing.url}${marketing.primaryImage}</image:loc>`);
+  // 2026-12-27: sitemap artık ana sayfadaki gerçek ekran görsellerini de listeliyor.
+  for (const screen of marketingScreens) expect(sitemap).toContain(`<image:loc>${marketing.url}${screen.image}</image:loc>`);
+  // 2026-12-27: içerik-eşdeğer Markdown sürümü (/index.md) yayımlanıyor.
+  const markdownResponse = await request.get('/index.md');
+  expect(markdownResponse.status()).toBe(200);
+  expect(markdownResponse.headers()['content-type']).toContain('text/markdown');
+  const markdown = await markdownResponse.text();
+  expect(markdown).toContain(`# ${marketing.name}`);
+  expect(markdown).toContain(marketingFaqs[0].question);
+  expect(markdown).toContain(marketing.updated);
   const image = await request.get(marketing.primaryImage);
   expect(image.status()).toBe(200);
   expect(image.headers()['content-type']).toContain('image/png');

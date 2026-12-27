@@ -4,7 +4,7 @@ export const marketing = {
   url: 'https://isbey.com.tr',
   title: 'Ön Muhasebe ve e-Fatura Programı | İŞBEY CLOUD',
   description: 'Cari hesap, stok, fatura, kasa ve banka takibini İŞBEY CLOUD’da bir araya getirin. Hızlı Bilişim ile e-Fatura ve e-Arşiv. 14 gün ücretsiz deneyin.',
-  updated: '2026-12-25',
+  updated: '2026-12-27',
   primaryImage: '/brand/isbey-tanitim.png',
   contactName: 'Beyoğlu Teknoloji',
   phone: '+905375127810',

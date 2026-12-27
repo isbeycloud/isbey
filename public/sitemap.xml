@@ -2,7 +2,13 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url>
     <loc>https://isbey.com.tr/</loc>
-    <lastmod>2026-12-25</lastmod>
+    <lastmod>2026-12-27</lastmod>
     <image:image><image:loc>https://isbey.com.tr/brand/isbey-tanitim.png</image:loc></image:image>
+    <image:image><image:loc>https://isbey.com.tr/ekranlar/ana-sayfa.webp</image:loc></image:image>
+    <image:image><image:loc>https://isbey.com.tr/ekranlar/cari.webp</image:loc></image:image>
+    <image:image><image:loc>https://isbey.com.tr/ekranlar/satis-faturalari.webp</image:loc></image:image>
+    <image:image><image:loc>https://isbey.com.tr/ekranlar/stok.webp</image:loc></image:image>
+    <image:image><image:loc>https://isbey.com.tr/ekranlar/raporlar.webp</image:loc></image:image>
+    <image:image><image:loc>https://isbey.com.tr/ekranlar/tanitim-poster.jpg</image:loc></image:image>
   </url>
 </urlset>

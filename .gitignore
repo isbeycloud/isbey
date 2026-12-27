@@ -124,3 +124,9 @@ tools/.cok-surec-isci.mjs
 .kilit-regresyon-eperm/
 .fs-test2/
 .fs-test3/
+
+# 2026-12-25: Sellbird kurulumu (harici depo + veri + .env) - ISBEY gitine girmez
+/sellbird/
+
+# 2026-12-26: claude-seo kurulumu (harici depo) - ISBEY gitine girmez
+/claude-seo/
