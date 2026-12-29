@@ -25,7 +25,7 @@ import { QuantityInput } from '../../common/QuantityInput';
 import { UnitPricePicker } from '../../common/UnitPricePicker';
 import { InvoicePreferenceSelects } from '../../common/InvoicePreferenceSelects';
 import { validQuantity } from '../../../utils/quantityUnits';
-import { allowsExemption, findWithholding, validateInvoiceTaxes, VAT_RATES, zeroVatReason } from '../../../utils/invoiceTaxes';
+import { allowsExemption, allowsWithholding, findWithholding, validateInvoiceTaxes, VAT_RATES, zeroVatReason } from '../../../utils/invoiceTaxes';
 // 2026-12-23 (D3): 5 kademe iskonto + ÖTV + cari tevkifat/muafiyet hesabı.
 import { calculateInvoiceLine } from '../../../utils/invoiceLineMath';
 import { Plus, Trash2, Search, Barcode, Package, ShieldAlert, Building, AlertTriangle } from 'lucide-react';
@@ -519,14 +519,14 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
 
   // Math Calculations — 2026-12-23 (D3): tek saf fonksiyon (5 kademe iskonto +
   // ÖTV + tevkifat + cari KDV muafiyeti). Tüm yeni alanlar boşsa eski sonuçla birebir aynı.
-  const customerVatExempt = Boolean(selectedCustomer?.vatExempt) && invoiceCategory !== 'TEVKIFAT';
+  const customerVatExempt = Boolean(selectedCustomer?.vatExempt) && !allowsWithholding(invoiceCategory);
   const customerWithholdingPct = Number(selectedCustomer?.withholdingRate) || 0;
   const calculatedItems = items.map(item => {
     const vatRate = item.exemptionReasonCode ? 0 : Number(item.vatRate);
     const codeWithholding = (findWithholding(item.withholdingCode)?.Orani ?? 0) / 100;
     // Cari tevkifatı yalnız TEVKİFAT kategorisinde, satırda kod yokken devreye girer.
     const withholdingRate = codeWithholding > 0 ? codeWithholding
-      : (invoiceCategory === 'TEVKIFAT' && customerWithholdingPct > 0 ? Math.min(100, customerWithholdingPct) / 100 : 0);
+      : (allowsWithholding(invoiceCategory) && customerWithholdingPct > 0 ? Math.min(100, customerWithholdingPct) / 100 : 0);
     const otvRate = Number(item.otvRate ?? 0) || 0;
     const vatExempt = customerVatExempt && !item.vatIncluded && !item.withholdingCode;
     const math = calculateInvoiceLine({
@@ -554,7 +554,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
   const totalVat = calculatedItems.reduce((sum, it) => sum + it.vatAmount, 0);
   const totalOtv = calculatedItems.reduce((sum, it) => sum + it.otvAmount, 0);
   const totalWithholding = calculatedItems.reduce((sum, it) => sum + it.withholdingAmount, 0);
-  const showTaxCodes = allowsExemption(invoiceCategory) || invoiceCategory === 'TEVKIFAT' || calculatedItems.some(item => item.vatRate === 0);
+  const showTaxCodes = allowsExemption(invoiceCategory) || allowsWithholding(invoiceCategory) || calculatedItems.some(item => item.vatRate === 0);
   const payableVat = Math.round((totalVat - totalWithholding) * 100) / 100;
   const grandTotal = Math.round(calculatedItems.reduce((sum, it) => sum + it.lineGrandTotal, 0) * 100) / 100;
 
@@ -568,7 +568,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
     setInvoiceCategory(cat);
     setItems(previous => previous.map(item => ({
       ...item,
-      withholdingCode: cat === 'TEVKIFAT' ? item.withholdingCode : undefined,
+      withholdingCode: allowsWithholding(cat) ? item.withholdingCode : undefined,
       exemptionReasonCode: allowsExemption(cat) || item.exemptionReasonCode === zeroVatReason.Kodu
         ? item.exemptionReasonCode : undefined,
     })));
@@ -998,7 +998,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
                         title="Senaryo alıcının mükellefiyetine göre otomatik belirlenir"
                       />
                       <span style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text-muted)' }}>
-                        Senaryo: {invoiceProfile === 'TICARIFATURA' ? 'Ticari Fatura' : invoiceProfile === 'TEMELFATURA' ? 'Temel Fatura' : 'e-Arşiv'}
+                        Senaryo: {invoiceProfile === 'TICARIFATURA' ? 'Ticari Fatura' : invoiceProfile === 'TEMELFATURA' ? 'Temel Fatura' : invoiceProfile === 'ILAC_TIBBICIHAZ' ? 'İlaç / Tıbbi Cihaz' : invoiceProfile === 'YATIRIMTESVIK' ? 'Yatırım Teşvik' : invoiceProfile === 'IDIS' ? 'İDİS' : invoiceProfile === 'HKS' ? 'Hal Kayıt Sistemi (HKS)' : invoiceProfile === 'EARSIVFATURA' ? 'e-Arşiv' : invoiceProfile}
                       </span>
                     </div>
                     <div>
@@ -1012,6 +1012,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
                         <option value="SATIS">Satış</option>
                         <option value="IADE">İade</option>
                         <option value="TEVKIFAT">Tevkifat</option>
+                        <option value="TEVKIFATIADE">Tevkifat İade</option>
                         <option value="ISTISNA">İstisna</option>
                         <option value="OZELMATRAH">Özel Matrah</option>
                         <option value="IHRACKAYITLI">İhraç Kayıtlı</option>
@@ -1032,6 +1033,10 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
                         <option value="IHRACAT">İhracat Faturası (GÇB)</option>
                         <option value="KAMU">Kamu Faturası</option>
                         <option value="HAL">Hal Faturası</option>
+                        <option value="ILAC_TIBBICIHAZ">İlaç / Tıbbi Cihaz</option>
+                        <option value="YATIRIMTESVIK">Yatırım Teşvik</option>
+                        <option value="IDIS">İDİS (İnşaat Demiri İzleme)</option>
+                        <option value="HKS">Hal Kayıt Sistemi (HKS)</option>
                       </select>
                     </div>
                   </div>
@@ -1067,9 +1072,9 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
           </div>
 
           {/* 2. TEVKİFAT, İSTİSNA, ÖZEL MATRAH, KONAKLAMA, SGK & DÖVİZ EK AYAR PANELİ (Şarta Bağlı) */}
-          {(invoiceCategory === 'TEVKIFAT' || allowsExemption(invoiceCategory) || invoiceCategory === 'OZELMATRAH' || invoiceCategory === 'KONAKLAMA' || invoiceCategory === 'SGK' || invoiceCategory === 'IHRACKAYITLI' || currency !== 'TRY') && (
+          {(allowsWithholding(invoiceCategory) || allowsExemption(invoiceCategory) || invoiceCategory === 'OZELMATRAH' || invoiceCategory === 'KONAKLAMA' || invoiceCategory === 'SGK' || invoiceCategory === 'IHRACKAYITLI' || currency !== 'TRY') && (
             <div style={{ background: 'var(--success-bg)', border: '1px solid var(--success-border)', borderRadius: '8px', padding: '10px 14px', display: 'grid', gridTemplateColumns: '1.5fr 1fr', gap: '12px' }}>
-              {(invoiceCategory === 'TEVKIFAT' || allowsExemption(invoiceCategory)) && (
+              {(allowsWithholding(invoiceCategory) || allowsExemption(invoiceCategory)) && (
                 <div>Her ürün veya varyant için vergi kodunu ilgili fatura satırından seçin.</div>
               )}
 
@@ -1214,7 +1219,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
                   <th style={{ width: '70px', textAlign: 'center' }}>KDV %</th>
                   {showTaxCodes && <th style={{ width: '200px' }}>Vergi Kodu</th>}
                   <th style={{ width: '110px', textAlign: 'right' }}>Net Tutar</th>
-                  <th style={{ width: '110px', textAlign: 'right' }}>{invoiceCategory === 'TEVKIFAT' ? 'Ödenecek' : 'KDV Dahil'}</th>
+                  <th style={{ width: '110px', textAlign: 'right' }}>{allowsWithholding(invoiceCategory) ? 'Ödenecek' : 'KDV Dahil'}</th>
                   <th style={{ width: '40px' }}></th>
                 </tr>
               </thead>

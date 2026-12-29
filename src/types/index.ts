@@ -545,12 +545,12 @@ export interface StockMovement {
   createdAt: string;
 }
 
-export type InvoiceProfile = 'TICARIFATURA' | 'TEMELFATURA' | 'EARSIVFATURA' | 'IHRACAT' | 'KAMU' | 'HAL';
+export type InvoiceProfile = 'TICARIFATURA' | 'TEMELFATURA' | 'EARSIVFATURA' | 'IHRACAT' | 'KAMU' | 'HAL' | 'ILAC_TIBBICIHAZ' | 'YATIRIMTESVIK' | 'IDIS' | 'HKS';
 /**
  * 2026-10-12: GİB fatura tipleri (sunucudaki birlikle birebir — KONAKLAMA +
  * SGK eklendi). `InvoiceTypeCode` alanına doğrudan yazılır.
  */
-export type InvoiceCategory = 'SATIS' | 'IADE' | 'TEVKIFAT' | 'ISTISNA' | 'OZELMATRAH' | 'IHRACKAYITLI' | 'KONAKLAMA' | 'SGK';
+export type InvoiceCategory = 'SATIS' | 'IADE' | 'TEVKIFAT' | 'TEVKIFATIADE' | 'ISTISNA' | 'OZELMATRAH' | 'IHRACKAYITLI' | 'KONAKLAMA' | 'SGK';
 /** 2026-12-17: niş belge türü (bilgi amaçlı; GİB tipini ve hesabı DEĞİŞTİRMEZ). */
 export type InvoiceSubType =
   | 'NORMAL'

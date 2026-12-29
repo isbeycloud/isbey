@@ -81,8 +81,9 @@ function belgeTuru(doc: ParsedUblDocument): string {
   if (doc.kind === 'DESPATCH') return 'e-İRSALİYE';
   const kod = (doc.typeCode || '').toUpperCase();
   const harita: Record<string, string> = {
-    SATIS: 'SATIŞ', IADE: 'İADE', TEVKIFAT: 'TEVKİFAT', ISTISNA: 'İSTİSNA',
-    KONAKLAMAVERGISI: 'KONAKLAMA VERGİSİ', SGK: 'SGK',
+    SATIS: 'SATIŞ', IADE: 'İADE', TEVKIFAT: 'TEVKİFAT', TEVKIFATIADE: 'TEVKİFAT İADE', ISTISNA: 'İSTİSNA',
+    OZELMATRAH: 'ÖZEL MATRAH', IHRACKAYITLI: 'İHRAÇ KAYITLI',
+    KONAKLAMA: 'KONAKLAMA VERGİSİ', KONAKLAMAVERGISI: 'KONAKLAMA VERGİSİ', SGK: 'SGK',
   };
   return harita[kod] ? `e-FATURA (${harita[kod]})` : 'e-FATURA';
 }

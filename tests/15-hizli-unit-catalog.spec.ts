@@ -157,6 +157,32 @@ test('e-Fatura records explicit zero VAT and calculates withholding on VAT-inclu
   expect(model.invoiceLines[0].lineTaxes[0]).not.toHaveProperty('Tax_Exem_Code');
 });
 
+test('e-Fatura Tevkifat İade tipinde tevkifat kodu korunur ve tıbbi cihaz profili seçilebilir', async ({ page, adminSession }) => {
+  await page.addInitScript(token => localStorage.setItem('isbey_token', token), adminSession.token);
+  await page.goto('/');
+  await page.locator('aside').getByText('Faturalar', { exact: true }).click();
+  await page.getByRole('button', { name: /e-Fatura & e-Arşiv Portalı/ }).first().click();
+  await page.getByRole('button', { name: 'Yeni e-Fatura / e-Arşiv Oluştur', exact: true }).click();
+
+  const category = page.getByRole('combobox', { name: 'Fatura Tipi', exact: true });
+  const vatRate = page.getByRole('combobox', { name: '1. satır KDV oranı' });
+  const row = vatRate.locator('xpath=ancestor::tr');
+  await row.getByPlaceholder('Ürün adı yazın veya listeden seçin...').fill('Tevkifat İade Kalemi');
+  await row.locator('td').nth(4).locator('input').fill('120');
+  await category.selectOption('TEVKIFATIADE');
+  await vatRate.selectOption('20');
+  await row.getByRole('combobox', { name: /tevkifat kodu/ }).selectOption('602');
+  const profile = page.locator('select').filter({ has: page.locator('option[value="ILAC_TIBBICIHAZ"]') });
+  await profile.selectOption('ILAC_TIBBICIHAZ');
+  await expect(profile).toHaveValue('ILAC_TIBBICIHAZ');
+  const pending = page.waitForEvent('download');
+  await page.getByTitle('Fatura Modelini JSON/XML olarak indir').click();
+  const model = JSON.parse(fs.readFileSync((await (await pending).path())!, 'utf8'));
+  expect(model.invoiceheader.InvoiceTypeCode).toBe('TEVKIFATIADE');
+  expect(model.invoiceheader.ProfileID).toBe('ILAC_TIBBICIHAZ');
+  expect(model.invoiceLines[0].lineTaxes[0]).toMatchObject({ Tax_Perc: 20, Tevkifat_Code: '602', Tevkifat_Perc: 90 });
+});
+
 test('standard and generated XSLT display all 95 catalog units while leaving source unit codes untouched', async ({ page }) => {
   const generated = XsltEngineService.generateXslt('EFATURA', {
     theme:'CLASSIC',primaryColor:'#333333',secondaryColor:'#555555',fontFamily:'Arial',fontSize:12,

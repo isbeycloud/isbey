@@ -1,4 +1,4 @@
-import { allowsExemption, invoiceExemptionCodes, invoiceWithholdingCodes, zeroVatReason } from '../../utils/invoiceTaxes';
+import { allowsExemption, allowsWithholding, invoiceExemptionCodes, invoiceWithholdingCodes, zeroVatReason } from '../../utils/invoiceTaxes';
 import type { InvoiceLineTaxSelection } from '../../utils/invoiceTaxes';
 
 interface Props {
@@ -9,7 +9,7 @@ interface Props {
 }
 
 export function InvoiceLineTaxSelect({ category, line, row, onChange }: Props) {
-  if (category === 'TEVKIFAT' && line.vatRate > 0) {
+  if (allowsWithholding(category) && line.vatRate > 0) {
     return (
       <select className="form-select" aria-label={`${row}. satır tevkifat kodu`}
         value={line.withholdingCode ?? ''} onChange={event => onChange({ withholdingCode: event.target.value || undefined })}>

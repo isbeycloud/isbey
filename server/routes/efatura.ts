@@ -11,7 +11,7 @@ import { isOwnedBy, assertOwnedWarehouse, stockMovementOwnedFields } from '../se
 import { getDataDirectory } from '../config/environment';
 import { formatUnitLabelHtml } from '../../src/utils/unitDisplay';
 import { calculateHizliInvoiceTotals, calculateHizliLine, validateHizliInvoiceTaxes } from '../../src/utils/hizliBilisimCalculator';
-import { roundInvoiceMoney } from '../../src/utils/invoiceTaxes';
+import { normalizeInvoiceCategory, roundInvoiceMoney } from '../../src/utils/invoiceTaxes';
 import type { HizliInvoiceModel } from '../../src/types/hizliBilisim';
 import { taxTotalsXml } from '../services/ubl/invoiceTaxXml';
 
@@ -2043,6 +2043,10 @@ router.post('/hizli/create-model-invoice', resolveTenant, requirePermission(PERM
 
     const taxError = validateHizliInvoiceTaxes(model.invoiceheader.InvoiceTypeCode, model.invoiceLines);
     if (taxError) return res.status(400).json({ success: false, message: taxError });
+    // 2026-12-29: Konaklama tipi kayıtlı faturada kanonik kodla saklanır.
+    if (model.invoiceheader?.InvoiceTypeCode) {
+      model.invoiceheader.InvoiceTypeCode = normalizeInvoiceCategory(model.invoiceheader.InvoiceTypeCode) as typeof model.invoiceheader.InvoiceTypeCode;
+    }
 
     if (model.invoiceheader.DocumentCurrencyCode && model.invoiceheader.DocumentCurrencyCode !== 'TRY' && (!(Number(model.invoiceheader.CalculationRate)>0) || !Number.isFinite(Number(model.invoiceheader.CalculationRate)))) {
       return res.status(400).json({success:false,message:'Dövizli kayıt için geçerli TL dönüşüm kuru gereklidir.'});

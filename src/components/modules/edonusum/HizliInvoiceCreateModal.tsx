@@ -50,7 +50,7 @@ import {
   formatCurrency,
 } from '../../../utils/hizliBilisimCalculator';
 import { InvoiceLineTaxSelect } from '../../common/InvoiceLineTaxSelect';
-import { allowsExemption, findExemption, findWithholding, VAT_RATES, zeroVatReason } from '../../../utils/invoiceTaxes';
+import { allowsExemption, allowsWithholding, findExemption, findWithholding, VAT_RATES, zeroVatReason } from '../../../utils/invoiceTaxes';
 import { api } from '../../../services/api';
 import { useToast } from '../../../context/ToastContext';
 import { useApp } from '../../../context/AppContext';
@@ -685,8 +685,8 @@ export const HizliInvoiceCreateModal: React.FC<HizliInvoiceCreateModalProps> = (
                             ...tax,
                             Tax_Exem_Code: keepReason ? tax.Tax_Exem_Code : undefined,
                             Tax_Exem_Reason: keepReason ? tax.Tax_Exem_Reason : undefined,
-                            Tevkifat_Code: category === 'TEVKIFAT' ? tax.Tevkifat_Code : undefined,
-                            Tevkifat_Perc: category === 'TEVKIFAT' ? tax.Tevkifat_Perc : undefined,
+                            Tevkifat_Code: allowsWithholding(category) ? tax.Tevkifat_Code : undefined,
+                            Tevkifat_Perc: allowsWithholding(category) ? tax.Tevkifat_Perc : undefined,
                           };
                         }),
                       }, isKdvDahil));
@@ -1710,7 +1710,7 @@ export const HizliInvoiceCreateModal: React.FC<HizliInvoiceCreateModalProps> = (
                                 // ile gönderiliyordu ("seçilen KDV değişiyor").
                                 const matchedVat = Number(matched.vatRate);
                                 if (Number.isFinite(matchedVat)) {
-                                  handleLineTaxChange(idx, matchedVat, matchedVat > 0 ? vatTax?.Tevkifat_Code : undefined);
+                                  handleLineTaxChange(idx, matchedVat, matchedVat > 0 ? vatTax?.Tevkifat_Code : undefined, matchedVat === 0 ? vatTax?.Tax_Exem_Code : undefined);
                                 }
                                 if (!unitCode) toast('Ürün birimi listede bulunamadı. Lütfen satırın birimini seçin.', 'warning');
                               } else {

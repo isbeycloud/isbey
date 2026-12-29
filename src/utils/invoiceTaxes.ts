@@ -22,6 +22,17 @@ export const zeroVatReason = HIZLI_ISTISNA_LISTESI.find(item => item.Kodu === '3
 export const findWithholding = (code?: string) => invoiceWithholdingCodes.find(item => item.Kodu === code);
 export const findExemption = (code?: string) => HIZLI_ISTISNA_LISTESI.find(item => item.Kodu === code);
 export const allowsExemption = (category?: string) => category === 'ISTISNA' || category === 'IADE';
+/** 2026-12-29: Tevkifat kodu yalnız Tevkifat ve Tevkifat İade tiplerinde geçerlidir. */
+export const allowsWithholding = (category?: string) => category === 'TEVKIFAT' || category === 'TEVKIFATIADE';
+/**
+ * 2026-12-29: Konaklama tipi iki yazımla geliyordu ('KONAKLAMA' ERP ekranında,
+ * 'KONAKLAMAVERGISI' Hızlı Bilişim modelinde). Kayıtta tek kanonik kod kullanılır.
+ */
+export const normalizeInvoiceCategory = (category?: string | null): string | undefined => {
+  const code = typeof category === 'string' ? category.trim() : '';
+  if (!code) return undefined;
+  return code === 'KONAKLAMAVERGISI' ? 'KONAKLAMA' : code;
+};
 
 export interface InvoiceLineTaxSelection {
   vatRate: number;
@@ -30,6 +41,7 @@ export interface InvoiceLineTaxSelection {
 }
 
 export function validateInvoiceTaxes(category: string | undefined, lines: InvoiceLineTaxSelection[]): string | undefined {
+  const normalizedCategory = normalizeInvoiceCategory(category);
   let hasExemption = false;
   let hasWithholding = false;
 
@@ -43,22 +55,22 @@ export function validateInvoiceTaxes(category: string | undefined, lines: Invoic
       }
       if (line.vatRate !== 0) return `${prefix} için KDV gerekçe kodu yalnızca %0 KDV ile kullanılabilir.`;
       if (line.exemptionReasonCode !== zeroVatReason.Kodu) {
-        if (!allowsExemption(category)) return `${prefix} için istisna kodu İstisna veya İade fatura tipinde kullanılabilir.`;
+        if (!allowsExemption(normalizedCategory)) return `${prefix} için istisna kodu İstisna veya İade fatura tipinde kullanılabilir.`;
         hasExemption = true;
       }
     }
-    if (category && ['SATIS', 'IADE', 'ISTISNA', 'TEVKIFAT'].includes(category) && line.vatRate === 0 && !line.exemptionReasonCode) {
+    if (normalizedCategory && ['SATIS', 'IADE', 'ISTISNA', 'TEVKIFAT', 'TEVKIFATIADE'].includes(normalizedCategory) && line.vatRate === 0 && !line.exemptionReasonCode) {
       return `${prefix} için %0 KDV gerekçesini seçin.`;
     }
     if (line.withholdingCode) {
-      if (category !== 'TEVKIFAT' || line.vatRate <= 0 || !findWithholding(line.withholdingCode)) {
+      if (!allowsWithholding(normalizedCategory) || line.vatRate <= 0 || !findWithholding(line.withholdingCode)) {
         return `${prefix} için geçerli bir tevkifat kodu ve %0'dan büyük KDV oranı seçin.`;
       }
       hasWithholding = true;
     }
   }
-  if (category === 'ISTISNA' && !hasExemption) return 'En az bir kalem için KDV istisna kodu seçin.';
-  if (category === 'TEVKIFAT' && !hasWithholding) return 'En az bir kalem için tevkifat kodu seçin.';
+  if (normalizedCategory === 'ISTISNA' && !hasExemption) return 'En az bir kalem için KDV istisna kodu seçin.';
+  if (allowsWithholding(normalizedCategory) && !hasWithholding) return 'En az bir kalem için tevkifat kodu seçin.';
 }
 
 export const roundInvoiceMoney = (amount: number) => Math.round((amount + Number.EPSILON) * 100) / 100;

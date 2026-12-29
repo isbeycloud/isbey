@@ -592,14 +592,14 @@ export interface StockMovement {
 export type InvoiceType = 'SALES' | 'PURCHASE' | 'RETAIL_POS' | 'PROFORMA' | 'WAYBILL';
 export type PaymentStatus = 'UNPAID' | 'PARTIAL' | 'PAID';
 export type InvoiceStatus = 'ACTIVE' | 'CANCELLED' | 'APPROVED' | 'DRAFT';
-export type InvoiceProfile = 'TICARIFATURA' | 'TEMELFATURA' | 'EARSIVFATURA' | 'IHRACAT' | 'KAMU' | 'HAL';
+export type InvoiceProfile = 'TICARIFATURA' | 'TEMELFATURA' | 'EARSIVFATURA' | 'IHRACAT' | 'KAMU' | 'HAL' | 'ILAC_TIBBICIHAZ' | 'YATIRIMTESVIK' | 'IDIS' | 'HKS';
 /**
  * 2026-10-12: GİB fatura tipleri (e-Devlet sekmesi). Ekran görüntüsündeki
  * listeyle birebir: Satış, İade, Tevkifat, İstisna, Özel Matrah, İhraç Kayıtlı,
  * Konaklama Vergisi, SGK. `InvoiceTypeCode` alanına doğrudan yazılır; GİB'in
  * kabul ettiği kodlar dışında değer depoya GİRMEZ (sunucu kapısı doğrular).
  */
-export type InvoiceCategory = 'SATIS' | 'IADE' | 'TEVKIFAT' | 'ISTISNA' | 'OZELMATRAH' | 'IHRACKAYITLI' | 'KONAKLAMA' | 'SGK';
+export type InvoiceCategory = 'SATIS' | 'IADE' | 'TEVKIFAT' | 'TEVKIFATIADE' | 'ISTISNA' | 'OZELMATRAH' | 'IHRACKAYITLI' | 'KONAKLAMA' | 'SGK';
 /**
  * 2026-12-17: NİŞ BELGE TÜRLERİ (Logo Cloud "ihraç kayıtlı, teşvikli ithalat,
  * fason, konsinye, numune, proforma, kur farkı faturaları" uyarlaması).

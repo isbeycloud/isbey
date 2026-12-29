@@ -74,4 +74,41 @@ assert.equal(projectedUsd.invoiceheader.Taxes[0].Tax_Perc, 10);
 const missingModel = { invoiceheader: { DocumentCurrencyCode: 'TRY', CalculationRate: 1 }, invoiceLines: [{ Price_Amount: 100, Price_Total: 100, Allowance_Amount: 0, lineTaxes: [] }] };
 assert.throws(() => fiscalHizliModel(tryInvoice, structuredClone(missingModel)), /KDV/, 'KDV satırı eksik model gönderilemez.');
 
-console.info('hizliKdvKorumaTest: eksik KDV reddi + gönderimde kayıtlı yüzde koruma (TRY + döviz) PASS.');
+// 4) 2026-12-29 özel türler: tevkifat/istisna KODLARI da kayıtlı satırdan gelir;
+// modelde kalmış eski kod kayıtlı satırda yoksa gönderimde TAŞINMAZ.
+const taxInvoice = {
+  currency: 'TRY', exchangeRate: 1, notes: '', invoiceCategory: 'TEVKIFATIADE', subTotal: 100, totalDiscount: 0,
+  totalVat: 20, totalWithholding: 18, payableVat: 2, grandTotal: 102, paidAmount: 0,
+  items: [{ ...baseItem, vatRate: 20, vatAmount: 20, withholdingCode: '602', withholdingRate: 0.9, withholdingAmount: 18, lineGrandTotal: 102, exemptionReasonCode: undefined }],
+} as never;
+const taxModel = {
+  invoiceheader: { DocumentCurrencyCode: 'TRY', CalculationRate: 1, InvoiceTypeCode: 'SATIS' },
+  invoiceLines: [{ Price_Amount: 100, Price_Total: 100, Allowance_Amount: 0, lineTaxes: [{ Tax_Code: '0015', Tax_Name: 'KDV', Tax_Perc: 20, Tax_Base: 100, Tax_Amnt: 20, Tax_Exem_Code: '302', Tevkifat_Code: '627', Tevkifat_Perc: 50, Tevkifat_Amnt: 10 }] }],
+};
+const projectedTax = fiscalHizliModel(taxInvoice, structuredClone(taxModel));
+assert.equal(projectedTax.invoiceheader.InvoiceTypeCode, 'TEVKIFATIADE', 'tip kayıtlı faturadan gelmeli.');
+assert.equal(projectedTax.invoiceLines[0].lineTaxes[0].Tevkifat_Code, '602', 'modeldeki eski tevkifat kodu kayıtlı kodla eşitlenmeli.');
+assert.equal(projectedTax.invoiceLines[0].lineTaxes[0].Tevkifat_Perc, 90);
+assert.equal(projectedTax.invoiceLines[0].lineTaxes[0].Tax_Exem_Code, undefined, 'kayıtlı satırda istisna yoksa modeldeki eski kod taşınmaz.');
+
+const exemptInvoice = {
+  currency: 'TRY', exchangeRate: 1, notes: '', invoiceCategory: 'ISTISNA', subTotal: 100, totalDiscount: 0,
+  totalVat: 0, totalWithholding: 0, payableVat: 0, grandTotal: 100, paidAmount: 0,
+  items: [{ ...baseItem, vatRate: 0, vatAmount: 0, lineGrandTotal: 100, exemptionReasonCode: '302', withholdingCode: undefined, withholdingRate: undefined, withholdingAmount: undefined }],
+} as never;
+const projectedExempt = fiscalHizliModel(exemptInvoice, structuredClone(taxModel));
+assert.equal(projectedExempt.invoiceheader.InvoiceTypeCode, 'ISTISNA');
+assert.equal(projectedExempt.invoiceLines[0].lineTaxes[0].Tax_Perc, 0);
+assert.equal(projectedExempt.invoiceLines[0].lineTaxes[0].Tax_Exem_Code, '302', 'istisna kodu kayıtlı satırdan gelmeli.');
+assert.equal(projectedExempt.invoiceLines[0].lineTaxes[0].Tevkifat_Code, undefined, 'kayıtlı satırda tevkifat yoksa modeldeki kod taşınmaz.');
+
+// Konaklama: kayıtlı kanonik kod modelde GİB yazımıyla gider.
+const stayInvoice = { ...tryInvoice, invoiceCategory: 'KONAKLAMA' } as never;
+const projectedStay = fiscalHizliModel(stayInvoice, structuredClone(tryModel));
+assert.equal(projectedStay.invoiceheader.InvoiceTypeCode, 'KONAKLAMAVERGISI', 'konaklama model çıktısında KONAKLAMAVERGISI olmalı.');
+
+// TEVKIFATIADE doğrulaması: kodsuz reddedilir, 602 ile geçer.
+assert.ok(validateHizliInvoiceTaxes('TEVKIFATIADE', [{ ID: 1, Item_Name: 'X', Quantity_Amount: 1, Quantity_Unit_User: 'C62', Price_Amount: 100, Price_Total: 100, lineTaxes: [{ Tax_Code: '0015', Tax_Perc: 20 }] } as never]), 'TEVKIFATIADE kodsuz tevkifat reddedilmeli.');
+assert.equal(validateHizliInvoiceTaxes('TEVKIFATIADE', [{ ID: 1, Item_Name: 'X', Quantity_Amount: 1, Quantity_Unit_User: 'C62', Price_Amount: 100, Price_Total: 100, lineTaxes: [{ Tax_Code: '0015', Tax_Perc: 20, Tevkifat_Code: '602' }] } as never]), undefined);
+
+console.info('hizliKdvKorumaTest: eksik KDV reddi + gönderimde kayıtlı yüzde/kod/tip koruma (TRY + döviz + özel türler) PASS.');

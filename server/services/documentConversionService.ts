@@ -16,6 +16,7 @@ import { assertZeroTotalAllowed, type ZeroPriceLineInput } from './zeroPriceGate
 import { validateSerialLotLine, cleanSerialLotFields, deriveSerialLotLedger, availableSerialNumbers, lotBalanceMap } from './serialLotService';
 // 2026-12-23 (D3): 5 kademe iskonto + ÖTV + tevkifat/muafiyet hesabı (paylaşılan saf fonksiyon).
 import { calculateInvoiceLine } from '../../src/utils/invoiceLineMath';
+import { allowsWithholding, findWithholding, normalizeInvoiceCategory, validateInvoiceTaxes } from '../../src/utils/invoiceTaxes';
 import { assertPeriodOpen } from './periodLock';
 import { assertDocumentApproved } from './approvalFlow';
 import { allocateInvoiceNumber, resolveInvoiceChoices } from './invoicePreferences';
@@ -41,6 +42,7 @@ export interface CreateInvoiceParams {
     discount2?: number;
     withholdingCode?: string;
     withholdingRate?: number; // e.g. 5 for 5/10
+    exemptionReasonCode?: string;
     /** 2026-12-16: SERİ / LOT (lot takipli üründe lotNo, seri takipli üründe serialNumbers). */
     lotNo?: string;
     serialNumbers?: string[];
@@ -59,6 +61,8 @@ export interface CreateInvoiceParams {
   userId: string;
   username?: string;
   invoiceProfile?: Invoice['invoiceProfile'];
+  /** 2026-12-29: GİB fatura tipi (InvoiceTypeCode). Verilmezse satışta SATIS. */
+  invoiceCategory?: Invoice['invoiceCategory'];
   /** 2026-12-17: niş belge türü (bilgi amaçlı; hesabı DEĞİŞTİRMEZ). */
   invoiceSubType?: Invoice['invoiceSubType'];
   /** 2026-12-17: onay akışı — kural eşleşiyorsa bu talep numarasının APPROVED olması gerekir. */
@@ -133,6 +137,15 @@ export class DocumentConversionService {
 
     if (!items || items.length === 0) {
       throw new Error('Faturada en az bir ürün/hizmet satırı bulunmalıdır.');
+    }
+
+    // 2026-12-29: GİB tipi kanonikleştirilir; açıkça verilen bilinmeyen tip
+    // sessizce SATIS'a düşürülmez (legacy kapısıyla aynı fail-closed kural).
+    const rawInvoiceCategory = typeof params.invoiceCategory === 'string' && params.invoiceCategory.trim() !== ''
+      ? params.invoiceCategory.trim() : undefined;
+    const invoiceCategory = (normalizeInvoiceCategory(rawInvoiceCategory) || (type === 'SALES' ? 'SATIS' : undefined)) as Invoice['invoiceCategory'] | undefined;
+    if (rawInvoiceCategory && invoiceCategory && !['SATIS', 'IADE', 'TEVKIFAT', 'TEVKIFATIADE', 'ISTISNA', 'OZELMATRAH', 'IHRACKAYITLI', 'KONAKLAMA', 'SGK'].includes(invoiceCategory)) {
+      throw new Error(`Geçersiz GİB fatura tipi: ${rawInvoiceCategory}.`);
     }
 
     const db = storage.getState();
@@ -222,13 +235,27 @@ export class DocumentConversionService {
       // Tevkifat oranı: satırda `withholdingRate` 0..1 oran (eski motor %10
       // böleniyle uyumlu: 0.5 → 0.05 gibiydi!). Yeni fonksiyon 0..1 bekler;
       // satır oranı `it.withholdingRate` zaten 0..1 (ör. 0.5 = %50).
-      const lineWithholdingRate = Math.max(0, Math.min(1, Number(it.withholdingRate) || 0));
-      const vatExempt = Boolean(customer?.vatExempt) && !it.withholdingCode && type !== 'PURCHASE' && lineWithholdingRate === 0;
+      // 2026-12-29: Satır istisna kodu korunur; kod varsa etkin KDV %0'dır
+      // (legacy invoiceroutes ile aynı kural). Önceden v1 çekirdeği kodu düşürüyordu.
+      const lineExemptionCode = typeof it.exemptionReasonCode === 'string' && it.exemptionReasonCode.trim()
+        ? it.exemptionReasonCode.trim() : undefined;
+      const lineWithholdingCode = typeof it.withholdingCode === 'string' && it.withholdingCode.trim()
+        ? it.withholdingCode.trim() : undefined;
+      const effectiveVatRate = lineExemptionCode ? 0 : vatR;
+      const suppliedWithholdingRate = Math.max(0, Math.min(1, Number(it.withholdingRate) || 0));
+      const codeWithholdingRate = lineWithholdingCode ? findWithholding(lineWithholdingCode)?.Orani : undefined;
+      const customerWithholdingPct = Number((customer as any)?.withholdingRate) || 0;
+      const lineWithholdingRate = lineWithholdingCode
+        ? (codeWithholdingRate !== undefined ? codeWithholdingRate / 100 : suppliedWithholdingRate)
+        : suppliedWithholdingRate > 0
+          ? suppliedWithholdingRate
+          : (allowsWithholding(invoiceCategory) && customerWithholdingPct > 0 ? Math.min(100, customerWithholdingPct) / 100 : 0);
+      const vatExempt = Boolean(customer?.vatExempt) && !lineWithholdingCode && type !== 'PURCHASE' && lineWithholdingRate === 0 && !allowsWithholding(invoiceCategory);
 
       const lineMath = calculateInvoiceLine({
         quantity: qty, unitPrice: price,
         discount1: d1, discount2: d2, discount3: d3, discount4: d4, discount5: d5,
-        vatRate: vatR, vatIncluded: false, otvRate, withholdingRate: lineWithholdingRate, vatExempt,
+        vatRate: effectiveVatRate, vatIncluded: false, otvRate, withholdingRate: lineWithholdingRate, vatExempt,
       });
       const lineDiscTotal = lineMath.discountAmount;
       const lineNet = lineMath.lineTotal;
@@ -264,14 +291,15 @@ export class DocumentConversionService {
         ...(d4 ? { discount4: d4 } : {}),
         ...(d5 ? { discount5: d5 } : {}),
         discountAmount: lineDiscTotal,
-        vatRate: vatR,
+        vatRate: effectiveVatRate,
         vatAmount: lineVat,
         ...(vatExempt ? { vatExempt: true } : {}),
         ...(lineMath.otvAmount > 0 ? { otvRate, otvAmount: lineMath.otvAmount } : {}),
         vatIncluded: false,
-        withholdingCode: it.withholdingCode,
-        withholdingRate: it.withholdingRate,
+        withholdingCode: lineWithholdingCode,
+        withholdingRate: lineWithholdingRate || it.withholdingRate,
         withholdingAmount: lineWithholding,
+        exemptionReasonCode: lineExemptionCode,
         ...(lineSerialLot.lotNo ? { lotNo: lineSerialLot.lotNo } : {}),
         ...(lineSerialLot.serialNumbers?.length ? { serialNumbers: lineSerialLot.serialNumbers } : {}),
         ...(lineSerialLot.expiryDate ? { expiryDate: lineSerialLot.expiryDate } : {}),
@@ -328,6 +356,19 @@ export class DocumentConversionService {
         product.updatedAt = now;
       }
     }
+
+    // 2026-12-29: Tür/kod doğrulaması legacy yolla aynı ortak kuraldan geçer.
+    // Yalnız açık tür verildiyse ya da satırda vergi kodu varsa uygulanır;
+    // dahili yolların (irsaliye dönüşümü/aktarım/gelen belge) davranışı değişmez.
+    const taxGateActive = Boolean(rawInvoiceCategory) || formattedItems.some(item => item.withholdingCode || item.exemptionReasonCode);
+    if (taxGateActive) {
+      const taxError = validateInvoiceTaxes(invoiceCategory, formattedItems);
+      if (taxError) throw new Error(taxError);
+    }
+    const withholdingCodeSet = new Set(formattedItems.flatMap(item => item.withholdingCode ? [item.withholdingCode] : []));
+    const exemptionCodeSet = new Set(formattedItems.flatMap(item => item.exemptionReasonCode ? [item.exemptionReasonCode] : []));
+    const singleWithholdingCode = withholdingCodeSet.size === 1 ? [...withholdingCodeSet][0] : undefined;
+    const singleExemptionCode = exemptionCodeSet.size === 1 ? [...exemptionCodeSet][0] : undefined;
 
     const payableVat = totalVat - totalWithholding;
     // 2026-12-23 (D3): ÖTV genel toplama dâhil (satır toplamıyla tutarlı: net + ÖTV + KDV − tevkifat).
@@ -388,6 +429,11 @@ export class DocumentConversionService {
       sourceWaybillId,
       currency: 'TRY',
       invoiceProfile: params.invoiceProfile,
+      invoiceCategory,
+      withholdingCode: singleWithholdingCode,
+      withholdingRate: singleWithholdingCode ? (findWithholding(singleWithholdingCode)?.Orani ?? 0) / 100 : undefined,
+      withholdingAmount: totalWithholding > 0 ? Math.round(totalWithholding * 100) / 100 : undefined,
+      exemptionCode: singleExemptionCode,
       ...(params.invoiceSubType ? { invoiceSubType: params.invoiceSubType } : {}),
       recipientTaxNumber: params.recipientTaxNumber,
       recipientAliasGB: params.recipientAliasGB,

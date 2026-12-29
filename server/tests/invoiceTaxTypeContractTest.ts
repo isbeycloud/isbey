@@ -83,6 +83,7 @@ async function basla() {
 const H = () => ({ Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' });
 const taxFields: Record<string, { withholdingCode?: string; exemptionReasonCode?: string; vatRate?: number }> = {
   TEVKIFAT: { withholdingCode: '601', vatRate: 20 },
+  TEVKIFATIADE: { withholdingCode: '601', vatRate: 20 },
   ISTISNA: { exemptionReasonCode: '301', vatRate: 0 },
 };
 const govde = (invoiceCategory: string) => ({
@@ -94,15 +95,15 @@ const govde = (invoiceCategory: string) => ({
 const tests: Array<{ name: string; fn: () => Promise<void> | void }> = [];
 function test(name: string, fn: () => Promise<void> | void) { tests.push({ name, fn }); }
 
-test('8 geçerli GİB tipi kabul edilir ve aynen saklanır', async () => {
-  for (const tip of ['SATIS', 'IADE', 'TEVKIFAT', 'ISTISNA', 'OZELMATRAH', 'IHRACKAYITLI', 'KONAKLAMA', 'SGK']) {
+test('9 geçerli GİB tipi kabul edilir ve aynen saklanır', async () => {
+  for (const tip of ['SATIS', 'IADE', 'TEVKIFAT', 'TEVKIFATIADE', 'ISTISNA', 'OZELMATRAH', 'IHRACKAYITLI', 'KONAKLAMA', 'SGK']) {
     const res = await fetch(`${base}/api/invoices`, {
       method: 'POST', headers: H(), body: JSON.stringify(govde(tip)),
     });
     assert.equal(res.status, 200, `${tip} kabul edilmeli`);
     const inv = (await res.json() as any).invoice;
     assert.equal(inv.invoiceCategory, tip, `${tip} aynen saklanmalı (InvoiceTypeCode)`);
-    if (tip === 'TEVKIFAT') {
+    if (tip === 'TEVKIFAT' || tip === 'TEVKIFATIADE') {
       assert.equal(inv.withholdingCode, '601');
       assert.equal(inv.grandTotal, 112);
     }
@@ -132,6 +133,23 @@ test('yeni tipler hesap formülünü DEĞİŞTİRMEZ (1×100 + %20 = 120)', asyn
     assert.equal(inv.totalVat, 20, `${tip}: KDV`);
     assert.equal(inv.grandTotal, 120, `${tip}: toplam`);
   }
+});
+
+test('KONAKLAMAVERGISI model kodu kanonik KONAKLAMA olarak saklanır', async () => {
+  const res = await fetch(`${base}/api/invoices`, {
+    method: 'POST', headers: H(), body: JSON.stringify(govde('KONAKLAMAVERGISI')),
+  });
+  assert.equal(res.status, 200, 'KONAKLAMAVERGISI kabul edilmeli');
+  const inv = (await res.json() as any).invoice;
+  assert.equal(inv.invoiceCategory, 'KONAKLAMA', 'konaklama tipi tek kanonik kodla saklanmalı');
+});
+
+test('TEVKIFATIADE tevkifat kodu olmadan reddedilir', async () => {
+  const govdeKodsuz = { type: 'SALES', customerId: 'c', date: '2026-10-12', items: [{ productId: 'p', quantity: 1, unitPrice: 100, vatRate: 20 }], invoiceCategory: 'TEVKIFATIADE' };
+  const res = await fetch(`${base}/api/invoices`, {
+    method: 'POST', headers: H(), body: JSON.stringify(govdeKodsuz),
+  });
+  assert.equal(res.status, 400, 'kodsuz tevkifat iade reddedilmeli');
 });
 
 test('tip verilmezse varsayılan SATIS', async () => {

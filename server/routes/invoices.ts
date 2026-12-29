@@ -16,7 +16,7 @@ import { validateSerialLotLine, cleanSerialLotFields, deriveSerialLotLedger, ava
 import { allocateInvoiceNumber, resolveInvoiceChoices } from '../services/invoicePreferences';
 import { preserveOpeningStock, stockAtWarehouse } from '../services/warehouseStock';
 import { retailPaymentAccounts } from '../services/retailPaymentAccounts';
-import { findWithholding, validateInvoiceTaxes } from '../../src/utils/invoiceTaxes';
+import { allowsWithholding, findWithholding, normalizeInvoiceCategory, validateInvoiceTaxes } from '../../src/utils/invoiceTaxes';
 // 2026-12-23 (D3): 5 kademe iskonto + ÖTV + cari tevkifat/muafiyet hesaplama (paylaşılan saf fonksiyon).
 import { calculateInvoiceLine } from '../../src/utils/invoiceLineMath';
 import { roundStockQuantity, validQuantity } from '../../src/utils/quantityUnits';
@@ -188,8 +188,9 @@ export const createInvoice: RequestHandler = async (req, res) => {
   // 2026-10-12: GİB fatura tipi kapısı. `InvoiceTypeCode` alanına GİB'in kabul
   // etmediği bir değer girerse entegratör reddeder; bu yüzden depoya girmeden
   // reddedilir (sessiz bozulma olmaz).
-  const VALID_CATEGORIES = ['SATIS', 'IADE', 'TEVKIFAT', 'ISTISNA', 'OZELMATRAH', 'IHRACKAYITLI', 'KONAKLAMA', 'SGK'];
-  if (invoiceCategory !== undefined && !VALID_CATEGORIES.includes(String(invoiceCategory))) {
+  const VALID_CATEGORIES = ['SATIS', 'IADE', 'TEVKIFAT', 'TEVKIFATIADE', 'ISTISNA', 'OZELMATRAH', 'IHRACKAYITLI', 'KONAKLAMA', 'SGK'];
+  const normalizedInvoiceCategory = normalizeInvoiceCategory(String(invoiceCategory)) as typeof invoiceCategory;
+  if (invoiceCategory !== undefined && !VALID_CATEGORIES.includes(String(normalizedInvoiceCategory))) {
     return res.status(400).json({ success: false, message: `Geçersiz GİB fatura tipi: ${invoiceCategory}.` });
   }
   // 2026-12-17: niş belge türü kapısı — yalnız bilinen değerler; boş/undefined serbest.
@@ -335,12 +336,12 @@ export const createInvoice: RequestHandler = async (req, res) => {
         const customerWithholdingPct = Number(customer?.withholdingRate) || 0;
         const lineWithholdingRate = lineWithholdingCode
           ? (findWithholding(lineWithholdingCode)?.Orani ?? 0) / 100
-          : (customerWithholdingPct > 0 && invoiceCategory === 'TEVKIFAT' ? Math.min(100, customerWithholdingPct) / 100 : 0);
-        const vatRate = Number(itemInput.vatRate ?? (lineExemptionCode ? 0 : product.vatRate));
+          : (customerWithholdingPct > 0 && allowsWithholding(normalizedInvoiceCategory) ? Math.min(100, customerWithholdingPct) / 100 : 0);
+        const vatRate = lineExemptionCode ? 0 : Number(itemInput.vatRate ?? product.vatRate);
         const vatIncluded = Boolean(itemInput.vatIncluded);
         // D3: ÖTV ürün kartından (varsa); cari muafiyeti KDV'yi 0'lar.
         const otvRate = Number(itemInput.otvRate ?? product.otvRate) || 0;
-        const vatExempt = vatIncluded === false && Boolean(customer?.vatExempt) && !lineWithholdingCode && invoiceCategory !== 'TEVKIFAT';
+        const vatExempt = vatIncluded === false && Boolean(customer?.vatExempt) && !lineWithholdingCode && !allowsWithholding(normalizedInvoiceCategory);
 
         // 2026-12-23 (D3): kademeli 5 iskonto + ÖTV + tevkifat/muafiyet TEK fonksiyonda.
         const lineMath = calculateInvoiceLine({
@@ -443,7 +444,7 @@ export const createInvoice: RequestHandler = async (req, res) => {
         draft.stockMovements.push(stockMovement);
       }
 
-      const taxError = validateInvoiceTaxes(invoiceCategory, processedItems);
+      const taxError = validateInvoiceTaxes(normalizedInvoiceCategory, processedItems);
       if (taxError) throw new Error(taxError);
       const withholdingCodes = new Set(processedItems.flatMap(item => item.withholdingCode ? [item.withholdingCode] : []));
       const exemptionCodes = new Set(processedItems.flatMap(item => item.exemptionReasonCode ? [item.exemptionReasonCode] : []));
@@ -533,7 +534,7 @@ export const createInvoice: RequestHandler = async (req, res) => {
         currency,
         exchangeRate: Number(exchangeRate) || 1,
         invoiceProfile: recipient?.profile || invoiceProfile as any,
-        invoiceCategory: invoiceCategory as any,
+        invoiceCategory: normalizedInvoiceCategory as any,
         // 2026-12-17: niş belge türü — yalnız bilinen değer yazılır (bilgi amaçlı).
         ...(isInvoiceSubType(invoiceSubType) ? { invoiceSubType: invoiceSubType as Invoice['invoiceSubType'] } : {}),
         withholdingCode: singleWithholdingCode,

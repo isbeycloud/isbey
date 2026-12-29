@@ -19,12 +19,14 @@ export class UblInvoiceBuilder {
    * GİB Standart UBL-TR 2.1 e-Fatura / e-Arşiv XML Oluşturucu
    */
   public static buildXml(params: UblInvoiceBuildParams): string {
-    const { tenant, customer, uuid, profile = 'TEMELFATURA', xsltIdentifier, xsltContent } = params;
+    const { tenant, customer, uuid, profile, xsltIdentifier, xsltContent } = params;
     const invoice = fiscalInvoice(params.invoice);
 
     const issueDate = invoice.date || new Date().toISOString().slice(0, 10);
     const issueTime = new Date().toTimeString().slice(0, 8);
-    const invoiceType = invoice.invoiceCategory || 'SATIS';
+    const effectiveProfile = profile || invoice.invoiceProfile || 'TEMELFATURA';
+    const rawInvoiceType = invoice.invoiceCategory || 'SATIS';
+    const invoiceType = rawInvoiceType === 'KONAKLAMA' ? 'KONAKLAMAVERGISI' : rawInvoiceType;
     const currency = invoice.currency || 'TRY';
 
     // Gönderici VKN / TCKN
@@ -101,7 +103,7 @@ ${xsltPi}<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <cbc:UBLVersionID>2.1</cbc:UBLVersionID>
   <cbc:CustomizationID>TR1.2</cbc:CustomizationID>
-  <cbc:ProfileID>${profile}</cbc:ProfileID>
+  <cbc:ProfileID>${effectiveProfile}</cbc:ProfileID>
   <cbc:ID>${invoice.invoiceNo || (invoice as any).invoiceNumber || 'GIB2026000000001'}</cbc:ID>
   <cbc:CopyIndicator>false</cbc:CopyIndicator>
   <cbc:UUID>${uuid}</cbc:UUID>
