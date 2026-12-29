@@ -61,7 +61,7 @@ function invoice(overrides: Record<string, any> = {}) {
       },
       customer: { IdentificationID: customer.taxNumber },
       supplier: { supplierParty: { IdentificationID: company.taxNumber } },
-      invoiceLines: [{ Item_Name: 'Fixture' }],
+      invoiceLines: [{ Item_Name: 'Fixture', lineTaxes: [{ Tax_Code: '0015', Tax_Name: 'KDV', Tax_Perc: 20, Tax_Base: 0, Tax_Amnt: 0 }] }],
     },
     ...overrides,
   };

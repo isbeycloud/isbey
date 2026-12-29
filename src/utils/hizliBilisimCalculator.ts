@@ -16,7 +16,10 @@ export function validateHizliInvoiceTaxes(category: string, lines: HizliInvoiceL
     const vatTaxes = taxes.filter(tax => tax.Tax_Code === '0015');
     if (vatTaxes.length > 1) return `${index + 1}. satırda yalnızca bir KDV oranı kullanılabilir.`;
     const [vat] = vatTaxes;
-    selections.push({ vatRate: Number(vat?.Tax_Perc ?? 20), exemptionReasonCode: vat?.Tax_Exem_Code, withholdingCode: vat?.Tevkifat_Code });
+    // 2026-12-29: Eksik KDV satırı sessizce %20 SAYILMAZ. Aksi hâlde kullanıcı
+    // %10 seçse bile satırda 0015 unutulursa belge %20 ile kaydedilir/gönderilir.
+    if (!vat || vat.Tax_Perc === undefined || vat.Tax_Perc === null || (vat.Tax_Perc as unknown) === '' || !Number.isFinite(Number(vat.Tax_Perc))) return `${index + 1}. satır için KDV oranı (0015) eksik.`;
+    selections.push({ vatRate: Number(vat.Tax_Perc), exemptionReasonCode: vat.Tax_Exem_Code, withholdingCode: vat.Tevkifat_Code });
   }
   return validateInvoiceTaxes(category, selections);
 }
@@ -69,10 +72,12 @@ export function calculateHizliLine(
   const baseAfterDiscount = Math.max(0, rawTotal - discAmount);
 
   // KDV ve Vergi Hesaplama
-  const taxes = line.lineTaxes?.some(tax => tax.Tax_Code === '0015') ? line.lineTaxes : [
-    ...(line.lineTaxes ?? []),
-    { Tax_Code: '0015', Tax_Name: 'KDV', Tax_Perc: 20, Tax_Base: 0, Tax_Amnt: 0 },
-  ];
+  // 2026-12-29: 0015 satırı yoksa sessizce %20 KDV ÜRETİLMEZ. Kullanıcının
+  // seçtiği %10/%1/%0, eksik satırda %20'ye dönmemeli; eksik açık hatadır.
+  if (!line.lineTaxes?.some(tax => tax.Tax_Code === '0015')) {
+    throw new Error('Satırda KDV (0015) oranı eksik; varsayılan KDV uygulanmaz.');
+  }
+  const taxes = line.lineTaxes;
   const updatedTaxes: HizliLineTax[] = taxes.map((t) => {
     const perc = Number(t.Tax_Perc) || 0;
     let taxBase = baseAfterDiscount;

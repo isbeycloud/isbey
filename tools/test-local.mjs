@@ -128,6 +128,8 @@ const suites = [
   // tedarikçi değil. Yanlış alan okunursa arama sessizce yanlış/boş sonuç verir.
   'documentQueryFilterTest.ts',
   'hizliSendContractTest.ts',
+  // 2026-12-29: Seçilen KDV'nin gönderimde %20'ye dönmesi düzeltmesi (eksik 0015 reddi + projeksiyonda kayıtlı yüzde).
+  'hizliKdvKorumaTest.ts',
   'hizliReconcileContractTest.ts',
   'hizliSendingLockTest.ts',
   'hizliInvoiceNumberContractTest.ts',

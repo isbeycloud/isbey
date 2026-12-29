@@ -1704,6 +1704,14 @@ export const HizliInvoiceCreateModal: React.FC<HizliInvoiceCreateModalProps> = (
                                   'Quantity_Unit_User',
                                   unitCode || ''
                                 );
+                                // 2026-12-29: Seçilen ürünün KDV oranı satıra taşınır.
+                                // Önceden yalnız ad/fiyat/birim aktarılıyordu; satırın
+                                // varsayılan %20'si kalıyordu ve %10'luk ürün de %20
+                                // ile gönderiliyordu ("seçilen KDV değişiyor").
+                                const matchedVat = Number(matched.vatRate);
+                                if (Number.isFinite(matchedVat)) {
+                                  handleLineTaxChange(idx, matchedVat, matchedVat > 0 ? vatTax?.Tevkifat_Code : undefined);
+                                }
                                 if (!unitCode) toast('Ürün birimi listede bulunamadı. Lütfen satırın birimini seçin.', 'warning');
                               } else {
                                 handleLineChange(idx, 'Item_Name', val);

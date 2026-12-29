@@ -211,7 +211,7 @@ export class DocumentConversionService {
       }
       serialLotPerLine.push(lineSerialLot);
       const price = Number(it.unitPrice) || 0;
-      const vatR = it.vatRate !== undefined ? Number(it.vatRate) : (product.vatRate || 20);
+      const vatR = it.vatRate !== undefined ? Number(it.vatRate) : (product.vatRate ?? 20);
       const d1 = Number(it.discount1) || 0;
       const d2 = Number(it.discount2) || 0;
       // 2026-12-23 (D3): 3-5 kademe + ÖTV + cari tevkifat/muafiyet.

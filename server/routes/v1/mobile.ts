@@ -230,7 +230,7 @@ router.get('/bootstrap', (req, res) => {
       salePrice: p.salePrice || 0,
       stock: p.currentStock || 0,
       unit: p.unit || 'ADET',
-      vatRate: p.vatRate || 20,
+      vatRate: p.vatRate ?? 20,
     }));
 
   const warehouses = writableWarehouses(db.warehouses, tenantId)

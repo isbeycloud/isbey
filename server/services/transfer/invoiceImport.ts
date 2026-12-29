@@ -153,7 +153,7 @@ function resolveItem(item: ImportItem, product: Product) {
   const quantity = /^\d+(?:[.,]\d{1,4})?$/.test(rawQuantity)
     ? Number(rawQuantity.replace(',', '.')) : NaN;
   const unitPrice = parseAmount(item.unitPrice);
-  const vatRate = item.vatRate?.trim() ? parseAmount(item.vatRate) : { ok: true, value: product.vatRate || 20 };
+  const vatRate = item.vatRate?.trim() ? parseAmount(item.vatRate) : { ok: true, value: product.vatRate ?? 20 };
   const discount1 = parseAmount(item.discount1);
   const discount2 = parseAmount(item.discount2);
   if (!Number.isFinite(quantity) || quantity <= 0 || !item.unitPrice?.trim() ||

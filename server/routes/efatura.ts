@@ -704,7 +704,7 @@ router.get('/:invoiceId/html', (req: Request, res: Response) => {
           <td>${formatUnitLabelHtml(item.unit)}</td>
           <td class="num">${(item.unitPrice || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺</td>
           <td class="num">${(item.discountAmount || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺</td>
-          <td class="num">%${item.vatRate || 20}</td>
+          <td class="num">%${item.vatRate ?? ''}</td>
           <td class="num">${(item.vatAmount || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺</td>
           ${invoice.withholdingRate ? `<td class="num">${((item.vatAmount || 0) * (invoice.withholdingRate || 0)).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺</td>` : ''}
           <td class="num"><b>${(item.lineTotal || (item.unitPrice * item.quantity) || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺</b></td>

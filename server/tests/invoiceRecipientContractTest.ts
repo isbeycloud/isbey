@@ -52,7 +52,7 @@ const server = app.listen(0, '127.0.0.1'); await new Promise<void>(r => server.o
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 const token = jwt.sign({ userId: 'recipient-admin', tenantId: T }, process.env.JWT_SECRET);
 const model = () => ({ invoiceheader: { ProfileID: 'EARSIVFATURA', Invoice_ID: 'BTF2026000000999', UUID: crypto.randomUUID(), IssueDate: '2026-10-05', LineExtensionAmount: 100, TaxInclusiveAmount: 120, PayableAmount: 120, DestinationUrn: 'urn:mail:old@example.test' },
-  customer: { IdentificationID: '2222222222', PartyName: 'Test Alıcı' }, supplier: { supplierParty: { IdentificationID: settings.senderIdentifier } }, invoiceLines: [{ Item_Name: 'Ürün', Quantity_Amount: 1, Price_Amount: 100 }] });
+  customer: { IdentificationID: '2222222222', PartyName: 'Test Alıcı' }, supplier: { supplierParty: { IdentificationID: settings.senderIdentifier } }, invoiceLines: [{ Item_Name: 'Ürün', Quantity_Amount: 1, Price_Amount: 100, lineTaxes: [{ Tax_Code: '0015', Tax_Name: 'KDV', Tax_Perc: 20, Tax_Base: 100, Tax_Amnt: 20 }] }] });
 const post = async (route: string, body: unknown) => { const r = await fetch(base + route, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
 try {
   assert.equal(decideInvoiceRecipient({ isEInvoiceUser: false }, 'TEMELFATURA').profile, 'EARSIVFATURA');
