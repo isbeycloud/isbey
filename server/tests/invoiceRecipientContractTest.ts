@@ -56,6 +56,10 @@ const model = () => ({ invoiceheader: { ProfileID: 'EARSIVFATURA', Invoice_ID: '
 const post = async (route: string, body: unknown) => { const r = await fetch(base + route, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
 try {
   assert.equal(decideInvoiceRecipient({ isEInvoiceUser: false }, 'TEMELFATURA').profile, 'EARSIVFATURA');
+  for (const profile of ['ILAC_TIBBICIHAZ', 'IDIS', 'HKS', 'YATIRIMTESVIK', 'IHRACAT', 'KAMU', 'HAL', 'SGK', 'YOLCUBERABERFATURA']) {
+    assert.throws(() => decideInvoiceRecipient({ isEInvoiceUser: false }, profile), /özel senaryo/);
+    assert.equal(decideInvoiceRecipient({ isEInvoiceUser: true, aliasPK: 'urn:mail:pk@example.test' }, profile).profile, profile);
+  }
   assert.throws(() => decideInvoiceRecipient({ isEInvoiceUser: null }), /doğrulanamadı/);
   assert.throws(() => decideInvoiceRecipient({ isEInvoiceUser: true }), /posta kutusu/);
   let r = await post('/efatura/hizli/create-model-invoice', { model: model() });
@@ -65,6 +69,15 @@ try {
   r = await post('/efatura/hizli/create-model-invoice', { model: negative });
   assert.equal(r.body.invoice.invoiceProfile, 'EARSIVFATURA'); assert.equal(r.body.invoice.hizliModel.invoiceheader.DestinationUrn, null);
   const inputs = { type: 'SALES', customerId: 'recipient-customer', invoiceProfile: 'TICARIFATURA', paymentType: 'OPEN_ACCOUNT', items: [{ productId: 'recipient-product', quantity: 1, unitPrice: 100, vatRate: 20 }] };
+  const special = { ...inputs, invoiceProfile: 'ILAC_TIBBICIHAZ' };
+  const specialModel = { ...negative, invoiceheader: { ...negative.invoiceheader, ProfileID: special.invoiceProfile } };
+  const beforeConflict = storage.getState().invoices.length;
+  for (const [route, body] of [['/efatura/hizli/create-model-invoice', { model: specialModel }], ['/invoices', special], ['/v1/invoices', special]] as const) {
+    const rejected = await post(route, body);
+    assert.equal(rejected.status, 400);
+    assert.equal(rejected.body.code, 'INCOMPATIBLE_INVOICE_PROFILE');
+    assert.equal(storage.getState().invoices.length, beforeConflict);
+  }
   r = await post('/invoices', inputs); assert.equal(r.status, 200); assert.equal(r.body.invoice.invoiceProfile, 'EARSIVFATURA');
   explicitNonUser = true;
   r = await post('/invoices', inputs);
@@ -141,6 +154,11 @@ try {
   const invoice: any = { id: 'fixture', tenantId: T, status: 'DRAFT', hizliModel: model(), customerCode: '2222222222' };
   let result = await H.sendInvoice(invoice, undefined, { taxNumber: settings.senderIdentifier }, { tenantSettings: settings }); assert.equal(result.success, false); assert.equal(sends, 0);
   failing = false; registered = false;
+  const changed = { ...invoice, hizliModel: { ...invoice.hizliModel, invoiceheader: { ...invoice.hizliModel.invoiceheader, ProfileID: 'ILAC_TIBBICIHAZ' } } };
+  const blocked = await H.sendInvoice(changed, undefined, { taxNumber: settings.senderIdentifier }, { tenantSettings: settings });
+  assert.equal(blocked.success, false);
+  assert.equal(sends, 0);
+  assert.equal(changed.hizliModel.invoiceheader.ProfileID, 'ILAC_TIBBICIHAZ');
   result = await H.sendInvoice(invoice, undefined, { taxNumber: settings.senderIdentifier }, { tenantSettings: settings }); assert.equal(result.success, true); assert.equal(sent[0].AppType, 2); assert.equal(sent[0].InvoiceModel.invoiceheader.ProfileID, 'EARSIVFATURA'); assert.equal(sent[0].DestinationUrn, null);
   registered = true;
   result = await H.sendInvoice(invoice, undefined, { taxNumber: settings.senderIdentifier }, { tenantSettings: settings }); assert.equal(result.success, true); assert.equal(sent[0].AppType, 1); assert.equal(sent[0].DestinationUrn, 'urn:mail:pk@example.test');

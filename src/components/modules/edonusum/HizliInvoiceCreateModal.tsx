@@ -1,3 +1,4 @@
+import { profileAfterCheck, recipientProfileError } from '../../../utils/invoiceProfile';
 import { defaultWarehouseId } from '../../../utils/defaultWarehouse';
 import type { Warehouse } from '../../../types';
 import React, { useState, useEffect } from 'react';
@@ -202,7 +203,7 @@ export const HizliInvoiceCreateModal: React.FC<HizliInvoiceCreateModalProps> = (
         if (taxpayer.isEInvoiceUser && !taxpayer.aliasPK) throw new Error('Alıcının tekil e-Fatura posta kutusu doğrulanamadı.');
         setRecipientCheck({ identifier, registered: taxpayer.isEInvoiceUser, checking: false });
         setModel(prev => prev.customer.IdentificationID !== identifier ? prev : ({ ...prev, invoiceheader: { ...prev.invoiceheader,
-          ProfileID: taxpayer.isEInvoiceUser ? (prev.invoiceheader.ProfileID === 'EARSIVFATURA' ? 'TICARIFATURA' : prev.invoiceheader.ProfileID) : 'EARSIVFATURA',
+          ProfileID: profileAfterCheck(prev.invoiceheader.ProfileID, taxpayer.isEInvoiceUser === true),
           DestinationUrn: taxpayer.isEInvoiceUser ? taxpayer.aliasPK || null : null } }));
       }).catch(err => { if (active) setRecipientCheck({ identifier, checking: false, error: err.message || 'Alıcı sorgulanamadı.' }); });
     }, 400);
@@ -451,7 +452,9 @@ export const HizliInvoiceCreateModal: React.FC<HizliInvoiceCreateModalProps> = (
   //   1) Fatura taslak olarak kaydedilir (create-model-invoice)
   //   2) Yalnız gönderim istenmişse gerçek gönderim ucu çağrılır (send-invoice)
   //      ve GİB/entegratör reddederse fatura "gönderildi" SAYILMAZ.
+  const profileError = recipientProfileError(model.invoiceheader.ProfileID, recipientCheck.registered);
   const handleSubmitInvoice = async (sendToGib: boolean) => {
+    if (profileError) { toast(profileError, 'error'); return; }
     if (recipientCheck.identifier !== model.customer.IdentificationID || typeof recipientCheck.registered !== 'boolean' || recipientCheck.checking || recipientCheck.error) {
       toast(recipientCheck.error || 'Önce alıcının VKN/TCKN bilgisini girip mükellefiyet sorgusunun tamamlanmasını bekleyin.', 'error');
       setActiveTab('ALICI');
@@ -568,7 +571,7 @@ export const HizliInvoiceCreateModal: React.FC<HizliInvoiceCreateModalProps> = (
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/80 backdrop-blur-sm animate-in fade-in duration-200">
+    <div role="dialog" aria-modal="true" aria-label="Yeni e-Fatura / e-Arşiv Oluştur" className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/80 backdrop-blur-sm animate-in fade-in duration-200">
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-7xl max-h-[96vh] flex flex-col overflow-hidden text-slate-800">
         
         <div className="p-4"><label htmlFor="hizli-invoice-warehouse">Depo</label><select id="hizli-invoice-warehouse" className="form-select" value={warehouseId} onChange={e=>setWarehouseId(e.target.value)}><option value="">Depo seçin</option>{warehouses.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></div>
@@ -605,7 +608,7 @@ export const HizliInvoiceCreateModal: React.FC<HizliInvoiceCreateModalProps> = (
             <button
               type="button"
               onClick={() => handleSubmitInvoice(false)}
-              disabled={submitting}
+              disabled={submitting || !!profileError}
               className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-all shadow-sm"
             >
               <Save size={14} /> Taslak Kaydet
@@ -613,7 +616,7 @@ export const HizliInvoiceCreateModal: React.FC<HizliInvoiceCreateModalProps> = (
             <button
               type="button"
               onClick={() => handleSubmitInvoice(true)}
-              disabled={submitting}
+              disabled={submitting || !!profileError}
               className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 transition-all shadow-sm ring-2 ring-emerald-400/20"
             >
               <Send size={14} /> GİB'e Gönder
@@ -641,6 +644,7 @@ export const HizliInvoiceCreateModal: React.FC<HizliInvoiceCreateModalProps> = (
                   Senaryo *
                 </label>
                 <select
+                  aria-label="Fatura Senaryosu"
                   value={model.invoiceheader.ProfileID}
                   onChange={(e) =>
                     setModel((prev) => ({
@@ -656,14 +660,15 @@ export const HizliInvoiceCreateModal: React.FC<HizliInvoiceCreateModalProps> = (
                   <option value="TICARIFATURA" disabled={recipientCheck.registered === false}>TİCARİ FATURA</option>
                   <option value="TEMELFATURA" disabled={recipientCheck.registered === false}>TEMEL FATURA</option>
                   <option value="EARSIVFATURA" disabled={recipientCheck.registered === true}>e-ARŞİV FATURA</option>
-                  <option value="IHRACAT">İHRACAT FATURASI</option>
-                  <option value="KAMU">KAMU FATURASI</option>
-                  <option value="SGK">SGK FATURASI</option>
-                  <option value="HKS">HAL KAYIT SİSTEMİ (HKS)</option>
-                  <option value="ILAC_TIBBICIHAZ">İLAÇ / TIBBİ CİHAZ</option>
-                  <option value="YATIRIMTESVIK">YATIRIM TEŞVİK</option>
-                  <option value="IDIS">İDİS (İnşaat Demiri İzleme)</option>
+                  <option value="IHRACAT" disabled={recipientCheck.registered === false}>İHRACAT FATURASI</option>
+                  <option value="KAMU" disabled={recipientCheck.registered === false}>KAMU FATURASI</option>
+                  <option value="SGK" disabled={recipientCheck.registered === false}>SGK FATURASI</option>
+                  <option value="HKS" disabled={recipientCheck.registered === false}>HAL KAYIT SİSTEMİ (HKS)</option>
+                  <option value="ILAC_TIBBICIHAZ" disabled={recipientCheck.registered === false}>İLAÇ / TIBBİ CİHAZ</option>
+                  <option value="YATIRIMTESVIK" disabled={recipientCheck.registered === false}>YATIRIM TEŞVİK</option>
+                  <option value="IDIS" disabled={recipientCheck.registered === false}>İDİS (İnşaat Demiri İzleme)</option>
                 </select>
+                {profileError && <p role="alert" className="mt-1 text-xs text-red-700">{profileError}</p>}
               </div>
 
               {/* Fatura Tipi */}
@@ -963,7 +968,7 @@ export const HizliInvoiceCreateModal: React.FC<HizliInvoiceCreateModalProps> = (
                           VKN / TCKN *
                         </label>
                         {recipientCheck.checking && <p role="status" className="text-xs text-indigo-600">Alıcının e-Fatura kaydı sorgulanıyor…</p>}
-                        {typeof recipientCheck.registered === 'boolean' && <p role="status" className="text-xs text-emerald-700">{recipientCheck.registered ? 'Alıcı e-Fatura mükellefi — e-Fatura hazırlanacak.' : 'Alıcı e-Fatura mükellefi değil — e-Arşiv hazırlanacak.'}</p>}
+                        {!profileError && typeof recipientCheck.registered === 'boolean' && <p role="status" className="text-xs text-emerald-700">{recipientCheck.registered ? 'Alıcı e-Fatura mükellefi — e-Fatura hazırlanacak.' : 'Alıcı e-Fatura mükellefi değil — e-Arşiv hazırlanacak.'}</p>}
                         {recipientCheck.error && <div role="alert" className="text-xs text-red-600">{recipientCheck.error} <button type="button" onClick={() => setRecipientRetry(n => n + 1)}>Tekrar sorgula</button></div>}
                         <input
                           type="text"
@@ -1951,7 +1956,7 @@ export const HizliInvoiceCreateModal: React.FC<HizliInvoiceCreateModalProps> = (
             <button
               type="button"
               onClick={() => handleSubmitInvoice(false)}
-              disabled={submitting}
+              disabled={submitting || !!profileError}
               className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-1.5 transition-all shadow-md shadow-blue-500/20"
             >
               <Save size={15} /> Taslak Olarak Kaydet
@@ -1960,7 +1965,7 @@ export const HizliInvoiceCreateModal: React.FC<HizliInvoiceCreateModalProps> = (
             <button
               type="button"
               onClick={() => handleSubmitInvoice(true)}
-              disabled={submitting}
+              disabled={submitting || !!profileError}
               className="px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-black flex items-center gap-2 transition-all shadow-lg shadow-emerald-600/30 ring-2 ring-emerald-400/30"
             >
               <Send size={15} />

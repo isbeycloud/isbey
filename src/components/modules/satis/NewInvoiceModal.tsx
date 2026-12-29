@@ -1,3 +1,4 @@
+import { profileAfterCheck, recipientProfileError } from '../../../utils/invoiceProfile';
 import { fiscalInvoice } from '../../../utils/fiscalInvoice';
 import { formatFinanceAmount } from '../../../utils/financeCurrency';
 import { priceBases, type PriceBasis, type PriceOrigin } from '../../../types/productPricing';
@@ -100,7 +101,6 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
   const [taxpayerError, setTaxpayerError] = useState('');
   const [taxpayerRetry, setTaxpayerRetry] = useState(0);
   const resumedCustomerId = useRef<string | undefined>(undefined);
-  const resumedProfile = useRef<InvoiceProfile | undefined>(undefined);
   const customerId = selectedCustomer?.id ?? resumedCustomerId.current;
   const hasDraft = !!(customerId || notes || items.length || ettnNo || replacesDespatch || paymentType !== 'OPEN_ACCOUNT' ||
     currency !== 'TRY' || exchangeRate !== 1 || invoiceCategory !== 'SATIS' || maturityDate || date !== new Date().toISOString().slice(0, 10));
@@ -137,7 +137,6 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
     let active = true;
     if (isOpen) {
       resumedCustomerId.current = undefined;
-      resumedProfile.current = undefined;
       resetForm();
       draft.start(saved => {
         if (!Array.isArray(saved.items)) return;
@@ -147,7 +146,6 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
         setWarehouseId(saved.warehouseId);
         setNotes(saved.notes);
         setItems(saved.items);
-        resumedProfile.current = saved.invoiceProfile;
         setInvoiceProfile(saved.invoiceProfile);
         setInvoiceCategory(saved.invoiceCategory);
         setInvoiceSubType(saved.invoiceSubType || 'NORMAL');
@@ -247,10 +245,10 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
         // GİB durumu bilinmiyor). Bilinmeyen durumu "e-Arşiv" diye göstermek
         // uydurma bir mükellefiyet iddiası olurdu; o yüzden ayrı ele alınır.
         if (res.taxpayer.isEInvoiceUser === true) {
-          setInvoiceProfile(resumedProfile.current && resumedProfile.current !== 'EARSIVFATURA' ? resumedProfile.current : 'TICARIFATURA');
+          setInvoiceProfile(current => profileAfterCheck(current, true));
           showToast(`✓ ${selectedCustomer?.title} GİB e-Fatura mükellefidir.`, 'success');
         } else if (res.taxpayer.isEInvoiceUser === false) {
-          setInvoiceProfile('EARSIVFATURA');
+          setInvoiceProfile(current => profileAfterCheck(current, false));
           showToast(`Müşteri e-Arşiv faturası kapsamındadır.`, 'info');
         }
       } else if (res && (res as any).message) {
@@ -318,7 +316,6 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
 
   const handleSelectCustomer = (cust: Customer) => {
     resumedCustomerId.current = undefined;
-    resumedProfile.current = undefined;
     setSelectedCustomer(cust);
     setMaturityDate(maturityFor(date, cust));
     // 2026-12-19: Cari kartındaki FİYAT TİPİ (varsayılan fiyat kaynağı) yeni
@@ -600,8 +597,10 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
     }
   };
 
+  const profileError = invoiceType === 'SALES' ? recipientProfileError(invoiceProfile, taxpayerInfo?.isEInvoiceUser) : '';
   const handleSaveInvoice = async () => {
     if (saving || pricingProducts) return;
+    if (profileError) { setTaxTab('EDEVLET'); showToast(profileError, 'warning'); return; }
     setFormError('');
     if (currency !== 'TRY' && (!(exchangeRate > 0) || !Number.isFinite(exchangeRate))) { const m='Geçerli döviz kurunu girin.'; setFormError(m); showToast(m, 'warning'); return; }
     // 2026-12-20: VKN'siz alıcıda mükellefiyet sorgusu atlanır; yalnız VKN VARSA
@@ -750,7 +749,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
               {hasDraft && draft.canKeep && <button type="button" className="btn btn-secondary" disabled={saving} onClick={() => {
                 if (window.confirm('Bu fatura taslağı silinsin mi?')) { draft.clear(); onClose(); }
               }}>Taslağı sil</button>}
-              <button type="button" className="btn btn-primary" disabled={saving || pricingProducts || (invoiceType === 'SALES' && !!(selectedCustomer?.taxNumber || '').replace(/\D/g, '') && (isTaxpayerChecking || !taxpayerInfo || !!taxpayerError))} onClick={handleSaveInvoice}>
+              <button type="button" className="btn btn-primary" disabled={saving || pricingProducts || !!profileError || (invoiceType === 'SALES' && !!(selectedCustomer?.taxNumber || '').replace(/\D/g, '') && (isTaxpayerChecking || !taxpayerInfo || !!taxpayerError))} onClick={handleSaveInvoice}>
                 Faturayı Kaydet ve Muhasebeleştir (CTRL+ENTER)
               </button>
             </div>
@@ -759,6 +758,9 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           {draft.restored && <p role="status">Fatura taslağı geri yüklendi.</p>}
+          {profileError && <div role="alert" style={{ color: 'var(--danger-text)' }}>
+            {profileError} <button type="button" className="btn btn-secondary" onClick={() => setTaxTab('EDEVLET')}>Senaryoyu seç</button>
+          </div>}
           {formError && (
             <div role="alert" className="alert alert-danger" style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
               <AlertTriangle size={16} style={{ marginTop: '2px', flexShrink: 0 }} />
@@ -1024,19 +1026,20 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
                       <label className="form-label">Fatura Senaryosu (detay)</label>
                       <select
                         className="form-select"
+                        aria-label="Fatura Senaryosu"
                         value={invoiceProfile}
                         onChange={e => setInvoiceProfile(e.target.value as any)}
                       >
                         <option value="TICARIFATURA" disabled={invoiceType === 'SALES' && taxpayerInfo?.isEInvoiceUser === false}>Ticari Fatura (Kabul/Red)</option>
                         <option value="TEMELFATURA" disabled={invoiceType === 'SALES' && taxpayerInfo?.isEInvoiceUser === false}>Temel Fatura (Doğrudan Kabul)</option>
                         <option value="EARSIVFATURA" disabled={invoiceType === 'SALES' && taxpayerInfo?.isEInvoiceUser === true}>e-Arşiv Fatura (Bireysel/GİB)</option>
-                        <option value="IHRACAT">İhracat Faturası (GÇB)</option>
-                        <option value="KAMU">Kamu Faturası</option>
-                        <option value="HAL">Hal Faturası</option>
-                        <option value="ILAC_TIBBICIHAZ">İlaç / Tıbbi Cihaz</option>
-                        <option value="YATIRIMTESVIK">Yatırım Teşvik</option>
-                        <option value="IDIS">İDİS (İnşaat Demiri İzleme)</option>
-                        <option value="HKS">Hal Kayıt Sistemi (HKS)</option>
+                        <option value="IHRACAT" disabled={invoiceType === 'SALES' && taxpayerInfo?.isEInvoiceUser === false}>İhracat Faturası (GÇB)</option>
+                        <option value="KAMU" disabled={invoiceType === 'SALES' && taxpayerInfo?.isEInvoiceUser === false}>Kamu Faturası</option>
+                        <option value="HAL" disabled={invoiceType === 'SALES' && taxpayerInfo?.isEInvoiceUser === false}>Hal Faturası</option>
+                        <option value="ILAC_TIBBICIHAZ" disabled={invoiceType === 'SALES' && taxpayerInfo?.isEInvoiceUser === false}>İlaç / Tıbbi Cihaz</option>
+                        <option value="YATIRIMTESVIK" disabled={invoiceType === 'SALES' && taxpayerInfo?.isEInvoiceUser === false}>Yatırım Teşvik</option>
+                        <option value="IDIS" disabled={invoiceType === 'SALES' && taxpayerInfo?.isEInvoiceUser === false}>İDİS (İnşaat Demiri İzleme)</option>
+                        <option value="HKS" disabled={invoiceType === 'SALES' && taxpayerInfo?.isEInvoiceUser === false}>Hal Kayıt Sistemi (HKS)</option>
                       </select>
                     </div>
                   </div>

@@ -212,3 +212,50 @@ test('standard and generated XSLT display all 95 catalog units while leaving sou
     }
   }
 });
+
+for (const portal of [true, false]) test((portal ? 'Hızlı' : 'Satış') + ' özel profili korur, e-Arşiv seçilene kadar işlemi durdurur', async ({ page, request, adminSession }) => {
+  const identifier = '1234567890';
+  const title = 'Profil kontrolü ' + Date.now();
+  if (!portal) {
+    const response = await request.post('/api/customers', { headers: { Authorization: 'Bearer ' + adminSession.token },
+      data: { title, type: 'BOTH', taxNumber: identifier, phone: '0000000000', currency: 'TRY' } });
+    expect(response.ok()).toBeTruthy();
+  }
+  await page.route('**/api/v1/taxpayers/check**', route => route.fulfill({ json: {
+    success: true, taxpayer: { identifier, title, isEInvoiceUser: false },
+  } }));
+  await page.addInitScript(token => localStorage.setItem('isbey_token', token), adminSession.token);
+  await page.goto('/');
+  await page.locator('aside').getByText('Faturalar', { exact: true }).click();
+  if (portal) {
+    await page.getByRole('button', { name: /e-Fatura & e-Arşiv Portalı/ }).first().click();
+    await page.getByRole('button', { name: 'Yeni e-Fatura / e-Arşiv Oluştur', exact: true }).click();
+  } else {
+    await page.locator('main').getByRole('button', { name: 'Satış Faturaları', exact: true }).click();
+    await page.getByRole('button', { name: 'Yeni Satış Faturası', exact: true }).click();
+    await page.getByRole('button', { name: 'e-Devlet', exact: true }).click();
+  }
+  const profile = page.getByRole('combobox', { name: 'Fatura Senaryosu', exact: true });
+  await profile.selectOption('ILAC_TIBBICIHAZ');
+  if (portal) {
+    await page.getByPlaceholder('10 veya 11 haneli kimlik no').fill(identifier);
+  } else {
+    await page.getByRole('button', { name: /Cari Seç/ }).first().click();
+    const picker = page.getByRole('dialog', { name: /Cari Hesap & Muhatap Seçimi/ });
+    await picker.getByRole('row').filter({ hasText: title }).getByRole('button', { name: 'Seç', exact: true }).click();
+  }
+  const warning = page.getByRole('alert').filter({ hasText: 'Seçilen özel senaryo' });
+  await expect(warning).toBeVisible();
+  await expect(profile).toHaveValue('ILAC_TIBBICIHAZ');
+  const save = page.getByRole('button', { name: portal ? /Taslak Kaydet/ : /Faturayı Kaydet ve Muhasebeleştir/ }).first();
+  await expect(save).toBeDisabled();
+  if (portal) {
+    const modal = page.getByRole('dialog', { name: 'Yeni e-Fatura / e-Arşiv Oluştur' });
+    for (const name of ["GİB'e Gönder", "GİB'e / Hızlı Portal'a Gönder", 'Taslak Olarak Kaydet']) {
+      await expect(modal.getByRole('button', { name, exact: true })).toBeDisabled();
+    }
+  }
+  await profile.selectOption('EARSIVFATURA');
+  await expect(warning).toHaveCount(0);
+  await expect(save).toBeEnabled();
+});

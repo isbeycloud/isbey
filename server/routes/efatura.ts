@@ -3,7 +3,7 @@ import { Router, Request, Response } from 'express';
 import { storage } from '../db/storage';
 import { HizliConnectService, tokenStore } from '../services/hizliConnectService';
 import { dispatchHizliInvoice } from '../services/hizliInvoiceDispatch';
-import { resolveInvoiceRecipient } from '../services/invoiceRecipientService';
+import { RecipientProfileError, resolveInvoiceRecipient } from '../services/invoiceRecipientService';
 import { reconcileSendingInvoice } from '../services/hizliInvoiceReconcile';
 import { DocumentConversionService } from '../services/documentConversionService';
 import { PERMISSIONS, requireAuth, requireRole, requirePermission, resolveTenant } from '../middleware/authGuards';
@@ -2208,6 +2208,7 @@ router.post('/hizli/create-model-invoice', resolveTenant, requirePermission(PERM
       ettn: realUuid,
     });
   } catch (err: any) {
+    if (err instanceof RecipientProfileError) return res.status(400).json({ success: false, code: err.code, message: err.message });
     return res.status(500).json({ success: false, message: err.message });
   }
 });

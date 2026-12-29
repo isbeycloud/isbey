@@ -9,6 +9,7 @@ import {
 } from '../db/schema';
 import { ElectronicDocumentQueue } from './electronicDocumentQueue';
 import { resolveInvoiceRecipient } from './invoiceRecipientService';
+import { isSpecialInvoiceProfile } from '../../src/utils/invoiceProfile';
 import { ProviderFactory } from './providers/providerFactory';
 import { CreditWalletService } from './creditWalletService';
 
@@ -79,7 +80,9 @@ export class ElectronicDocumentService {
 
     const customer = (db.customers || []).find(c => c.id === invoice.customerId && c.tenantId === tenantId);
     const receiverTaxNumber = customer?.taxNumber || invoice.recipientTaxNumber || (!invoice.customerId ? invoice.customerCode : '');
-    const recipient = await resolveInvoiceRecipient(receiverTaxNumber || '', tenantId, profile || invoice.invoiceProfile);
+    // Gönderim ekranının standart varsayılanı kayıtlı özel senaryoyu ezmemeli.
+    const requestedProfile = isSpecialInvoiceProfile(invoice.invoiceProfile) ? invoice.invoiceProfile : profile || invoice.invoiceProfile;
+    const recipient = await resolveInvoiceRecipient(receiverTaxNumber || '', tenantId, requestedProfile);
     const finalProfile = recipient.profile;
 
     // Atomik Kontör Rezervasyonu (Yetersiz ise burada hata fırlatır).
