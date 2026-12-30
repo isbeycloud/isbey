@@ -105,6 +105,61 @@ try {
   r = await call('/api/customers/c-wt-1', tok('wt-rapor', A), 'PUT', { vatExempt: true });
   assert.equal(r.status, 403);
 
+  // 8) 2026-12-30: Çoklu yetkili (contacts) — legacy POST + PUT + v1 POST/PUT.
+  // İlk kişi contactName'i ezer; geçersiz satır 400; tanımsız alan allowlist dışı.
+  r = await call('/api/customers', admin, 'POST', {
+    title: 'Çok Yetkili Cari', phone: '0555 444 44 44', type: 'CUSTOMER',
+    contacts: [
+      { name: 'Yetkili Bir', email: 'bir@firma.test', phone: '0500 111 11 11', title: 'Müdür' },
+      { name: 'Yetkili İki', email: 'iki@firma.test' },
+    ],
+  });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.customer.contacts?.length, 2, 'iki yetkili saklanmalı');
+  assert.equal(r.body.customer.contacts[1].name, 'Yetkili İki');
+  assert.equal(r.body.customer.contactName, 'Yetkili Bir', 'ilk yetkili contactName ile senkron');
+  const cokYetkiliId = r.body.customer.id;
+
+  // 8b) Kısmi satırda ad zorunlu → 400
+  r = await call('/api/customers', admin, 'POST', {
+    title: 'Bozuk Yetkili Cari', phone: '0555 444 44 45', type: 'CUSTOMER',
+    contacts: [{ email: 'adsiz@firma.test' }],
+  });
+  assert.equal(r.status, 400, 'adsız yetkili satırı reddedilmeli');
+  assert.ok(/yetkili/i.test(r.body.message || ''), 'hata nedeni yetkili alanını göstermeli');
+
+  // 8c) Legacy PUT ile tek yetkili + senkron
+  r = await call(`/api/customers/${cokYetkiliId}`, admin, 'PUT', {
+    contacts: [{ name: 'Tek Yetkili', phone: '0500 999 99 99' }],
+  });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.customer.contacts?.length, 1);
+  assert.equal(r.body.customer.contactName, 'Tek Yetkili');
+
+  // 8d) v1 PUT: geçersiz e-posta 400 (doğrulanmadan yazılmamalı)
+  r = await call(`/api/v1/customers/c-wt-1`, admin, 'PUT', {
+    contacts: [{ name: 'Bozuk Eposta', email: 'bozuk-eposta' }],
+  });
+  assert.equal(r.status, 400, 'v1 PUT geçersiz e-postayı reddetmeli');
+  assert.equal(storage.getState().customers.find((x: any) => x.id === 'c-wt-1')?.contacts, undefined, 'reddedilen contacts yazılmamalı');
+
+  // 8e) v1 POST çoklu yetkili
+  r = await call('/api/v1/customers', admin, 'POST', {
+    title: 'V1 Çok Yetkili', phone: '0555 444 44 46', type: 'CUSTOMER',
+    contacts: [{ name: 'V1 Yetkili', email: 'v1@firma.test' }],
+  });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  assert.equal(r.body.customer.contacts?.[0]?.name, 'V1 Yetkili');
+  assert.equal(r.body.customer.contactName, 'V1 Yetkili');
+
+  // 8f) contacts verilmezse eski kayıt davranışı: alan yok
+  r = await call('/api/customers', admin, 'POST', {
+    title: 'Yetkilisiz Cari', phone: '0555 444 44 47', type: 'CUSTOMER', contactName: 'Tekil Yetkili',
+  });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal('contacts' in r.body.customer, false, 'contacts verilmezse alan eklenmez');
+  assert.equal(r.body.customer.contactName, 'Tekil Yetkili');
+
   console.log('Customer work terms: additive fields (withholdingRate, discount1..5, vatExempt), absence-by-default, PUT allowlist mass-assignment guard, balance untouched, tenant isolation, authz PASS.');
 } finally {
   await new Promise<void>(resolve => server.close(() => resolve()));

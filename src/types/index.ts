@@ -337,6 +337,15 @@ export interface Company {
 
 export type CustomerType = 'CUSTOMER' | 'SUPPLIER' | 'BOTH';
 
+/** 2026-12-30: Cari kartına tanımlanabilen bir yetkili kişi. Eklemeli/opsiyonel alan. */
+export interface CustomerContact {
+  name: string;
+  email?: string;
+  phone?: string;
+  title?: string;
+  notes?: string;
+}
+
 export interface Customer {
   balancesByCurrency?: { currency: string; totalDebit: number; totalCredit: number; balance: number }[];
   tenantId?: string;
@@ -348,6 +357,8 @@ export interface Customer {
   code: string;
   title: string;
   contactName?: string;
+  /** 2026-12-30: Birden fazla yetkili kişi. İlk kişi birebir `contactName` ile senkronlanır. */
+  contacts?: CustomerContact[];
   taxNumber?: string;
   taxOffice?: string;
   phone: string;
@@ -509,6 +520,8 @@ export interface Product {
   categoryName?: string;
   trackSerial?: boolean;
   trackLot?: boolean;
+  /** 2026-12-30: Ürün kartında "eksiden satışa izin ver" tiki işaretliyse satış yetersiz stokta da geçer. */
+  allowNegativeStockSale?: boolean;
   /** 2026-12-17: raf ömrü (gün) — SKT önerisi = üretim tarihi + raf ömrü. */
   shelfLifeDays?: number;
   /** 2026-12-17: ürün oranları (Logo Cloud "Oranlar" uyarlaması; opsiyonel). */
@@ -524,6 +537,21 @@ export interface Product {
   updatedAt: string;
 }
 
+/** 2026-12-30: Malzeme fişi türleri (Logo "diğer malzeme fişleri" uyarlaması). */
+export type StockSlipType = 'AMBAR' | 'URETIMDEN_GIRIS' | 'SAYIM_FAZLASI' | 'SAYIM_EKSIGI';
+export interface StockSlipDefinition {
+  code: StockSlipType;
+  label: string;
+  erpNo: string;
+  direction: 'IN' | 'OUT';
+}
+export const STOCK_SLIP_DEFINITIONS: StockSlipDefinition[] = [
+  { code: 'AMBAR', label: 'Ambar Fişi', erpNo: '25', direction: 'IN' },
+  { code: 'URETIMDEN_GIRIS', label: 'Üretimden Giriş Fişi', erpNo: '13', direction: 'IN' },
+  { code: 'SAYIM_FAZLASI', label: 'Sayım Fazlası Fişi', erpNo: '50', direction: 'IN' },
+  { code: 'SAYIM_EKSIGI', label: 'Sayım Eksiği Fişi', erpNo: '51', direction: 'OUT' },
+];
+
 export interface StockMovement {
   id: string;
   productId: string;
@@ -534,7 +562,12 @@ export interface StockMovement {
   documentNo: string;
   documentType: 'INVOICE' | 'WAYBILL' | 'TRANSFER' | 'ADJUSTMENT';
   movementType: 'PURCHASE' | 'SALE' | 'PURCHASE_RETURN' | 'SALE_RETURN' | 'TRANSFER_IN' | 'TRANSFER_OUT' | 'COUNT_ADJUSTMENT'
+    | 'ADJUSTMENT_IN' | 'ADJUSTMENT_OUT'
     | 'PRODUCTION_IN' | 'PRODUCTION_OUT' | 'PRODUCTION_SCRAP';
+  /** 2026-12-30: Stok fişi türü (bilgi amaçlı). */
+  slipType?: string;
+  slipLabel?: string;
+  negativeStockAccepted?: boolean;
   quantity: number;
   direction: 'IN' | 'OUT';
   unitPrice: number;
@@ -2618,6 +2651,8 @@ export interface SyncRangeInput {
   /** Yalnız `preset: 'CUSTOM'` iken kullanılır (`yyyy-MM-dd`). */
   startDate?: string;
   endDate?: string;
+  /** Yalnız seçili belgeleri eşitleme için ETTN listesi (sunucu sözleşmesiyle aynı). */
+  uuids?: string[];
 }
 
 export interface SyncSummary {

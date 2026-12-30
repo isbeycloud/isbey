@@ -1,7 +1,8 @@
 import { defaultWarehouseId } from '../../../utils/defaultWarehouse';
 import React, { useState, useEffect } from 'react';
 import { Modal } from '../../common/Modal';
-import type { Product, Warehouse } from '../../../types';
+import type { Product, Warehouse, StockSlipType } from '../../../types';
+import { STOCK_SLIP_DEFINITIONS } from '../../../types';
 import { api } from '../../../services/api';
 
 import { useToast } from '../../../context/ToastContext';
@@ -15,9 +16,11 @@ interface StockMovementModalProps {
   isOpen: boolean;
   onClose: () => void;
   product?: Product | null;
+  /** 2026-12-30: Açılışta ön-seçilecek fiş türü (ör. stok listesindeki fiş menüsü). */
+  initialSlipType?: StockSlipType | '';
 }
 
-export const StockMovementModal: React.FC<StockMovementModalProps> = ({ isOpen, onClose, product }) => {
+export const StockMovementModal: React.FC<StockMovementModalProps> = ({ isOpen, onClose, product, initialSlipType = '' }) => {
   const { showToast } = useToast();
   const { triggerRefresh } = useApp();
 
@@ -28,6 +31,8 @@ export const StockMovementModal: React.FC<StockMovementModalProps> = ({ isOpen, 
   const [variantId, setVariantId] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
   const [direction, setDirection] = useState<'IN' | 'OUT'>('IN');
+  const [slipType, setSlipType] = useState<StockSlipType | ''>('');
+  const slipDefinition = STOCK_SLIP_DEFINITIONS.find(d => d.code === slipType);
   const [quantity, setQuantity] = useState<number | string>('');
   const [unitPrice, setUnitPrice] = useState<number | string>('');
   const [notes, setNotes] = useState('');
@@ -41,6 +46,10 @@ export const StockMovementModal: React.FC<StockMovementModalProps> = ({ isOpen, 
   useEffect(() => {
     if (isOpen) {
       loadMeta();
+      // 2026-12-30: Fiş türü ön-seçimi (menüden gelindiyse) yönü de belirler.
+      const initialSlip = STOCK_SLIP_DEFINITIONS.find(d => d.code === initialSlipType);
+      setSlipType(initialSlip ? initialSlip.code : '');
+      setDirection(initialSlip ? initialSlip.direction : 'IN');
       setVariantId('');
       setLotNo('');
       setSerialInput('');
@@ -98,6 +107,7 @@ export const StockMovementModal: React.FC<StockMovementModalProps> = ({ isOpen, 
         quantity: qty,
         unitPrice: Number(unitPrice) || selectedProduct?.purchasePrice || 0,
         notes,
+        ...(slipType ? { slipType } : {}),
         // 2026-12-17: takipli ürünlerde seri/lot alanları sunucuya taşınır.
         ...(selectedProduct?.trackLot ? { lotNo: lotNo.trim() || undefined } : {}),
         ...(selectedProduct?.trackSerial ? { serialNumbers } : {}),
@@ -119,7 +129,9 @@ export const StockMovementModal: React.FC<StockMovementModalProps> = ({ isOpen, 
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={direction === 'IN' ? 'Manuel Stok Girişi (Mal Girişi / Sayım Artışı)' : 'Manuel Stok Çıkışı (Zayi / İade / Düzeltme)'}
+      title={slipDefinition
+        ? `${slipDefinition.label} (${slipDefinition.erpNo})`
+        : direction === 'IN' ? 'Manuel Stok Girişi (Mal Girişi / Sayım Artışı)' : 'Manuel Stok Çıkışı (Zayi / İade / Düzeltme)'}
       size="medium"
       footer={
         <>
@@ -138,12 +150,30 @@ export const StockMovementModal: React.FC<StockMovementModalProps> = ({ isOpen, 
     >
       <form onSubmit={handleSubmit}>
         <div className="form-group">
+          <label className="form-label" htmlFor="stock-slip-type">Fiş Türü</label>
+          <select id="stock-slip-type" className="form-select" value={slipType}
+            onChange={e => {
+              const code = e.target.value as StockSlipType | '';
+              setSlipType(code);
+              const def = STOCK_SLIP_DEFINITIONS.find(d => d.code === code);
+              if (def) setDirection(def.direction);
+            }}>
+            <option value="">Manuel Giriş / Çıkış (fişsiz)</option>
+            {STOCK_SLIP_DEFINITIONS.map(d => (
+              <option key={d.code} value={d.code}>({d.erpNo}) {d.label}</option>
+            ))}
+            <option value="TRANSFER" disabled>Depo Transferi — üstteki "Depo Transferi" düğmesinden yapılır</option>
+          </select>
+          {slipDefinition && <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Bu fiş {slipDefinition.direction === 'IN' ? 'stok girişi' : 'stok çıkışı'} olarak işlenir; yön otomatik belirlendi.</span>}
+        </div>
+        <div className="form-group">
           <label className="form-label required">İşlem Yönü</label>
           <div style={{ display: 'flex', gap: '8px' }}>
             <button
               type="button"
               className={`btn ${direction === 'IN' ? 'btn-success' : 'btn-secondary'}`}
               style={{ flex: 1 }}
+              disabled={!!slipType}
               onClick={() => setDirection('IN')}
             >
               (+) Stok Girişi
@@ -152,6 +182,7 @@ export const StockMovementModal: React.FC<StockMovementModalProps> = ({ isOpen, 
               type="button"
               className={`btn ${direction === 'OUT' ? 'btn-danger' : 'btn-secondary'}`}
               style={{ flex: 1 }}
+              disabled={!!slipType}
               onClick={() => setDirection('OUT')}
             >
               (-) Stok Çıkışı

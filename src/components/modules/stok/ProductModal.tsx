@@ -72,6 +72,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
     sku: '',
     trackSerial: false,
     trackLot: false,
+    allowNegativeStockSale: false,
     // 2026-12-17: raf ömrü (gün) — SKT önerisi = üretim tarihi + raf ömrü.
     shelfLifeDays: '' as string | number,
     // 2026-12-17: Ürün oranları (Logo Cloud "Oranlar" sekmesi uyarlaması) — boş = uygulanmaz.
@@ -110,6 +111,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
           sku: productToEdit.sku || '',
           trackSerial: productToEdit.trackSerial === true,
           trackLot: productToEdit.trackLot === true,
+          allowNegativeStockSale: productToEdit.allowNegativeStockSale === true,
           shelfLifeDays: productToEdit.shelfLifeDays ?? '',
           withholdingRate: productToEdit.withholdingRate ?? '',
           discount1: productToEdit.discount1 ?? '',
@@ -351,7 +353,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
     catch (error) { showToast((error as Error).message, 'warning'); return; }
     // 2026-12-17: Oranlar — boş string GÖNDERİLMEZ (mevcut değer korunur).
     const rateOrUndef = (v: string | number) => (v === '' || v === undefined ? undefined : Number(v));
-    const { withholdingRate: _wr, discount1: _d1, discount2: _d2, discount3: _d3, discount4: _d4, discount5: _d5, vatExempt: _ve, ...baseForm } = formData;
+    const { withholdingRate: _wr, discount1: _d1, discount2: _d2, discount3: _d3, discount4: _d4, discount5: _d5, vatExempt: _ve, allowNegativeStockSale: _neg, ...baseForm } = formData;
     const payload = {
       ...baseForm,
       ...(rateOrUndef(formData.withholdingRate) !== undefined ? { withholdingRate: rateOrUndef(formData.withholdingRate) } : {}),
@@ -361,6 +363,8 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
       ...(rateOrUndef(formData.discount4) !== undefined ? { discount4: rateOrUndef(formData.discount4) } : {}),
       ...(rateOrUndef(formData.discount5) !== undefined ? { discount5: rateOrUndef(formData.discount5) } : {}),
       ...(formData.vatExempt ? { vatExempt: true } : {}),
+      // 2026-12-30: Eksiden satış tiki — düzenlemede kapatılabilir diye her zaman gönderilir.
+      allowNegativeStockSale: formData.allowNegativeStockSale === true,
       // 2026-12-17: raf ömrü (gün). Boş = öneri yok; düzenlemede boşaltmak için null.
       shelfLifeDays: rateOrUndef(formData.shelfLifeDays) !== undefined ? rateOrUndef(formData.shelfLifeDays) : (productToEdit ? null : undefined),
       priceDefinitions: validatedDefinitions,
@@ -524,6 +528,15 @@ export const ProductModal: React.FC<ProductModalProps> = ({ isOpen, onClose, pro
                 <option value="HAYIR">Hayır</option>
                 <option value="EVET">Evet — lot no zorunlu, lot bakiyesi izlenir</option>
               </select>
+            </div>
+          <div className="form-group">
+              {/* 2026-12-30: Eksiden satış tiki — işaretliyse yetersiz stokta da satış geçer; işaretsizse satış anında uyarı + kabul istenir. */}
+              <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
+                <input type="checkbox" aria-label="Eksiden satışa izin ver" checked={formData.allowNegativeStockSale === true}
+                  onChange={e => setFormData({ ...formData, allowNegativeStockSale: e.target.checked })} />
+                <span>Eksiden Satışa İzin Ver</span>
+              </label>
+              <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Yetersiz stokta da satış yapılmasına izin verir. Seri/lot kuralları yine geçerlidir.</span>
             </div>
           <div className="form-group">
               {/* 2026-12-17: Raf ömrü (gün) — Logo Cloud "Raf Ömrü (gün)":

@@ -11,7 +11,7 @@ import { onayBelirteciUret, onayBelirteciniDogrula } from '../services/taxLookup
 import { persistentTaxProfileCache } from '../services/taxProfileCacheStore';
 import { kilidiAl } from '../services/kilit/fileLock';
 import path from 'node:path';
-import { DEFAULT_CUSTOMER_CITY, DEFAULT_CUSTOMER_TYPE, validateCustomerTaxId, normalizeCustomerPriceBasis, normalizeCustomerCurrency, normalizeCustomerQuoteTemplate } from '../../src/utils/customerRegistration';
+import { DEFAULT_CUSTOMER_CITY, DEFAULT_CUSTOMER_TYPE, validateCustomerTaxId, normalizeCustomerPriceBasis, normalizeCustomerCurrency, normalizeCustomerQuoteTemplate, normalizeCustomerContacts } from '../../src/utils/customerRegistration';
 import { runFinancialWrite } from '../services/financialWrite';
 import { parseCustomerVoucher, recordCustomerVoucher } from '../services/customerVoucher';
 // 2026-12-22: Cari silme kuralı — hareket yoksa direkt sil, varsa devre dışı bırak.
@@ -272,6 +272,9 @@ customersRouter.post('/', requirePermission(PERMISSIONS.CUSTOMERS_CREATE), async
   if (customerCurrency.error) return res.status(400).json({ success: false, message: customerCurrency.error });
   const quoteTemplate = normalizeCustomerQuoteTemplate(req.body.quoteTemplate);
   if (quoteTemplate.error) return res.status(400).json({ success: false, message: quoteTemplate.error });
+  // 2026-12-30: Çoklu yetkili (eklemeli). Verildiyse ilk kişi contactName'i ezer.
+  const contactsNorm = normalizeCustomerContacts(req.body.contacts);
+  if (contactsNorm.error) return res.status(400).json({ success: false, message: contactsNorm.error });
 
   if (!title || !phone) {
     return res.status(400).json({ success: false, message: 'Ünvan ve Telefon alanları zorunludur.' });
@@ -292,7 +295,8 @@ customersRouter.post('/', requirePermission(PERMISSIONS.CUSTOMERS_CREATE), async
         tenantId: resolveRequestTenantId(req)!,
         code,
         title,
-        contactName: contactName || '',
+        contactName: contactsNorm.value?.[0]?.name || contactName || '',
+        ...(contactsNorm.value ? { contacts: contactsNorm.value } : {}),
         taxNumber: taxId.value,
         taxOffice: taxOffice || '',
         phone,
@@ -350,7 +354,7 @@ customersRouter.post('/', requirePermission(PERMISSIONS.CUSTOMERS_CREATE), async
 // Update Customer
 customersRouter.put('/:id', requirePermission(PERMISSIONS.CUSTOMERS_UPDATE), async (req, res) => {
   const { id } = req.params;
-  const fields = ['title', 'contactName', 'taxNumber', 'taxOffice', 'phone', 'email', 'address', 'city', 'district', 'iban', 'type', 'priceListId', 'currency', 'defaultPriceBasis', 'quoteTemplate', 'riskLimit', 'maturityDays', 'notes', 'active', 'withholdingRate', 'discount1', 'discount2', 'discount3', 'discount4', 'discount5', 'vatExempt'];
+  const fields = ['title', 'contactName', 'taxNumber', 'taxOffice', 'phone', 'email', 'address', 'city', 'district', 'iban', 'type', 'priceListId', 'currency', 'defaultPriceBasis', 'quoteTemplate', 'riskLimit', 'maturityDays', 'notes', 'active', 'withholdingRate', 'discount1', 'discount2', 'discount3', 'discount4', 'discount5', 'vatExempt', 'contacts'];
   const updateData = Object.fromEntries(fields.filter(key => Object.prototype.hasOwnProperty.call(req.body, key)).map(key => [key, req.body[key]]));
   // 2026-12-19: fiyat tipi + para birimi doğrulaması (boş = temizle, geçersiz → 400).
   if (Object.prototype.hasOwnProperty.call(req.body, 'defaultPriceBasis')) {
@@ -367,6 +371,13 @@ customersRouter.put('/:id', requirePermission(PERMISSIONS.CUSTOMERS_UPDATE), asy
     const qt = normalizeCustomerQuoteTemplate(req.body.quoteTemplate);
     if (qt.error) return res.status(400).json({ success: false, message: qt.error });
     updateData.quoteTemplate = qt.value;
+  }
+  // 2026-12-30: Çoklu yetkili. Verildiyse doğrula + ilk kişiyi contactName'e senkronla.
+  if (Object.prototype.hasOwnProperty.call(req.body, 'contacts')) {
+    const cn = normalizeCustomerContacts(req.body.contacts);
+    if (cn.error) return res.status(400).json({ success: false, message: cn.error });
+    updateData.contacts = cn.value;
+    if (cn.value?.[0]) updateData.contactName = cn.value[0].name;
   }
   if (!storage.getState().customers.some(c => c.id === id && c.tenantId === resolveRequestTenantId(req))) {
     return res.status(404).json({ success: false, message: 'Cari kart bulunamadı.' });

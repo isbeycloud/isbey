@@ -63,6 +63,48 @@ export function normalizeCustomerQuoteTemplate(raw: unknown): { value?: string; 
   return { value: code };
 }
 
+/**
+ * 2026-12-30: Cari kartına birden fazla yetkili kişi.
+ * Alan eklemelidir: `contacts` gönderilmezse eski kayıt davranışı aynen sürer;
+ * gönderilirse boş satırlar atılır, kısmi satırda ad zorunludur, e-posta biçimi
+ * doğrulanır. Tam eşleşen satırlar tekilleştirilir.
+ */
+export interface CustomerContact {
+  name: string;
+  email?: string;
+  phone?: string;
+  title?: string;
+  notes?: string;
+}
+const CUSTOMER_CONTACT_LIMIT = 20;
+export function normalizeCustomerContacts(raw: unknown): { value?: CustomerContact[]; error?: string } {
+  if (raw == null || (typeof raw === 'string' && !raw.trim())) return { value: undefined };
+  const list = typeof raw === 'string' ? [{ name: raw }] : raw;
+  if (!Array.isArray(list)) return { error: 'Yetkili kişiler liste olarak gönderilmelidir.' };
+  if (list.length > CUSTOMER_CONTACT_LIMIT) return { error: `En fazla ${CUSTOMER_CONTACT_LIMIT} yetkili kişi eklenebilir.` };
+  const text = (v: unknown, max: number) => typeof v === 'string' ? v.trim().slice(0, max) : '';
+  const contacts: CustomerContact[] = [];
+  const seen = new Set<string>();
+  for (const [index, item] of list.entries()) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return { error: `${index + 1}. yetkili bilgisi geçersiz.` };
+    const row = item as Record<string, unknown>;
+    const name = text(row.name, 120);
+    const email = text(row.email, 254);
+    const phone = text(row.phone, 40);
+    const title = text(row.title, 80);
+    const notes = text(row.notes, 500);
+    if (!name && !email && !phone && !title && !notes) continue;
+    if (!name) return { error: `${index + 1}. yetkili için ad zorunludur.` };
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: `${index + 1}. yetkilinin e-posta adresi geçersiz.` };
+    const contact: CustomerContact = { name, ...(email ? { email } : {}), ...(phone ? { phone } : {}), ...(title ? { title } : {}), ...(notes ? { notes } : {}) };
+    const key = [name, email, phone, title, notes].join('|').toLocaleLowerCase('tr-TR');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    contacts.push(contact);
+  }
+  return { value: contacts };
+}
+
 export function validateCustomerTaxId(raw: unknown, onlyNationalId = false): { value: string; error?: string } {
   if (raw == null || (typeof raw === 'string' && !raw.trim())) return { value: '' };
 

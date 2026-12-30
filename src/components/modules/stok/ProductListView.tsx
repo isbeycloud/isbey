@@ -3,7 +3,8 @@ import { useWorkspacePreference } from '../../../hooks/useWorkspacePreference';
 import { DataGrid } from '../../common/DataGrid';
 import type { Column } from '../../common/DataGrid';
 
-import type { Product, PriceList, Warehouse } from '../../../types';
+import type { Product, PriceList, Warehouse, StockSlipType } from '../../../types';
+import { STOCK_SLIP_DEFINITIONS } from '../../../types';
 import { api } from '../../../services/api';
 import { priceListName } from '../../../utils/priceResolver';
 
@@ -38,8 +39,8 @@ export const ProductListView: React.FC = () => {
 };
 
 const TenantProductList: React.FC = () => {
-  const { isNewProductModalOpen, setIsNewProductModalOpen, refreshKey, triggerRefresh } = useApp();
-  const { user } = useAuth();
+  const { isNewProductModalOpen, setIsNewProductModalOpen, refreshKey, triggerRefresh, setActiveView, setIsNewInvoiceModalOpen, setNewInvoiceType, setInitialInvoiceProduct } = useApp();
+  const { user, canAccessModule } = useAuth();
   const { showToast } = useToast();
   const allows = (permission: string) => user?.permissionCodes?.some(code =>
     code === '*' || code === permission || code === `${permission.split('.')[0]}.*`);
@@ -65,6 +66,8 @@ const TenantProductList: React.FC = () => {
 
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [movementProduct, setMovementProduct] = useState<Product | null>(null);
+  const [slipOpen, setSlipOpen] = useState(false);
+  const [slipType, setSlipType] = useState<StockSlipType | ''>('');
   const [isTransferOpen, setIsTransferOpen] = useState(false);
 
   useEffect(() => {
@@ -260,10 +263,17 @@ const TenantProductList: React.FC = () => {
           {canMove && warehouses.length > 0 && <button
             className="btn btn-secondary btn-sm"
             title="Stok Hareketi Ekle"
-            onClick={() => setMovementProduct(p)}
+            onClick={() => { setSlipType(''); setMovementProduct(p); }}
           >
             <ArrowUpDown size={13} color="var(--primary)" />
             <span>Hareket</span>
+          </button>}
+          {canAccessModule('satis') && <button
+            className="btn btn-secondary btn-sm"
+            title="Bu üründen satış faturası aç"
+            onClick={() => { setInitialInvoiceProduct(p); setNewInvoiceType('SALES'); setIsNewInvoiceModalOpen(true); setActiveView('satis'); }}
+          >
+            <span>Satış</span>
           </button>}
           {canEditProduct(p) && <button
             className="btn btn-secondary btn-sm"
@@ -361,6 +371,17 @@ const TenantProductList: React.FC = () => {
           {canAddWarehouse && <button type="button" className="btn btn-secondary" onClick={() => setIsWarehouseCreateOpen(true)}>
             <WarehouseIcon size={15} /> Depo Ekle
           </button>}
+          {canMove && warehouses.length > 0 && <select aria-label="Malzeme fişi" className="form-select" style={{ width: 'auto' }}
+            value={slipType}
+            onChange={e => {
+              const code = e.target.value as StockSlipType | 'TRANSFER';
+              if (code === 'TRANSFER') { e.target.value = ''; setIsTransferOpen(true); return; }
+              setSlipType(code); if (code) setSlipOpen(true);
+            }}>
+            <option value="">Malzeme Fişi Seç…</option>
+            {STOCK_SLIP_DEFINITIONS.map(d => <option key={d.code} value={d.code}>({d.erpNo}) {d.label}</option>)}
+            <option value="TRANSFER" disabled={warehouses.length <= 1}>(14) Devir Fişi — Depo Transferi</option>
+          </select>}
           {canMove && warehouses.length > 1 && <button className="btn btn-secondary" onClick={() => setIsTransferOpen(true)}>
             <ArrowRightLeft size={15} />
             <span>Depo Transferi</span>
@@ -400,6 +421,12 @@ const TenantProductList: React.FC = () => {
         isOpen={!!movementProduct}
         onClose={() => setMovementProduct(null)}
         product={movementProduct}
+        initialSlipType={slipType}
+      />
+      <StockMovementModal
+        isOpen={slipOpen}
+        onClose={() => { setSlipOpen(false); setSlipType(''); }}
+        initialSlipType={slipType}
       />
 
       <WarehouseTransferModal

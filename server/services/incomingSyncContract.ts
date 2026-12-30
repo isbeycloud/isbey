@@ -106,6 +106,12 @@ export interface SyncRangeInput {
   /** Yalnız `preset: 'CUSTOM'` iken kullanılır (`yyyy-MM-dd`). */
   startDate?: string;
   endDate?: string;
+  /**
+   * 2026-12-30: Yalnız seçili belgeleri eşitleme (tekil/sınırlı toplu seçim).
+   * Verilirse liste yalnız bu ETTN'lerle sınırlanır; tarih aralığı yine
+   * entegratör liste ucunun aralığıdır.
+   */
+  uuids?: string[];
 }
 
 /**

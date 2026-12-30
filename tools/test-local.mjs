@@ -407,6 +407,12 @@ const suites = [
   // Eklemeli alanlar (tevkifat oranı, cari iskonto 1-5, KDV uygulanmaz); verilmezse
   // kayıtta yok; PUT allowlist mass-assignment kapısı; bakiye dokunulmaz; tenant izolasyonu. Ağa ÇIKMAZ.
   'customerWorkTermsTest.ts',
+  // 2026-12-30: Malzeme fişleri (AMBAR/Üretimden Giriş/Sayım) + eksiden satış kapısı
+  // (ürün tiki / tek seferlik kabul, kodlu 409; seri kuralı bypass edilmez).
+  'stockSlipNegativeSaleTest.ts',
+  // 2026-12-30: Pano durum bilgileri (tahsilat/ödeme açık kalemleri, bu ay KDV,
+  // bankaya bağlı hesaplar, 60 günlük vade çizelgesi; tenant izolasyonu).
+  'dashboardStatusInfoTest.ts',
   // 2026-12-19: CARİ FİYAT TİPİ + PARA BİRİMİ + GÜNLÜK KUR ÇEVİRİMİ. Cari kartı
   // defaultPriceBasis/currency (legacy+v1 POST/PUT, 400 geçersiz, tenant);
   // GET /api/exchange-rates/daily (401/400/önbellek/sahte kur yok);

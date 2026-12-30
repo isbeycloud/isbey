@@ -105,7 +105,30 @@ export class IncomingInvoiceService {
     // borç doğar; oysa irsaliye mali belge değildir (bkz. `incomingDespatchService`).
     // 2026-09-28'de bu filtre EKSİKTİ ve bir e-İrsaliye fatura senkronuyla
     // içeri alınabiliyordu — test bunu yakaladı.
-    const incomingList = tumListe.filter(i => i.documentKind !== 'DESPATCH' && i.appType !== 3);
+    let incomingList = tumListe.filter(i => i.documentKind !== 'DESPATCH' && i.appType !== 3);
+    const bulunamayanUuidler: string[] = [];
+
+    // 2026-12-30: SEÇİLİ BELGE EŞİTLEME — yalnız istenen ETTN'ler işlenir.
+    // Boş dizi "filtre yok" sayılır (sessizce sıfır belge çekmek yerine eski
+    // davranış sürer); geçersiz biçim açık hatadır; listede/aralıkta olmayan
+    // ETTN sonuçta ERROR satırı olur (sessizce yutulmaz).
+    const istenenUuidlerRaw = typeof aralik === 'object' && aralik ? (aralik as SyncRangeInput).uuids : undefined;
+    const istenenUuidler = Array.isArray(istenenUuidlerRaw)
+      ? [...new Set(istenenUuidlerRaw.map(u => typeof u === 'string' ? u.trim().toLowerCase() : ''))]
+      : [];
+    const arananUuidler = istenenUuidler.length > 0 ? istenenUuidler : undefined;
+    if (arananUuidler) {
+      const gecerliUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const gecersiz = arananUuidler.find(u => !gecerliUuid.test(u));
+      if (gecersiz !== undefined) {
+        throw Object.assign(new Error(`Geçersiz belge kimliği (ETTN): '${gecersiz || '(boş)'}'.`), { statusCode: 400 });
+      }
+      const bulunan = new Set(incomingList.map(i => String(i.uuid || '').toLowerCase()));
+      incomingList = incomingList.filter(i => arananUuidler.includes(String(i.uuid || '').toLowerCase()));
+      // Listede olmayanlar: aralık dışında ya da entegratörde yok — sonuçta
+      // ERROR satırı olur (transaction içindeki özetin hemen öncesinde eklenir).
+      bulunamayanUuidler.push(...arananUuidler.filter(u => !bulunan.has(u)));
+    }
 
     // ── MEVCUT HAVUZ (okuma amaçlı anlık görüntü) ─────────────────────────
     //
@@ -380,6 +403,15 @@ export class IncomingInvoiceService {
       // "0 mükerrer" diyordu. Kullanıcı aynı belgeyi tekrar çektiğinde "hiçbir
       // şey bulunamadı" sanıp aralığı gereksiz yere büyütürdü. Tek doğru kaynak
       // `belgeSonuclari`tır: her belge için tam olarak bir satır içerir.
+      // 2026-12-30: Seçili belgelerden listede olmayanlar ERROR satırı olur —
+      // sayı zinciri (foundCount + bulunamayanlar) tutarlı kalır.
+      for (const uuid of bulunamayanUuidler) {
+        belgeSonuclari.push({
+          uuid, documentNo: '', outcome: 'ERROR',
+          message: `Belge (${uuid}) seçili tarih aralığında entegratör listesinde bulunamadı; aralık dışında olabilir veya henüz işlenmemiştir.`,
+        });
+      }
+
       const hataSayisi = belgeSonuclari.filter(b => b.outcome === 'ERROR').length;
       // `esZamanliMukerrer`: AŞAMA 1'de yeni sanılıp transaction anında başka
       // bir senkron tarafından eklenmiş olan belgeler. Sayıya EKLENİR ki iki
@@ -412,7 +444,7 @@ export class IncomingInvoiceService {
         startedAt: baslangicZamani,
         finishedAt: bitisZamani,
         dateRange: { startDate: sinirli.startDate, endDate: sinirli.endDate },
-        foundCount: incomingList.length,
+        foundCount: incomingList.length + bulunamayanUuidler.length,
         newCount: syncedCount,
         duplicateCount: mükerrerSayisi,
         errorCount: hataSayisi,

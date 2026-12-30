@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useId } from 'react';
 import { Modal } from '../../common/Modal';
 import { CustomerTaxIdField } from '../../common/CustomerTaxIdField';
-import type { Customer, CustomerType, PriceList } from '../../../types';
+import type { Customer, CustomerContact, CustomerType, PriceList } from '../../../types';
 import { api } from '../../../services/api';
-import { DEFAULT_CUSTOMER_CITY, DEFAULT_CUSTOMER_TYPE, validateCustomerTaxId, CUSTOMER_PRICE_BASIS_OPTIONS, CUSTOMER_CURRENCY_OPTIONS, CUSTOMER_QUOTE_TEMPLATE_OPTIONS } from '../../../utils/customerRegistration';
+import { DEFAULT_CUSTOMER_CITY, DEFAULT_CUSTOMER_TYPE, validateCustomerTaxId, normalizeCustomerContacts, CUSTOMER_PRICE_BASIS_OPTIONS, CUSTOMER_CURRENCY_OPTIONS, CUSTOMER_QUOTE_TEMPLATE_OPTIONS } from '../../../utils/customerRegistration';
+import { Plus, Trash2 } from 'lucide-react';
 
 import { useToast } from '../../../context/ToastContext';
 import { useApp } from '../../../context/AppContext';
@@ -53,6 +54,14 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
   const [priceLists, setPriceLists] = useState<PriceList[]>([]);
 
   const [formData, setFormData] = useState(newCustomerForm);
+  // 2026-12-30: Birden fazla yetkili kişi satırları. İlk satır kayıt sırasında
+  // contactName/email/phone alanlarıyla senkronlanır (geriye dönük uyum).
+  const [contacts, setContacts] = useState<CustomerContact[]>([{ name: '' }]);
+  const updateContact = (index: number, field: keyof CustomerContact, value: string) =>
+    setContacts(previous => previous.map((row, i) => (i === index ? { ...row, [field]: value } : row)));
+  const addContactRow = () => setContacts(previous => [...previous, { name: '' }]);
+  const removeContactRow = (index: number) =>
+    setContacts(previous => (previous.length <= 1 ? [{ name: '' }] : previous.filter((_, i) => i !== index)));
   const [taxIdError, setTaxIdError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   // 2026-12-22: Kalıcı modal-içi hata (toast 4 sn'de kayboluyordu).
@@ -97,8 +106,13 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
         vatExempt: !!customerToEdit.vatExempt,
         notes: customerToEdit.notes || '',
       });
+      // 2026-12-30: Kayıtlı çoklu yetkili varsa onlardan, yoksa tekil alandan başlat.
+      const savedContacts = customerToEdit.contacts?.length ? customerToEdit.contacts
+        : (customerToEdit.contactName || customerToEdit.email ? [{ name: customerToEdit.contactName || '', ...(customerToEdit.email ? { email: customerToEdit.email } : {}) }] : []);
+      setContacts(savedContacts.length ? savedContacts.map(c => ({ ...c })) : [{ name: '' }]);
     } else {
       setFormData(newCustomerForm);
+      setContacts([{ name: '' }]);
     }
   }, [customerToEdit, isOpen]);
 
@@ -138,12 +152,28 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
       discount5: rate(formData.discount5),
       vatExempt: formData.vatExempt,
     };
+    // 2026-12-30: Çoklu yetkili doğrulanır (ortak sunucu kuralıyla aynı).
+    // Hiç satır girilmediyse contacts GÖNDERİLMEZ — eski kayıt davranışı sürer.
+    const contactsNorm = normalizeCustomerContacts(contacts);
+    if (contactsNorm.error) {
+      showToast(contactsNorm.error, 'warning');
+      return;
+    }
+    const cleanContacts = contactsNorm.value?.length ? contactsNorm.value : undefined;
+    const firstContact = cleanContacts?.[0];
     const { withholdingRate: _w, discount1: _d1, discount2: _d2, discount3: _d3, discount4: _d4, discount5: _d5, vatExempt: _ve, ...baseForm } = formData;
     const payload: Partial<Customer> = {
       ...baseForm, taxNumber, city: formData.city.trim(), district: formData.district.trim(),
       // 2026-12-19: fiyat tipi (boş = AUTO) + para birimi (küçük harf → büyük).
       defaultPriceBasis: (formData.defaultPriceBasis || 'AUTO') as Customer['defaultPriceBasis'],
       quoteTemplate: (formData.quoteTemplate || undefined) as Customer['quoteTemplate'],
+      // 2026-12-30: İlk yetkili tekil alanlarla senkronlanır; liste eklemeli taşınır.
+      ...(cleanContacts ? {
+        contacts: cleanContacts,
+        contactName: firstContact?.name || formData.contactName,
+        ...(firstContact?.email ? { email: firstContact.email } : {}),
+        ...(firstContact?.phone ? { phone: firstContact.phone } : {}),
+      } : {}),
       currency: (formData.currency || 'TRY').toUpperCase(),
       ...Object.fromEntries(Object.entries(workTerms).filter(([, v]) => v !== null)) as Pick<Customer, 'withholdingRate' | 'discount1' | 'discount2' | 'discount3' | 'discount4' | 'discount5' | 'vatExempt'>,
     };
@@ -295,17 +325,6 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
           </div>
 
           <div className="form-group">
-            <label className="form-label">Yetkili Kişi</label>
-            <input
-              type="text"
-              className="form-input"
-              placeholder="Örn: Ahmet Yılmaz"
-              value={formData.contactName}
-              onChange={e => setFormData({ ...formData, contactName: e.target.value })}
-            />
-          </div>
-
-          <div className="form-group">
             <label className="form-label">E-Posta</label>
             <input
               type="email"
@@ -315,6 +334,50 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
               onChange={e => setFormData({ ...formData, email: e.target.value })}
             />
           </div>
+        </div>
+
+        {/* 2026-12-30: Çoklu yetkili kişiler — satır satır ekleme/silme. */}
+        <div style={{ marginTop: '14px', paddingTop: '10px', borderTop: '1px solid var(--border-light)' }}>
+          <div style={{ fontWeight: 700, fontSize: '13px', marginBottom: '8px' }}>Yetkili Kişiler</div>
+          <p style={{ fontSize: '11px', color: 'var(--text-muted)', margin: '0 0 8px' }}>
+            Birden fazla yetkili ekleyebilirsiniz. İlk yetkili, kart üzerindeki yetkili adı ve e-postayla aynı bilgi olarak saklanır.
+          </p>
+          {contacts.map((row, index) => (
+            <div key={index} style={{ display: 'grid', gridTemplateColumns: '1.4fr 1.4fr 1fr 1fr auto', gap: '8px', marginBottom: '8px', alignItems: 'end' }}>
+              <div className="form-group" style={{ margin: 0 }}>
+                <label className="form-label" htmlFor={`${formId}-contact-name-${index}`}>Yetkili Kişinin Adı</label>
+                <input id={`${formId}-contact-name-${index}`} type="text" className="form-input" placeholder="Örn: Ahmet Yılmaz"
+                  value={row.name} onChange={e => updateContact(index, 'name', e.target.value)} />
+              </div>
+              <div className="form-group" style={{ margin: 0 }}>
+                <label className="form-label" htmlFor={`${formId}-contact-email-${index}`}>E-Posta</label>
+                <input id={`${formId}-contact-email-${index}`} type="email" className="form-input" placeholder="yetkili@firma.com"
+                  value={row.email || ''} onChange={e => updateContact(index, 'email', e.target.value)} />
+              </div>
+              <div className="form-group" style={{ margin: 0 }}>
+                <label className="form-label" htmlFor={`${formId}-contact-phone-${index}`}>Telefon</label>
+                <input id={`${formId}-contact-phone-${index}`} type="text" className="form-input" placeholder="05xx xxx xx xx"
+                  value={row.phone || ''} onChange={e => updateContact(index, 'phone', e.target.value)} />
+              </div>
+              <div className="form-group" style={{ margin: 0 }}>
+                <label className="form-label" htmlFor={`${formId}-contact-title-${index}`}>Ünvan</label>
+                <input id={`${formId}-contact-title-${index}`} type="text" className="form-input" placeholder="Örn: Satınalma Müdürü"
+                  value={row.title || ''} onChange={e => updateContact(index, 'title', e.target.value)} />
+              </div>
+              <button type="button" className="btn btn-secondary btn-sm" aria-label={`${index + 1}. yetkiliyi sil`}
+                disabled={contacts.length <= 1} onClick={() => removeContactRow(index)}>
+                <Trash2 size={14} />
+              </button>
+              <div className="form-group" style={{ margin: 0, gridColumn: '1 / -1' }}>
+                <label className="form-label" htmlFor={`${formId}-contact-notes-${index}`}>Notlar</label>
+                <input id={`${formId}-contact-notes-${index}`} type="text" className="form-input" placeholder="Yetkili hakkında not"
+                  value={row.notes || ''} onChange={e => updateContact(index, 'notes', e.target.value)} />
+              </div>
+            </div>
+          ))}
+          <button type="button" className="btn btn-secondary btn-sm" onClick={addContactRow}>
+            <Plus size={14} /> Bir yetkili daha ekle
+          </button>
         </div>
 
         <div className="form-grid-3">

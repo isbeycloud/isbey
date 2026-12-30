@@ -24,6 +24,7 @@ import {
   WarehouseGateError,
 } from '../security/tenantOwnership';
 import { inWarehouseScope } from '../security/warehouseAccess';
+import { normalizeStockSlipType } from '../services/stockService';
 import { hasStockOutsideScope, preserveOpeningStock, productsInWarehouses, selectStockVariant, stockAtWarehouse } from '../services/warehouseStock';
 // 2026-12-17: SERİ / LOT — manuel stok fişleri ve transferler de seri/lot izi taşır
 // (Logo Cloud "Malzeme Fişlerinde Seri/Lot Bilgileri" uyarlaması). Doğrulama
@@ -417,6 +418,7 @@ productsRouter.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async (
         ...(validCategoryId ? { categoryId: validCategoryId } : {}),
         ...(req.body.trackSerial === true ? { trackSerial: true } : {}),
         ...(req.body.trackLot === true ? { trackLot: true } : {}),
+        ...(req.body.allowNegativeStockSale === true ? { allowNegativeStockSale: true } : {}),
         // 2026-12-17: raf ömrü (gün) — Logo Cloud "Raf Ömrü (gün)" (eklemeli).
         ...(Number.isFinite(Number(req.body.shelfLifeDays)) && Number(req.body.shelfLifeDays) > 0
           ? { shelfLifeDays: Math.round(Number(req.body.shelfLifeDays)) } : {}),
@@ -625,6 +627,7 @@ productsRouter.put('/:id', requirePermission(PERMISSIONS.PRODUCTS_UPDATE), async
           : product.categoryId,
         trackSerial: updateData.trackSerial !== undefined ? updateData.trackSerial === true : product.trackSerial,
         trackLot: updateData.trackLot !== undefined ? updateData.trackLot === true : product.trackLot,
+        allowNegativeStockSale: updateData.allowNegativeStockSale !== undefined ? updateData.allowNegativeStockSale === true : product.allowNegativeStockSale,
         // 2026-12-17: raf ömrü (gün) — verilmişse sayıya çevrilir; boş/null temizler.
         shelfLifeDays: updateData.shelfLifeDays === undefined
           ? product.shelfLifeDays
@@ -718,8 +721,13 @@ productsRouter.put('/:id', requirePermission(PERMISSIONS.PRODUCTS_UPDATE), async
 productsRouter.post('/adjust', requirePermission(PERMISSIONS.WAREHOUSES_UPDATE), async (req, res) => {
   const { productId, variantId, warehouseId, type, quantity, unitPrice, notes } = req.body;
   const qty = Number(quantity);
+  // 2026-12-30: Malzeme fişi türü verilirse yönü fiş belirler (type gönderilse bile).
+  let slip: ReturnType<typeof normalizeStockSlipType>;
+  try { slip = normalizeStockSlipType(req.body.slipType); }
+  catch (err: any) { return res.status(400).json({ success: false, message: err.message }); }
+  const effectiveType = slip ? slip.direction : type;
 
-  if (!productId || !Number.isFinite(qty) || qty <= 0 || !['IN', 'OUT'].includes(type)) {
+  if (!productId || !Number.isFinite(qty) || qty <= 0 || !['IN', 'OUT'].includes(effectiveType)) {
     return res.status(400).json({ success: false, message: 'Geçerli bir ürün ve miktar giriniz.' });
   }
 
@@ -740,7 +748,7 @@ productsRouter.post('/adjust', requirePermission(PERMISSIONS.WAREHOUSES_UPDATE),
       // depo silinmiş/pasife alınmış olabilir. Fallback YOK — seçim yoksa hata.
       const warehouse = assertOwnedWarehouse(draft.warehouses, warehouseId, tenantId);
       const variant = selectStockVariant(product, variantId);
-      const isOut = type === 'OUT';
+      const isOut = effectiveType === 'OUT';
       const available = isOut ? stockAtWarehouse(draft, tenantId, product, warehouse.id, variant?.id) : 0;
       if (isOut && available < qty) throw new Error(`Seçilen depoda yetersiz stok. Mevcut: ${available} ${product.unit}.`);
       preserveOpeningStock(draft, tenantId, product, req.user.id);
@@ -766,7 +774,8 @@ productsRouter.post('/adjust', requirePermission(PERMISSIONS.WAREHOUSES_UPDATE),
         productName: product.name,
         documentNo: docNo,
         documentType: 'ADJUSTMENT',
-        movementType: isOut ? 'SALE_RETURN' : 'COUNT_ADJUSTMENT',
+        movementType: (slip?.movementType || (isOut ? 'ADJUSTMENT_OUT' : 'ADJUSTMENT_IN')) as StockMovement['movementType'],
+        ...(slip ? { slipType: slip.code, slipLabel: slip.label } : {}),
         quantity: qty,
         direction: isOut ? 'OUT' : 'IN',
         unitPrice: Number(unitPrice) || product.purchasePrice,

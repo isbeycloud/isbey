@@ -79,6 +79,8 @@ export interface CreateProductParams {
   sku?: string;
   trackSerial?: boolean;
   trackLot?: boolean;
+  /** 2026-12-30: Eksiden satışa izin tiki; yalnız true ise yazılır. */
+  allowNegativeStockSale?: boolean;
   /** 2026-12-17: raf ömrü (gün) — SKT önerisi. */
   shelfLifeDays?: number;
   /** 2026-12-17: ürün oranları (eklemeli, opsiyonel). */
@@ -93,6 +95,22 @@ export interface CreateProductParams {
   priceDefinitions?: unknown;
   userId: string;
   username?: string;
+}
+
+/** 2026-12-30: Malzeme fişi türleri → hareket türü/yön eşlemesi (tek kaynak). */
+export const STOCK_SLIP_MOVEMENT_TYPES = {
+  AMBAR: { label: 'Ambar Fişi', erpNo: '25', direction: 'IN', movementType: 'ADJUSTMENT_IN' },
+  URETIMDEN_GIRIS: { label: 'Üretimden Giriş Fişi', erpNo: '13', direction: 'IN', movementType: 'PRODUCTION_IN' },
+  SAYIM_FAZLASI: { label: 'Sayım Fazlası Fişi', erpNo: '50', direction: 'IN', movementType: 'ADJUSTMENT_IN' },
+  SAYIM_EKSIGI: { label: 'Sayım Eksiği Fişi', erpNo: '51', direction: 'OUT', movementType: 'ADJUSTMENT_OUT' },
+} as const;
+export type StockSlipCode = keyof typeof STOCK_SLIP_MOVEMENT_TYPES;
+export function normalizeStockSlipType(raw: unknown): { code: StockSlipCode; label: string; erpNo: string; direction: 'IN' | 'OUT'; movementType: string } | undefined {
+  if (raw === undefined || raw === null || raw === '') return undefined;
+  const code = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
+  const def = (STOCK_SLIP_MOVEMENT_TYPES as Record<string, { label: string; erpNo: string; direction: 'IN' | 'OUT'; movementType: string }>)[code];
+  if (!def) throw new Error(`Geçersiz stok fişi türü: '${String(raw)}'. Tanımlı fişler: ${Object.keys(STOCK_SLIP_MOVEMENT_TYPES).join(', ')}.`);
+  return { code: code as StockSlipCode, ...def };
 }
 
 export interface AdjustStockParams {
@@ -110,6 +128,8 @@ export interface AdjustStockParams {
   serialNumbers?: string[];
   expiryDate?: string;
   productionDate?: string;
+  /** 2026-12-30: Malzeme fişi türü (AMBAR / URETIMDEN_GIRIS / SAYIM_FAZLASI / SAYIM_EKSIGI). Yönü fiş belirler. */
+  slipType?: string;
   userId: string;
   username?: string;
 }
@@ -161,6 +181,7 @@ export class StockService {
       sku,
       trackSerial,
       trackLot,
+      allowNegativeStockSale,
       shelfLifeDays,
       withholdingRate,
       discount1,
@@ -224,6 +245,7 @@ export class StockService {
       ...(typeof sku === 'string' && sku.trim() ? { sku: sku.trim() } : {}),
       ...(trackSerial === true ? { trackSerial: true } : {}),
       ...(trackLot === true ? { trackLot: true } : {}),
+      ...(allowNegativeStockSale === true ? { allowNegativeStockSale: true } : {}),
       ...(Number.isFinite(Number(shelfLifeDays)) && Number(shelfLifeDays) > 0 ? { shelfLifeDays: Math.round(Number(shelfLifeDays)) } : {}),
       // 2026-12-17: ürün oranları — yalnız VERİLMİŞSE yazılır (boşsa alan yok).
       ...(withholdingRate !== undefined && Number.isFinite(Number(withholdingRate)) ? { withholdingRate: Number(withholdingRate) } : {}),
@@ -321,6 +343,7 @@ export class StockService {
       unitPrice,
       documentNo,
       date,
+      slipType,
       userId,
       username = 'Sistem',
     } = params;
@@ -346,13 +369,18 @@ export class StockService {
     const fallbackWhId = ownedWhs.length === 1 ? ownedWhs[0].id : undefined;
     const wh = assertOwnedWarehouse(db.warehouses, requestedWhId ?? productWhId ?? fallbackWhId, tenantId);
     const variant = selectStockVariant(product, variantId);
-    if (quantity < 0 && stockAtWarehouse(db, tenantId, product, wh.id, variant?.id) < -quantity) {
+    // 2026-12-30: Malzeme fişi türü yönü belirler; fişsiz eski çağrı imza ile sürer.
+    const slip = normalizeStockSlipType(slipType);
+    const signedQuantity = slip
+      ? (slip.direction === 'IN' ? Math.abs(quantity) : -Math.abs(quantity))
+      : quantity;
+    if (signedQuantity < 0 && stockAtWarehouse(db, tenantId, product, wh.id, variant?.id) < -signedQuantity) {
       throw new Error('Seçilen depoda yetersiz stok.');
     }
     preserveOpeningStock(db, tenantId, product, userId);
     const now = new Date().toISOString();
-    const isIncrease = quantity > 0;
-    const absQty = Math.abs(quantity);
+    const isIncrease = signedQuantity > 0;
+    const absQty = Math.abs(signedQuantity);
     const price = unitPrice !== undefined ? unitPrice : product.purchasePrice || 0;
     const docNo = documentNo || `ADJ-${Date.now()}`;
     // 2026-12-17: SERİ / LOT — manuel düzeltme de seri/lot taşır (v1 yol).
@@ -373,7 +401,7 @@ export class StockService {
       productName: product.name,
       documentNo: docNo,
       documentType: 'ADJUSTMENT',
-      movementType: isIncrease ? 'ADJUSTMENT_IN' : 'ADJUSTMENT_OUT',
+      movementType: (slip?.movementType || (isIncrease ? 'ADJUSTMENT_IN' : 'ADJUSTMENT_OUT')) as StockMovement['movementType'],
       quantity: absQty,
       direction: isIncrease ? 'IN' : 'OUT',
       unitPrice: price,
@@ -382,6 +410,7 @@ export class StockService {
       date: date || now.slice(0, 10),
       ...serialLot,
       notes: reason || 'Sayım Stok Düzeltmesi',
+      ...(slip ? { slipType: slip.code, slipLabel: slip.label } : {}),
       userId,
       createdBy: username,
       createdAt: now,

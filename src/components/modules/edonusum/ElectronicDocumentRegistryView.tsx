@@ -205,7 +205,11 @@ function ElectronicDocumentList({ section, inWorkspace, onClose, openMatching, m
   const [filter, setFilter] = useState<keyof typeof transferFilters | ''>('');
   const [selected, setSelected] = useState<string[]>([]);
   const [confirmation, setConfirmation] = useState<TransferConfirmation>();
-  const [operation, setOperation] = useState<'sync' | 'preview' | 'queue' | 'invoice'>();
+  const [operation, setOperation] = useState<'sync' | 'preview' | 'queue' | 'invoice' | 'import'>();
+  // 2026-12-30: Eşitleme sonrası hazır hâle gelen seçili belgelerle aktarımın
+  // devamı için bekleyen ETTN listesi (liste yenilemesi asenkron olduğundan).
+  const [pendingImport, setPendingImport] = useState<string[] | undefined>();
+  const pendingDocsRef = useRef<unknown>(null);
   const [report, setReport] = useState<{ text: string; error?: boolean }>();
   const [review, setReview] = useState<Record<string, string>>({});
   const [jobs, setJobs] = useState<TransferJob[]>([]);
@@ -275,9 +279,24 @@ function ElectronicDocumentList({ section, inWorkspace, onClose, openMatching, m
   const readyRows = [...new Map(rows.filter(row => transferStatus(row)?.state === 'ready').map(row => [row.uuid, row])).values()];
   const selectedRows = selected.map(uuid => allDocumentsByUuid.get(uuid)).filter((row): row is HizliProviderDocumentRow =>
     !!row && transferEnabled && transferStatus(row)?.state === 'ready');
-  const selectedIds = new Set(selectedRows.map(row => row.uuid));
-  const availableOnPage = visibleRows.filter(row => transferStatus(row)?.state === 'ready' && !selectedIds.has(row.uuid));
-  const atLimit = selectedRows.length >= TRANSFER_SELECTION_LIMIT;
+  // 2026-12-30: 'missing' (henüz ERP havuzunda kayıt yok) gelen faturalar da
+  // SEÇİLEBİLİR. Seçim kutusu yalnız 'ready'e basılıyordu; kullanıcı
+  // "seçim yeri yok" diye bildirdi. Seçili missing belgeler önce eşitlenir
+  // (yalnız o ETTN'ler), liste yenilenince aktarım akışı hazır hâle gelenlerle
+  // devam eder. İrsaliye/giden yönünde missing seçimi AÇILMAZ — eşitleme ucu
+  // yalnız gelen faturadadır.
+  const missingSelectable = direction === 'incoming' && !despatch;
+  const selectedMissingRows = (missingSelectable && transferEnabled)
+    ? selected.map(uuid => allDocumentsByUuid.get(uuid)).filter((row): row is HizliProviderDocumentRow =>
+        !!row && transferStatus(row)?.state === 'missing')
+    : [];
+  const selectedIds = new Set([...selectedRows, ...selectedMissingRows].map(row => row.uuid));
+  const selectableOnPage = visibleRows.filter(row => {
+    const state = transferStatus(row)?.state;
+    return (state === 'ready' || (missingSelectable && state === 'missing')) && !selectedIds.has(row.uuid);
+  });
+  const availableOnPage = selectableOnPage;
+  const atLimit = selectedIds.size >= TRANSFER_SELECTION_LIMIT;
   const readyInFilterIds = readyRows.map(row => row.uuid);
 
   // 2026-12-20: Otomatik Toplu Aktarım modu — filtreye uyan TÜM sayfalardaki
@@ -309,6 +328,47 @@ function ElectronicDocumentList({ section, inWorkspace, onClose, openMatching, m
       if (!controller.signal.aborted) setOperation(undefined);
     }
   };
+
+  // 2026-12-30: Seçili missing belgeleri ÖNCE eşitle (yalnız o ETTN'ler),
+  // sonra liste tazelenince hazır hâle gelenleri aktarım akışına ver.
+  // prepare() buradan ÇAĞRILMAZ (run() kilidi) — pendingImport etkisi çözer.
+  const importSelected = (ready: HizliProviderDocumentRow[], missing: HizliProviderDocumentRow[]) => void run('import', async signal => {
+    const uuids = missing.map(row => row.uuid);
+    for (const dates of invoiceDateWindows(requestedDates.startDate, requestedDates.endDate)) {
+      if (signal.aborted) return;
+      const synced = await api.syncIncomingDocuments({ ...dates, preset: 'CUSTOM', uuids }, signal);
+      if (!synced.success || !synced.result) throw new Error(synced.message || 'Seçili faturalar eşitlenemedi.');
+    }
+    if (signal.aborted) return;
+    pendingDocsRef.current = documents;
+    setPendingImport(uuids);
+    setReport({ text: 'Seçili faturalar eşitlendi; aktarım için hazırlanıyor…' });
+    triggerRefresh();
+  });
+
+  // 2026-12-30: Liste tazelendiğinde bekleyen seçili belgeleri çöz — hazır ve
+  // incomingId'li olanlar aktarım akışına girer; çözülemeyenler açıkça raporlanır.
+  useEffect(() => {
+    if (!pendingImport || loading || !current) return;
+    // Liste gerçekten yenilenmeden çözme: aynı dizi ise sync sonucu yansımamıştır.
+    if (documents === pendingDocsRef.current) return;
+    const byUuid = new Map(documents.map(row => [row.uuid, row]));
+    const resolved = pendingImport
+      .map(uuid => byUuid.get(uuid))
+      .filter((row): row is HizliProviderDocumentRow => !!row && transferStatus(row)?.state === 'ready' && !!row.transfer?.incomingId);
+    const unresolved = pendingImport.filter(uuid => !resolved.some(row => row.uuid === uuid));
+    setPendingImport(undefined);
+    if (unresolved.length) {
+      setSelected(previous => previous.filter(uuid => !unresolved.includes(uuid)));
+      setReport({
+        text: `${unresolved.length} fatura eşitlendi ancak içeri aktarım için hazır değil (listede bulunamadı veya içeriği okunamadı). Durumu satırında görünür; "Gelen faturaları eşitle" ile yeniden deneyin.`,
+        error: resolved.length === 0,
+      });
+    }
+    if (resolved.length) prepare(resolved);
+    // prepare/transferStatus her render yeniden kurulur; yalnız veri değişince çöz.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingImport, current, loading, documents]);
 
   const syncIncoming = () => void run('sync', async signal => {
     for (const dates of invoiceDateWindows(requestedDates.startDate, requestedDates.endDate)) {
@@ -386,7 +446,8 @@ function ElectronicDocumentList({ section, inWorkspace, onClose, openMatching, m
     const { invoice } = await api.getInvoice(id, signal);
     if (!signal.aborted) setErpInvoice(invoice);
   });
-  const rowSelection = (row: HizliProviderDocumentRow) => transferEnabled && row.transfer?.state === 'ready' &&
+  const rowSelection = (row: HizliProviderDocumentRow) => transferEnabled &&
+    (transferStatus(row)?.state === 'ready' || (missingSelectable && transferStatus(row)?.state === 'missing')) &&
     <input type="checkbox" aria-label={`${row.number || row.uuid} seç`}
       checked={selectedIds.has(row.uuid)} disabled={busy || (atLimit && !selectedIds.has(row.uuid))}
       onChange={event => setSelected(event.target.checked ? [...selectedIds, row.uuid] : [...selectedIds].filter(uuid => uuid !== row.uuid))} />;
@@ -466,7 +527,7 @@ function ElectronicDocumentList({ section, inWorkspace, onClose, openMatching, m
         {current.environment === 'TEST' ? 'Test ortamı · Belgeler önizlenebilir.' : 'Bu firma veya kullanıcı için ERP aktarımı kapalı.'}
       </div>}
       {transferEnabled && <div className="provider-transfer-toolbar">
-        <div className="provider-selection-info" aria-live="polite"><strong>{selectedRows.length} belge seçildi</strong><small>Bir aktarımda en fazla {TRANSFER_SELECTION_LIMIT} belge</small></div>
+        <div className="provider-selection-info" aria-live="polite"><strong>{selectedIds.size} belge seçildi</strong><small>Bir aktarımda en fazla {TRANSFER_SELECTION_LIMIT} belge{selectedMissingRows.length ? ` · ${selectedMissingRows.length} belge önce eşitlenecek` : ''}</small></div>
         <div className="e-service-toolbar">
           {direction === 'incoming' && !despatch && <button type="button" className="btn btn-secondary" disabled={busy} onClick={syncIncoming}>{operation === 'sync' ? 'Eşitleniyor…' : 'Gelen faturaları eşitle'}</button>}
           {/* 2026-12-20: Otomatik toplu seçim — sayfada değil TÜM filtreye uyan
@@ -479,11 +540,14 @@ function ElectronicDocumentList({ section, inWorkspace, onClose, openMatching, m
             onClick={() => setSelected([...new Set([...selectedIds, ...availableOnPage.map(row => row.uuid)])].slice(0, TRANSFER_SELECTION_LIMIT))}>
             {despatch ? 'Sayfadaki uygun irsaliyeleri seç' : 'Sayfadaki uygun faturaları seç'}
           </button>
-          {!!selectedRows.length && <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setSelected([])}>Seçimi temizle</button>}
+          {!!selectedIds.size && <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setSelected([])}>Seçimi temizle</button>}
           <button type="button" className="btn btn-secondary" aria-expanded={showQueue} onClick={() => setShowQueue(value => !value)}>Aktarım kuyruğu</button>
-          <button type="button" className="btn btn-primary" disabled={busy || !selectedRows.length} onClick={() => prepare(selectedRows)}>
+          {!!selectedMissingRows.length && <button type="button" className="btn btn-primary" disabled={busy} onClick={() => importSelected(selectedRows, selectedMissingRows)}>
+            <ArrowDownToLine size={16} />{operation === 'import' ? 'Eşitleniyor…' : `Seçilenleri içe aktar (${selectedMissingRows.length} eşitleme bekliyor${selectedRows.length ? `, ${selectedRows.length} hazır` : ''})`}
+          </button>}
+          {!selectedMissingRows.length && <button type="button" className="btn btn-primary" disabled={busy || !selectedRows.length} onClick={() => prepare(selectedRows)}>
             <ArrowDownToLine size={16} />{operation === 'preview' ? 'Seçim doğrulanıyor…' : `Seçilenleri ERP’ye aktar (${selectedRows.length})`}
-          </button>
+          </button>}
         </div>
       </div>}
       {report && !confirmation && !matchingOpen && <p role={report.error ? 'alert' : 'status'}>{report.text}</p>}
@@ -549,6 +613,8 @@ function ElectronicDocumentList({ section, inWorkspace, onClose, openMatching, m
                       <td><div className="provider-row-actions">{viewButton(row)}
                         {transferEnabled && row.transfer?.state === 'ready' && <button type="button" className="btn btn-secondary btn-sm" disabled={busy}
                           onClick={() => prepare([row])}><ArrowDownToLine size={14} /> ERP’ye aktar</button>}
+                        {missingSelectable && transferStatus(row)?.state === 'missing' && <button type="button" className="btn btn-primary btn-sm" disabled={busy}
+                          onClick={() => importSelected([], [row])}><ArrowDownToLine size={14} /> İçe aktar</button>}
                         {despatch && transfer?.waybillId && canAccessModule('irsaliye') && <button type="button" className="btn btn-secondary btn-sm" disabled={busy}
                           onClick={() => setErpWaybill({ id: transfer.waybillId!, waybillNo: row.number })}>ERP kaydını aç</button>}
                         {section === 'incoming-despatch' && transfer?.waybillId && canAccessModule('gelen-belgeler') && <button type="button" className="btn btn-secondary btn-sm" disabled={busy}

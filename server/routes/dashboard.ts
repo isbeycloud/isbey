@@ -232,6 +232,65 @@ function buildSummary(tenantId: string, todayStr: string, canRead = (_resource: 
     return { month: monthLabel, satis: Math.round(satis * 100) / 100, gider: Math.round(gider * 100) / 100, tahsilat: Math.round(tahsilat * 100) / 100, kar: Math.round(kar * 100) / 100 };
   });
 
+  // 2026-12-30: DURUM BİLGİLERİ (referans düzen) — tahsilat/ödeme açık kalemleri,
+  // bu ay oluşan KDV, bankaya bağlı hesaplar ve yaklaşan işlem çizelgesi.
+  // Salt-okunur türetme: mevcut tenant kapsamlı kümelerden hesaplanır, yeni
+  // yazma yolu açılmaz. Tutarlar kuruş-hassas yuvarlanır.
+  const kurus = (v: number) => Math.round((Number(v) || 0) * 100) / 100;
+  const openAmount = (inv: typeof invoices[number]) => kurus((inv.grandTotal || 0) - (inv.paidAmount || 0));
+  const isOpenInvoice = (inv: typeof invoices[number]) =>
+    !inv.isDeleted && inv.status !== 'CANCELLED' && inv.status !== 'DRAFT' && inv.paymentStatus !== 'PAID';
+  const summarizeDue = (list: typeof invoices) => {
+    let total = 0, overdue = 0, noDate = 0, count = 0;
+    for (const inv of list) {
+      if (!isOpenInvoice(inv)) continue;
+      const amount = openAmount(inv);
+      if (amount <= 0) continue;
+      count++; total += amount;
+      const mat = (inv.maturityDate || '').slice(0, 10);
+      if (!mat) noDate += amount;
+      else if (mat < todayStr) overdue += amount;
+    }
+    return { total: kurus(total), overdue: kurus(overdue), noDate: kurus(noDate), count };
+  };
+  const collectionsInfo = summarizeDue(invoices.filter(i => i.type === 'SALES' || i.type === 'RETAIL_POS'));
+  const paymentsInfo = summarizeDue(invoices.filter(i => i.type === 'PURCHASE'));
+  // "Bu ay oluşan KDV": iptal/taslak belgeler gerçekleşmemiştir, hariç tutulur;
+  // ödenmiş belge de bu ay KDV doğurmuştur, dahildir.
+  const thisMonthVat = kurus(invoices
+    .filter(inv => (inv.date || '').startsWith(currentMonthPrefix) && inv.status !== 'CANCELLED' && inv.status !== 'DRAFT')
+    .reduce((s, inv) => s + (Number(inv.totalVat) || 0), 0));
+  const bankAccountsInfo = bankAccounts.map(b => ({
+    id: b.id, bankName: b.bankName || '', accountName: b.accountName || '',
+    currency: (b as any).currency || 'TRY', balance: kurus(Number(b.balance) || 0),
+  }));
+  // Yaklaşanlar çizelgesi: bugünden itibaren 60 gün içindeki vadeler, güne gruplanmış.
+  const timelineEnd = new Date(new Date(todayStr + 'T00:00:00.000Z').getTime() + 60 * 86400000).toISOString().slice(0, 10);
+  const timelineMap = new Map<string, { date: string; collections: number; payments: number; count: number }>();
+  for (const inv of invoices) {
+    if (!isOpenInvoice(inv)) continue;
+    const mat = (inv.maturityDate || '').slice(0, 10);
+    if (!mat || mat < todayStr || mat > timelineEnd) continue;
+    const amount = openAmount(inv);
+    if (amount <= 0) continue;
+    const row = timelineMap.get(mat) || { date: mat, collections: 0, payments: 0, count: 0 };
+    if (inv.type === 'PURCHASE') row.payments += amount; else row.collections += amount;
+    row.count++;
+    timelineMap.set(mat, row);
+  }
+  const timeline = [...timelineMap.values()]
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(0, 8)
+    .map(r => ({ ...r, collections: kurus(r.collections), payments: kurus(r.payments) }));
+  const statusInfo = {
+    collections: collectionsInfo,
+    payments: paymentsInfo,
+    thisMonthVat,
+    bankAccounts: bankAccountsInfo,
+    bankCount: bankAccountsInfo.length,
+    timeline,
+  };
+
   return {
     success: true,
     data: {
@@ -251,6 +310,7 @@ function buildSummary(tenantId: string, todayStr: string, canRead = (_resource: 
         netCashFlow: todayCollections - todayPayments,
       },
       overdueCustomers,
+      statusInfo,
       criticalProducts,
       topDebtors,
       topSellingProducts,

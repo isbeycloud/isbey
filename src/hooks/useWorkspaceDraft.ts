@@ -36,8 +36,9 @@ export function useWorkspaceDraft<T extends object>(name: string, open: boolean,
   const keepIfRejected = (error: unknown) => {
     // A lost response can belong to a successful transaction. Only put the
     // draft back when the API definitively rejected the request.
+    const insufficientStock = error instanceof ApiError && error.code === 'INSUFFICIENT_STOCK';
     if (error instanceof ApiError && error.status && error.status >= 400 && error.status < 500 &&
-        error.status !== 408 && error.status !== 409 && error.status !== 429) {
+        (insufficientStock || (error.status !== 408 && error.status !== 409 && error.status !== 429))) {
       editingKey.current = key;
       setCanKeep(true);
       if (hasWork) writeWorkspaceValue(key, value);

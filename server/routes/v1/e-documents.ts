@@ -613,16 +613,17 @@ v1EDocumentsRouter.post('/incoming/sync', requirePermission(PERMISSIONS.EINVOICE
   // Geriye dönük uyum: eski gövde `{ startDate }` idi; yeni gövde
   // `{ preset, startDate, endDate }`. İkisi de kabul edilir — arayüz
   // güncellenmeden de eski çağrılar çalışmaya devam eder.
-  const { preset, startDate, endDate } = (req.body || {}) as {
+  const { preset, startDate, endDate, uuids } = (req.body || {}) as {
     preset?: any;
     startDate?: string;
     endDate?: string;
+    uuids?: string[];
   };
 
   try {
     const result = await IncomingInvoiceService.syncIncomingInvoices(
       tenantId,
-      preset || startDate || endDate ? { preset, startDate, endDate } : undefined,
+      preset || startDate || endDate || (Array.isArray(uuids) && uuids.length) ? { preset, startDate, endDate, ...(Array.isArray(uuids) ? { uuids } : {}) } : undefined,
       { userId: req.user!.id, username: req.user!.fullName || req.user!.username }
     );
     res.json({ success: true, message: syncOzetMesaji(result, 'e-Fatura'), result });

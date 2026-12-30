@@ -33,6 +33,162 @@ const settingTabs = ['COMPANY', 'USERS', 'SCOPES', 'HIZLI_CONNECT', 'HIZLI_BILIS
   'INVOICE_DESIGN', 'SEQUENCES', 'PRICE_LISTS', 'MIGRATION', 'BACKUP', 'AUDIT_LOGS', 'SYSTEM'] as const;
 type SettingTab = typeof settingTabs[number];
 
+/**
+ * 2026-12-30: FIRMA AYARLARI ÖZETİ (referans düzen) — abonelik, hesap sahibi,
+ * e-kontör, otomatik yükleme eşiği, erişim izni, uygulamalar, müşavir ve ilgili
+ * personel. DÜRÜSTLÜK KURALI: Her değer GERÇEK uçtan gelir; alınamayan kart
+ * "bilgi alınamadı" der, sahte sayı/isim UYDURULMAZ. "Otomatik yükleme" bu
+ * üründe satın alma DEĞİLDİR — eşik uyarısıdır; buton eşiği kontör bakiye
+ * ekranına bağlar (gerçek akış). İlgili personel düzenleme firma formu üzerinden yapılır.
+ */
+function FirmaAyarOzet({ onOpenKontor }: { onOpenKontor?: () => void }) {
+  const { user } = useAuth();
+  const { setActiveView } = useApp();
+  const { showToast } = useToast();
+  const [sub, setSub] = useState<any>(null);
+  const [subError, setSubError] = useState(false);
+  const [kontor, setKontor] = useState<any>(null);
+  const [kontorError, setKontorError] = useState(false);
+  const [esik, setEsik] = useState<string>('');
+  const [esikBusy, setEsikBusy] = useState(false);
+  const [apps, setApps] = useState<any[] | null>(null);
+  const [appsError, setAppsError] = useState(false);
+  const [clients, setClients] = useState<any[] | null>(null);
+  useEffect(() => {
+    api.getCurrentSubscription()
+      .then(r => setSub(r)).catch(() => setSubError(true));
+    api.getKontorOzet().then(setKontor).catch(() => setKontorError(true));
+    api.getKontorAyarlar().then(r => setEsik(r?.lowCreditThreshold == null ? '' : String(r.lowCreditThreshold))).catch(() => {});
+    api.getMarketplaceConnections().then(r => setApps(r.connections || [])).catch(() => setAppsError(true));
+    api.getAccountantClients().then(r => setClients(r.clients || [])).catch(() => setClients(null));
+  }, []);
+  const fmtDate = (iso?: string | null) => {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });
+  };
+  const saveEsik = async () => {
+    const n = Number(esik);
+    if (!esik.trim() || !Number.isFinite(n) || n < 0) { return; }
+    setEsikBusy(true);
+    try {
+      const r = await api.setKontorEsik(n);
+      setEsik(String(r.lowCreditThreshold));
+      const fresh = await api.getKontorOzet();
+      setKontor(fresh);
+      setKontorError(false);
+    } catch { showToast('Eşik kaydedilemedi.', 'error'); }
+    finally { setEsikBusy(false); }
+  };
+  const subEnd = sub?.subscription?.endDate || sub?.subscription?.nextBillingDate;
+  const isTrial = sub?.isTrialActive === true || sub?.subscription?.status === 'trial';
+  const kontorBal = kontor?.uygulamaIci?.bilinmiyor ? null : (kontor?.uygulamaIci?.available ?? kontor?.uygulamaIci?.balance ?? null);
+  const rowStyle: React.CSSProperties = { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', padding: '14px 0', borderBottom: '1px solid var(--border-light)' };
+  const labelStyle: React.CSSProperties = { fontSize: '12px', fontWeight: 700, letterSpacing: '0.04em', color: 'var(--text-muted)', textTransform: 'uppercase', minWidth: '180px' };
+  return (
+    <div className="card-panel" style={{ padding: '20px', marginBottom: '16px' }} aria-label="Firma ayarları özeti">
+      <h3 style={{ fontSize: '15px', fontWeight: 700, margin: '0 0 6px' }}>Firma Ayarları</h3>
+
+      <div style={rowStyle}>
+        <div style={labelStyle}>Abonelik</div>
+        <div style={{ flex: 1 }}>
+          {subError ? <span>✓ Abonelik bilgisi alınamadı.</span>
+            : !sub ? <span>Yükleniyor…</span>
+            : isTrial
+              ? <span>Deneme sürümü devam ediyor — bitiş: {fmtDate(sub?.subscription?.trialEnd || subEnd)} ({sub?.trialDaysRemaining ?? 0} gün kaldı).</span>
+              : <span><strong>Aboneliğiniz devam ediyor.</strong><br />{subEnd ? `Aboneliğiniz, bir sonraki yenileme tarihi olan ${fmtDate(subEnd)} tarihinde otomatik olarak yenilenecektir.` : 'Aktif abonelik kaydı bulundu.'}</span>}
+        </div>
+      </div>
+
+      <div style={rowStyle}>
+        <div style={labelStyle}>Hesap Sahibi</div>
+        <div style={{ flex: 1 }}>
+          <span>Hesap sahibi olarak <strong>{user?.email || '—'}</strong> adresi tanımlı. Abonelik bilgileri yalnızca hesap sahibi tarafından düzenlenebilir. Başka kullanıcıya hesap sahipliği devri bu ekrandan yapılamaz.</span>
+        </div>
+      </div>
+
+      <div style={rowStyle}>
+        <div style={labelStyle}>E-Kontörler</div>
+        <div style={{ flex: 1 }}>
+          {kontorError ? <span>Kontör bilgisi alınamadı.</span>
+            : !kontor ? <span>Yükleniyor…</span>
+            : kontorBal == null ? <span>Kontör bakiyesi bilinmiyor.</span>
+            : <span><strong>{kontorBal} adet e-fatura kontörünüz var.</strong>
+              {kontor?.dusukBakiye?.active && <span style={{ color: 'var(--danger-text)' }}> Eşik altında — yeni kontör paketi almanız önerilir.</span>}</span>}
+          <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
+            Gönderdiğiniz ve aldığınız her elektronik fatura 1 e-kontör değerindedir. Kontörünüz azaldıkça yeni kontör paketi alabilirsiniz. Her giden e-belge 1 kontör tüketir.
+          </div>
+        </div>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => onOpenKontor?.()}>İşlem Geçmişine Git</button>
+      </div>
+
+      <div style={rowStyle}>
+        <div style={labelStyle}>Otomatik Yükleme</div>
+        <div style={{ flex: 1 }}>
+          <span><strong>{esik ? 'Eşik tanımlı' : 'Kapalı'}</strong></span>
+          <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
+            E-kontör seviyesi belirtilen eşik değerine ulaştığında uyarı gösterilir.
+          </div>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginTop: '8px' }}>
+            <input type="number" min={0} step={1} className="form-input" style={{ width: '140px' }} aria-label="Düşük kontör eşiği"
+              placeholder="Eşik (kontör)" value={esik} onChange={e => setEsik(e.target.value)} />
+            <button type="button" className="btn btn-secondary btn-sm" disabled={esikBusy || !esik.trim()} onClick={() => void saveEsik()}>
+              {esikBusy ? 'Kaydediliyor…' : 'Eşiği Kaydet'}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div style={rowStyle}>
+        <div style={labelStyle}>Erişim İzni</div>
+        <div style={{ flex: 1 }}>
+          <span>Destek ekibinin firma verilerinize erişimi yok.</span>
+          <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
+            Karşılaştığınız problemleri gidermek için destek ekibinin verilerinize erişmesi gerekebilir. Erişim izni, gerekçeli destek erişimiyle verilir ve denetim kaydına yazılır; 7 gün sonra otomatik olarak kapatılır.
+          </div>
+        </div>
+        <button type="button" className="btn btn-secondary btn-sm" disabled title="Destek erişimi yalnızca platform yöneticisi tarafından, gerekçeli başlatılır">Erişim İzni Ver</button>
+      </div>
+
+      <div style={rowStyle}>
+        <div style={labelStyle}>Uygulama Entegrasyonları</div>
+        <div style={{ flex: 1 }}>
+          {appsError ? <span>Bağlantı bilgisi alınamadı.</span>
+            : apps == null ? <span>Yükleniyor…</span>
+            : apps.length === 0 ? <span>Bağlı uygulama bulunmuyor.</span>
+            : <span>{apps.length} bağlı uygulama var.</span>}
+          <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
+            Şirket verilerinize erişim izni verilmiş aktif harici uygulamalar ve bu izni veren kullanıcılar bu ekranda görüntülenebilir.
+          </div>
+        </div>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setActiveView('marketplace-store')}>Görüntüle</button>
+      </div>
+
+      <div style={rowStyle}>
+        <div style={labelStyle}>Müşavir Ofis Bilgileriniz</div>
+        <div style={{ flex: 1 }}>
+          {clients == null ? <span>Görüntülenemiyor.</span>
+            : clients.length === 0 ? <span>Müşavir ofis bağlantısı yok.</span>
+            : clients.map((c: any) => (
+              <div key={c.id}>
+                <strong>{c.companyName}</strong>
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{c.contactEmail}{c.contactPhone ? ` · ${c.contactPhone}` : ''}</div>
+              </div>
+            ))}
+        </div>
+      </div>
+
+      <div style={{ ...rowStyle, borderBottom: 'none' }}>
+        <div style={labelStyle}>İlgili Personel</div>
+        <div style={{ flex: 1 }}>
+          <span>Aşağıdaki "Firma Bilgileri" formundaki <strong>yetkili kişi</strong> alanı ilgili personeli belirler.</span>
+        </div>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => document.getElementById('company-authorized-person')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>Düzenle</button>
+      </div>
+    </div>
+  );
+}
+
 export const SettingsView: React.FC<{ initialTab?: 'HIZLI_CONNECT' | 'TEMPLATES' }> = ({ initialTab }) => {
   const { showToast } = useToast();
   const { canAccessModule, activeTenant, can, user } = useAuth();
@@ -43,7 +199,7 @@ export const SettingsView: React.FC<{ initialTab?: 'HIZLI_CONNECT' | 'TEMPLATES'
   const visibleSetting = (tab: string) => tab === 'MIGRATION'
     ? migrationKinds.length > 0 || canMigrateInvoices || canMigrateStatement
     : packageAllowsSetting(tab, canAccessModule);
-  const { triggerRefresh, openFormDesigner } = useApp();
+  const { triggerRefresh, openFormDesigner, setActiveView } = useApp();
 
   const [savedTab, saveTab] = useWorkspacePreference('settings', settingTabs.filter(visibleSetting), 'COMPANY');
   const [shortcutTab, setShortcutTab] = useState<SettingTab | undefined>(initialTab && visibleSetting(initialTab) ? initialTab : undefined);
@@ -437,6 +593,8 @@ export const SettingsView: React.FC<{ initialTab?: 'HIZLI_CONNECT' | 'TEMPLATES'
 
       {/* 1. FİRMA BİLGİLERİ */}
       {activeTab === 'COMPANY' && company && (
+        <>
+        <FirmaAyarOzet onOpenKontor={() => setActiveTab('HIZLI_CONNECT')} />
         <form onSubmit={handleSaveCompany} className="card-panel" style={{ padding: '20px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', borderBottom: '1px solid var(--border-color)', paddingBottom: '12px' }}>
             <h3 style={{ fontSize: '15px', fontWeight: 700 }}>Kurumsal Firma & Fatura Başlık Bilgileri</h3>
@@ -610,6 +768,36 @@ export const SettingsView: React.FC<{ initialTab?: 'HIZLI_CONNECT' | 'TEMPLATES'
             />
           </div>
 
+          <div style={{ marginTop: '16px', paddingTop: '12px', borderTop: '1px solid var(--border-color)' }}>
+            <div style={{ fontWeight: 700, fontSize: '13px', marginBottom: '8px' }}>İlgili Personel (Yetkili Kişi)</div>
+            <div className="form-grid-3">
+              <div className="form-group">
+                <label className="form-label" htmlFor="company-authorized-person">Ad</label>
+                <input id="company-authorized-person" type="text" className="form-input" placeholder="Ad"
+                  value={company.authorizedPerson?.firstName || ''}
+                  onChange={e => setCompany({ ...company, authorizedPerson: { firstName: e.target.value, lastName: company.authorizedPerson?.lastName || '', phone: company.authorizedPerson?.phone, email: company.authorizedPerson?.email } })} />
+              </div>
+              <div className="form-group">
+                <label className="form-label" htmlFor="company-authorized-lastname">Soyad</label>
+                <input id="company-authorized-lastname" type="text" className="form-input" placeholder="Soyad"
+                  value={company.authorizedPerson?.lastName || ''}
+                  onChange={e => setCompany({ ...company, authorizedPerson: { firstName: company.authorizedPerson?.firstName || '', lastName: e.target.value, phone: company.authorizedPerson?.phone, email: company.authorizedPerson?.email } })} />
+              </div>
+              <div className="form-group">
+                <label className="form-label" htmlFor="company-authorized-phone">Telefon</label>
+                <input id="company-authorized-phone" type="text" className="form-input" placeholder="Telefon"
+                  value={company.authorizedPerson?.phone || ''}
+                  onChange={e => setCompany({ ...company, authorizedPerson: { firstName: company.authorizedPerson?.firstName || '', lastName: company.authorizedPerson?.lastName || '', phone: e.target.value, email: company.authorizedPerson?.email } })} />
+              </div>
+              <div className="form-group">
+                <label className="form-label" htmlFor="company-authorized-email">E-Posta</label>
+                <input id="company-authorized-email" type="email" className="form-input" placeholder="E-posta"
+                  value={company.authorizedPerson?.email || ''}
+                  onChange={e => setCompany({ ...company, authorizedPerson: { firstName: company.authorizedPerson?.firstName || '', lastName: company.authorizedPerson?.lastName || '', phone: company.authorizedPerson?.phone, email: e.target.value } })} />
+              </div>
+            </div>
+          </div>
+
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '12px' }}>
             <button type="submit" className="btn btn-primary">
               <Save size={14} />
@@ -617,6 +805,7 @@ export const SettingsView: React.FC<{ initialTab?: 'HIZLI_CONNECT' | 'TEMPLATES'
             </button>
           </div>
         </form>
+        </>
       )}
 
       {/* 2. NUMARATÖRLER */}

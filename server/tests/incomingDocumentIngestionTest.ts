@@ -695,6 +695,63 @@ test('entegratör yoksa: senkron sessizce başarılı GÖRÜNMEZ', async () => {
   }
 });
 
+// ── 2026-12-30: SEÇİLİ BELGE EŞİTLEME (uuids filtresi) + HIZLI takma adı ──
+const SECILEN_UUID = '55555555-aaaa-bbbb-cccc-555555555555';
+const DIGER_UUID = '66666666-aaaa-bbbb-cccc-666666666666';
+const ABSENT_UUID = '77777777-aaaa-bbbb-cccc-777777777777';
+
+test('uuids filtresi: yalnız seçili belge eşitlenir, diğeri havuza GİRMEZ', async () => {
+  const geriAl = saglayiciKur([
+    taklitListe(SECILEN_UUID, 'SEC-1', alisFaturasiUret(SECILEN_UUID, 'SEC-1'), 'INVOICE', 1),
+    taklitListe(DIGER_UUID, 'DIG-1', alisFaturasiUret(DIGER_UUID, 'DIG-1'), 'INVOICE', 1),
+  ]);
+  try {
+    const r = await IncomingInvoiceService.syncIncomingInvoices(tenantId, { preset: 'LAST_30', uuids: [SECILEN_UUID] });
+    assert.equal(r.foundCount, 1, 'yalnız seçili belge sayılmalı');
+    assert.equal(r.documents.length, 1);
+    assert.equal(r.documents[0].uuid, SECILEN_UUID);
+    const db = storage.getState();
+    assert.ok((db.incomingInvoices || []).some(i => i.uuid === SECILEN_UUID), 'seçili belge havuzda olmalı');
+    assert.ok(!(db.incomingInvoices || []).some(i => i.uuid === DIGER_UUID), 'seçili olmayan belge havuza GİRMEMELİ');
+  } finally { geriAl(); }
+});
+
+test('uuids filtresi: listede olmayan ETTN açık ERROR satırı olur (sessiz kayıp yok)', async () => {
+  const geriAl = saglayiciKur([
+    taklitListe(DIGER_UUID, 'DIG-1', alisFaturasiUret(DIGER_UUID, 'DIG-1'), 'INVOICE', 1),
+  ]);
+  try {
+    const r = await IncomingInvoiceService.syncIncomingInvoices(tenantId, { preset: 'LAST_30', uuids: [ABSENT_UUID] });
+    assert.equal(r.foundCount, 1);
+    assert.equal(r.errorCount, 1);
+    assert.equal(r.documents[0].outcome, 'ERROR');
+    assert.ok(/bulunamadı/i.test(r.documents[0].message || ''), 'kullanıcı nedeni görmeli');
+  } finally { geriAl(); }
+});
+
+test('uuids filtresi: geçersiz ETTN biçimi 400 ile reddedilir, havuz değişmez', async () => {
+  const once = (storage.getState().incomingInvoices || []).length;
+  const geriAl = saglayiciKur([taklitListe(DIGER_UUID, 'DIG-1', alisFaturasiUret(DIGER_UUID, 'DIG-1'), 'INVOICE', 1)]);
+  try {
+    await assert.rejects(
+      () => IncomingInvoiceService.syncIncomingInvoices(tenantId, { preset: 'LAST_30', uuids: ['bozuk-ettn'] }),
+      (err: any) => err?.statusCode === 400 && /geçersiz/i.test(err?.message || ''),
+      'geçersiz ETTN açık 400 olmalı'
+    );
+    assert.equal((storage.getState().incomingInvoices || []).length, once, 'havuza hiçbir şey yazılmamalı');
+  } finally { geriAl(); }
+});
+
+test("sağlayıcı takma adı: 'HIZLI' kaydı gerçek HIZLI_TEKNOLOJI adapter'ına çözülür", () => {
+  const ayar = (storage.getState().tenantEinvoiceSettings || []).find(s => s.tenantId === tenantId)!;
+  const onceki = ayar.providerId;
+  ayar.providerId = 'HIZLI';
+  try {
+    const { provider } = ProviderFactory.getProviderForTenant(tenantId);
+    assert.equal(provider.providerId, 'HIZLI_TEKNOLOJI', "HIZLI takma adı gerçek adapter'a bağlanmalı (MOCK değil)");
+  } finally { ayar.providerId = onceki; }
+});
+
 test('sağlayıcı sözleşmesi: her entegratör içerik indirme metodu sunar', () => {
   const providers = (ProviderFactory as any).providers as Map<string, any>;
   const mock = providers.get('MOCK');

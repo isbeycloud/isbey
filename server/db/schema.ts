@@ -181,6 +181,15 @@ export interface Company {
 
 export type CustomerType = 'CUSTOMER' | 'SUPPLIER' | 'BOTH';
 
+/** 2026-12-30: Cari kartına tanımlanabilen bir yetkili kişi. Eklemeli/opsiyonel alan. */
+export interface CustomerContact {
+  name: string;
+  email?: string;
+  phone?: string;
+  title?: string;
+  notes?: string;
+}
+
 export interface Customer {
   balancesByCurrency?: { currency: string; totalDebit: number; totalCredit: number; balance: number }[];
   id: string;
@@ -192,6 +201,8 @@ export interface Customer {
   firstName?: string;
   lastName?: string;
   contactName?: string;
+  /** 2026-12-30: Birden fazla yetkili kişi. İlk kişi birebir `contactName` ile senkronlanır. */
+  contacts?: CustomerContact[];
   taxNumber?: string;
   nationalId?: string;
   taxOffice?: string;
@@ -495,6 +506,13 @@ export interface Product {
   trackSerial?: boolean;
   trackLot?: boolean;
   /**
+   * 2026-12-30: Eksiden satışa izin (ürün kartı tiki). Boş/false ise yetersiz
+   * stokta satış 409 INSUFFICIENT_STOCK ile durur; kullanıcı uyarıyı kabul
+   * ederse (`acceptNegativeStock`) tek belgede eksiden satış açılır.
+   * Seri/lot kuralları bu bayraktan bağımsız aynen sürer.
+   */
+  allowNegativeStockSale?: boolean;
+  /**
    * 2026-12-17: RAF ÖMRÜ (gün) — Logo Cloud "Raf Ömrü (gün)" uyarlaması.
    * Seri/lot takipli ürünlerde son kullanma tarihi önerisi = üretim tarihi +
    * raf ömrü (veya giriş günü + raf ömrü). OPSİYONEL; boşsa öneri üretilmez.
@@ -584,6 +602,11 @@ export interface StockMovement {
   productionDate?: string;
   notes?: string;
   referenceNo?: string;
+  /** 2026-12-30: Stok fişi türü kodu (AMBAR / URETIMDEN_GIRIS / SAYIM_FAZLASI / SAYIM_EKSIGI). Bilgi amaçlı; tutar/miktar hesabına girmez. */
+  slipType?: string;
+  slipLabel?: string;
+  /** 2026-12-30: Bu çıkış, yetersiz stokta kullanıcı kabulü/ürün tikiyle eksiden yapıldıysa işaretlenir (bakiye hesabında eksi gösterilir). */
+  negativeStockAccepted?: boolean;
   userId: string;
   createdBy?: string;
   createdAt: string;
@@ -737,6 +760,8 @@ export interface Invoice {
    * işlenir. Toplam > 0 olan faturalarda boş kalır.
    */
   zeroTotalReason?: string;
+  /** 2026-12-30: Yetersiz stokta kullanıcı uyarıyı kabul ederek eksiden satış yapıldıysa iz kaydı. */
+  negativeStockAccepted?: boolean;
   /**
    * 2026-10-12: Faturanın HANGİ seriden numaralandığı (İZ kaydı). Seri
    * seçilmeden kesilen faturalarda undefined (eski tek sayaçtan gelmiştir).

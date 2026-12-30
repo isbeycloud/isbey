@@ -4,7 +4,7 @@ import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../.
 import { resolveRequestTenantId } from '../../security/policies';
 import { Customer, AccountTransaction } from '../../db/schema';
 import { FinancialTransactionService } from '../../services/financialTransactionService';
-import { DEFAULT_CUSTOMER_CITY, DEFAULT_CUSTOMER_TYPE, validateCustomerTaxId, normalizeCustomerPriceBasis, normalizeCustomerCurrency, normalizeCustomerQuoteTemplate } from '../../../src/utils/customerRegistration';
+import { DEFAULT_CUSTOMER_CITY, DEFAULT_CUSTOMER_TYPE, validateCustomerTaxId, normalizeCustomerPriceBasis, normalizeCustomerCurrency, normalizeCustomerQuoteTemplate, normalizeCustomerContacts } from '../../../src/utils/customerRegistration';
 import { parseClosureInput, openItems, planBalanceClosure, recordBalanceClosure, cancelBalanceClosure, listBalanceClosures, closureLines, BalanceClosureError } from '../../services/balanceClosing';
 import { applyCustomerDelete } from '../../services/customerDelete';
 
@@ -173,6 +173,9 @@ v1CustomersRouter.post('/', requirePermission(PERMISSIONS.CUSTOMERS_CREATE), (re
   }
   const quoteTemplate = normalizeCustomerQuoteTemplate(req.body.quoteTemplate);
   if (quoteTemplate.error) return res.status(400).json({ success: false, message: quoteTemplate.error });
+  // 2026-12-30: Çoklu yetkili (eklemeli). Verildiyse ilk kişi contactName'i ezer.
+  const contactsNorm = normalizeCustomerContacts(req.body.contacts);
+  if (contactsNorm.error) return res.status(400).json({ success: false, message: contactsNorm.error });
 
   const taxId = validateCustomerTaxId(taxNumber);
   const identity = validateCustomerTaxId(nationalId, true);
@@ -211,7 +214,8 @@ v1CustomersRouter.post('/', requirePermission(PERMISSIONS.CUSTOMERS_CREATE), (re
     title: finalTitle,
     firstName,
     lastName,
-    contactName: contactName || `${firstName || ''} ${lastName || ''}`.trim() || undefined,
+    contactName: contactsNorm.value?.[0]?.name || contactName || `${firstName || ''} ${lastName || ''}`.trim() || undefined,
+    ...(contactsNorm.value ? { contacts: contactsNorm.value } : {}),
     taxNumber: taxNumber == null ? undefined : taxId.value,
     nationalId: nationalId == null ? undefined : identity.value,
     taxOffice,
@@ -434,6 +438,13 @@ v1CustomersRouter.put('/:id', requirePermission(PERMISSIONS.CUSTOMERS_UPDATE), (
     const qt = normalizeCustomerQuoteTemplate(updates.quoteTemplate);
     if (qt.error) return res.status(400).json({ success: false, message: qt.error });
     updates.quoteTemplate = qt.value;
+  }
+  // 2026-12-30: Çoklu yetkili — v1 PUT gövdeyi doğrudan yayıyordu; contacts doğrulanmadan yazılıyordu, artık ortak doğrulayıcıdan geçer ve ilk kişi contactName'e senkronlanır.
+  if (Object.prototype.hasOwnProperty.call(updates, 'contacts')) {
+    const cn = normalizeCustomerContacts(updates.contacts);
+    if (cn.error) return res.status(400).json({ success: false, message: cn.error });
+    updates.contacts = cn.value;
+    if (cn.value?.[0]) updates.contactName = cn.value[0].name;
   }
 
   for (const field of ['taxNumber', 'nationalId'] as const) {

@@ -60,6 +60,19 @@ export class ProviderFactory {
   ]);
 
   /**
+   * 2026-12-30: Sağlayıcı kimliği takma adları. Liste yolu (`HIZLI` /
+   * `HIZLI_TEKNOLOJI` + paylaşımlı yerleşim) ile eşitleme yolu aynı hesabı
+   * çözebilsin diye `HIZLI` kısaltması da gerçek Hızlı Teknoloji adapter'ına
+   * bağlanır. Bu bir MOCK/yedek fallback'i DEĞİLDİR: aynı gerçek adapter
+   * döner; kayıtta HIZLI seçili bir firmanın "eşitle"si artık tanınmayan
+   * entegratör hatasıyla düşmez. Kayıtlı test provider'ı (registerProvider)
+   * takma adları EZEBİLİR — testler mock kaydetmeye devam eder.
+   */
+  private static providerAliases: Map<string, string> = new Map<string, string>([
+    ['HIZLI', 'HIZLI_TEKNOLOJI'],
+  ]);
+
+  /**
    * Yeni bir provider adapter kaydeder (Gelecekte Logo, Foriba vb. ekleme kolaylığı)
    */
   public static registerProvider(provider: ElectronicDocumentProvider) {
@@ -104,7 +117,7 @@ export class ProviderFactory {
       );
     }
 
-    const provider = this.providers.get(provKey);
+    const provider = this.providers.get(provKey) || this.providers.get(ProviderFactory.providerAliases.get(provKey) || '');
     if (!provider) {
       throw new ProviderConfigurationError(
         tenantId,

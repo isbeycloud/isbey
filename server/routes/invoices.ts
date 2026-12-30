@@ -161,6 +161,8 @@ export const createInvoice: RequestHandler = async (req, res) => {
     invoiceDesignId,
     // 2026-10-20: sıfır tutarlı satışta zorunlu gerekçe (bkz. zeroPriceGate).
     zeroTotalReason,
+    // 2026-12-30: Yetersiz stok uyarısını kullanıcı kabul ettiyse true (tek belge).
+    acceptNegativeStock,
     // 2026-12-17: onay akışı — kural eşleşiyorsa bu talep numarasının APPROVED olması gerekir.
     approvalRequestId,
   } = req.body;
@@ -253,6 +255,7 @@ export const createInvoice: RequestHandler = async (req, res) => {
       // 2026-10-17: Faturanın depo alanı, kalemlerin çözümlenmiş deposundan
       // yazılır (aşağıdaki döngüde doldurulur) — `'wh-1'` fallback'i YOK.
       let invoiceWarehouse: Warehouse | undefined;
+      let negativeStockAccepted = false;
 
       // 3. Process items and calculate values
       // 2026-12-16: SERİ / LOT — ürün `trackSerial`/`trackLot` ise satır zorunlu
@@ -305,13 +308,20 @@ export const createInvoice: RequestHandler = async (req, res) => {
         }
 
         const wh = resolveItemWarehouse(draft.warehouses, warehouseId, product.warehouseId, tenantId);
+        let lineNegativeAccepted = false;
         // Check the same warehouse that will receive the stock movement.
         if (!isPurchase) {
           const stock = stockAtWarehouse(draft, tenantId, product, wh.id, variant?.id);
           const available = isRetail ? roundStockQuantity(stock) : stock;
           const label = variant ? `${product.name} (${variant.name})` : product.name;
           if (available < quantity) {
-            throw new Error(`Yetersiz stok! Ürün: ${label} (Mevcut: ${available} ${product.unit}, İstenen: ${quantity})`);
+            // 2026-12-30: EKSİDEN SATIŞ — ürün kartı tiki veya tek seferlik kullanıcı kabulü.
+            if (product.allowNegativeStockSale === true || acceptNegativeStock === true) {
+              negativeStockAccepted = true;
+              lineNegativeAccepted = true;
+            } else {
+              throw Object.assign(new Error(`Yetersiz stok! Ürün: ${label} (Mevcut: ${available} ${product.unit}, İstenen: ${quantity}) Eksiden satış yapmak için uyarıyı kabul edin veya ürün kartında "Eksiden satışa izin ver" tikini işaretleyin.`), { statusCode: 409, code: 'INSUFFICIENT_STOCK' });
+            }
           }
         }
 
@@ -437,6 +447,7 @@ export const createInvoice: RequestHandler = async (req, res) => {
           ...(lineSerialLot.lotNo ? { lotNo: lineSerialLot.lotNo } : {}),
           ...(lineSerialLot.serialNumbers?.length ? { serialNumbers: lineSerialLot.serialNumbers } : {}),
           ...(lineSerialLot.expiryDate ? { expiryDate: lineSerialLot.expiryDate } : {}),
+          ...(lineNegativeAccepted ? { negativeStockAccepted: true } : {}),
           notes: `${invoiceNo} nolu ${isPurchase ? 'Alış' : 'Satış'} Faturası`,
           userId: actingUserId,
           createdAt: new Date().toISOString(),
@@ -547,6 +558,7 @@ export const createInvoice: RequestHandler = async (req, res) => {
         zeroTotalReason: grandTotal <= 0 && typeof zeroTotalReason === 'string' && zeroTotalReason.trim()
           ? zeroTotalReason.trim()
           : undefined,
+        ...(negativeStockAccepted ? { negativeStockAccepted: true } : {}),
         notes: notes || '',
         items: processedItems,
         eInvoiceStatus: 'DRAFT',

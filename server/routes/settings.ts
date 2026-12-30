@@ -24,7 +24,7 @@ settingsRouter.put('/company', requireRole('SUPER_ADMIN', 'ADMIN', 'COMPANY_ADMI
     const updated = await storage.runTransaction(draft => {
       const linked = draft.tenants.find(t => t.id === req.tenantId);
       if (linked?.externalCustomerId && updateData.taxNumber !== undefined && String(updateData.taxNumber).trim() !== linked.taxNumber.trim()) throw new Error('Sağlayıcıya bağlı firmanın VKN/TCKN değeri değiştirilemez.');
-      const allowed = ['name', 'title', 'taxNumber', 'taxOffice', 'email', 'phone', 'address', 'city', 'district', 'postalCode', 'website', 'logoUrl', 'costingMethod'];
+      const allowed = ['name', 'title', 'taxNumber', 'taxOffice', 'email', 'phone', 'address', 'city', 'district', 'postalCode', 'website', 'logoUrl', 'costingMethod', 'authorizedPerson'];
       const patch = Object.fromEntries(Object.entries(updateData).filter(([key]) => allowed.includes(key)));
       draft.company = { ...draft.company, ...patch, id: req.tenantId! };
       const tenant = draft.tenants.find(t => t.id === req.tenantId)!;

@@ -41,6 +41,8 @@ export const InvoiceListView: React.FC = () => {
     setIsNewInvoiceModalOpen,
     newInvoiceType,
     setNewInvoiceType,
+    initialInvoiceProduct,
+    setInitialInvoiceProduct,
     openPrintModal,
     refreshKey,
     triggerRefresh,
@@ -654,8 +656,9 @@ export const InvoiceListView: React.FC = () => {
 
       <NewInvoiceModal
         isOpen={isNewInvoiceModalOpen}
-        onClose={() => setIsNewInvoiceModalOpen(false)}
+        onClose={() => { setIsNewInvoiceModalOpen(false); setInitialInvoiceProduct(null); }}
         invoiceType={newInvoiceType}
+        initialProduct={initialInvoiceProduct}
       />
 
       <OfficialEInvoiceViewerModal

@@ -183,6 +183,12 @@ export const DashboardView: React.FC = () => {
   const netProfit = data?.kpis?.thisMonthProfit ?? 0;
   // Düzenlenen belge sayısı: faturalar ucundan gelen GERÇEK kayıt sayısı.
   const totalDocs = invoices.length;
+  // 2026-12-30: DURUM BİLGİLERİ (server/routes/dashboard.ts statusInfo) — yoksa kart gösterilmez.
+  const statusInfo = data?.statusInfo ?? null;
+  const timelineLabel = (iso: string) => {
+    const d = new Date(iso + 'T00:00:00.000Z');
+    return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'long', timeZone: 'UTC' });
+  };
 
   const trends: any[] = Array.isArray(data?.monthlyTrends) ? data.monthlyTrends : [];
   const hasTrendData = trends.some(t => (t?.satis ?? 0) > 0 || (t?.gider ?? 0) > 0);
@@ -553,6 +559,50 @@ export const DashboardView: React.FC = () => {
         />
       </div>
 
+      {/* ─── 2a. DURUM BİLGİLERİ ─── Tahsilat/ödeme açık kalemleri, bu ay KDV, bankaya bağlı hesaplar. */}
+      {statusInfo && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px', marginTop: '16px' }}>
+          {[
+            { baslik: 'Tahsilatlar', veri: statusInfo.collections, gecmisEtiket: 'Vadesi geçmiş', planEtiket: 'Planlanmamış (vadesiz)' },
+            { baslik: 'Ödemeler', veri: statusInfo.payments, gecmisEtiket: 'Vadesi geçmiş', planEtiket: 'Planlanmamış (vadesiz)' },
+          ].map(kart => (
+            <div key={kart.baslik} className="m3-card" style={{ padding: '16px 20px' }} aria-label={kart.baslik}>
+              <div style={{ fontSize: 'var(--fs-md, 14px)', fontWeight: 700, color: 'var(--text-main)' }}>{kart.baslik}</div>
+              <div style={{ fontSize: 'var(--fs-xl, 20px)', fontWeight: 700, marginTop: '6px' }}>{formatCurrency(kart.veri.total)}</div>
+              <div style={{ fontSize: 'var(--fs-sm, 12px)', color: 'var(--text-muted)', marginTop: '2px' }}>{kart.veri.count} açık belge</div>
+              <div style={{ display: 'flex', gap: '16px', marginTop: '10px', fontSize: 'var(--fs-sm, 12px)' }}>
+                <span>{kart.gecmisEtiket}: <strong style={{ color: kart.veri.overdue > 0 ? 'var(--danger-text)' : 'var(--text-main)' }}>{formatCurrency(kart.veri.overdue)}</strong></span>
+                <span>{kart.planEtiket}: <strong>{formatCurrency(kart.veri.noDate)}</strong></span>
+              </div>
+            </div>
+          ))}
+          <div className="m3-card" style={{ padding: '16px 20px' }} aria-label="Bu ay oluşan KDV">
+            <div style={{ fontSize: 'var(--fs-md, 14px)', fontWeight: 700, color: 'var(--text-main)' }}>Bu Ay Oluşan KDV (toplam)</div>
+            <div style={{ fontSize: 'var(--fs-xl, 20px)', fontWeight: 700, marginTop: '6px' }}>{formatCurrency(statusInfo.thisMonthVat ?? 0)}</div>
+            <div style={{ fontSize: 'var(--fs-sm, 12px)', color: 'var(--text-muted)', marginTop: '2px' }}>Bu ay düzenlenen faturaların KDV toplamı</div>
+          </div>
+          <div className="m3-card" style={{ padding: '16px 20px' }} aria-label="Bankaya bağlı hesaplar">
+            <div style={{ fontSize: 'var(--fs-md, 14px)', fontWeight: 700, color: 'var(--text-main)' }}>Bankaya Bağlı Hesaplarınız</div>
+            {statusInfo.bankCount > 0 ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '8px' }}>
+                {(statusInfo.bankAccounts || []).slice(0, 4).map((h: any) => (
+                  <div key={h.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-sm, 12px)' }}>
+                    <span>{h.bankName || 'Banka'} — {h.accountName || 'Hesap'}</span>
+                    <strong>{formatCurrency(h.balance)}</strong>
+                  </div>
+                ))}
+                {statusInfo.bankCount > 4 && <div style={{ fontSize: 'var(--fs-xs, 11px)', color: 'var(--text-muted)' }}>+{statusInfo.bankCount - 4} hesap daha</div>}
+              </div>
+            ) : (
+              <div style={{ marginTop: '8px', fontSize: 'var(--fs-sm, 12px)', color: 'var(--text-muted)' }}>
+                Henüz bankaya bağlı hesap yok.{' '}
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setActiveView('banka')}>Hesap ekle</button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* ─── 2b. GELEN BELGE OPERASYON ŞERİDİ ───
           Kullanıcı isteği: "Pano üzerinde küçük operasyon kartları... Panoyu
           şişirmeyin." Bu yüzden KPI şeridi gibi TEK bir satır: iki kutu, her
@@ -908,6 +958,32 @@ export const DashboardView: React.FC = () => {
               })}
             </div>
           </div>
+
+          {/* 2026-12-30: YAKLAŞAN İŞLEMLER ÇİZELGESİ — vadeler (statusInfo.timeline) */}
+          {statusInfo && (
+            <div className="m3-card" style={{ padding: '24px' }}>
+              <h3 style={{ fontSize: 'var(--fs-lg, 16px)', fontWeight: 600, color: 'var(--text-main)', margin: '0 0 14px' }}>Yaklaşan İşlemler</h3>
+              {(statusInfo.timeline || []).length === 0 ? (
+                <div style={{ padding: '16px 8px', textAlign: 'center', color: 'var(--text-light)', fontSize: 'var(--fs-sm, 12px)' }}>
+                  Önümüzdeki 60 günde vadesi gelen açık belge yok.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  {(statusInfo.timeline || []).map((row: any) => (
+                    <div key={row.date} style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
+                      <span aria-hidden="true" style={{ width: '3px', alignSelf: 'stretch', minHeight: '30px', borderRadius: '2px', background: row.payments > 0 ? 'var(--warning-solid, #f59e0b)' : 'var(--success-text, #16a34a)', flexShrink: 0 }} />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 'var(--fs-md, 14px)', fontWeight: 600, color: 'var(--text-main)' }}>{timelineLabel(row.date)}</div>
+                        <div style={{ fontSize: 'var(--fs-xs, 11px)', color: 'var(--text-muted)' }}>
+                          {row.count} belge{row.collections > 0 ? ` · Tahsilat: ${formatCurrency(row.collections)}` : ''}{row.payments > 0 ? ` · Ödeme: ${formatCurrency(row.payments)}` : ''}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* MİNİ TAKVİM KARTI */}
           <div className="m3-card" style={{ padding: '24px' }}>

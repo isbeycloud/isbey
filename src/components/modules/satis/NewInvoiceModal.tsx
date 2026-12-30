@@ -12,7 +12,7 @@ import { usePriceListPricing } from '../../../hooks/usePriceListPricing';
 import { needsAutomaticQuote } from '../../../utils/priceResolver';
 import { normalizeCustomerCurrency } from '../../../utils/customerRegistration';
 import { loadDraftCustomer, useWorkspaceDraft } from '../../../hooks/useWorkspaceDraft';
-import { api, FinancialStatusUncertainError } from '../../../services/api';
+import { api, ApiError, FinancialStatusUncertainError } from '../../../services/api';
 import { FinancialRecoveryButton } from '../../common/FinancialRecoveryButton';
 import { useToast } from '../../../context/ToastContext';
 import { useAuth } from '../../../context/AuthContext';
@@ -36,11 +36,13 @@ interface NewInvoiceModalProps {
   onClose: () => void;
   invoiceType: 'SALES' | 'PURCHASE';
   initialCustomer?: Customer;
+  /** 2026-12-30: Stok ekranından satış — ön-seçili ürün (varsa ilk satır). */
+  initialProduct?: Product | null;
 }
 
 type InvoiceDraftItem = Omit<InvoiceItem, 'discountAmount' | 'lineTotal' | 'lineGrandTotal' | 'vatAmount' | 'withholdingAmount' | 'withholdingRate'> & { priceLocked?: boolean; trackSerial?: boolean; trackLot?: boolean };
 
-export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClose, invoiceType, initialCustomer }) => {
+export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClose, invoiceType, initialCustomer, initialProduct }) => {
   const { showToast } = useToast();
   const { canAccessModule } = useAuth();
   const { triggerRefresh, openPrintModal, setActiveView } = useApp();
@@ -104,7 +106,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
   const customerId = selectedCustomer?.id ?? resumedCustomerId.current;
   const hasDraft = !!(customerId || notes || items.length || ettnNo || replacesDespatch || paymentType !== 'OPEN_ACCOUNT' ||
     currency !== 'TRY' || exchangeRate !== 1 || invoiceCategory !== 'SATIS' || maturityDate || date !== new Date().toISOString().slice(0, 10));
-  const draft = useWorkspaceDraft(`invoice-${invoiceType}-${initialCustomer?.id ?? ''}`, isOpen, {
+  const draft = useWorkspaceDraft(`invoice-${invoiceType}-${initialCustomer?.id ?? ''}-${initialProduct?.id ?? ''}`, isOpen, {
     customerId, date, maturityDate, paymentType, warehouseId, notes, items, invoiceProfile, invoiceCategory,
     invoiceSubType,
     taxTab, replacesDespatch, ettnNo, invoiceSelection, currency, exchangeRate, priceBasis, pricingVersion: 1,
@@ -138,8 +140,10 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
     if (isOpen) {
       resumedCustomerId.current = undefined;
       resetForm();
+      let draftItemsRestored = false;
       draft.start(saved => {
         if (!Array.isArray(saved.items)) return;
+        if (saved.items.length) draftItemsRestored = true;
         setDate(saved.date);
         setMaturityDate(saved.maturityDate);
         setPaymentType(saved.paymentType);
@@ -198,6 +202,10 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
           }
         })
         .catch(() => { if (active) setWarehouses([]); });
+      // 2026-12-30: Stoktan satış — ürün ön-seçimi (yalnız boş faturada, taslak yoksa).
+      if (initialProduct && invoiceType === 'SALES' && !draftItemsRestored) {
+        void handleAddProductToItems(initialProduct);
+      }
     }
     return () => { active = false; invalidateRate(); };
   }, [isOpen, invoiceType, initialCustomer, invalidateRate]);
@@ -600,6 +608,11 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
   const profileError = invoiceType === 'SALES' ? recipientProfileError(invoiceProfile, taxpayerInfo?.isEInvoiceUser) : '';
   const handleSaveInvoice = async () => {
     if (saving || pricingProducts) return;
+    // 2026-12-30: Gönderim submitInvoice üzerinden yürür (eksiden satış kabulüyle tekrar için).
+    void submitInvoice(false);
+  };
+
+  const submitInvoice = async (acceptNegativeStock: boolean) => {
     if (profileError) { setTaxTab('EDEVLET'); showToast(profileError, 'warning'); return; }
     setFormError('');
     if (currency !== 'TRY' && (!(exchangeRate > 0) || !Number.isFinite(exchangeRate))) { const m='Geçerli döviz kurunu girin.'; setFormError(m); showToast(m, 'warning'); return; }
@@ -680,6 +693,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
       zeroTotalReason = cevap.trim();
     }
 
+    let retryingNegativeStock = false;
     draft.clear();
     setSaving(true);
     try {
@@ -702,6 +716,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
         recipientTaxNumber: selectedCustomer.taxNumber,
         recipientAliasGB: taxpayerInfo?.aliases?.find((a: any) => a.type === 'GB')?.alias,
         zeroTotalReason,
+        ...(acceptNegativeStock ? { acceptNegativeStock: true } : {}),
         items: calculatedItems.map(({ priceLocked: _locked, trackSerial: _ts, trackLot: _tl, ...item }) => item),
       });
 
@@ -713,13 +728,27 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
         openPrintModal('A4_INVOICE', `${res.invoice.invoiceNo} Faturası`, res.invoice);
       }
     } catch (err: any) {
+      // 2026-12-30: EKSİDEN SATIŞ — sunucu yetersiz stokta kodlu 409 döner.
+      // Kullanıcıya uyarı gösterilir; kabul ederse AYNI belge tek seferlik
+      // acceptNegativeStock ile yeniden gönderilir. Seri/lot hataları buraya GİRMEZ.
+      if (err instanceof ApiError && err.code === 'INSUFFICIENT_STOCK' && !acceptNegativeStock && invoiceType === 'SALES') {
+        const kabul = window.confirm(
+          `${err.message}\n\nStok yetersiz olduğu hâlde bu satış yine de kaydedilsin mi?\n\nKabul ederseniz stok eksiye düşer. Vazgeçerseniz fatura kaydedilmez; miktarı düzeltebilir veya ürün kartında "Eksiden satışa izin ver" tikini işaretleyebilirsiniz.`
+        );
+        if (kabul) {
+          retryingNegativeStock = true;
+          void submitInvoice(true);
+          return;
+        }
+      }
       draft.keepIfRejected(err);
       setRecovery(err instanceof FinancialStatusUncertainError ? err : undefined);
       const m = err?.message || 'Fatura kaydedilemedi.';
       setFormError(m);
       showToast(m, 'error');
     } finally {
-      setSaving(false);
+      if (!retryingNegativeStock) setSaving(false);
+      retryingNegativeStock = false;
     }
   };
 

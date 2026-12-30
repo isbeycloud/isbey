@@ -65,6 +65,9 @@ interface AppContextType {
   setIsNewInvoiceModalOpen: (open: boolean) => void;
   newInvoiceType: 'SALES' | 'PURCHASE';
   setNewInvoiceType: (type: 'SALES' | 'PURCHASE') => void;
+  /** 2026-12-30: Stok listesinden "Satış" ile açılan faturada ön-seçili ürün. */
+  initialInvoiceProduct?: import('../types').Product | null;
+  setInitialInvoiceProduct: (product: import('../types').Product | null) => void;
 
   // New Modals
   isNewQuoteModalOpen: boolean;
@@ -164,6 +167,7 @@ export const AppProvider: React.FC<{
   const [isNewProductModalOpen, setIsNewProductModalOpen] = useState(false);
   const [isNewInvoiceModalOpen, setIsNewInvoiceModalOpen] = useState(initialForm === 'invoice');
   const [newInvoiceType, setNewInvoiceType] = useState<'SALES' | 'PURCHASE'>('SALES');
+  const [initialInvoiceProduct, setInitialInvoiceProduct] = useState<import('../types').Product | null>(null);
 
   // Phase 2 Modals
   const [isNewQuoteModalOpen, setIsNewQuoteModalOpen] = useState(initialForm === 'quote');
@@ -380,6 +384,8 @@ export const AppProvider: React.FC<{
         setIsNewInvoiceModalOpen,
         newInvoiceType,
         setNewInvoiceType,
+        initialInvoiceProduct,
+        setInitialInvoiceProduct,
         isNewQuoteModalOpen,
         setIsNewQuoteModalOpen,
         isNewWaybillModalOpen,

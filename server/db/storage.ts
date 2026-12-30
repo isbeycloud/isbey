@@ -1802,7 +1802,11 @@ class StorageManager {
             variantDelta.set(m.variantId, prev + (m.direction === 'IN' ? qty : -qty));
           }
         }
-        prod.currentStock = Math.max(0, Math.round((inQty - outQty) * 1000) / 1000);
+        // 2026-12-30: Eksiden satış (ürün tiki veya kullanıcı kabulü) yapılan
+        // üründe eksi bakiye GÖSTERİLİR; aksi hâlde eski kenet (0) sürer.
+        const allowNegative = prod.allowNegativeStockSale === true || mvs.some(m => (m as any).negativeStockAccepted === true);
+        const netStock = Math.round((inQty - outQty) * 1000) / 1000;
+        prod.currentStock = allowNegative ? netStock : Math.max(0, netStock);
 
         // Varyantlı üründe ürün stoğu = varyant stoklarının toplamıdır.
         // Varyant satırları hareketlerden hesaplanır; varyantsız hareketler
@@ -1812,15 +1816,19 @@ class StorageManager {
           for (const v of prod.variants) {
             const delta = variantDelta.get(v.id);
             if (delta !== undefined) {
-              v.currentStock = Math.max(0, Math.round(delta * 1000) / 1000);
+              const vNet = Math.round(delta * 1000) / 1000;
+            v.currentStock = (prod as any).allowNegativeStockSale === true || mvs.some(m => (m as any).negativeStockAccepted === true && (m.variantId === v.id || !m.variantId))
+              ? vNet : Math.max(0, vNet);
             }
             variantTotal += Number(v.currentStock || 0);
           }
-          const unassigned = Math.max(0, Math.round((inQty - outQty - variantTotal) * 1000) / 1000);
+          const unassignedRaw = Math.round((inQty - outQty - variantTotal) * 1000) / 1000;
+          const unassigned = allowNegative ? unassignedRaw : Math.max(0, unassignedRaw);
           // Eski (varyantsız) hareketler varsa ürün toplamı korunur; yoksa
           // toplam varyant toplamına eşitlenir.
-          prod.currentStock = unassigned > 0
-            ? Math.max(0, Math.round((variantTotal + unassigned) * 1000) / 1000)
+          const variantSum = Math.round((variantTotal + unassigned) * 1000) / 1000;
+          prod.currentStock = unassigned > 0 || allowNegative
+            ? (allowNegative ? variantSum : Math.max(0, variantSum))
             : Math.max(0, Math.round(variantTotal * 1000) / 1000);
         }
       }

@@ -18,6 +18,7 @@ import { validateSerialLotLine, cleanSerialLotFields, deriveSerialLotLedger, ava
 import { calculateInvoiceLine } from '../../src/utils/invoiceLineMath';
 import { allowsWithholding, findWithholding, normalizeInvoiceCategory, validateInvoiceTaxes } from '../../src/utils/invoiceTaxes';
 import { assertPeriodOpen } from './periodLock';
+import { stockAtWarehouse } from './warehouseStock';
 import { assertDocumentApproved } from './approvalFlow';
 import { allocateInvoiceNumber, resolveInvoiceChoices } from './invoicePreferences';
 import { fulfillOrder, isWaybillInvoiced } from './orderFulfillmentService';
@@ -77,6 +78,8 @@ export interface CreateInvoiceParams {
    * yok sayılır. Boşsa/yetersizse `zeroPriceGate` faturasız 400 döndürür.
    */
   zeroTotalReason?: string;
+  /** 2026-12-30: Yetersiz stok uyarısını kullanıcı kabul ettiyse true (tek belge). */
+  acceptNegativeStock?: boolean;
   /**
    * 2026-10-21: Bedelsiz satışın YETKİSİ. Çağıran route bunu `req.user` ve
    * `req.userRole`'den doldurur — istemci gövdesinden ASLA. Boş bırakılırsa
@@ -190,6 +193,7 @@ export class DocumentConversionService {
     // KENDİ satış fiyatı da taşınır: "fiyatı var ama satıra 0 girilmiş" satırı
     // toplam 0 olmasa bile görünür kılabilmek için.
     const kapiSatirlari: ZeroPriceLineInput[] = [];
+    let negativeStockAccepted = false;
 
     // 2026-12-16: SERİ / LOT — ürün `trackSerial`/`trackLot` ise satır zorunlu
     // alanları doğrulanır (stoktaki seri listesi OUT yönünde kontrol için).
@@ -223,6 +227,22 @@ export class DocumentConversionService {
         lineSerialLot = cleanSerialLotFields(it);
       }
       serialLotPerLine.push(lineSerialLot);
+      // 2026-12-30: EKSİDEN SATIŞ KAPISI — seri/lot doğrulamasından SONRA,
+      // stok hareketinden ÖNCE. Ürün kartı tiki (allowNegativeStockSale) ya da
+      // kullanıcının tek seferlik kabulü (acceptNegativeStock) ister.
+      // İkisi de yoksa kodlu 409 ile durur; modal uyarıyı gösterip sorar.
+      let lineNegativeAccepted = false;
+      if (isSalesFlow && !sourceWaybillId) {
+        const available = stockAtWarehouse(db, tenantId, product, whId, it.variantId);
+        if (available < qty) {
+          if (product.allowNegativeStockSale === true || params.acceptNegativeStock === true) {
+            negativeStockAccepted = true;
+            lineNegativeAccepted = true;
+          } else {
+            throw Object.assign(new Error(`Yetersiz stok! Ürün: ${product.name} (Mevcut: ${available} ${product.unit || 'Adet'}, İstenen: ${qty}) Eksiden satış yapmak için uyarıyı kabul edin veya ürün kartında "Eksiden satışa izin ver" tikini işaretleyin.`), { statusCode: 409, code: 'INSUFFICIENT_STOCK' });
+          }
+        }
+      }
       const price = Number(it.unitPrice) || 0;
       const vatR = it.vatRate !== undefined ? Number(it.vatRate) : (product.vatRate ?? 20);
       const d1 = Number(it.discount1) || 0;
@@ -342,6 +362,7 @@ export class DocumentConversionService {
           ...(lineSerialLot.lotNo ? { lotNo: lineSerialLot.lotNo } : {}),
           ...(lineSerialLot.serialNumbers?.length ? { serialNumbers: lineSerialLot.serialNumbers } : {}),
           ...(lineSerialLot.expiryDate ? { expiryDate: lineSerialLot.expiryDate } : {}),
+          ...(lineNegativeAccepted ? { negativeStockAccepted: true } : {}),
           userId,
           createdBy: username,
           createdAt: now,
@@ -446,6 +467,7 @@ export class DocumentConversionService {
       zeroTotalReason: !Number.isFinite(grandTotal) || grandTotal <= 0
         ? String(params.zeroTotalReason || '').trim() || undefined
         : undefined,
+      ...(negativeStockAccepted ? { negativeStockAccepted: true } : {}),
       userId,
       isDeleted: false,
       createdAt: now,
