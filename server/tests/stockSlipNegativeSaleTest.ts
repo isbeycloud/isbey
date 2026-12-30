@@ -14,9 +14,13 @@
  *     izini taşır. Ürün tiki işaretliyse onaysız da geçer.
  *  5. Seri takipli üründe eksiden satış KABULÜ seri kuralını BYPASS ETMEZ:
  *     serisiz satış yine seri hatasıyla durur (kod INSUFFICIENT_STOCK değildir).
- * Ağa ÇIKMAZ.
+ *  6. Legacy HTTP: tek birim iki satırda satılamaz, işlem geri alınır.
+ * Yalnızca yerel HTTP sunucusuna bağlanır.
  */
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import express from 'express';
+import jwt from 'jsonwebtoken';
 import path from 'node:path';
 import fs from 'node:fs';
 
@@ -178,5 +182,42 @@ const errSeri = await expectReject(() => DocumentConversionService.createInvoice
 assert.notEqual(errSeri.code, 'INSUFFICIENT_STOCK', 'hata stok kodu olmamalı; seri kuralı önce devreye girer');
 assert.ok(/seri/i.test(errSeri.message || ''), `hata seri kuralından gelmeli, gelen: ${errSeri.message}`);
 assert.equal(invoiceCount(), invBefore, 'serisiz satış faturası yazılmamalı');
+
+// 6) Legacy POST /api/invoices: ilk satırın çıkışı ikinci satırda görülmeli.
+// Seed'den gelen VKN'yi yalnız bu senaryoda temizle, dış mükellefiyet sorgusu yapılmasın.
+storage.update(db => {
+  db.customers.find(c => c.tenantId === T && c.id === 'slip-customer')!.taxNumber = '';
+});
+const { invoicesRouter } = await import('../routes/invoices');
+const app = express();
+app.use(express.json());
+app.use('/api/invoices', invoicesRouter);
+const server = app.listen(0, '127.0.0.1');
+try {
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const token = jwt.sign({ userId: 'slip-admin', tenantId: T }, process.env.JWT_SECRET!, { expiresIn: '5m' });
+  const before = { invoices: invoiceCount(), movements: movementCount() };
+  assert.equal(stockOf(tiksiz.id), 1);
+  const res = await fetch(`http://127.0.0.1:${address.port}/api/invoices`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      type: 'SALES', customerId: 'slip-customer', warehouseId: WH, date: now.slice(0, 10),
+      items: [singleUnit, { ...singleUnit }],
+    }),
+  });
+  const body = await res.json() as { code: string; message: string };
+  assert.equal(res.status, 409, body.message);
+  assert.equal(body.code, 'INSUFFICIENT_STOCK');
+  assert.match(body.message, /Mevcut: 0\b/, 'ikinci satır ilk çıkıştan sonra sıfır stok görmeli');
+  assert.equal(invoiceCount(), before.invoices);
+  assert.equal(movementCount(), before.movements);
+  assert.equal(stockOf(tiksiz.id), 1);
+  console.log('PASS: Legacy faturada aynı ürünün ikinci satırı yetersiz stokla reddedilir, fatura ve stok hareketi kaydedilmez.');
+} finally {
+  server.close();
+}
 
 console.log('Stock slips + negative sale: slip mapping/direction, invalid-slip rejection, product flag additive, coded 409 gate, accept-once flow, product-tick flow, serial rule not bypassed PASS.');
