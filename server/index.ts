@@ -503,6 +503,19 @@ const startListening = () => app.listen(Number(PORT), process.env.HOST || '127.0
     }, E_DOC_QUEUE_INTERVAL_MS);
   }
 
+  // 2026-12-30: Otomatik fatura aktarımı — anahtarı açık firmalar için 15 dk'da bir
+  // eşitler + hazır belgeleri içe aktarır, sonucu bildirime yazar (autoTransferService).
+  if (integrationJobsEnabled) {
+    setInterval(async () => {
+      try {
+        const { runAutoTransferAll } = await import('./services/autoTransferService');
+        await runAutoTransferAll();
+      } catch (error) {
+        console.warn('[AUTO-TRANSFER] Periyodik koşu hatası:', error instanceof Error ? error.message : error);
+      }
+    }, 15 * 60 * 1000);
+  }
+
   // Her 23 saatte bir token yenile (token 24 saat geçerli)
   const TOKEN_REFRESH_INTERVAL_MS = 23 * 60 * 60 * 1000; // 23 saat
   if (integrationJobsEnabled) setInterval(async () => {

@@ -137,6 +137,7 @@ const suites = [
   'xsltSecurityTest.ts',
   'eInvoiceLivePreparationTest.ts',
   'eServicesTest.ts',
+  'autoTransferPanelTest.ts',
   'serviceEntitlementsTest.ts',
   'hizliDealerPortalTest.ts',
   'productionProvisioningTest.ts', 'productionTenantTest.ts', 'membershipIsolationTest.ts',

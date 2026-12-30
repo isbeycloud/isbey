@@ -6,6 +6,7 @@ import type { NotificationInbox, PlatformNotice } from '../../src/types/platform
 import { dueAlertAccess, getDueAlerts } from '../services/dueAlerts';
 import { DebtTrackingStore } from '../services/debtTracking';
 import { visibleSystemNotifications } from '../services/systemNotifications';
+import { autoTransferBellSummary } from '../services/autoTransferService';
 import { menuAllowsView } from '../../src/data/erpMenus';
 import { serviceAllowsView } from '../../src/data/serviceAccess';
 
@@ -77,9 +78,14 @@ function getInbox(db: DatabaseState, tenantId: string, user: Parameters<typeof d
     } catch { debtError = true; }
   }
 
+  // 2026-12-30: Otomatik aktarım son durumu — yalnız e-Dönüşüm menü kapsamı
+  // olan kullanıcıya bilgi verilir; sayım durum alanlarından (XML açmadan).
+  const autoTransferEnabledView = menuAllowsView(user.allowedMenuIds, 'edonusum') && serviceAllowsView(user.serviceMenuIds, 'edonusum');
+  const autoTransfer = autoTransferEnabledView ? autoTransferBellSummary(db, tenantId) : null;
+
   return { keys, inbox: { success: true, unread: unread.length, totalUnread: unread.length + systemAndOperationalUnread,
     welcome: unread.find(notice => notice.kind === 'WELCOME') ?? null, notices: unreadFirst(notices, 20),
-    systemNotices: unreadFirst(systemNotices, 5), dueCounts, debtCounts, debtError } };
+    systemNotices: unreadFirst(systemNotices, 5), dueCounts, debtCounts, debtError, autoTransfer } };
 }
 
 platformNoticesRouter.get('/', (req, res) => {

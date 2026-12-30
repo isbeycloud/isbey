@@ -912,6 +912,11 @@ export const api = {
     hizliConnection?: { poolMatched: boolean; apiKeySource: 'company' | 'server' | 'missing'; secretKeyConfigured: boolean; webServiceConfigured: boolean };
   }>('/v1/e-invoice/settings', { signal }),
   syncTenantHizliPortfolio: () => request<{ success: boolean; changed: boolean; message: string }>('/v1/e-invoice/settings/portfolio-sync', { method: 'POST' }),
+  setAutoTransfer: (enabled: boolean) => request<{ success: boolean; enabled: boolean; message: string }>('/v1/e-invoice/settings/auto-transfer', {
+    method: 'POST', body: JSON.stringify({ enabled }),
+  }),
+  getAutoTransferPanel: (signal?: AbortSignal) => request<{ success: boolean; panel: import('../types/invoiceTransfer').AutoTransferPanel }>('/v1/e-documents/incoming/auto-transfer-panel', { signal }),
+  runAutoTransferNow: () => request<{ success: boolean; ok: boolean; skipped?: boolean; imported: number; summary: string; panel?: import('../types/invoiceTransfer').AutoTransferPanel }>('/v1/e-documents/incoming/auto-transfer-run', { method: 'POST' }),
   saveTenantHizliSettings: (settings: {
     environment: 'TEST' | 'PRODUCTION';
     senderAliasGB: string; senderAliasPK: string; senderIdentifier?: string; senderTitle?: string;

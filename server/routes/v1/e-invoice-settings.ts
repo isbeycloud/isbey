@@ -73,6 +73,37 @@ v1EinvoiceSettingsRouter.get('/settings', requirePermission(PERMISSIONS.COMPANY_
   res.json({ success: true, configured: true, settings: maskedSettings, hizliConnection });
 });
 
+/**
+ * POST /settings/auto-transfer — Otomatik fatura aktarımı anahtarı (aktif/pasif).
+ * Entegrasyon ayarının geri kalanına dokunmaz; yalnız anahtarı değiştirir ve
+ * denetim kaydına yazar. Kayıtlı ayar yoksa 400 (uydurma ayar açılmaz).
+ */
+v1EinvoiceSettingsRouter.post('/settings/auto-transfer', requirePermission(PERMISSIONS.COMPANY_UPDATE), (req, res) => {
+  const tenantId = req.tenantId!;
+  const enabled = req.body?.enabled;
+  if (typeof enabled !== 'boolean') {
+    return res.status(400).json({ success: false, message: 'enabled alanı true/false olmalıdır.' });
+  }
+  const db = storage.getState();
+  const settings = (db.tenantEinvoiceSettings || []).find(s => s.tenantId === tenantId);
+  if (!settings) {
+    return res.status(400).json({ success: false, message: 'Önce e-Dönüşüm entegrasyon ayarını kaydedin; ardından otomatik aktarımı açabilirsiniz.' });
+  }
+  const now = new Date().toISOString();
+  storage.update(draft => {
+    const target = (draft.tenantEinvoiceSettings || []).find(s => s.tenantId === tenantId)!;
+    target.autoTransferEnabled = enabled;
+    target.updatedAt = now;
+  }, true);
+  storage.addAuditLog({
+    userId: req.user.id, username: req.user.fullName || req.user.username, companyId: tenantId,
+    action: enabled ? 'AUTO_TRANSFER_ENABLED' : 'AUTO_TRANSFER_DISABLED', module: 'SETTINGS',
+    ipAddress: req.ip || '127.0.0.1',
+    details: `Otomatik fatura aktarımı ${enabled ? 'AÇILDI' : 'KAPATILDI'}.`,
+  });
+  return res.json({ success: true, enabled, message: enabled ? 'Otomatik fatura aktarımı açıldı.' : 'Otomatik fatura aktarımı kapatıldı.' });
+});
+
 v1EinvoiceSettingsRouter.post('/settings/portfolio-sync', requirePermission(PERMISSIONS.COMPANY_UPDATE), async (req, res) => {
   try {
     // 2026-12-02: Codex burada `syncLinkedHizliPortfolio` çağırıyordu ama o fonksiyon
@@ -115,7 +146,11 @@ v1EinvoiceSettingsRouter.put('/settings', requirePermission(PERMISSIONS.COMPANY_
     defaultDespatchProfile,
     autoSendToGib,
     defaultInvoicePrefix,
+    autoTransferEnabled,
   } = req.body;
+  if (autoTransferEnabled !== undefined && typeof autoTransferEnabled !== 'boolean') {
+    return res.status(400).json({ success: false, message: 'Otomatik aktarım alanı true/false olmalıdır.' });
+  }
 
   const requestedPrefix = defaultInvoicePrefix === undefined ? undefined : String(defaultInvoicePrefix).trim().toUpperCase();
   if (requestedPrefix !== undefined && !/^[A-Z][A-Z0-9]{2}$/.test(requestedPrefix)) {
@@ -196,6 +231,7 @@ v1EinvoiceSettingsRouter.put('/settings', requirePermission(PERMISSIONS.COMPANY_
       defaultInvoiceProfile: defaultInvoiceProfile || 'TEMELFATURA',
       defaultDespatchProfile: defaultDespatchProfile || 'TEMELIRSALIYE',
       autoSendToGib: autoSendToGib || false,
+      autoTransferEnabled: autoTransferEnabled === true,
       integrationEnabled: true,
       status: 'ACTIVE',
       createdAt: now,
@@ -212,6 +248,7 @@ v1EinvoiceSettingsRouter.put('/settings', requirePermission(PERMISSIONS.COMPANY_
     if (defaultInvoiceProfile) settings.defaultInvoiceProfile = defaultInvoiceProfile;
     if (defaultDespatchProfile) settings.defaultDespatchProfile = defaultDespatchProfile;
     if (autoSendToGib !== undefined) settings.autoSendToGib = autoSendToGib;
+    if (autoTransferEnabled !== undefined) settings.autoTransferEnabled = autoTransferEnabled;
     settings.updatedAt = now;
   }
 

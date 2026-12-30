@@ -29,6 +29,7 @@ import { getHizliProviderDocumentVisual, HizliDirectoryConfigurationError, listH
 import { HizliWsCredentialError } from '../../services/hizliTenantCredentialRegistry';
 import { historyDates } from '../../services/outgoingTransferOperations';
 import { canQueueTransfer } from '../../services/transferQueueWorker';
+import { getAutoTransferPanel, runAutoTransferForTenant } from '../../services/autoTransferService';
 
 export const v1EDocumentsRouter = Router();
 
@@ -188,6 +189,31 @@ v1EDocumentsRouter.get('/incoming/bulk-preview', requirePermission(PERMISSIONS.E
   });
   res.json({ success: true, data: rows, total: list.length, page: Number(page), pageSize: TRANSFER_BATCH_SIZE });
 });
+
+/**
+ * GET /incoming/auto-transfer-panel — Kontrol paneli verisi: aktarılan,
+ * sorunlu, eşleştirme bekleyen ve hazır belgelerin listeleri + anahtar durumu.
+ * Kart erişimi bulk-preview ile aynı kapıdan hesaplanır.
+ */
+v1EDocumentsRouter.get('/incoming/auto-transfer-panel', requirePermission(PERMISSIONS.EINVOICE_VIEW), (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ success: true, panel: getAutoTransferPanel(req.tenantId!, incomingCardAccess(req)) });
+});
+
+/**
+ * POST /incoming/auto-transfer-run — "Şimdi çalıştır": anahtar AÇIKSA eşitler
+ * ve hazır belgeleri aktarır. Anahtar kapalıysa ağa çıkarılmaz (skipped döner).
+ */
+v1EDocumentsRouter.post('/incoming/auto-transfer-run', requirePermission(PERMISSIONS.EINVOICE_VIEW),
+  requirePermission(PERMISSIONS.INVOICES_CREATE), async (req, res) => {
+    try {
+      const result = await runAutoTransferForTenant(req.tenantId!,
+        { id: req.user.id, name: req.user.fullName || req.user.username }, incomingCardAccess(req));
+      return res.json({ success: true, ...result, panel: getAutoTransferPanel(req.tenantId!, incomingCardAccess(req)) });
+    } catch (error: any) {
+      return res.status(502).json({ success: false, message: error instanceof Error ? error.message : 'Otomatik aktarım koşusu tamamlanamadı.' });
+    }
+  });
 
 v1EDocumentsRouter.post('/incoming/bulk-transfer', requirePermission(PERMISSIONS.EINVOICE_VIEW),
   requirePermission(PERMISSIONS.INVOICES_CREATE), async (req, res) => {

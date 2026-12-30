@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { ArrowDownToLine, Eye, RefreshCw, Search, SlidersHorizontal } from 'lucide-react';
+import { ArrowDownToLine, BarChart3, Eye, RefreshCw, Search, SlidersHorizontal } from 'lucide-react';
 import { electronicDocumentSections, type DespatchSection, type ElectronicDocumentSection, type HizliProviderDocumentList, type HizliProviderDocumentRow, type ProviderTransferState } from '../../../data/hizliBilisimNavigation';
 import { useApp } from '../../../context/AppContext';
 import { useAuth } from '../../../context/AuthContext';
@@ -19,6 +19,7 @@ import { InvoiceTransferMatchModal, type OpenInvoiceMatching } from './InvoiceTr
 import { ProviderDocumentViewer } from './ProviderDocumentViewer';
 import { WaybillViewerModal } from '../irsaliye/WaybillViewerModal';
 import { OfficialEInvoiceViewerModal } from './OfficialEInvoiceViewerModal';
+import { AutoTransferPanel } from './AutoTransferPanel';
 import './EServicePanels.css';
 
 const statusLabels: Record<string, string> = {
@@ -215,6 +216,8 @@ function ElectronicDocumentList({ section, inWorkspace, onClose, openMatching, m
   const [jobs, setJobs] = useState<TransferJob[]>([]);
   const [job, setJob] = useState<TransferJob>();
   const [showQueue, setShowQueue] = useState(false);
+  // 2026-12-30: Otomatik aktarım kontrol paneli penceresi (yalnız gelen fatura).
+  const [autoPanelOpen, setAutoPanelOpen] = useState(false);
   const action = useRef<AbortController | undefined>(undefined);
   const autoSelectApplied = useRef<string | null>(null);
   useEffect(() => () => action.current?.abort(), []);
@@ -546,6 +549,7 @@ function ElectronicDocumentList({ section, inWorkspace, onClose, openMatching, m
           </button>
           {!!selectedIds.size && <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setSelected([])}>Seçimi temizle</button>}
           <button type="button" className="btn btn-secondary" aria-expanded={showQueue} onClick={() => setShowQueue(value => !value)}>Aktarım kuyruğu</button>
+          {direction === 'incoming' && !despatch && <button type="button" className="btn btn-secondary" aria-expanded={autoPanelOpen} onClick={() => setAutoPanelOpen(true)}><BarChart3 size={16} /> Kontrol paneli</button>}
           {!!selectedMissingRows.length && <button type="button" className="btn btn-primary" disabled={busy} onClick={() => importSelected(selectedRows, selectedMissingRows)}>
             <ArrowDownToLine size={16} />{operation === 'import' ? 'Eşitleniyor…' : `Seçilenleri içe aktar (${selectedMissingRows.length} eşitleme bekliyor${selectedRows.length ? `, ${selectedRows.length} hazır` : ''})`}
           </button>}
@@ -665,6 +669,9 @@ function ElectronicDocumentList({ section, inWorkspace, onClose, openMatching, m
         onClose={() => setPreview(undefined)} onDocumentLoad={useInvoiceCards ? showDocumentDetails : undefined} />}
       {erpWaybill && <WaybillViewerModal waybill={erpWaybill} onClose={() => setErpWaybill(null)} />}
       {erpInvoice && <OfficialEInvoiceViewerModal isOpen invoice={erpInvoice} readOnly onClose={() => setErpInvoice(null)} />}
+      <AutoTransferPanel open={autoPanelOpen} onClose={() => setAutoPanelOpen(false)} onChanged={() => {
+        setListRequest(previous => ({ dates: previous.dates, connectionRetryFor: refreshKey }));
+      }} />
       {confirmation && <Modal isOpen title="ERP aktarımını onayla" size="large" onClose={() => { if (operation !== 'queue') setConfirmation(undefined); }}
         footer={<><button type="button" className="btn btn-secondary" disabled={operation === 'queue'} onClick={() => setConfirmation(undefined)}>İptal</button>
           <button type="button" className="btn btn-primary" disabled={operation === 'queue'} onClick={() => submitTransfer(confirmation)}>{operation === 'queue' ? 'Kuyruğa alınıyor…' : 'Onayla ve aktar'}</button></>}>

@@ -414,6 +414,13 @@ export const Header: React.FC = () => {
                   <small>{notice.kind === 'WELCOME' ? 'Açılış mesajı' : 'Duyuru'}{!notice.read && ' · Okunmadı'}</small>
                 </button>)}
               </div>}
+              {inbox?.autoTransfer && <div className="workspace-notification-section">
+                <strong>Otomatik fatura aktarımı {inbox.autoTransfer.enabled ? 'aktif' : 'pasif'}</strong>
+                <p>{inbox.autoTransfer.lastSummary
+                  || `${inbox.autoTransfer.waiting} belge bekliyor · ${inbox.autoTransfer.problems} sorunlu belge.`}</p>
+                <button type="button" className="btn btn-secondary btn-sm"
+                  onClick={() => { setShowNotifMenu(false); setActiveView('edonusum'); setActiveRibbonTab('HIZLI_BILISIM'); }}>Aktarım ekranını aç</button>
+              </div>}
               {canSeeDueAlerts && inbox?.dueCounts && <div className="workspace-notification-section">
                 <strong>Ödeme ve tahsilat vadeleri</strong>
                 <p>{inbox.dueCounts.overdue} gecikmiş · {inbox.dueCounts.today} bugün · {inbox.dueCounts.upcoming} önümüzdeki 7 gün</p>

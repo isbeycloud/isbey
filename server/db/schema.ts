@@ -2992,6 +2992,14 @@ export interface TenantEinvoiceSettings {
   defaultInvoiceProfile?: 'TEMELFATURA' | 'TICARIFATURA' | 'EARSIVFATURA';
   defaultDespatchProfile?: 'TEMELIRSALIYE';
   autoSendToGib?: boolean;
+  /**
+   * 2026-12-30: Otomatik fatura aktarımı anahtarı. true → periyodik görev gelen
+   * faturaları eşitler ve hazır belgeleri otomatik içe aktarır, sonucu bildirimle
+   * haber verir. Varsayılan kapalı (alan yok = pasif); yalnız firma yöneticisi açar.
+   */
+  autoTransferEnabled?: boolean;
+  autoTransferLastRunAt?: string;
+  autoTransferLastSummary?: string;
   status: 'ACTIVE' | 'PASSIVE' | 'PENDING_VERIFICATION';
   /**
    * 2026-09-14: İŞBEY ERP kullanıcı entegrasyonunun aktif olup olmadığını belirtir.

@@ -39,6 +39,29 @@ export interface IncomingTransferPreview {
   robotMatches?: InvoiceCardMatches;
 }
 
+/** 2026-12-30: Otomatik aktarım kontrol paneli (sunucu autoTransferService ile aynı şekil). */
+export interface AutoTransferPanelRow {
+  id: string;
+  number: string;
+  date: string;
+  supplier: string;
+  amount: number | null;
+  currency: string;
+  issue?: string;
+  purchaseNo?: string;
+}
+
+export interface AutoTransferPanel {
+  enabled: boolean;
+  lastRunAt: string | null;
+  lastSummary: string | null;
+  counts: { imported: number; problems: number; waiting: number; ready: number; total: number };
+  imported: AutoTransferPanelRow[];
+  problems: AutoTransferPanelRow[];
+  waiting: AutoTransferPanelRow[];
+  ready: AutoTransferPanelRow[];
+}
+
 export interface IncomingTransferResult {
   id: string;
   outcome: 'imported' | 'review' | 'done';

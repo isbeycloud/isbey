@@ -30,4 +30,6 @@ export interface NotificationInbox {
   dueCounts: DueAlertResponse['counts'] | null;
   debtCounts: DebtTrackingResponse['counts'] | null;
   debtError: boolean;
+  /** 2026-12-30: Otomatik fatura aktarımı son durumu (yoksa null). */
+  autoTransfer?: { enabled: boolean; waiting: number; problems: number; lastSummary: string | null; lastRunAt: string | null } | null;
 }
