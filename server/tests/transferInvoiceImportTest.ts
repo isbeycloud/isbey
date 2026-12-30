@@ -206,6 +206,11 @@ try {
 
     const stokSonra = (storage.getState().stockMovements || []).filter((m: any) => m.tenantId === A).length;
     bekle('I5 stok hareketi oluştu', stokSonra > stokOnce, `${stokOnce} → ${stokSonra}`);
+    const movements = storage.getState().stockMovements.filter(m =>
+      m.tenantId === A && m.productId === 'p-a-1' && m.warehouseId === 'w-a');
+    bekle('I5 ilk satışta açılış korunur ve depo bakiyesi 100 - 2 = 98 olur',
+      movements.filter(m => m.documentType === 'OPENING').length === 1 &&
+      movements.reduce((n, m) => n + (m.direction === 'IN' ? m.quantity : -m.quantity), 0) === 98);
 
     // `createInvoice` cari hareketi `accountTransactions` koleksiyonuna yazar
     // (ölçüldü: documentConversionService.ts:334-356). Test DOĞRU alana bakar.

@@ -328,8 +328,10 @@ test('FATURA: varyant stoğu YETERSİZSE satış REDDEDİLİR', async () => {
       items: [{ productId: tisort.id, variantId: mavi.id, quantity: 999, unitPrice: 200 }],
     }),
   });
-  assert.equal(res.status, 400);
-  assert.match((await res.json() as any).message, /yetersiz stok/i);
+  assert.equal(res.status, 409);
+  const error = await res.json() as { code: string; message: string };
+  assert.equal(error.code, 'INSUFFICIENT_STOCK');
+  assert.match(error.message, /yetersiz stok/i);
 });
 
 test('FATURA: varyantsız üründe davranış AYNEN korunur', async () => {

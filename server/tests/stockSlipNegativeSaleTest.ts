@@ -139,6 +139,14 @@ const saleParams = (id: string) => ({
 // 4a) Bayraksız + onaysız → kodlu 409, hiçbir yazma yok
 let invBefore = invoiceCount();
 let movBefore = movementCount();
+const singleUnit = { ...saleParams(tiksiz.id).items[0], quantity: 1 };
+const splitError = await expectReject(() => DocumentConversionService.createInvoice({
+  ...saleParams(tiksiz.id), items: [singleUnit, { ...singleUnit }],
+}));
+assert.equal(splitError.code, 'INSUFFICIENT_STOCK', 'iki satır aynı tek birimi kullanamaz');
+assert.equal(stockOf(tiksiz.id), 1);
+assert.equal(invoiceCount(), invBefore);
+assert.equal(movementCount(), movBefore);
 const errStok = await expectReject(() => DocumentConversionService.createInvoice(saleParams('slip-product')));
 assert.equal(errStok.code, 'INSUFFICIENT_STOCK', 'yetersiz stok kodlu olmalı (modal uyarısı bu kodla tetiklenir)');
 assert.equal(errStok.statusCode, 409);

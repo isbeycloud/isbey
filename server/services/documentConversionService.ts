@@ -18,7 +18,7 @@ import { validateSerialLotLine, cleanSerialLotFields, deriveSerialLotLedger, ava
 import { calculateInvoiceLine } from '../../src/utils/invoiceLineMath';
 import { allowsWithholding, findWithholding, normalizeInvoiceCategory, validateInvoiceTaxes } from '../../src/utils/invoiceTaxes';
 import { assertPeriodOpen } from './periodLock';
-import { stockAtWarehouse } from './warehouseStock';
+import { preserveOpeningStock, stockAtWarehouse } from './warehouseStock';
 import { assertDocumentApproved } from './approvalFlow';
 import { allocateInvoiceNumber, resolveInvoiceChoices } from './invoicePreferences';
 import { fulfillOrder, isWaybillInvoiced } from './orderFulfillmentService';
@@ -200,6 +200,7 @@ export class DocumentConversionService {
     const serialLedger = (db.products || []).some(p => isOwnedBy(p, tenantId) && (p.trackSerial || p.trackLot))
       ? deriveSerialLotLedger(db.stockMovements || [], tenantId) : null;
     const isSalesFlow = type === 'SALES' || type === 'RETAIL_POS';
+    const remainingStock = new Map<string, number>();
     const serialLotPerLine: Array<{ lotNo?: string; serialNumbers?: string[]; expiryDate?: string; productionDate?: string }> = [];
 
     for (let i = 0; i < items.length; i++) {
@@ -233,7 +234,10 @@ export class DocumentConversionService {
       // İkisi de yoksa kodlu 409 ile durur; modal uyarıyı gösterip sorar.
       let lineNegativeAccepted = false;
       if (isSalesFlow && !sourceWaybillId) {
-        const available = stockAtWarehouse(db, tenantId, product, whId, it.variantId);
+        // Hareketler toplu yazılır. Aynı faturada önceki satırların çıkışını da düş.
+        const key = JSON.stringify([product.id, it.variantId]);
+        const available = remainingStock.get(key) ?? stockAtWarehouse(db, tenantId, product, whId, it.variantId);
+        remainingStock.set(key, available - qty);
         if (available < qty) {
           if (product.allowNegativeStockSale === true || params.acceptNegativeStock === true) {
             negativeStockAccepted = true;
@@ -337,6 +341,8 @@ export class DocumentConversionService {
 
       // İrsaliyeden aktarılmadıysa fiili stok hareketi oluştur
       if (!sourceWaybillId) {
+        // İlk hareketten önce karttaki devreden bakiyeyi depo defterine taşı.
+        preserveOpeningStock(db, tenantId, product, userId, product.warehouseId || whId);
         const isSales = type === 'SALES' || type === 'RETAIL_POS';
         const direction = isSales ? 'OUT' : 'IN';
         const movementType = isSales ? 'SALE' : 'PURCHASE';
