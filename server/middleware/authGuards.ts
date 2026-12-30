@@ -194,6 +194,17 @@ export const requireAuth = (req: Request, res: Response, next: NextFunction) => 
   const supportOperation = req.method === 'POST' && (/^\/api\/support\/tickets(\/[^/]+\/responses)?$/.test(path)
     || /^\/api\/platform-notices\/(?:read-all|[^/]+\/read)\/?$/.test(path));
   const renewalRequest = req.method === 'POST' && /^\/api\/e-services\/plan-requests\/?$/.test(path);
+  // 2026-12-30: DIŞ MALİ MÜŞAVİR salt-okunur. Slug üzerinden kilitlenir; etkin
+  // MUHASEBE rolü tek başına yazma yetkisi vermez. İzinli yazmalar yalnız
+  // evrak talebi + kimlik/oturum/destek işlemleridir (aşağıdaki istisnalar).
+  const externalAccountantOnly = identity.roleSlugs.includes('external_accountant')
+    && !identity.roleSlugs.includes('accountant') && !identity.roleSlugs.includes('company_admin')
+    && !identity.roleSlugs.includes('platform_admin');
+  const externalAccountantWrite = req.method === 'POST' && /^\/api\/v1\/accountant\/requests\/?$/.test(path);
+  if (externalAccountantOnly && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)
+    && !externalAccountantWrite && !sessionOperation && !identityOperation && !supportOperation) {
+    return res.status(403).json({ success: false, code: 'EXTERNAL_ACCOUNTANT_READONLY', message: 'Dış mali müşavir hesabı salt okunur yapıdadır; kayıt değiştirilemez. Evrak talebi oluşturulabilir.' });
+  }
   if (!identity.roleSlugs.includes('platform_admin') && subscription !== 'ACTIVE'
       && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !sessionOperation && !decisionOperation && !identityOperation && !supportOperation && !renewalRequest) {
     return res.status(403).json({ success: false, code: `ERP_SUBSCRIPTION_${subscription}`, message: 'ERP aboneliği etkin değil. Görüntüleme açık; yeni kayıt ve değişiklik için abonelik yenilenmeli.' });

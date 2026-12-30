@@ -139,7 +139,9 @@ const suites = [
   'eServicesTest.ts',
   'serviceEntitlementsTest.ts',
   'hizliDealerPortalTest.ts',
-  'productionProvisioningTest.ts', 'productionTenantTest.ts', 'membershipIsolationTest.ts', 'credentialVaultRegressionTest.ts', 'credentialMaskRegressionTest.ts',
+  'productionProvisioningTest.ts', 'productionTenantTest.ts', 'membershipIsolationTest.ts',
+  // 2026-12-30: Dış mali müşavir — tek hesapla bağlı firmalar, salt-okunur kapı, evrak talebi.
+  'externalAccountantScopeTest.ts', 'credentialVaultRegressionTest.ts', 'credentialMaskRegressionTest.ts',
   'faz252bPermissionRegistryTest.mjs', 'faz252dFrontendMatrixAlignmentTest.mjs',
   'faz27EnvironmentConfigTest.ts', 'phase19GuidFindUnitTest.ts',
   'faz29UatScenarioSuite.ts', 'phase32CreditLifecycleTest.ts', 'productionReadinessTest.ts', 'storageWriteFailureTest.ts',

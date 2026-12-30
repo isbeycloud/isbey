@@ -24,6 +24,7 @@ export const ROLE_SLUGS = {
   PLATFORM_ADMIN: 'platform_admin',
   COMPANY_ADMIN: 'company_admin',
   ACCOUNTANT: 'accountant',
+  EXTERNAL_ACCOUNTANT: 'external_accountant',
   EMPLOYEE: 'employee',
   WAREHOUSE_OPERATOR: 'warehouse_operator',
   VIEWER: 'viewer',
@@ -65,6 +66,10 @@ export const SLUG_TO_PLATFORM_ROLE: Record<RoleSlug, PlatformRole | null> = {
   [ROLE_SLUGS.PLATFORM_ADMIN]: 'ADMIN',
   [ROLE_SLUGS.COMPANY_ADMIN]: 'COMPANY_ADMIN',
   [ROLE_SLUGS.ACCOUNTANT]: 'MUHASEBE',
+  // Dış müşavir ön yüzde MUHASEBE çalışma alanını/mali-müşavir portalını kullanır;
+  // yazma yasağı sunucuda slug üzerinden authGuards'ta ayrıca uygulanır
+  // (etkin rol tek başına yazma yetkisi değildir).
+  [ROLE_SLUGS.EXTERNAL_ACCOUNTANT]: 'MUHASEBE',
   [ROLE_SLUGS.EMPLOYEE]: 'PERSONEL',
   [ROLE_SLUGS.WAREHOUSE_OPERATOR]: 'DEPO',
   [ROLE_SLUGS.VIEWER]: 'RAPOR',
@@ -130,6 +135,23 @@ const EMPLOYEE_PERMISSIONS: readonly PermissionCode[] = [
   PERMISSIONS.EXPENSES_CREATE,
 ];
 
+/** Dış Mali Müşavir (2026-12-30): Tek hesapla birden çok firmaya bağlanır;
+ *  yalnız görüntüleme + rapor + evrak talebi. Yazma yasağı authGuards'ta slug
+ *  üzerinden ayrıca uygulanır; bu matris yalnız okuma kodlarını taşır. */
+const EXTERNAL_ACCOUNTANT_PERMISSIONS: readonly PermissionCode[] = [
+  PERMISSIONS.CUSTOMERS_VIEW,
+  PERMISSIONS.PRODUCTS_VIEW,
+  PERMISSIONS.INVOICES_VIEW,
+  PERMISSIONS.QUOTES_VIEW,
+  PERMISSIONS.WAYBILLS_VIEW,
+  PERMISSIONS.CASH_VIEW,
+  PERMISSIONS.EXPENSES_VIEW,
+  PERMISSIONS.REPORTS_VIEW,
+  PERMISSIONS.COMPANY_VIEW,
+  PERMISSIONS.EINVOICE_VIEW,
+  PERMISSIONS.ACCOUNTING_VIEW,
+];
+
 /** İzleyici / Salt okunur (seed viewerCodes — birebir). */
 const VIEWER_PERMISSIONS: readonly PermissionCode[] = [
   PERMISSIONS.CUSTOMERS_VIEW,
@@ -148,6 +170,7 @@ export const ROLE_PERMISSIONS: Record<RoleSlug, readonly PermissionCode[]> = {
   [ROLE_SLUGS.PLATFORM_ADMIN]: PLATFORM_ADMIN_PERMISSIONS,
   [ROLE_SLUGS.COMPANY_ADMIN]: COMPANY_ADMIN_PERMISSIONS,
   [ROLE_SLUGS.ACCOUNTANT]: ACCOUNTANT_PERMISSIONS,
+  [ROLE_SLUGS.EXTERNAL_ACCOUNTANT]: EXTERNAL_ACCOUNTANT_PERMISSIONS,
   [ROLE_SLUGS.EMPLOYEE]: EMPLOYEE_PERMISSIONS,
   [ROLE_SLUGS.WAREHOUSE_OPERATOR]: [PERMISSIONS.PRODUCTS_VIEW, PERMISSIONS.PRODUCTS_CREATE,
     PERMISSIONS.PRODUCTS_UPDATE, PERMISSIONS.WAREHOUSES_VIEW, PERMISSIONS.WAREHOUSES_UPDATE],
@@ -176,6 +199,11 @@ export const ROLE_DEFINITIONS: Record<
     id: 'role-accountant',
     name: 'Mali Müşavir / Muhasebeci',
     description: 'Finans, fatura, e-Dönüşüm, kasa, banka ve resmi raporları yönetebilir',
+  },
+  [ROLE_SLUGS.EXTERNAL_ACCOUNTANT]: {
+    id: 'role-external-accountant',
+    name: 'Dış Mali Müşavir (Salt Okunur)',
+    description: 'Bağlı olduğu firmalarda finans ve muhasebe kayıtlarını görüntüler, rapor alır ve evrak talebi oluşturur; kayıt değiştiremez',
   },
   [ROLE_SLUGS.EMPLOYEE]: {
     id: 'role-employee',

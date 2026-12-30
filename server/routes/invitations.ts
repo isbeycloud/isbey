@@ -195,7 +195,7 @@ invitationsRouter.post('/accept', async (req: Request, res: Response) => {
           username,
           fullName: (fullName || inv.fullName || username).trim(),
           email: inv.email,
-          role: inv.roleSlug === 'accountant' ? 'MUHASEBE' : 'SATIS',
+          role: inv.roleSlug === 'accountant' || inv.roleSlug === 'external_accountant' ? 'MUHASEBE' : 'SATIS',
           passwordHash: bcrypt.hashSync(password, 10),
           active: true,
           companyId: inv.tenantId,

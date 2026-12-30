@@ -307,6 +307,8 @@ try {
   assert.equal(directBarcode.state, 'ready', directBarcode.issue);
   assert.equal(directBarcode.matching.lines[0].matchedBy, 'product-code');
   assert.deepEqual(directBarcode.robotMatches, {});
+  storage.update(db => { delete db.tenantEinvoiceSettings![0].integrationEnabled; });
+  assert.equal((await registry()).transferEnabled, true, 'bayrağı hiç yazılmamış aktif bağlantı seçim/aktarımı açmalı');
   storage.update(db => { db.tenantEinvoiceSettings![0].integrationEnabled = false; });
   assert.equal((await registry()).transferEnabled, false);
   await call(`${root}/invoice-history${history}`, 'a', 'GET', undefined, 409);

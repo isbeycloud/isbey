@@ -6,7 +6,7 @@
   "counts": {
     "permissions": 50,
     "catalogEntries": 39,
-    "roles": 6
+    "roles": 7
   },
   "reserved": [
     "accounting.view",
@@ -544,6 +544,19 @@
       "company.view",
       "einvoice.view",
       "waybills.approve"
+    ],
+    "external_accountant": [
+      "customers.view",
+      "products.view",
+      "invoices.view",
+      "quotes.view",
+      "waybills.view",
+      "cash.view",
+      "expenses.view",
+      "reports.view",
+      "company.view",
+      "einvoice.view",
+      "accounting.view"
     ],
     "employee": [
       "customers.view",

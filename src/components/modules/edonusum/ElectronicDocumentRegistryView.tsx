@@ -249,9 +249,13 @@ function ElectronicDocumentList({ section, inWorkspace, onClose, openMatching, m
   }
   const transferStatus = (row: HizliProviderDocumentRow) => {
     const status = row.transfer;
-    if (!status || status.state === 'done') return status;
-    const inspected = review[row.uuid];
+    if (!status) return status;
     const last = latestResults.get(status.incomingId ?? row.uuid);
+    // 2026-12-30: Kuyruk bu oturumda tamamlandıysa liste tazelenmeden de
+    // belge "Aktarıldı" görünür (giden kartlarında işaretin kaybolmaması için).
+    if (last?.outcome === 'imported' || last?.outcome === 'done') return { ...status, state: 'done' as const };
+    if (status.state === 'done') return status;
+    const inspected = review[row.uuid];
     if (inspected) return { ...status, state: 'review' as const, issue: inspected };
     if (last?.outcome === 'review' && status.state === 'ready') return { ...status, state: 'error' as const, issue: last.message };
     return status;
@@ -569,7 +573,7 @@ function ElectronicDocumentList({ section, inWorkspace, onClose, openMatching, m
                 const payment = details?.payment ?? row.payment;
                 const lineCount = details?.lineCount ?? row.lineCount;
                 const transfer = transferStatus(row);
-                return <li key={`${row.uuid || row.number}-${index}`} className="provider-invoice-card" data-selected={selectedIds.has(row.uuid)}>
+                return <li key={`${row.uuid || row.number}-${index}`} className="provider-invoice-card" data-selected={selectedIds.has(row.uuid)} data-transferred={transfer?.state === 'done'}>
                   <div className="provider-invoice-identity">
                     {rowSelection(row)}
                     <div>
@@ -578,6 +582,7 @@ function ElectronicDocumentList({ section, inWorkspace, onClose, openMatching, m
                       <div className="provider-invoice-meta">
                         <span>{documentDate(row.date)}</span><span>{lineCount == null ? 'Kalem —' : `${lineCount} kalem`}</span>
                         {row.status && <span>{providerStatusLabel(row.status)}</span>}
+                        {transfer?.state === 'done' && <span className="badge badge-success">✓ Aktarıldı</span>}
                       </div>
                       {transfer?.issue && <div className="provider-transfer-issue">{transfer.issue}</div>}
                     </div>

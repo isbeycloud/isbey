@@ -24,7 +24,7 @@ function buildSafeRow(tenant: any, settings: any, dealer: any) {
   let integrationStatus: 'ACTIVE' | 'PASSIVE' | 'PENDING' | 'ERROR';
   if (!settings || !isHizli) {
     integrationStatus = 'PENDING';
-  } else if (!settings.integrationEnabled) {
+  } else if (settings.integrationEnabled === false) {
     integrationStatus = 'PASSIVE';
   } else if (settings.status === 'ACTIVE') {
     integrationStatus = 'ACTIVE';
@@ -44,7 +44,7 @@ function buildSafeRow(tenant: any, settings: any, dealer: any) {
     dealerName: dealer?.name || 'Bagimsiz',
     provider: isHizli ? 'HIZLI' : (settings?.providerId || null),
     environment: settings?.environment || null,
-    integrationEnabled: !!settings?.integrationEnabled,
+    integrationEnabled: settings ? settings.integrationEnabled !== false : false,
     integrationStatus,
     einvoiceStatus: settings?.status || null,
     lastSyncedAt: tenant.syncedAt || null,

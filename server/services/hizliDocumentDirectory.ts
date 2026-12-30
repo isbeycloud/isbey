@@ -54,7 +54,7 @@ export function readHizliDirectorySettings(tenantId: string): TenantEinvoiceSett
   }
   const revision = tenant?.updatedAt || tenant?.createdAt || '';
   return {
-    id: tenantId, tenantId, providerId: 'HIZLI_TEKNOLOJI', status: 'ACTIVE', senderIdentifier: identifier,
+    id: tenantId, tenantId, providerId: 'HIZLI_TEKNOLOJI', status: 'ACTIVE', integrationEnabled: true, senderIdentifier: identifier,
     environment: process.env.HIZLI_BILISIM_IS_TEST_MODE === 'false' ? 'PRODUCTION' : 'TEST',
     createdAt: revision, updatedAt: revision,
   };
@@ -162,8 +162,11 @@ export async function listHizliProviderDocuments(tenantId: string, section: Elec
   const settings = readHizliDirectorySettings(tenantId);
   const { isTest, rows } = await fetchHizliDirectory(settings, section, startDate, endDate, true);
   const despatch = section === 'incoming-despatch' || section === 'outgoing-despatch';
+  // 2026-12-30: Giden faturada da kural irsaliyeyle aynı — yalnız AÇIKÇA
+  // kapatılmış entegrasyon aktarımı kapatır. Bayrak hiç yazılmamış mevcut
+  // firmalar (ekran görüntüsündeki durum) seçim yapamıyordu.
   const transferEnabled = includeErp && !isTest && (section === 'incoming-invoice' ||
-    (section === 'outgoing-invoice' && settings.integrationEnabled === true) || (despatch && settings.integrationEnabled !== false));
+    (section === 'outgoing-invoice' && settings.integrationEnabled !== false) || (despatch && settings.integrationEnabled !== false));
   if (!transferEnabled) return { documents: selectProviderDocumentRows(section, rows), environment: settings.environment, transferEnabled };
   const db = storage.getState();
   const incoming = new Map((section === 'incoming-invoice' ? db.incomingInvoices || [] : []).filter(record => record.tenantId === tenantId && record.documentKind !== 'DESPATCH')

@@ -18,11 +18,14 @@ import {
 import { api } from '../../../services/api';
 import { useToast } from '../../../context/ToastContext';
 import { useApp } from '../../../context/AppContext';
+import { useAuth } from '../../../context/AuthContext';
 import type { AccountantClient, DocumentRequest } from '../../../types';
 
 export const AccountantPortalView: React.FC = () => {
   const { showToast } = useToast();
   const { switchTenant, setActiveView, activeTenant } = useApp();
+  const { user } = useAuth();
+  const isExternalAccountant = (user?.roleSlugs || []).includes('external_accountant') && !(user?.roleSlugs || []).includes('accountant');
   const [clients, setClients] = useState<AccountantClient[]>([]);
   const [requests, setRequests] = useState<DocumentRequest[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -100,7 +103,7 @@ export const AccountantPortalView: React.FC = () => {
                 Mali Müşavir & Denetim Portalı
               </h1>
               <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 'var(--fs-sm, 12px)' }}>
-                Mükellef işletmelerinizin mali kayıtlarını denetleyin, eksik evrak talep edin ve aylık kapanış raporları üretin
+                Mükellef işletmelerinizin mali kayıtlarını denetleyin, eksik evrak talep edin ve aylık kapanış raporları üretin{isExternalAccountant ? ' (Dış müşavir hesabı salt okunurdur; kayıt değiştirilemez.)' : ''}
               </p>
             </div>
           </div>
@@ -161,7 +164,7 @@ export const AccountantPortalView: React.FC = () => {
                     <button className="btn btn-secondary" onClick={async () => {
                       if (await switchTenant(c.tenantId)) setActiveView('muhasebe');
                       else showToast('Firma üyeliği aktif değil veya erişim yetkiniz kaldırılmış.', 'error');
-                    }}>Firmaya geç / İşlem yap</button>
+                    }}>{isExternalAccountant ? 'Firmaya geç (Salt Okunur)' : 'Firmaya geç / İşlem yap'}</button>
                     <button
                       onClick={() => handleViewMonthlyReport(c.tenantId)}
                       style={{ padding: '6px 12px', background: 'var(--primary)', border: 'none', borderRadius: 'var(--radius-sm, 6px)', color: 'var(--text-on-primary)', fontSize: 'var(--fs-xs, 11px)', fontWeight: 700, cursor: 'pointer' }}

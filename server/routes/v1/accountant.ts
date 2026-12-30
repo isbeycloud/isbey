@@ -16,7 +16,7 @@ router.use(requireAuth, requireRole('SUPER_ADMIN', 'ADMIN', 'COMPANY_ADMIN', 'MU
  */
 router.get('/clients', (req, res) => {
   // FAZ 17/18: userId sadece kimlik doğrulanmış JWT token'dan alınır
-  const userId = req.user?.id || 'usr-accountant';
+  const userId = req.user!.id;
   const clients = AccountantService.getClients(userId);
   return res.json({ success: true, count: clients.length, clients });
 });
@@ -28,7 +28,7 @@ router.get('/clients', (req, res) => {
 router.get('/clients/:id/monthly-report', (req, res) => {
   const tenantId = req.params.id || 'tnt-isbey';
   // FAZ 17/18: userId JWT token'dan alınır (query param güvenlik açığı kapatıldı)
-  const userId = req.user?.id || (req.headers['x-user-id'] as string) || 'usr-accountant';
+  const userId = req.user!.id;
   
   // Yetki Kontrolü: Mali Müşavir sadece yetkili olduğu mükellefi görebilir
   if (!AccountantService.isAccountantAuthorizedForTenant(userId, tenantId)) {

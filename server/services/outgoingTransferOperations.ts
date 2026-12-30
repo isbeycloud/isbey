@@ -16,7 +16,9 @@ export function historyDates(startDate: unknown, endDate: unknown): startDate is
 export function outgoingSettings(tenantId: string) {
   const db = storage.getState();
   const settings = db.tenantEinvoiceSettings?.find(s => s.tenantId === tenantId);
-  if (!settings || !['HIZLI', 'HIZLI_TEKNOLOJI'].includes(settings.providerId) || !settings.integrationEnabled || settings.status !== 'ACTIVE') throw new OutgoingImportError('Seçili firmanın Hızlı Bilişim entegrasyonu aktif değil.');
+  // Yalnız açıkça kapatılmış entegrasyon reddedilir; bayrağı hiç yazılmamış
+  // aktif bağlantı çalışır (görüntüleyicideki seçim kilidinin kök nedeni).
+  if (!settings || !['HIZLI', 'HIZLI_TEKNOLOJI'].includes(settings.providerId) || settings.integrationEnabled === false || settings.status !== 'ACTIVE') throw new OutgoingImportError('Seçili firmanın Hızlı Bilişim entegrasyonu aktif değil.');
   const tenant = db.tenants.find(t => t.id === tenantId && !t.isArchived);
   if (!tenant || !/^\d{10,11}$/.test(tenant.taxNumber || '') || tenant.taxNumber !== settings.senderIdentifier) throw new OutgoingImportError('Firma VKN/TCKN bilgisi entegratör gönderici kimliğiyle eşleşmiyor.');
   return settings;

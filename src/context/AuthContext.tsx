@@ -270,6 +270,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Role-Based Access Control logic (mevcut — korundu)
   const can = (action: 'view' | 'add' | 'edit' | 'delete' | 'print' | 'export', module: string): boolean => {
     if (!user) return false;
+    // 2026-12-30: Dış müşavir salt okunur — yalnız görüntüleme/yazdırma/dışa aktarma.
+    if ((user.roleSlugs || []).includes('external_accountant') && !['view', 'print', 'export'].includes(action)) return false;
     const roles = user.effectiveRoles || [user.role];
     return roles.some(role => _hasPermission(role, action, module));
   };

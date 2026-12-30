@@ -11,7 +11,7 @@ export class AccountantService {
     const db = storage.getState();
     const user = db.users.find(u => u.id === accountantUserId);
     if (!user) return [];
-    return db.tenants.filter(t => canEnterCompany(db, user, t.id) && membershipRoles(db, membershipFor(db, user.id, t.id)).some(r => r.slug === 'accountant')).map(t => ({
+    return db.tenants.filter(t => canEnterCompany(db, user, t.id) && membershipRoles(db, membershipFor(db, user.id, t.id)).some(r => r.slug === 'accountant' || r.slug === 'external_accountant')).map(t => ({
       id: `portfolio-${t.id}`, accountantUserId, tenantId: t.id, companyName: t.name,
       taxNumber: t.taxNumber, taxOffice: t.taxOffice, contactEmail: t.email, contactPhone: t.phone,
       status: 'ACTIVE', createdAt: t.createdAt,
@@ -27,7 +27,7 @@ export class AccountantService {
     const db = storage.getState();
     const user = (db.users || []).find(u => u.id === accountantUserId);
     return !!user && canEnterCompany(db, user, tenantId) &&
-      (['SUPER_ADMIN', 'ADMIN'].includes(user.role) || membershipRoles(db, membershipFor(db, user.id, tenantId)).some(r => r.slug === 'accountant'));
+      (['SUPER_ADMIN', 'ADMIN'].includes(user.role) || membershipRoles(db, membershipFor(db, user.id, tenantId)).some(r => r.slug === 'accountant' || r.slug === 'external_accountant'));
   }
 
   /**
@@ -60,6 +60,11 @@ export class AccountantService {
       createdAt: now,
     };
 
+    // Savunma derinliği: Servis, çağrı yapanın bu firmada müşavir olduğunu
+    // kendisi de doğrular (route kapısı tek başına yetmez).
+    if (!this.isAccountantAuthorizedForTenant(accountantUserId, tenantId)) {
+      throw Object.assign(new Error('Bu firma için evrak talebi oluşturma yetkiniz bulunmuyor.'), { statusCode: 403 });
+    }
     return await storage.runTransaction((draft: DatabaseState) => {
       if (!draft.documentRequests) draft.documentRequests = [];
       draft.documentRequests.unshift(newRequest);
@@ -84,8 +89,8 @@ export class AccountantService {
     const issues = AnomalyService.detectAnomalies(tenantId);
 
     const totalSalesAmount = invoices.filter(i => i.type === 'SALES').reduce((sum, i) => sum + (i.grandTotal || 0), 0);
-    const totalSalesVat = invoices.filter(i => i.type === 'SALES').reduce((sum, i) => sum + (i.vatTotal || 0), 0);
-    const totalExpenseAmount = expenses.reduce((sum, e) => sum + (e.amount || 0), 0);
+    const totalSalesVat = invoices.filter(i => i.type === 'SALES').reduce((sum, i) => sum + (i.totalVat || i.vatTotal || 0), 0);
+    const totalExpenseAmount = expenses.reduce((sum, e) => sum + (e.totalAmount || e.amount || 0), 0);
 
     return {
       period,

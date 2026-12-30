@@ -196,6 +196,7 @@ v1EinvoiceSettingsRouter.put('/settings', requirePermission(PERMISSIONS.COMPANY_
       defaultInvoiceProfile: defaultInvoiceProfile || 'TEMELFATURA',
       defaultDespatchProfile: defaultDespatchProfile || 'TEMELIRSALIYE',
       autoSendToGib: autoSendToGib || false,
+      integrationEnabled: true,
       status: 'ACTIVE',
       createdAt: now,
       updatedAt: now,

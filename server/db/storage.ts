@@ -220,7 +220,7 @@ class StorageManager {
     //      admin=200, firmaadmin=403, muhasebe=403, rapor=403, kasiyer=403.
     //    Kural kaldırıldığı için iki liste (registry matrisi = seed) birebir eşit.
     if (!state.roles || state.roles.length === 0) {
-      const slugOrder = ['platform_admin', 'company_admin', 'accountant', 'employee', 'viewer'] as const;
+      const slugOrder = ['platform_admin', 'company_admin', 'accountant', 'external_accountant', 'employee', 'viewer'] as const;
       state.roles = slugOrder.map(slug => {
         const def = ROLE_DEFINITIONS[slug];
         // Tüm roller registry matrisinden gelir; seed ile registry arasında
@@ -283,7 +283,14 @@ class StorageManager {
       }
     }
 
-    // Kurulu firmalarda da yeni sistem rolü üyelik ekranında seçilebilir.
+    // Kurulu firmalarda da yeni sistem rolleri üyelik ekranında seçilebilir.
+    for (const slug of ['warehouse_operator', 'external_accountant'] as const) {
+      if (!state.roles.some(role => role.isSystem && role.slug === slug)) {
+        const { id, name, description } = ROLE_DEFINITIONS[slug];
+        state.roles.push({ id, name, description, slug, tenantId: null, isSystem: true,
+          permissions: [...ROLE_PERMISSIONS[slug]], createdAt: now, updatedAt: now });
+      }
+    }
     if (!state.roles.some(role => role.isSystem && role.slug === 'warehouse_operator')) {
       const { id, name, description } = ROLE_DEFINITIONS.warehouse_operator;
       state.roles.push({ id, name, description, slug: 'warehouse_operator', tenantId: null, isSystem: true,
