@@ -309,7 +309,7 @@ test('Satış Faturaları opens outgoing cards with details and single or batch 
   await expect(secondCard).toContainText('1 kalem');
   await expect(secondCard).toContainText('25,00 USD');
 
-  await firstCard.getByRole('button', { name: 'Satışa Aktar' }).click();
+  await firstCard.getByRole('button', { name: 'İçe Aktar' }).click();
   const confirmation = page.getByRole('dialog', { name: 'ERP aktarımını onayla' });
   await expect(confirmation.getByText(first.number, { exact: true })).toBeVisible();
   await expect(confirmation.getByText(second.number, { exact: true })).toHaveCount(0);

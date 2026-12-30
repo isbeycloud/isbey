@@ -593,9 +593,9 @@ function ElectronicDocumentList({ section, inWorkspace, onClose, openMatching, m
                   </div>
                   <div className="provider-invoice-actions">
                     {viewButton(row)}
-                    {transferEnabled && row.transfer?.state === 'ready'
+                    {transferEnabled && transfer?.state === 'ready'
                       ? <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => prepare([row])}>
-                        <ArrowDownToLine size={14} /> {transfer?.state === 'error' ? 'Tekrar Aktar' : 'Satışa Aktar'}
+                        <ArrowDownToLine size={14} /> İçe Aktar
                       </button>
                       : transfer?.state === 'done' && transfer.invoiceId && canAccessModule('satis')
                         ? <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => viewErpInvoice(transfer.invoiceId!)}>ERP kaydını aç</button>

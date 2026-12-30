@@ -68,7 +68,14 @@ export function inspectIncomingTransfer(tenantId: string, record: IncomingInvoic
   if (!tenant?.taxNumber || doc.customer.taxNumber !== tenant.taxNumber.replace(/\D/g, '')) {
     return stop('review', 'Alıcı kimliği eşleşmiyor', 'XML alıcı kimliği ile aktif firmanın VKN/TCKN kaydını karşılaştırın.');
   }
-  if (doc.typeCode !== 'SATIS' || totals.otherTaxTotal || doc.taxBreakdown?.unclassifiedTaxTotal) {
+  // 2026-12-30: Toptan ret kaldırıldı. Bilinen tipler (SATIS/IADE/TEVKIFAT/
+  // TEVKIFATIADE/ISTISNA dahil) kodlarıyla birlikte aktarılabilir; ÖTV gibi
+  // KDV dışı vergiler belgenin kendi ödenecek tutarına dahil yazılır (onay
+  // motoru maliyete ekler). Bilinmeyen tip ve sınıflandırılamayan vergi
+  // yine inceleme ister — uydurma hesap yapılmaz.
+  const bilinenTipler = ['SATIS', 'IADE', 'TEVKIFAT', 'TEVKIFATIADE', 'ISTISNA'];
+  const belgeTipi = doc.typeCode || 'SATIS';
+  if (!bilinenTipler.includes(belgeTipi) || doc.taxBreakdown?.unclassifiedTaxTotal) {
     return stop('review', 'Özel belge türü veya vergi', 'İstisna, iade, tevkifat ve özel vergi kalemlerini belge detayında kontrol edin.');
   }
   const documentCurrency = normalizeCurrency(doc.currency);
@@ -147,7 +154,22 @@ export function inspectIncomingTransfer(tenantId: string, record: IncomingInvoic
     const unitPrice = currencyConversion ? Math.round(line.unitPrice * rate * 1e6) / 1e6 : line.unitPrice;
     const raw = line.quantity * unitPrice;
     const net = raw - raw * (discount / 100);
-    computed += net + net * line.vatRate / 100;
+    // 2026-12-30: ÖTV satır tutarı belgeyle birebir (kur varsa çevrilir);
+    // motor ÖTV'yi KDV matrahına eklediği için hesap motorla aynı sırada:
+    // matrah = net + ÖTV, KDV = matrah × oran, tevkifat KDV üzerinden.
+    const otvDoc = (line.otherTaxes || []).find(t => t.code === '0071' || /özel tüketim|ötv/i.test(t.name));
+    const otvAmount = otvDoc
+      ? (currencyConversion ? Math.round(otvDoc.amount * rate * 100) / 100 : otvDoc.amount)
+      : 0;
+    const vatBase = net + otvAmount;
+    // 2026-12-30: Tevkifat ödenecek tutardan düşülür — belgede kodu olan
+    // satırda pay = net KDV × (belgedeki tevkifat yüzdesi). Yüzde belgeden
+    // gelir; belgeyle eşleşmezse tutar farkı kapısı aşağıda durdurur.
+    const lineVat = vatBase * line.vatRate / 100;
+    const lineWithholding = line.withholdingRate !== undefined
+      ? lineVat * (line.withholdingRate / 100)
+      : 0;
+    computed += vatBase + lineVat - lineWithholding;
     if (stock) {
       if (choice) describe('', false, `${stock.code} · ${stock.name}`);
       lines.push({ lineNo: line.lineNo, productId: stock.id });

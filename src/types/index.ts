@@ -2821,6 +2821,12 @@ export interface ParsedUblLine {
   expiryDate?: string;
   /** 2026-12-22 — Üretim tarihi (yyyy-MM-dd). */
   productionDate?: string;
+  /** 2026-12-30 — Satır KDV istisna gerekçe kodu (belgede varsa). */
+  vatExemptionReasonCode?: string;
+  /** 2026-12-30 — Satır tevkifatı (belgede varsa; oran yüzde). */
+  withholdingCode?: string;
+  withholdingRate?: number;
+  withholdingAmount?: number;
   otherTaxes?: ParsedUblOtherTax[];
 }
 
@@ -2831,6 +2837,9 @@ export interface ParsedUblTaxBreakdown {
   otherTaxes: ParsedUblOtherTax[];
   grandTaxTotal: number;
   unclassifiedTaxTotal?: number;
+  /** 2026-12-30 — Belgedeki tevkifat toplamı (yalnız varsa). */
+  withholdingTotal?: number;
+  withholdingTaxes?: ParsedUblOtherTax[];
 }
 
 /** Belgenin KENDİ bildirdiği parasal toplamlar. */

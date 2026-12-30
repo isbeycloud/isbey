@@ -19,8 +19,11 @@ import type { TenantEinvoiceSettings } from '../db/schema';
  * yalnızca operatöre raporlanır. Uydurma durum yazılmaz (CLAUDE.md md.1).
  */
 
-/** Sağlayıcının "zarf GİB'e iletildi" başarı kodu. */
-const ENVELOPE_SUCCESS = 1300;
+/**
+ * Sağlayıcının başarı zarf kodları: 1300 (GİB'e iletildi) ve 14000
+ * (imzalama tamamlandı — canlı ölçüm docs/51). İkisi de tamamlanmış sayılır.
+ */
+const ENVELOPE_SUCCESS = [1300, 14000];
 
 export interface ReconcileOutcome {
   invoiceId: string;
@@ -207,7 +210,7 @@ export async function reconcileSendingInvoice(
   const envelopeStatus = Number(doc.EnvelopeStatus ?? doc.envelopeStatus);
   const description = doc.EnvelopeExp || doc.StatusExp || doc.Messsage || '';
 
-  if (envelopeStatus !== ENVELOPE_SUCCESS) {
+  if (!ENVELOPE_SUCCESS.includes(envelopeStatus)) {
     // Belge sağlayıcıda KAYITLI ama zarf henüz tamamlanmadı. Bu bir ret DEĞİLDİR;
     // "işlemde" durumunu 'REJECTED' diye yazmak gerçeği yanlış aksettirirdi.
     // Kayıt SENDING kalır — kullanıcı belge gerçekten reddedildikten sonra

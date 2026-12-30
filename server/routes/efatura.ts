@@ -771,12 +771,18 @@ router.get('/:invoiceId/html', (req: Request, res: Response) => {
 //
 // Artık: (a) her fatura için GERÇEK API çağrısı yapılır, (b) DB yalnız
 // entegratör `success: true` döndürdüğünde güncellenir, (c) UUID uydurulmaz,
-// (d) kontör tüketen bu işlem platform yöneticisiyle sınırlıdır.
-router.post('/batch-send', requireRole('SUPER_ADMIN', 'platform_admin'), async (req: Request, res: Response) => {
+// (d) kontör tüketen bu işlem yalnız `invoices.send` iznine sahip, aktif
+// firmasına ait faturayı gönderen kullanıcıya açıktır. WS kimliği firma bazlı
+// doğrulanır (ensureTenantToken); canlı ortam kilidi ayrıca sürer.
+router.post('/batch-send', requirePermission(PERMISSIONS.INVOICES_SEND), async (req: Request, res: Response) => {
   try {
     const { invoiceIds } = req.body;
     if (!Array.isArray(invoiceIds) || invoiceIds.length === 0) {
       return res.status(400).json({ success: false, message: 'En az bir fatura ID seçilmelidir.' });
+    }
+    const requestTenantId = req.tenantId;
+    if (!requestTenantId) {
+      return res.status(403).json({ success: false, code: 'TENANT_REQUIRED', message: 'Fatura gönderimi için aktif firma seçimi gereklidir.' });
     }
 
     const db = storage.getState();
@@ -784,7 +790,9 @@ router.post('/batch-send', requireRole('SUPER_ADMIN', 'platform_admin'), async (
 
     for (const id of invoiceIds) {
       const inv = db.invoices.find(i => i.id === id);
-      if (!inv) {
+      // Sahiplik gönderimden ÖNCE doğrulanır; başka firmanın faturası bu
+      // kullanıcıya "yok" sayılır ve ağa hiç çıkılmaz (IDOR, fail-closed).
+      if (!inv || inv.tenantId !== requestTenantId) {
         results.push({ id, success: false, status: 'NOT_FOUND' });
         continue;
       }
@@ -1558,11 +1566,13 @@ router.post('/hizli/save-credentials', requireRole('SUPER_ADMIN', 'platform_admi
 // Üstelik gönderim süreç geneli `tokenStore`/`hizliConfig` ile yapıldığından,
 // gönderen kiracının kimliğiyle değil, en son Login olan firmanın token'ıyla
 // gidiyordu (kiracılar arası kimlik karışması). CLAUDE.md md.1 gereği canlı
-// gönderim QA onay fazı öncesi kapalıdır; bu yüzden uç platform yöneticisine
-// kısıtlandı.
+// gönderim QA onay fazı öncesi kapalıdır. 2026-12-30: platform yöneticisi
+// rol kilidi kaldırıldı — uç artık `invoices.send` iznini ister; gönderim
+// yalnız aktif firmaya ait faturada ve firma bazlı doğrulanmış WS kimliğiyle
+// olur (ensureTenantToken). Canlı ortam kilidi (ALLOW_PROD) ayrıca sürer.
 //
 // Firma bazlı token ve kalıcı gönderim kilidi dispatchHizliInvoice içinde uygulanır.
-router.post('/hizli/send-invoice', requireRole('SUPER_ADMIN', 'platform_admin'), async (req: Request, res: Response) => {
+router.post('/hizli/send-invoice', requirePermission(PERMISSIONS.INVOICES_SEND), async (req: Request, res: Response) => {
   const { invoiceId } = req.body;
   const db = storage.getState();
   const invoice = db.invoices.find(i => i.id === invoiceId);

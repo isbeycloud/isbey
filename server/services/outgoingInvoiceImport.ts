@@ -21,10 +21,14 @@ export function outgoingRow(value: unknown) {
   const receiver = text(d.TargetTitle ?? d.ReceiverTitle ?? d.receiverTitle);
   const status = text(d.StatusDescription ?? d.statusDescription ?? d.StatusExp ?? d.EnvelopeExp ?? d.Status);
   const envelope = d.EnvelopeStatus ?? d.envelopeStatus;
+  const envelopeStatus = String(envelope ?? '').trim();
   const statusText = [status, d.StatusExp, d.EnvelopeExp, d.Status].map(text).join(' ').toLocaleLowerCase('tr-TR');
   const blocked = !!d.CancelDate || [d.IsCancelled, d.IsCanceled, d.IsDraft, d.IsRejected].some(v => v === true || v === 1 || v === 'true' || v === '1') || /iptal|\bred\b|redd|başarısız|hata|taslak|cancel|reject|fail|error|draft/.test(statusText);
-  const transferable = validEttn(uuid) && !!number && String(envelope) === '1300' && !blocked;
-  return { uuid, number, date, receiver, status, transferable, blocked, localReference: text(d.LocalReferenceId) };
+  // BAŞARI zarfı: 1300 (GİB'e iletildi) VE 14000 (imzalama tamamlandı —
+  // canlı ölçüm docs/51: Status 12 + EnvelopeStatus 14000). Yalnız 1300
+  // kabul etmek tamamlanmış belgeleri "aktarılamaz" gösteriyordu.
+  const transferable = validEttn(uuid) && !!number && ['1300', '14000'].includes(envelopeStatus) && !blocked;
+  return { uuid, number, date, receiver, status, envelopeStatus, transferable, blocked, localReference: text(d.LocalReferenceId) };
 }
 
 export function outgoingErpState(db: DatabaseState, tenantId: string, uuid: string, number: string, localReference = '') {
@@ -59,10 +63,21 @@ export function readOutgoingInvoice(xml: string, row: ReturnType<typeof outgoing
   const payable = doc.monetaryTotals?.payableAmount;
   const net = doc.lines.reduce((sum, line) => sum + line.lineTotal, 0);
   const vat = doc.lines.reduce((sum, line) => sum + line.vatAmount, 0);
-  if (typeof payable !== 'number' || !Number.isFinite(payable) || payable <= 0 || cents(payable) !== cents(net + vat) ||
-      doc.taxBreakdown?.otherTaxes.length || doc.taxBreakdown?.unclassifiedTaxTotal ||
+  // 2026-12-30: Tevkifatlı belgede ödenecek = net + KDV − tevkifat. Tevkifat
+  // belgeden okunur; tutar bu düşümle eşleşiyorsa belge aktarılabilir.
+  const withheld = doc.taxBreakdown?.withholdingTotal
+    ?? doc.lines.reduce((sum, line) => sum + (line.withholdingAmount ?? 0), 0);
+  // 2026-12-30: ÖTV (0071) belgede ödenen tutara DAHİLDİR ve satır/kayıt
+  // modelinde taşınır; ÖTV DIŞI tanımlanamayan vergilerde aktarım durur.
+  const isOtv = (t: NonNullable<typeof doc.taxBreakdown>['otherTaxes'][number]) =>
+    t.code === '0071' || /özel tüketim|\bötv\b/i.test(t.name);
+  const otvTaxes = (doc.taxBreakdown?.otherTaxes ?? []).filter(isOtv);
+  const unsupportedTaxes = (doc.taxBreakdown?.otherTaxes ?? []).filter(t => !isOtv(t));
+  const otv = otvTaxes.reduce((sum, t) => sum + t.amount, 0);
+  if (typeof payable !== 'number' || !Number.isFinite(payable) || payable <= 0 || cents(payable) !== cents(net + vat + otv - withheld) ||
+      unsupportedTaxes.length || doc.taxBreakdown?.unclassifiedTaxTotal ||
       !doc.lines.length || doc.lines.some(l => !l.name || ![l.quantity, l.unitPrice, l.lineTotal, l.vatAmount, l.vatRate].every(Number.isFinite) || l.quantity <= 0 || Math.min(l.unitPrice, l.lineTotal, l.vatAmount, l.vatRate) < 0)) fail('Belge tutarları standart satış kaydıyla uyuşmuyor. Otomatik aktarım yapılmadı.');
-  return { doc, payable: payable!, net: cents(net) / 100, vat: cents(vat) / 100 };
+  return { doc, payable: payable!, net: cents(net) / 100, vat: cents(vat) / 100, withheld: cents(withheld) / 100, otv: cents(otv) / 100 };
 }
 
 export function inspectOutgoingMatches(db: DatabaseState, tenantId: string, doc: ReturnType<typeof readOutgoingInvoice>['doc'],
@@ -128,7 +143,7 @@ export function insertOutgoingInvoice(db: DatabaseState, tenantId: string, userI
   const state = outgoingErpState(db, tenantId, row.uuid, row.number, row.localReference);
   if (state === 'EXISTS') return 'EXISTS' as const;
   if (state === 'CONFLICT') fail('Bu ETTN veya belge numarasıyla ilişkili eski bir kayıt var. Çift kayıt oluşmaması için aktarım durduruldu.');
-  const { doc, payable, net, vat } = parsed;
+  const { doc, payable, net, vat, withheld, otv } = parsed;
   const identifier = doc.customer.taxNumber;
   const matches = /^\d{10,11}$/.test(identifier) ? db.customers.filter(c => isOwnedBy(c, tenantId) && c.active !== false && !c.deletedAt && c.taxNumber?.replace(/\D/g, '') === identifier) : [];
   if (!links && (matches.length !== 1 || (matches[0].currency || 'TRY') !== 'TRY')) fail('Alıcının VKN/TCKN bilgisiyle eşleşen tek bir aktif TL cari kartı bulunmalı. Cari kartı kontrol edip tekrar aktarın.');
@@ -138,16 +153,40 @@ export function insertOutgoingInvoice(db: DatabaseState, tenantId: string, userI
     id, tenantId, companyId: tenantId, invoiceNo: doc.documentNo, type: 'SALES', status: 'ACTIVE',
     customerId: customer.id, customerCode: customer.code, customerTitle: doc.customer.title || customer.title,
     date: doc.issueDate, maturityDate: doc.issueDate, subTotal: net, totalVat: vat, grandTotal: payable,
+    ...(withheld > 0 ? { totalWithholding: withheld, payableVat: Math.round((vat - withheld) * 100) / 100 } : {}),
     totalDiscount: doc.lines.reduce((sum, l) => sum + (l.discountAmount ?? 0), 0),
     paidAmount: 0, paymentStatus: 'UNPAID', paymentType: 'OPEN_ACCOUNT', currency: 'TRY', exchangeRate: 1,
     warehouseId: '', notes: OUTGOING_IMPORT_NOTE,
     invoiceProfile: doc.profile as Invoice['invoiceProfile'], invoiceCategory: 'SATIS', recipientTaxNumber: identifier,
-    eInvoiceUUID: row.uuid, eInvoiceStatus: 'SENT', gibStatusCode: 1300, gibStatusDescription: row.status,
+    eInvoiceUUID: row.uuid, eInvoiceStatus: 'SENT',
+    // 2026-12-30: Zarf kodu belgede okunan değerdir (1300/14000) — sabit 1300
+    // yazılmaz; satıcıya ulaşmış belge yanlış kodla gösterilmez.
+    gibStatusCode: Number(row.envelopeStatus) || 1300, gibStatusDescription: row.status,
     userId, isDeleted: false, createdAt: now, updatedAt: now,
     items: doc.lines.map(l => ({ id: randomUUID(), invoiceId: id, productId: links?.productMatches.get(l.lineNo)?.id || '',
       productCode: links?.productMatches.get(l.lineNo)?.code || l.sellerProductCode || '', productName: l.name,
       quantity: l.quantity, unit: l.unitName, unitPrice: l.unitPrice, discount1: l.discountRate ?? 0, discount2: 0, discountAmount: l.discountAmount ?? 0,
-      vatRate: l.vatRate, vatAmount: l.vatAmount, vatIncluded: false, lineTotal: l.lineTotal, lineGrandTotal: l.grossLineTotal })),
+      vatRate: l.vatRate, vatAmount: l.vatAmount, vatIncluded: false, lineTotal: l.lineTotal, lineGrandTotal: l.grossLineTotal,
+      // 2026-12-30: Satır vergi kodları belgeden taşınır (oran 0-1).
+      ...(l.vatExemptionReasonCode ? { exemptionReasonCode: l.vatExemptionReasonCode } : {}),
+      ...(l.withholdingCode ? { withholdingCode: l.withholdingCode } : {}),
+      ...(l.withholdingRate !== undefined ? { withholdingRate: l.withholdingRate / 100, withholdingAmount: l.withholdingAmount ?? 0 } : {}),
+      // 2026-12-30: Satır ÖTV'si belgeden taşınır (oran yoksa tutar/matrah).
+      ...(() => {
+        const lineOtv = (l.otherTaxes || []).find(t => t.code === '0071' || /özel tüketim|\bötv\b/i.test(t.name));
+        if (!lineOtv) return {};
+        const rate = lineOtv.rate !== undefined ? lineOtv.rate
+          : l.lineTotal > 0 ? Math.round((lineOtv.amount / l.lineTotal) * 100 * 1e6) / 1e6 : undefined;
+        return {
+          otvAmount: lineOtv.amount,
+          ...(rate !== undefined ? { otvRate: rate } : {}),
+        };
+      })(),
+      ...(l.lotNumbers?.length ? { lotNo: l.lotNumbers[0] } : {}),
+      ...(l.serialNumbers?.length ? { serialNumbers: l.serialNumbers } : {}),
+      ...(l.expiryDate ? { expiryDate: l.expiryDate } : {}),
+      ...(l.productionDate ? { productionDate: l.productionDate } : {}),
+    })),
   };
   db.invoices.push(invoice);
   db.currentTransactions.push({ id: randomUUID(), tenantId, companyId: tenantId, customerId: customer.id, customerCode: customer.code, customerTitle: customer.title,

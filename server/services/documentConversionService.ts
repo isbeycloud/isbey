@@ -44,6 +44,8 @@ export interface CreateInvoiceParams {
     withholdingCode?: string;
     withholdingRate?: number; // e.g. 5 for 5/10
     exemptionReasonCode?: string;
+    /** 2026-12-30: Satır ÖTV oranı % (belgeden aktarımda); motor KDV matrahına ekler. */
+    otvRate?: number;
     /** 2026-12-16: SERİ / LOT (lot takipli üründe lotNo, seri takipli üründe serialNumbers). */
     lotNo?: string;
     serialNumbers?: string[];

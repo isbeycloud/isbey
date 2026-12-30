@@ -123,6 +123,18 @@ export interface ParsedUblLine {
   expiryDate?: string;
   /** 2026-12-22 — İlk `ItemInstance` üretim tarihi (`ManufactureDate`, yyyy-MM-dd). */
   productionDate?: string;
+  /**
+   * 2026-12-30 — Satır KDV istisna gerekçe kodu (`TaxExemptionReasonCode`,
+   * ör. 351). Yalnız belgede VARSA yazılır; yoksa alan hiç oluşmaz.
+   */
+  vatExemptionReasonCode?: string;
+  /**
+   * 2026-12-30 — Satır tevkifatı (`WithholdingTaxTotal`, yalnız belgede varsa).
+   * Oran YÜZDE olarak gelir (belgedeki `Percent`); tutar belgeden okunur.
+   */
+  withholdingCode?: string;
+  withholdingRate?: number;
+  withholdingAmount?: number;
   /** KDV dışı vergiler (satır düzeyinde) — belgede varsa. */
   otherTaxes?: ParsedUblOtherTax[];
 }
@@ -173,6 +185,12 @@ export interface ParsedUblTaxBreakdown {
   grandTaxTotal: number;
   /** Belirsiz şema nedeniyle sınıflandırılamayan vergi tutarı (varsa). */
   unclassifiedTaxTotal?: number;
+  /**
+   * 2026-12-30 — Belgedeki tevkifat toplamı (`WithholdingTaxTotal`, yalnız varsa).
+   * Tevkifat KDV'nin alıcıda kalan kısmıdır; ödenecek tutardan DÜŞÜLÜR.
+   */
+  withholdingTotal?: number;
+  withholdingTaxes?: ParsedUblOtherTax[];
 }
 
 export interface ParsedUblDocument {
@@ -386,6 +404,13 @@ function parseOtherTax(sub: XmlNode): ParsedUblOtherTax {
  * korumak için belgedeki KDV'li `TaxSubtotal`'lardan okunur. Birden çok
  * `TaxTotal` bloğu varsa (KDV + ÖTV ayrı bloklarda) hepsi gezilir.
  */
+function vergiIstisnaKodu(sub: XmlNode | undefined): string | undefined {
+  if (!sub) return undefined;
+  const category = childOf(sub, 'TaxCategory') || sub;
+  const raw = (textOf(category, 'TaxExemptionReasonCode') || '').trim();
+  return raw || undefined;
+}
+
 function parseDocumentTaxes(root: XmlNode): ParsedUblTaxBreakdown {
   let vatTotal = 0;
   let vatSubtotalCount = 0;
@@ -407,10 +432,22 @@ function parseDocumentTaxes(root: XmlNode): ParsedUblTaxBreakdown {
     }
   }
 
+  // 2026-12-30: Tevkifat ayrı `WithholdingTaxTotal` bloğunda gelir; eskiden
+  // hiç gezilmiyordu. Şema kodu (601 vb.) tevkifat kodudur.
+  const withholdingTaxes: ParsedUblOtherTax[] = [];
+  let withholdingTotal = 0;
+  for (const block of childrenOf(root, 'WithholdingTaxTotal')) {
+    withholdingTotal += toNum(textOf(block, 'TaxAmount')) ?? 0;
+    for (const sub of childrenOf(block, 'TaxSubtotal')) {
+      withholdingTaxes.push(parseOtherTax(sub));
+    }
+  }
+
   const hasVatSubtotal = vatSubtotalCount > 0;
   vatTotal = Math.round(vatTotal * 100) / 100;
   const otherTotal = Math.round(otherTaxes.reduce((s, t) => s + t.amount, 0) * 100) / 100;
   unclassified = Math.round(unclassified * 100) / 100;
+  withholdingTotal = Math.round(withholdingTotal * 100) / 100;
 
   return {
     vatTotal,
@@ -418,6 +455,7 @@ function parseDocumentTaxes(root: XmlNode): ParsedUblTaxBreakdown {
     otherTaxes,
     grandTaxTotal: Math.round((vatTotal + otherTotal) * 100) / 100,
     ...(unclassified > 0 ? { unclassifiedTaxTotal: unclassified } : {}),
+    ...(withholdingTotal > 0 || withholdingTaxes.length ? { withholdingTotal, withholdingTaxes } : {}),
   };
 }
 
@@ -434,17 +472,33 @@ function parseLine(line: XmlNode, kind: UblDocumentKind, warnings: string[]): Pa
   const quantity = toNum(qtyNode?.text) ?? 0;
   const unitCode = attrOf(qtyNode || { attrs: {} } as XmlNode, 'unitCode');
 
-  // Kalemin KENDİ TaxTotal'ı — belgeninkinden ayrıdır, karıştırılmamalı.
-  const lineTaxTotal = childOf(line, 'TaxTotal');
+  // Kalemin KENDİ TaxTotal blokları — belgeninkinden ayrıdır, karıştırılmamalı.
+  // 2026-12-30: Bazı belgeler KDV ve ÖTV'yi ayrı (hatta iç içe) TaxTotal
+  // bloklarıyla yazar; yalnız İlk bloğa bakmak satır ÖTV'sini kaçırıyordu.
+  // Bu yüzden satırdaki TÜM TaxTotal blokları gezilir; KDV tutarı yalnız
+  // KDV şemalı subtotal'lardan toplanır (şema okunamazsa ilk bloğa düşülür).
+  const lineTaxTotals = childrenOf(line, 'TaxTotal');
+  const lineTaxTotal = lineTaxTotals[0];
   const sub = childOf(lineTaxTotal, 'TaxSubtotal');
-  const vatAmount = toNum(textOf(lineTaxTotal, 'TaxAmount')) ?? 0;
+  const collectTaxSubtotals = (node: XmlNode, out: XmlNode[]): void => {
+    for (const child of node.children) {
+      if (child.name === 'TaxSubtotal') out.push(child);
+      collectTaxSubtotals(child, out);
+    }
+  };
+  const satirTumSubtotallar: XmlNode[] = [];
+  for (const block of lineTaxTotals) collectTaxSubtotals(block, satirTumSubtotallar);
+  const satirKdvSubtotallari = satirTumSubtotallar.filter(s => classifyTaxScheme(s) === 'VAT');
+  const vatAmount = satirKdvSubtotallari.length > 0
+    ? Math.round(satirKdvSubtotallari.reduce((sum, s) => sum + (toNum(textOf(s, 'TaxAmount')) ?? 0), 0) * 100) / 100
+    : toNum(textOf(lineTaxTotal, 'TaxAmount')) ?? 0;
   const lineTotal = toNum(textOf(line, 'LineExtensionAmount')) ?? 0;
 
   // ── Satır düzeyi KDV DIŞI vergiler (2026-09-29) ─────────────────────────
   // Aynı `TaxTotal` bloğunda KDV ile birlikte gelebilirler; ayırmazsak
   // satır KDV'si şişer ve maliyet yanlış hesaplanır.
   const satirDigerVergiler: ParsedUblOtherTax[] = [];
-  for (const sub2 of childrenOf(lineTaxTotal, 'TaxSubtotal')) {
+  for (const sub2 of satirTumSubtotallar) {
     if (classifyTaxScheme(sub2) === 'OTHER') satirDigerVergiler.push(parseOtherTax(sub2));
   }
 
@@ -525,6 +579,20 @@ function parseLine(line: XmlNode, kind: UblDocumentKind, warnings: string[]): Pa
   // Bazı entegratörler aynı bilgiyi `AdditionalItemProperty` (Name/Value) ile
   // taşır (örn. "Lot No", "Seri No", "SKT", "Üretim Tarihi"). İkisi de okunur;
   // olmayan alan YAZILMAZ (uydurma değer yok).
+  // ── SATIR VERGİ KODLARI (2026-12-30) ────────────────────────────────────
+  // KDV subtotal'ındaki istisna kodu (%0 satırların gerekçesidir); tevkifat
+  // satırın kendi `WithholdingTaxTotal` bloğundan gelir. Önceden ikisi de
+  // hiç okunmuyordu — %0 hizmet faturası kodsuz kalıp aktarımda hata veriyordu.
+  const vatExemptionReasonCode = vergiIstisnaKodu(sub);
+  const lineWithholding = childOf(line, 'WithholdingTaxTotal');
+  const withholdingCode = (() => {
+    const scheme = vergiSemasi(childOf(lineWithholding, 'TaxSubtotal'));
+    const code = ((textOf(scheme, 'Code') || textOf(scheme, 'TaxTypeCode')) || '').trim();
+    return code || undefined;
+  })();
+  const withholdingRate = toNum(textOf(childOf(lineWithholding, 'TaxSubtotal'), 'Percent'));
+  const withholdingAmount = toNum(textOf(lineWithholding, 'TaxAmount'));
+
   const lotNumbers: string[] = [];
   const serialNumbers: string[] = [];
   let expiryDate: string | undefined;
@@ -592,7 +660,11 @@ function parseLine(line: XmlNode, kind: UblDocumentKind, warnings: string[]): Pa
     ...(expiryDate ? { expiryDate } : {}),
     ...(productionDate ? { productionDate } : {}),
     ...(satirDigerVergiler.length > 0 ? { otherTaxes: satirDigerVergiler } : {}),
-    grossLineTotal: Math.round((lineTotal + vatAmount) * 100) / 100,
+    ...(vatExemptionReasonCode ? { vatExemptionReasonCode } : {}),
+    ...(withholdingCode ? { withholdingCode } : {}),
+    ...(withholdingRate !== undefined ? { withholdingRate } : {}),
+    ...(withholdingAmount !== undefined ? { withholdingAmount } : {}),
+    grossLineTotal: Math.round((lineTotal + vatAmount - (withholdingAmount ?? 0)) * 100) / 100,
   };
 }
 
@@ -713,8 +785,47 @@ export function parseUblDocument(input: string): ParsedUblDocument {
   // ÖDENECEK tutarı ise KDV dışı vergileri de içerir. İkisini aynı saymak
   // ÖTV'li her faturada yanlış (düşük) bir cari borç yazardı. Kanonik alan bu
   // yüzden `payableTotal`'dır; `grandTotal` geriye dönük uyumluluk için kalır.
+  // 2026-12-30: Belge düzeyinde TEK tevkifat türü varsa ve satırlarda tevkifat
+  // yoksa (bazı entegratörler yalnız belge toplamını yazar), belge tutarı
+  // satır KDV'lerine ORANLI dağıtılır. Çok türde/uymayan belgede dağıtım
+  // YAPILMAZ — uydurma satır oranı üretilmez, tutar farkı kapısı durdurur.
+  const docWithholding = taxBreakdown.withholdingTaxes ?? [];
+  const withholdingTotalDoc = taxBreakdown.withholdingTotal ?? 0;
+  if (kind === 'INVOICE' && lines.length > 0 && docWithholding.length === 1 && withholdingTotalDoc > 0 &&
+      !lines.some(l => l.withholdingAmount !== undefined)) {
+    const entry = docWithholding[0];
+    const totalLineVat = Math.round(lines.reduce((s, l) => s + l.vatAmount, 0) * 100) / 100;
+    if (totalLineVat > 0) {
+      let allocated = 0;
+      lines.forEach((line, idx) => {
+        const amount = idx === lines.length - 1
+          ? Math.round((withholdingTotalDoc - allocated) * 100) / 100
+          : Math.round(withholdingTotalDoc * (line.vatAmount / totalLineVat) * 100) / 100;
+        allocated = Math.round((allocated + amount) * 100) / 100;
+        if (line.vatAmount > 0 && amount > 0) {
+          if (entry.code) line.withholdingCode = entry.code;
+          line.withholdingRate = entry.rate !== undefined
+            ? entry.rate
+            : Math.round((amount / line.vatAmount) * 100 * 10000) / 10000;
+          line.withholdingAmount = amount;
+          line.grossLineTotal = Math.round((line.lineTotal + line.vatAmount - amount) * 100) / 100;
+        }
+      });
+    }
+  }
+
   const otherTaxTotal = Math.round(taxBreakdown.otherTaxes.reduce((s, t) => s + t.amount, 0) * 100) / 100;
-  const payableTotal = Math.round((grandTotal + otherTaxTotal) * 100) / 100;
+  // 2026-12-30: Tevkifat ödenecek tutardan DÜŞÜLÜR (alıcı KDV'nin tevkifatlı
+  // kısmını satıcıya ödemez). Önceden hiç okunmadığı için tevkifatlı belgede
+  // tutar uyuşmazlığı uyarısı çıkıyordu.
+  const withholdingTotal = taxBreakdown.withholdingTotal ?? 0;
+  const lineWithholdingTotal = Math.round(lines.reduce((s, l) => s + (l.withholdingAmount ?? 0), 0) * 100) / 100;
+  const payableTotal = Math.round((grandTotal + otherTaxTotal - (withholdingTotal || lineWithholdingTotal)) * 100) / 100;
+  if (withholdingTotal > 0 || lineWithholdingTotal > 0) {
+    warnings.push(
+      `Belgede ${formatAmount(withholdingTotal || lineWithholdingTotal)} tevkifat var; ödenecek tutardan düşüldü.`
+    );
+  }
 
   const oneKurus = 0.011;
   const beklenenToplam = payableTotal;

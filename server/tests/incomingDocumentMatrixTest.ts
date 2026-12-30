@@ -318,6 +318,86 @@ test('Toplu alış aktarımı eşleşmeyen cariyi ve ürünü listeler, doğrula
   assert.equal(storage.getState().customers.find(card => card.id === customer.id)?.taxNumber, '');
 });
 
+test('Toplu aktarım: %0 KDV hizmet faturası 351 koduyla içe aktarılır', async () => {
+  const uuid = U(87), number = 'MTX-ZERO-351';
+  const xml = faturaXml({
+    uuid, belgeNo: number, saticiVkn: SATICI_VKN, saticiUnvan: tedarikci.title,
+    aliciVkn: ALICI_VKN, aliciUnvan: tenant.title,
+    satirlar: [{ no: '1', ad: prdEslesen.name, kod: prdEslesen.code, miktar: 1, fiyat: 100, kdv: 0 }],
+  }).replace('>ALIS</cbc:InvoiceTypeCode>', '>SATIS</cbc:InvoiceTypeCode>')
+    .replaceAll('<cac:TaxCategory>', '<cac:TaxCategory><cbc:TaxExemptionReasonCode>351</cbc:TaxExemptionReasonCode>');
+  const record = await senkronlaVeAl(uuid, xml, number);
+  assert.equal(record.items[0].vatExemptionReasonCode, '351', 'eşitleme 351 kodunu saklamalı');
+  const preview = inspectIncomingTransfer(tenantId, record, { supplier: true, product: true });
+  assert.equal(preview.state, 'ready', preview.issue);
+  assert.equal(preview.computed, 100);
+  const processed = await transferIncomingItem(tenantId, { id: 'usr-test', name: 'Test' },
+    { id: record.id, revision: preview.revision! }, { supplier: true, product: true });
+  assert.equal(processed.outcome, 'imported', processed.message);
+  const saved = storage.getState().invoices.find(i => i.invoiceNo === processed.invoiceNo)!;
+  assert.equal(saved.grandTotal, 100);
+  assert.equal(saved.items[0].vatRate, 0);
+  assert.equal(saved.items[0].exemptionReasonCode, '351', 'alış satırı 351 kodunu taşımalı');
+});
+
+test('Toplu aktarım: tevkifatlı fatura tevkifat düşülerek içe aktarılır', async () => {
+  const uuid = U(88), number = 'MTX-TVK-601';
+  const lineWithholding = '<cac:WithholdingTaxTotal><cbc:TaxAmount currencyID="TRY">8.00</cbc:TaxAmount>'
+    + '<cac:TaxSubtotal><cbc:TaxableAmount currencyID="TRY">20.00</cbc:TaxableAmount><cbc:TaxAmount currencyID="TRY">8.00</cbc:TaxAmount>'
+    + '<cbc:Percent>40</cbc:Percent><cac:TaxCategory><cac:TaxScheme><cbc:Name>KDV Tevkifatı</cbc:Name>'
+    + '<cbc:TaxTypeCode>601</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:WithholdingTaxTotal>';
+  const xml = faturaXml({
+    uuid, belgeNo: number, saticiVkn: SATICI_VKN, saticiUnvan: tedarikci.title,
+    aliciVkn: ALICI_VKN, aliciUnvan: tenant.title,
+    satirlar: [{ no: '1', ad: prdEslesen.name, kod: prdEslesen.code, miktar: 1, fiyat: 100, kdv: 20 }],
+  }).replace('>ALIS</cbc:InvoiceTypeCode>', '>TEVKIFAT</cbc:InvoiceTypeCode>')
+    .replace('<cac:Item>', lineWithholding + '<cac:Item>')
+    .replace('<cbc:PayableAmount currencyID="TRY">120.00</cbc:PayableAmount>', '<cbc:PayableAmount currencyID="TRY">112.00</cbc:PayableAmount>');
+  const record = await senkronlaVeAl(uuid, xml, number);
+  assert.equal(record.items[0].withholdingCode, '601', 'eşitleme tevkifat kodunu saklamalı');
+  assert.equal(record.items[0].withholdingAmount, 8);
+  const preview = inspectIncomingTransfer(tenantId, record, { supplier: true, product: true });
+  assert.equal(preview.state, 'ready', preview.issue);
+  assert.equal(preview.computed, 112, 'ödenecek = net + KDV − tevkifat');
+  const processed = await transferIncomingItem(tenantId, { id: 'usr-test', name: 'Test' },
+    { id: record.id, revision: preview.revision! }, { supplier: true, product: true });
+  assert.equal(processed.outcome, 'imported', processed.message);
+  const saved = storage.getState().invoices.find(i => i.invoiceNo === processed.invoiceNo)!;
+  assert.equal(saved.grandTotal, 112);
+  assert.equal(saved.invoiceCategory, 'TEVKIFAT');
+  assert.equal(saved.items[0].withholdingCode, '601');
+  assert.equal(saved.items[0].vatAmount, 20);
+});
+
+test('Toplu aktarım: ÖTV li fatura ÖTV siyle içe aktarılır', async () => {
+  const uuid = U(89), number = 'MTX-OTV-1';
+  const xml = faturaXml({
+    uuid, belgeNo: number, saticiVkn: SATICI_VKN, saticiUnvan: tedarikci.title,
+    aliciVkn: ALICI_VKN, aliciUnvan: tenant.title,
+    satirlar: [{
+      no: '1', ad: prdEslesen.name, kod: prdEslesen.code, miktar: 1, fiyat: 100, kdv: 20,
+      digerVergi: { ad: 'Özel Tüketim Vergisi', kod: '0071', oran: 15, tutar: 15 },
+    }],
+  }).replace('>ALIS</cbc:InvoiceTypeCode>', '>SATIS</cbc:InvoiceTypeCode>')
+    // Tedarikçi KDV yi ÖTV dahil matrahtan hesaplamış: (100+15)×%20 = 23.
+    .replaceAll('<cbc:TaxAmount currencyID="TRY">20.00</cbc:TaxAmount>', '<cbc:TaxAmount currencyID="TRY">23.00</cbc:TaxAmount>')
+    .replace('<cbc:PayableAmount currencyID="TRY">135.00</cbc:PayableAmount>', '<cbc:PayableAmount currencyID="TRY">138.00</cbc:PayableAmount>');
+  const record = await senkronlaVeAl(uuid, xml, number);
+  assert.equal(record.items[0].otvAmount, 15, 'eşitleme satır ÖTV sini saklamalı');
+  assert.equal(record.items[0].otvRate, 15);
+  const preview = inspectIncomingTransfer(tenantId, record, { supplier: true, product: true });
+  assert.equal(preview.state, 'ready', preview.issue);
+  assert.equal(preview.computed, 138, 'ödenecek = net + ÖTV + KDV');
+  const processed = await transferIncomingItem(tenantId, { id: 'usr-test', name: 'Test' },
+    { id: record.id, revision: preview.revision! }, { supplier: true, product: true });
+  assert.equal(processed.outcome, 'imported', processed.message);
+  const saved = storage.getState().invoices.find(i => i.invoiceNo === processed.invoiceNo)!;
+  assert.equal(saved.grandTotal, 138);
+  assert.equal(saved.items[0].otvRate, 15);
+  assert.equal(saved.items[0].otvAmount, 15);
+  assert.equal(saved.items[0].vatAmount, 23);
+});
+
 test('Şahıs tedarikçisinin adı ve soyadı XML Person alanından okunur', () => {
   const xml = faturaXml({
     uuid: U(81), belgeNo: 'MTX-PERSON-1', saticiVkn: SATICI_VKN, saticiUnvan: 'Ticari Ünvan',

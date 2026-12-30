@@ -3083,6 +3083,21 @@ export interface IncomingInvoiceItem {
   serialNumbers?: string[];
   expiryDate?: string;
   productionDate?: string;
+  /**
+   * 2026-12-30 — Belgeden okunan KDV istisna gerekçe kodu (`TaxExemptionReasonCode`,
+   * ör. 351). Yalnız belgede VARSA yazılır; alış faturasına onayda taşınır.
+   */
+  vatExemptionReasonCode?: string;
+  /**
+   * 2026-12-30 — Belgeden okunan satır tevkifatı (yalnız varsa). Oran YÜZDE
+   * olarak saklanır (belgedeki `Percent`); tutar belgeyle birebir gelir.
+   */
+  withholdingCode?: string;
+  withholdingRate?: number;
+  withholdingAmount?: number;
+  /** 2026-12-30 — Belgeden okunan satır ÖTV'si (0071; yalnız varsa). */
+  otvRate?: number;
+  otvAmount?: number;
 }
 
 export interface IncomingInvoice {

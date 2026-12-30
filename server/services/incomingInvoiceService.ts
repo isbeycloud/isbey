@@ -23,6 +23,7 @@ import {
   draftSupplierFromDocument,
   type IngestionPlan,
 } from './ubl/incomingDocumentMapper';
+import { normalizeInvoiceCategory } from '../../src/utils/invoiceTaxes';
 import { IncomingDocumentError } from '../errors/incomingDocumentError';
 import { isOwnedBy, assertOwnedWarehouse, writableWarehouses } from '../security/tenantOwnership';
 import {
@@ -240,6 +241,21 @@ export class IncomingInvoiceService {
             ...(l.serialNumbers?.length ? { serialNumbers: l.serialNumbers } : {}),
             ...(l.expiryDate ? { expiryDate: l.expiryDate } : {}),
             ...(l.productionDate ? { productionDate: l.productionDate } : {}),
+            // 2026-12-30: Satır vergi kodları da saklanır — önceden yalnız oran
+            // taşınıyordu; istisna/tevkifat kodları düşünce %0 satırlar kodsuz
+            // kalıp aktarımda hata veriyordu.
+            ...(l.vatExemptionReasonCode ? { vatExemptionReasonCode: l.vatExemptionReasonCode } : {}),
+            ...(l.withholdingCode ? { withholdingCode: l.withholdingCode } : {}),
+            ...(l.withholdingRate !== undefined ? { withholdingRate: l.withholdingRate } : {}),
+            ...(l.withholdingAmount !== undefined ? { withholdingAmount: l.withholdingAmount } : {}),
+            // 2026-12-30: Satır ÖTV'si (0071) de saklanır; onayda motora oran olarak geçer.
+            ...(() => {
+              const otv = (l.otherTaxes || []).find(t => t.code === '0071' || /özel tüketim|ötv/i.test(t.name));
+              return otv ? {
+                otvAmount: otv.amount,
+                ...(otv.rate !== undefined ? { otvRate: otv.rate } : {}),
+              } : {};
+            })(),
           }))
         : [];
 
@@ -928,6 +944,20 @@ export class IncomingInvoiceService {
           // ⚠️ 2026-09-29: Belgede satır iskontosu varsa YÜZDE olarak geçilir.
           // Geçilmezse fatura motoru brüt tutarı esas alır ve alış faturası
           // tedarikçi belgesinden YÜKSEK çıkar (cari borç + stok maliyeti şişer).
+          // 2026-12-30: Belgeden okunan vergi kodları alış satırına taşınır —
+          // oran (0-1) ve belgeye ait tutarlar birebir. Kod yoksa alan yazılmaz.
+          ...(lm.line.vatExemptionReasonCode ? { exemptionReasonCode: lm.line.vatExemptionReasonCode } : {}),
+          ...(lm.line.withholdingCode ? { withholdingCode: lm.line.withholdingCode } : {}),
+          ...(lm.line.withholdingRate !== undefined ? { withholdingRate: lm.line.withholdingRate / 100 } : {}),
+          // 2026-12-30: Satır ÖTV oranı motora geçer (KDV matrahına ÖTV dahil —
+          // motorun kendi kuralı; oran belgeden, yoksa tutar/matrahtan türetilir).
+          ...(() => {
+            const otv = (lm.line.otherTaxes || []).find(t => t.code === '0071' || /özel tüketim|ötv/i.test(t.name));
+            if (!otv) return {};
+            const rate = otv.rate !== undefined ? otv.rate
+              : lm.line.lineTotal > 0 ? Math.round((otv.amount / lm.line.lineTotal) * 100 * 1e6) / 1e6 : undefined;
+            return rate !== undefined && rate > 0 ? { otvRate: rate } : {};
+          })(),
           ...(discountPercentForLine(lm.line) !== undefined
             ? { discount1: discountPercentForLine(lm.line)! }
             : {}),
@@ -942,6 +972,20 @@ export class IncomingInvoiceService {
       const purchaseInvoice = await DocumentConversionService.createInvoice({
         tenantId,
         type: 'PURCHASE',
+        // 2026-12-30: Belgenin kendi tipi/profili korunur — SATIS dışı tipler
+        // (TEVKIFAT, ISTISNA, IADE…) motorda reddedilmez, kodlarla birlikte yazılır.
+        // Yalnız motorun tanıdığı GİB tipleri geçilir; `ALIS` gibi sağlayıcı
+        // etiketleri motorun açık tip kapısında takılmaz (alan hiç yazılmaz).
+        ...(() => {
+          const normalized = normalizeInvoiceCategory(plan.document.typeCode);
+          return normalized && ['SATIS', 'IADE', 'TEVKIFAT', 'TEVKIFATIADE', 'ISTISNA', 'OZELMATRAH', 'IHRACKAYITLI', 'KONAKLAMA', 'SGK'].includes(normalized)
+            ? { invoiceCategory: normalized as Invoice['invoiceCategory'] }
+            : {};
+        })(),
+        invoiceProfile: (['TICARIFATURA', 'TEMELFATURA', 'EARSIVFATURA', 'IHRACAT', 'KAMU', 'HAL', 'ILAC_TIBBICIHAZ', 'YATIRIMTESVIK', 'IDIS', 'HKS']
+          .includes(plan.document.profile || '')
+          ? plan.document.profile as Invoice['invoiceProfile']
+          : undefined),
         customerId: supplier.id,
         date: inc.issueDate || new Date().toISOString().slice(0, 10),
         items,

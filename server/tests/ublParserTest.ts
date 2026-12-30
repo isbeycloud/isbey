@@ -462,6 +462,78 @@ test('gelen belge birim görünümü eski ham etiketleri çözer ve bilinmeyen m
   assert(!renderIncomingDocumentHtml(doc).includes('<em>özel</em>'));
 });
 
+// ── 6b. Vergi türleri (2026-12-30): %0 istisna kodu + tevkifat ─────────────
+
+test('vergi türü: %0 KDV hizmet satırı 351 istisna koduyla okunur', () => {
+  const hizmetFaturasi = {
+    ...invoice,
+    invoiceNo: 'HIZ-2026-351', invoiceCategory: 'SATIS',
+    subTotal: 1000, totalVat: 0, grandTotal: 1000, totalWithholding: 0,
+    items: [{
+      id: 'it-351', productId: 'p-1', productCode: 'HIZMET-1', productName: 'Danışmanlık Hizmeti',
+      quantity: 1, unit: 'Adet', unitPrice: 1000, vatRate: 0, vatAmount: 0,
+      exemptionReasonCode: '351', lineTotal: 1000, lineGrandTotal: 1000,
+    }],
+  } as unknown as Invoice;
+  const xml = UblInvoiceBuilder.buildXml({ invoice: hizmetFaturasi, tenant, customer, uuid: '35135135-3513-4351-8351-351351351351' });
+  assert.match(xml, /TaxExemptionReasonCode>351</, 'builder 351 kodunu yazmalı');
+  const doc = parseUblDocument(xml);
+  assert.deepEqual(doc.errors, []);
+  assert.equal(doc.lines[0].vatRate, 0);
+  assert.equal(doc.lines[0].vatExemptionReasonCode, '351', 'istisna kodu satırda korunmalı — önceden DÜŞÜYORDU');
+  assert.equal(doc.payableTotal, 1000);
+  assert.ok(!doc.warnings.some(w => w.includes('uyuşmuyor')), `uyuşmazlık uyarısı olmamalı: ${doc.warnings.join(' | ')}`);
+});
+
+test('vergi türü: tevkifat satırda ve belge toplamında okunur, ödenecekten düşülür', () => {
+  const tevkifatli = {
+    ...invoice,
+    invoiceNo: 'TVK-2026-601', invoiceCategory: 'TEVKIFAT',
+    subTotal: 1000, totalVat: 200, grandTotal: 1120, totalWithholding: 80,
+    items: [{
+      id: 'it-601', productId: 'p-1', productCode: 'INS-1', productName: 'Yapım Hizmeti',
+      quantity: 1, unit: 'Adet', unitPrice: 1000, vatRate: 20, vatAmount: 200,
+      withholdingCode: '601', withholdingRate: 0.4, withholdingAmount: 80,
+      lineTotal: 1000, lineGrandTotal: 1120,
+    }],
+  } as unknown as Invoice;
+  const xml = UblInvoiceBuilder.buildXml({ invoice: tevkifatli, tenant, customer, uuid: '60160160-1601-4601-8601-601601601601' });
+  assert.match(xml, /<cac:WithholdingTaxTotal>/, 'builder tevkifat bloğu yazmalı');
+  const doc = parseUblDocument(xml);
+  assert.deepEqual(doc.errors, []);
+  assert.equal(doc.lines[0].withholdingCode, '601');
+  assert.equal(doc.lines[0].withholdingRate, 40, 'satır tevkifat oranı yüzde olarak okunmalı');
+  assert.equal(doc.lines[0].withholdingAmount, 80);
+  assert.equal(doc.taxBreakdown?.withholdingTotal, 80, 'belge düzeyi tevkifat toplamı okunmalı — önceden gezilmiyordu');
+  assert.equal(doc.payableTotal, 1120, 'ödenecek = net + KDV − tevkifat');
+  assert.ok(!doc.warnings.some(w => w.includes('uyuşmuyor')), `tutarsızlık uyarısı olmamalı: ${doc.warnings.join(' | ')}`);
+});
+
+test('vergi türü: yalnız belge toplamı varsa tek tür tevkifat satır KDV sine dağıtılır', () => {
+  const tevkifatli = {
+    ...invoice,
+    invoiceNo: 'TVK-2026-602', invoiceCategory: 'TEVKIFAT',
+    subTotal: 1000, totalVat: 200, grandTotal: 1120, totalWithholding: 80,
+    items: [{
+      id: 'it-602', productId: 'p-1', productCode: 'INS-2', productName: 'Yapım Hizmeti 2',
+      quantity: 1, unit: 'Adet', unitPrice: 1000, vatRate: 20, vatAmount: 200,
+      withholdingCode: '601', withholdingRate: 0.4, withholdingAmount: 80,
+      lineTotal: 1000, lineGrandTotal: 1120,
+    }],
+  } as unknown as Invoice;
+  const full = UblInvoiceBuilder.buildXml({ invoice: tevkifatli, tenant, customer, uuid: '60260260-2602-4602-8602-602602602602' });
+  // Satırdaki WithholdingTaxTotal bloğunu çıkar: belge toplamı KALSIN.
+  const lineBlock = full.match(/<cac:InvoiceLine>[\s\S]*?<cac:WithholdingTaxTotal>[\s\S]*?<\/cac:WithholdingTaxTotal>[\s\S]*?<\/cac:InvoiceLine>/);
+  assert.ok(lineBlock, 'satır tevkifat bloğu bulunmalı');
+  const xml = full.replace(lineBlock[0], lineBlock[0].replace(/<cac:WithholdingTaxTotal>[\s\S]*?<\/cac:WithholdingTaxTotal>/, ''));
+  const doc = parseUblDocument(xml);
+  assert.deepEqual(doc.errors, []);
+  assert.equal(doc.taxBreakdown?.withholdingTotal, 80);
+  assert.equal(doc.lines[0].withholdingCode, '601', 'tek tür belge tevkifatı satıra dağıtılmalı');
+  assert.equal(doc.lines[0].withholdingAmount, 80);
+  assert.equal(doc.payableTotal, 1120);
+});
+
 // ── 7. Özet ─────────────────────────────────────────────────────────────────
 
 console.log(`\nUBL çözümleyici sözleşmesi: ${passed} PASS / ${failed} FAIL`);

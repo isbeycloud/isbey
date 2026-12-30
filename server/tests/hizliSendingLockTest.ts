@@ -64,6 +64,14 @@ try {
   assert.equal(out.result, 'FOUND');
   assert.equal(out.newStatus, 'SENT');
 
+  // ── 2b) 14000 (imzalama tamamlandı) de başarı sayılır — canlı ölçüm docs/51 ─
+  handler = () => listDoc([{ Ettn: UUID, EnvelopeStatus: 14000, EnvelopeExp: 'BAŞARI İLE TAMAMLANDI' }]);
+  out = await reconcileSendingInvoice(
+    { id: 'i1b', invoiceNo: 'SAT-1B', eInvoiceStatus: 'SENDING', eInvoiceUUID: UUID }, settings
+  );
+  assert.equal(out.result, 'FOUND', '14000 zarfı tamamlanmış belge sayılmalı');
+  assert.equal(out.newStatus, 'SENT');
+
   // ── 3) Zarf tamamlanmadıysa SENT YAZILMAZ ──────────────────────────────
   handler = () => listDoc([{ Ettn: UUID, EnvelopeStatus: 1100, EnvelopeExp: 'İŞLEMDE' }]);
   out = await reconcileSendingInvoice(
