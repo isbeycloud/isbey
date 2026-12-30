@@ -133,8 +133,13 @@ try {
 
     bekle('C1 EŞZAMANLI iki istek → TEK fatura',
       sonra.fatura - once.fatura === 1, `fatura ${once.fatura} → ${sonra.fatura}`);
-    bekle('C5 stok hareketi TEK kez',
-      sonra.stok - once.stok === 1, `stok ${once.stok} → ${sonra.stok}`);
+    const movements = storage.getState().stockMovements.filter(m =>
+      m.tenantId === A && m.productId === 'p-cc' && m.warehouseId === 'w-cc');
+    bekle('C5 açılış ve satış hareketi birer kez yazılır',
+      sonra.stok - once.stok === 2 &&
+      movements.filter(m => m.documentType === 'OPENING' && m.direction === 'IN' && m.quantity === 100).length === 1 &&
+      movements.filter(m => m.documentType === 'INVOICE' && m.direction === 'OUT' && m.quantity === 1).length === 1,
+      `stok ${once.stok} → ${sonra.stok}`);
     bekle('C5 cari hareket TEK kez',
       sonra.cari - once.cari === 1, `cari ${once.cari} → ${sonra.cari}`);
 
