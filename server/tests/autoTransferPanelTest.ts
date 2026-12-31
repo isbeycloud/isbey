@@ -8,6 +8,10 @@
  *  3. Anahtar AÇIKKEN koşu hazır belgeyi içe aktarır, özet + bildirim yazar,
  *     ikinci koşu aynı belgeyi İKİNCİ KEZ aktarmaz (mükerrer yok).
  *  4. Bildirim özeti (çan) anahtar durumunu ve son özeti taşır.
+ *  5. (2026-12-31) Açlık yok: ilk 20+ belge eşleştirme beklese bile arkadaki
+ *     hazır belge aynı koşuda aktarılır.
+ *  6. (2026-12-31) Kilit firma bazlıdır: bir firmanın koşusu diğerini engellemez;
+ *     her tamamlanan koşu (hareket olmasa bile) bildirim yazar.
  * Ağa ÇIKMAZ: sağlayıcı taklidi yalnız testin ürettiği XML'i geri verir.
  * İZOLASYON: yalnız NODE_ENV=test ve DATABASE_PATH=<tmp>/autoTransferPanelTest.ts.json
  */
@@ -125,6 +129,46 @@ function kurulum() {
   storage.save();
 }
 
+const tenant2Id = 'tnt-auto-test-2';
+
+/** İkinci firma fikstürü (kilit bağımsızlığı + koşulsuz bildirim senaryoları). */
+function tenant2Kur() {
+  const db = storage.getState();
+  const t2 = { ...tenant, id: tenant2Id, name: 'Oto Firma 2', title: 'OTO FIRMA 2 A.Ş.' } as unknown as Tenant;
+  db.tenants.push(t2);
+  db.warehouses.push({
+    id: `wh-${tenant2Id}`, tenantId: tenant2Id, name: 'Oto Depo 2', code: 'OTO2-DEP',
+    isDefault: true, createdAt: '2026-01-01T00:00:00.000Z',
+  } as any);
+  db.customers.push({ ...tedarikci, id: 'cust-auto2-tedarikci', tenantId: tenant2Id } as unknown as Customer);
+  db.products.push({ ...urun, id: 'prd-auto-2', tenantId: tenant2Id, warehouseId: `wh-${tenant2Id}` } as unknown as Product);
+  db.tenantEinvoiceSettings.push({
+    id: `eis-${tenant2Id}`, tenantId: tenant2Id, providerId: 'AUTO_MOCK',
+    environment: 'TEST', senderIdentifier: ALICI_VKN, status: 'ACTIVE',
+    autoTransferEnabled: true,
+    createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+  } as any);
+  storage.save();
+}
+
+/** Eşitlemesi yavaş sağlayıcı — kilit penceresi açmak için (yalnız test). */
+class YavasSaglayici {
+  public readonly providerId = 'AUTO_MOCK_SLOW';
+  public readonly name = 'Yavaş taklit (test)';
+  public readonly capabilities = {
+    supportsEInvoice: true, supportsEArchive: true, supportsEDespatch: true,
+    supportsIncoming: true, supportsCancel: false, supportsWebhook: false,
+    supportsPdfDownload: false, supportsStatusQuery: false,
+  };
+  public async getIncomingInvoices(): Promise<any[]> {
+    await new Promise(resolve => setTimeout(resolve, 600));
+    return [];
+  }
+  public async getIncomingDocumentContent() {
+    return { success: false, content: '', message: 'Yavaş taklit içerik vermez.' };
+  }
+}
+
 async function senkronla() {
   const belgeler = [
     liste(U('001'), 'OTO-HAZIR-1', hazirXml(U('001'), 'OTO-HAZIR-1')),
@@ -197,7 +241,79 @@ async function main() {
   assert.ok(can.lastSummary && can.lastSummary.includes('içe aktarıldı'), 'çan özeti son koşuyu taşımalı');
   assert.equal(can.problems, 1, 'çan özeti sorunlu belge sayısını taşımalı');
 
-  console.log('Otomatik aktarım paneli: sınıflandırma, kapalıda ağ yok, açıkta aktarım+bildirim, mükerrersiz ikinci koşu, çan özeti PASS.');
+  // 6) AÇLIK YOK: 21 eşleştirme-bekleyen belge + en sonda 1 hazır belge.
+  // Çakışan tedarikçi (aynı VKN ile iki cari) kart otomatik açılsa bile bekler;
+  // hazır belge kuyruğun arkasında kalsa da aynı koşuda aktarılmalıdır.
+  storage.update(db => {
+    db.customers.push(
+      { ...tedarikci, id: 'cust-auto-cakisma-1', code: '320.00002', title: 'Çakışan Tedarikçi A', taxNumber: '3334445556' } as unknown as Customer,
+      { ...tedarikci, id: 'cust-auto-cakisma-2', code: '320.00003', title: 'Çakışan Tedarikçi B', taxNumber: '3334445556' } as unknown as Customer,
+    );
+  }, true);
+  const cakisanXml = (uuid: string, no: string) => faturaXml({
+    uuid, belgeNo: no, saticiVkn: '3334445556', saticiUnvan: 'Çakışan Tedarikçi',
+    aliciVkn: ALICI_VKN, aliciUnvan: tenant.title,
+    satirlar: [{ no: '1', ad: urun.name, kod: urun.code, miktar: 1, fiyat: 100, kdv: 20 }],
+  }).replace('>ALIS</cbc:InvoiceTypeCode>', '>SATIS</cbc:InvoiceTypeCode>');
+  const aclikBelgeleri: any[] = [];
+  for (let i = 0; i < 21; i++) {
+    const id = String(101 + i);
+    aclikBelgeleri.push(liste(U(id), `OTO-CAKIS-${i + 1}`, cakisanXml(U(id), `OTO-CAKIS-${i + 1}`)));
+  }
+  aclikBelgeleri.push(liste(U('122'), 'OTO-ACKLIK-1', hazirXml(U('122'), 'OTO-ACKLIK-1')));
+  {
+    const ayar = storage.getState().tenantEinvoiceSettings!.find(s => s.tenantId === tenantId)!;
+    const onceki = ayar.providerId;
+    ProviderFactory.registerProvider(new TaklitSaglayici(aclikBelgeleri) as any);
+    ayar.providerId = 'AUTO_MOCK';
+    try {
+      await IncomingInvoiceService.syncIncomingInvoices(tenantId, { preset: 'LAST_7' });
+    } finally {
+      ayar.providerId = onceki;
+    }
+  }
+  const aclik = await runAutoTransferForTenant(tenantId, { id: 'usr-test', name: 'Test' });
+  assert.equal(aclik.ok, true, `açlık koşusu başarılı olmalı: ${aclik.reason || ''}`);
+  const acklikKayit = storage.getState().invoices.find(i => i.tenantId === tenantId && i.type === 'PURCHASE' && (i.notes || '').includes('OTO-ACKLIK-1'));
+  assert.ok(acklikKayit, 'kuyruğun arkasındaki hazır belge aynı koşuda aktarılmalı (açlık yok)');
+
+  // 7) FİRMA BAĞIMSIZLIĞI + KOŞULSUZ BİLDİRİM
+  tenant2Kur();
+  ProviderFactory.registerProvider(new YavasSaglayici() as any);
+  storage.update(db => {
+    db.tenantEinvoiceSettings!.find(s => s.tenantId === tenantId)!.providerId = 'AUTO_MOCK_SLOW';
+  }, true);
+  try {
+    const yavasKos = runAutoTransferForTenant(tenantId, { id: 'usr-test', name: 'Test' });
+    const ayniFirma = await runAutoTransferForTenant(tenantId, { id: 'usr-test', name: 'Test' });
+    assert.equal(ayniFirma.skipped, true, 'aynı firmada eşzamanlı ikinci koşu engellenmeli');
+    assert.match(ayniFirma.reason || '', /zaten çalışıyor/, 'kilit nedeni açıkça söylenmeli');
+    const digerFirma = await runAutoTransferForTenant(tenant2Id, { id: 'usr-test', name: 'Test' });
+    assert.equal(digerFirma.ok, true, `ikinci firma birinci çalışırken de koşabilmeli: ${digerFirma.reason || ''}`);
+    const yavasSonuc = await yavasKos;
+    assert.equal(yavasSonuc.ok, true, 'yavaş firma koşusu tamamlanmalı');
+  } finally {
+    storage.update(db => {
+      db.tenantEinvoiceSettings!.find(s => s.tenantId === tenantId)!.providerId = 'HIZLI_TEKNOLOJI';
+    }, true);
+  }
+  // Sessiz koşu (yeni aktarım yok) da bildirim yazar.
+  // Önce ikinci firmanın sağlayıcısını boş belge döndüren taklitle değiştir
+  // (açlık senaryosundaki belgeler ikinci firmaya da eşitlenmesin).
+  ProviderFactory.registerProvider(new TaklitSaglayici([]) as any);
+  // İkinci firmanın ilk koşusunda eşitlenen hazır belgeler ikinci koşuda
+  // aktarılır (servis doğru davranır); sessiz koşu için havuzu temizle.
+  storage.update(db => {
+    db.incomingInvoices = (db.incomingInvoices || []).filter(r => r.tenantId !== tenant2Id);
+  }, true);
+  const bildirimSayisi = () => (storage.getState().notifications || []).filter(n => n.tenantId === tenant2Id && n.title.includes('Otomatik fatura aktarımı')).length;
+  const oncekiBildirim = bildirimSayisi();
+  const sessiz = await runAutoTransferForTenant(tenant2Id, { id: 'usr-test', name: 'Test' });
+  assert.equal(sessiz.ok, true);
+  assert.equal(sessiz.imported, 0, 'sessiz koşuda yeni aktarım olmamalı');
+  assert.equal(bildirimSayisi(), oncekiBildirim + 1, 'hareketsiz koşu da bildirim yazmalı');
+
+  console.log('Otomatik aktarım paneli: sınıflandırma, kapalıda ağ yok, açıkta aktarım+bildirim, mükerrersiz ikinci koşu, çan özeti, açlık yok, firma bağımsızlığı, koşulsuz bildirim PASS.');
 }
 
 main().then(() => { process.exitCode = 0; }).catch(err => {

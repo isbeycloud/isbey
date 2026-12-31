@@ -136,7 +136,12 @@ export function autoTransferBellSummary(db: ReturnType<typeof storage.getState>,
   };
 }
 
-let running = false;
+/**
+ * 2026-12-31 (Codex bulgusu): Kilit ÖNCE TEKİL (boolean) idi — bir firmanın
+ * manuel koşusu diğer firmanın periyodik koşusunu engelliyordu. Artık kilit
+ * tenant bazlıdır: aynı firmada üst üste koşu engellenir, firmalar bağımsız.
+ */
+const runningTenants = new Set<string>();
 
 /**
  * Tek firma için otomatik aktarım koşusu. Anahtar kapalıysa ağa ÇIKMAZ.
@@ -152,10 +157,10 @@ export async function runAutoTransferForTenant(
   if (!enabled || !settings) {
     return { ok: false, skipped: true, reason: 'Otomatik aktarım bu firma için kapalı.', imported: 0, summary: '' };
   }
-  if (running) {
-    return { ok: false, skipped: true, reason: 'Otomatik aktarım zaten çalışıyor.', imported: 0, summary: '' };
+  if (runningTenants.has(tenantId)) {
+    return { ok: false, skipped: true, reason: 'Otomatik aktarım bu firma için zaten çalışıyor.', imported: 0, summary: '' };
   }
-  running = true;
+  runningTenants.add(tenantId);
   try {
     await IncomingInvoiceService.syncIncomingInvoices(tenantId, { preset: 'LAST_7' }, { userId: actor.id, username: actor.name });
     const records = (storage.getState().incomingInvoices || [])
@@ -164,23 +169,38 @@ export async function runAutoTransferForTenant(
     let imported = 0;
     let review = 0;
     const problems: string[] = [];
-    for (const record of records.slice(0, 20)) {
-      const preview = inspectIncomingTransfer(tenantId, record, cards);
-      if (preview.state !== 'ready' || !preview.transfer || !preview.revision) {
-        if (preview.state === 'review') {
-          review++;
-          if (problems.length < 3) problems.push(`${record.invoiceNo || record.uuid}: ${preview.issue}`);
-        }
+    // 2026-12-31 (Codex bulgusu): Önce ilk 20 belge taranıyordu; ilk 20
+    // eşleştirme bekliyorsa arkadaki hazır belgeler hiç işlenmiyordu. Artık
+    // belgeler ÖNCE sınıflandırılır: hazır olanlar öncelikli işlenir (üst sınır
+    // yine 20), bekleyenler sayılır ve özet/panelde görünür kalır.
+    const readyQueue: Array<{ record: IncomingInvoice; revision: string }> = [];
+    for (const record of records) {
+      let preview: ReturnType<typeof inspectIncomingTransfer>;
+      try {
+        preview = inspectIncomingTransfer(tenantId, record, cards);
+      } catch {
+        review++;
+        if (problems.length < 3) problems.push(`${record.invoiceNo || record.uuid}: Belge içeriği açılamadı.`);
         continue;
       }
+      if (preview.state === 'ready' && preview.transfer && preview.revision) {
+        readyQueue.push({ record, revision: preview.revision });
+      } else if (preview.state === 'review') {
+        review++;
+        if (problems.length < 3) problems.push(`${record.invoiceNo || record.uuid}: ${preview.issue}`);
+      }
+    }
+    for (const { record, revision } of readyQueue.slice(0, 20)) {
       const result = await transferIncomingItem(tenantId, actor,
-        { id: record.id, revision: preview.revision }, cards);
+        { id: record.id, revision }, cards);
       if (result.outcome === 'imported') imported++;
       else if (result.outcome === 'review') {
         review++;
         if (problems.length < 3) problems.push(`${record.invoiceNo || record.uuid}: ${result.message}`);
       }
     }
+    // Üst sınıra takılan hazır belgeler de bekleyen sayılır (panelde görünür).
+    review += Math.max(0, readyQueue.length - 20);
     const panel = getAutoTransferPanel(tenantId, cards);
     const summary = `Otomatik aktarım: ${imported} belge içe aktarıldı`
       + (review ? `, ${review} belge eşleştirme bekliyor` : '')
@@ -193,19 +213,20 @@ export async function runAutoTransferForTenant(
         target.autoTransferLastSummary = summary;
         target.updatedAt = now;
       }
-      if (imported > 0 || review > 0 || panel.counts.problems > 0) {
-        if (!db.notifications) db.notifications = [];
-        db.notifications.unshift({
-          id: `notif-auto-${Date.now()}`,
-          tenantId,
-          type: 'SYSTEM_INFO',
-          severity: review > 0 || panel.counts.problems > 0 ? 'WARNING' : 'SUCCESS',
-          title: 'Otomatik fatura aktarımı tamamlandı',
-          message: summary + (problems.length ? ` Örnek sorunlar: ${problems.join(' · ')}` : ''),
-          isRead: false,
-          createdAt: now,
-        });
-      }
+      // 2026-12-31 (Codex bulgusu): Bildirim YALNIZ hareket/sorun varken
+      // yazılıyordu; sessiz koşu kullanıcıya "çalıştı mı?" sorusunu bırakıyordu.
+      // Artık TAMAMLANAN her koşu (anahtar açık) bildirim yazar.
+      if (!db.notifications) db.notifications = [];
+      db.notifications.unshift({
+        id: `notif-auto-${Date.now()}`,
+        tenantId,
+        type: 'SYSTEM_INFO',
+        severity: review > 0 || panel.counts.problems > 0 ? 'WARNING' : 'SUCCESS',
+        title: 'Otomatik fatura aktarımı tamamlandı',
+        message: summary + (problems.length ? ` Örnek sorunlar: ${problems.join(' · ')}` : ''),
+        isRead: false,
+        createdAt: now,
+      });
     }, true);
     storage.addAuditLog({
       userId: actor.id, username: actor.name, companyId: tenantId,
@@ -214,7 +235,7 @@ export async function runAutoTransferForTenant(
     });
     return { ok: true, imported, review, summary };
   } finally {
-    running = false;
+    runningTenants.delete(tenantId);
   }
 }
 
