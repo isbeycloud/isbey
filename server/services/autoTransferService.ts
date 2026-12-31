@@ -199,11 +199,14 @@ export async function runAutoTransferForTenant(
         if (problems.length < 3) problems.push(`${record.invoiceNo || record.uuid}: ${result.message}`);
       }
     }
-    // Üst sınıra takılan hazır belgeler de bekleyen sayılır (panelde görünür).
-    review += Math.max(0, readyQueue.length - 20);
+    // 2026-12-31 (Codex bulgusu): Üst sınıra takılan HAZIR belgeler "eşleştirme
+    // bekliyor" DEĞİLDİR — sonraki aktarımı beklerler. Yanlış sınıflandırmak
+    // kullanıcıyı eşleştirme yapmaya yönlendirirdi; ayrı sayılır ve öyle yazılır.
+    const deferredReady = Math.max(0, readyQueue.length - 20);
     const panel = getAutoTransferPanel(tenantId, cards);
     const summary = `Otomatik aktarım: ${imported} belge içe aktarıldı`
       + (review ? `, ${review} belge eşleştirme bekliyor` : '')
+      + (deferredReady ? `, ${deferredReady} hazır belge sonraki aktarımı bekliyor` : '')
       + `. Bekleyen: ${panel.counts.waiting + panel.counts.ready} belge · Sorunlu: ${panel.counts.problems} belge.`;
     const now = new Date().toISOString();
     storage.update(db => {

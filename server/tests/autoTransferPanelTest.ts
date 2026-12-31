@@ -12,6 +12,8 @@
  *     hazır belge aynı koşuda aktarılır.
  *  6. (2026-12-31) Kilit firma bazlıdır: bir firmanın koşusu diğerini engellemez;
  *     her tamamlanan koşu (hareket olmasa bile) bildirim yazar.
+ *  7. (2026-12-31) Üst sınıra takılan HAZIR belgeler "eşleştirme bekliyor"
+ *     sayılmaz; özet/bildirimde "sonraki aktarımı bekliyor" yazılır.
  * Ağa ÇIKMAZ: sağlayıcı taklidi yalnız testin ürettiği XML'i geri verir.
  * İZOLASYON: yalnız NODE_ENV=test ve DATABASE_PATH=<tmp>/autoTransferPanelTest.ts.json
  */
@@ -313,7 +315,40 @@ async function main() {
   assert.equal(sessiz.imported, 0, 'sessiz koşuda yeni aktarım olmamalı');
   assert.equal(bildirimSayisi(), oncekiBildirim + 1, 'hareketsiz koşu da bildirim yazmalı');
 
-  console.log('Otomatik aktarım paneli: sınıflandırma, kapalıda ağ yok, açıkta aktarım+bildirim, mükerrersiz ikinci koşu, çan özeti, açlık yok, firma bağımsızlığı, koşulsuz bildirim PASS.');
+  // 8) 22 HAZIR BELGE: ilk koşu 20 aktarır; kalan hazırlar "eşleştirme bekliyor"
+  // DEĞİL, "sonraki aktarımı bekliyor" yazılır; ikinci koşu kalanları aktarır.
+  const hazir22: any[] = [];
+  for (let i = 0; i < 22; i++) {
+    const id = String(201 + i);
+    hazir22.push(liste(U(id), `OTO-HAZIR22-${i + 1}`, hazirXml(U(id), `OTO-HAZIR22-${i + 1}`)));
+  }
+  {
+    const ayar = storage.getState().tenantEinvoiceSettings!.find(s => s.tenantId === tenantId)!;
+    const onceki = ayar.providerId;
+    ProviderFactory.registerProvider(new TaklitSaglayici(hazir22) as any);
+    ayar.providerId = 'AUTO_MOCK';
+    try {
+      await IncomingInvoiceService.syncIncomingInvoices(tenantId, { preset: 'LAST_7' });
+    } finally {
+      ayar.providerId = onceki;
+    }
+  }
+  const tumKartlar = { supplier: true, product: true, matchCustomer: true, matchProduct: true };
+  const hazirOncesi = getAutoTransferPanel(tenantId, tumKartlar);
+  assert.ok(hazirOncesi.counts.ready >= 22, `en az 22 hazır belge olmalı: ${JSON.stringify(hazirOncesi.counts)}`);
+  const ertelenen = hazirOncesi.counts.ready - 20;
+  const ilk22 = await runAutoTransferForTenant(tenantId, { id: 'usr-test', name: 'Test' });
+  assert.equal(ilk22.ok, true, `22 hazır koşusu başarılı olmalı: ${ilk22.reason || ''}`);
+  assert.equal(ilk22.imported, 20, `ilk koşuda üst sınır 20 aktarılmalı: ${ilk22.summary}`);
+  assert.match(ilk22.summary, new RegExp(`${ertelenen} hazır belge sonraki aktarımı bekliyor`), `ertelenen hazırlar ayrı yazılmalı: ${ilk22.summary}`);
+  assert.ok(!ilk22.summary.includes(`${ertelenen} belge eşleştirme bekliyor`), 'hazır belgeler eşleştirme bekliyor sayılmamalı');
+  const bildirim22 = (storage.getState().notifications || []).find(n => n.tenantId === tenantId && n.message.includes('sonraki aktarımı bekliyor'));
+  assert.ok(bildirim22, 'bildirim de ertelenen hazırları ayrıca yazmalı');
+  const ikinci22 = await runAutoTransferForTenant(tenantId, { id: 'usr-test', name: 'Test' });
+  assert.equal(ikinci22.imported, ertelenen, `ikinci koşu kalan ${ertelenen} hazır belgeyi aktarmalı: ${ikinci22.summary}`);
+  assert.ok(!ikinci22.summary.includes('sonraki aktarımı bekliyor'), 'ikinci koşuda ertelenen hazır kalmamalı');
+
+  console.log('Otomatik aktarım paneli: sınıflandırma, kapalıda ağ yok, açıkta aktarım+bildirim, mükerrersiz ikinci koşu, çan özeti, açlık yok, firma bağımsızlığı, koşulsuz bildirim, 22 hazırda sonraki aktarımı bekliyor ayrımı PASS.');
 }
 
 main().then(() => { process.exitCode = 0; }).catch(err => {
