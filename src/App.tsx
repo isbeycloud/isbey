@@ -448,7 +448,7 @@ const AppContent: React.FC<{ initialAuthScreen?: 'LANDING' | 'LOGIN' | 'REGISTER
   const draftExists = (name: string) => !!readWorkspaceValue(`${scope}.draft.${name}`);
   let initialForm: WorkspaceForm | undefined;
   if (saved?.form === 'invoice' && (savedView === 'satis' || savedView === 'alis') && canCreate('invoices') &&
-      draftExists(`invoice-${savedView === 'alis' ? 'PURCHASE' : 'SALES'}-`)) initialForm = 'invoice';
+      draftExists(`invoice-${savedView === 'alis' ? 'PURCHASE' : 'SALES'}--`)) initialForm = 'invoice';
   if (saved?.form === 'quote' && savedView === 'teklif' && canCreate('quotes') && draftExists('quote-SALES_QUOTE-offer-')) initialForm = 'quote';
   if (saved?.form === 'waybill' && savedView === 'irsaliye' && canCreate('waybills')) {
     const type = readWorkspaceValue(`${scope}.preference.waybill-type`) === 'PURCHASE_DESPATCH' ? 'PURCHASE_DESPATCH' : 'SALES_DESPATCH';

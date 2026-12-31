@@ -127,7 +127,7 @@ test.describe('Cari VKN sorgusu', () => {
       : r.fallback());
     const d = await cariFormu(page, adminSession);
 
-    await d.getByLabel(/Telefon/i).fill('05551112233');
+    await d.getByLabel('Telefon', { exact: true }).fill('05551112233');
     await vknAlani(d).fill('1234567890');
     await d.getByRole('button', { name: 'Sorgula' }).click();
     // 2026-12-05: Mükellef sorgusu ÜCRETLİ. İlk sorguda onay istenir;

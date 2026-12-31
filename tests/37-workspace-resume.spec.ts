@@ -18,7 +18,7 @@ test('the last screen, tab and unsent quote survive refresh and sign-in', async 
   await page.getByRole('button', { name: /^Teklifler/ }).click();
   await page.locator('main').getByRole('button', { name: 'Yeni Teklif', exact: true }).click();
   const draft = page.getByRole('dialog', { name: /Yeni Satış Teklifi/ });
-  const terms = draft.locator('textarea');
+  const terms = draft.getByLabel('Teklif şartları', { exact: true });
   await terms.fill('Teslimat sevk tarihinden sonra yapılacaktır.');
   await page.reload();
   await expect(draft.getByText('Belge taslağı geri yüklendi.')).toBeVisible();

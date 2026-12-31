@@ -355,7 +355,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({ isOpen, onClose, c
                   value={row.email || ''} onChange={e => updateContact(index, 'email', e.target.value)} />
               </div>
               <div className="form-group" style={{ margin: 0 }}>
-                <label className="form-label" htmlFor={`${formId}-contact-phone-${index}`}>Telefon</label>
+                <label className="form-label" htmlFor={`${formId}-contact-phone-${index}`}>Yetkili telefonu</label>
                 <input id={`${formId}-contact-phone-${index}`} type="text" className="form-input" placeholder="05xx xxx xx xx"
                   value={row.phone || ''} onChange={e => updateContact(index, 'phone', e.target.value)} />
               </div>
