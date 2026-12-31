@@ -1098,6 +1098,22 @@ export interface Employee {
   totalPaid: number;
   balance: number;
   active: boolean;
+  /**
+   * 2026-12-31: Tekrarlayan maaş şablonu (eklemeli/opsiyonel). Varsayılan
+   * yok = otomatik maaş ÜRETİLMEZ; yalnız şablon tanımlı ve aktif personelde
+   * aylık üretim çalışır. `nextPayDate` üretilen her kayıtta bir ay ileri
+   * alınır; mükerrer üretim aynı tarih için engellenir.
+   */
+  salarySchedule?: {
+    enabled: boolean;
+    /** Ödemenin yapılacağı ayın günü (1-28). */
+    payDay: number;
+    /** 'CASH' | 'BANK' — ödeme hesabı çalışma anında güncel bakiyeli hesaptan seçilir. */
+    channel: 'CASH' | 'BANK';
+    nextPayDate: string;
+    lastGeneratedAt?: string;
+    lastGeneratedKey?: string;
+  };
   createdAt: string;
 }
 
@@ -1421,6 +1437,24 @@ export interface Expense {
   supplierTitle?: string;
   receiptNo?: string;
   notes?: string;
+  /**
+   * 2026-12-31: Tekrarlayan gider şablon kaynağı (eklemeli/opsiyonel).
+   * Şablon kaydının kendisi de bir Expense satırıdır: `recurrence` doluysa
+   * bu satır BİR ŞABLONDUR (kasa/bankadan düşmez, bakiyeye girmez); üretim
+   * görevi şablondan yeni gider fişleri üretir ve üzerlerinde
+   * `recurrenceSourceId` + `recurrencePeriod` taşır.
+   */
+  recurrence?: {
+    enabled: boolean;
+    frequency: 'MONTHLY';
+    /** Ayın günü (1-28). */
+    dayOfMonth: number;
+    nextDate: string;
+    lastGeneratedAt?: string;
+    lastGeneratedPeriod?: string;
+  };
+  recurrenceSourceId?: string;
+  recurrencePeriod?: string;
   userId: string;
   createdAt: string;
   deletedAt?: string;
@@ -1672,7 +1706,12 @@ export interface EmailOutboxItem {
   text: string;
   html?: string;
   /** İş amacı: kayıt şifresi, davet, hatırlatma... */
-  kind: 'REGISTRATION_PASSWORD' | 'REGISTRATION_VERIFICATION' | 'ACCOUNT_SETUP' | 'TRIAL_EXPIRY' | 'EDONUSUM_CHOICE' | 'RECONCILIATION' | 'OTHER';
+  kind: 'REGISTRATION_PASSWORD' | 'REGISTRATION_VERIFICATION' | 'ACCOUNT_SETUP' | 'TRIAL_EXPIRY' | 'EDONUSUM_CHOICE' | 'RECONCILIATION' | 'DUE_REMINDER' | 'OTHER';
+  /**
+   * 2026-12-31: Vade hatırlatma mükerrer koruması (eklemeli). Aynı belge+
+   * vade için ikinci hatırlatma kuyruğa YAZILMAZ.
+   */
+  dedupeKey?: string;
   status: 'QUEUED' | 'SENT' | 'FAILED';
   attempts: number;
   nextAttemptAt?: string;

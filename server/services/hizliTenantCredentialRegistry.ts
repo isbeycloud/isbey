@@ -329,10 +329,11 @@ export function tenantRegistryStats(): {
 }
 
 /** Test desteği: bir kiracı için doğrudan token cache kaydı oluşturur */
-export function setTenantTokenForTest(tenantId: string, isTest: boolean, token: string, expireDate?: string): void {
+export function setTenantTokenForTest(tenantId: string, isTest: boolean, token: string, expireDate?: string, senderIdentifier?: string): void {
   tenantTokenCache.set(cacheKey(tenantId, isTest), {
     token,
     expireDate: expireDate || new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
     isTestMode: isTest,
+    ...(senderIdentifier ? { senderIdentifier } : {}),
   });
 }

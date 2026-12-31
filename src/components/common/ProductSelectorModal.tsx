@@ -4,7 +4,8 @@ import type { Product, ProductGroup, ProductVariant } from '../../types';
 import { api } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
 import { QuickProductCreateModal } from './QuickProductCreateModal';
-import { Search, Plus, Barcode, Check, Package, Layers, AlertTriangle, ArrowUpDown } from 'lucide-react';
+import { CameraBarcodeScanner } from './CameraBarcodeScanner';
+import { Search, Plus, Barcode, Check, Package, Layers, AlertTriangle, ArrowUpDown, Camera } from 'lucide-react';
 
 export interface ProductSelection { product: Product; variant?: ProductVariant }
 
@@ -54,6 +55,7 @@ export const ProductSelectorModal: React.FC<ProductSelectorModalProps> = ({
 
   const [isQuickCreateOpen, setIsQuickCreateOpen] = useState(false);
   const [barcodeInput, setBarcodeInput] = useState('');
+  const [cameraOpen, setCameraOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -140,12 +142,15 @@ export const ProductSelectorModal: React.FC<ProductSelectorModalProps> = ({
   }, [products, searchQuery, selectedGroupId, stockFilter]);
 
 
-  // Handle direct barcode search (e.g. from scanner or fast barcode enter)
+  // Handle direct barcode search (e.g. from scanner or fast barcode enter).
+  // Kamera okuması da aynı çözümü kullanır (2026-12-31).
   const handleBarcodeSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!barcodeInput.trim()) return;
+    applyBarcode(barcodeInput.trim());
+  };
 
-    const b = barcodeInput.trim();
+  const applyBarcode = (b: string) => {
     // 2026-10-12: Varyant barkodları da aranır. Varyant barkodu okutulursa
     // ürün + varyant birlikte seçilir (kasiyer varyant seçmek zorunda kalmaz).
     let foundProduct: Product | undefined;
@@ -260,6 +265,9 @@ export const ProductSelectorModal: React.FC<ProductSelectorModalProps> = ({
               </div>
               <button type="submit" className="btn btn-secondary btn-sm" title="Barkod ile ara">
                 Bul
+              </button>
+              <button type="button" className="btn btn-secondary btn-sm" title="Kameradan barkod okut" aria-label="Kameradan barkod okut" onClick={() => setCameraOpen(true)}>
+                <Camera size={16} />
               </button>
             </form>
 
@@ -561,6 +569,12 @@ export const ProductSelectorModal: React.FC<ProductSelectorModalProps> = ({
             })}
         </div>
       </Modal>
+
+      <CameraBarcodeScanner
+        open={cameraOpen}
+        onClose={() => setCameraOpen(false)}
+        onDetected={code => { setCameraOpen(false); setBarcodeInput(code); applyBarcode(code); }}
+      />
 
       {/* Hızlı Yeni Ürün Modalı */}
       <QuickProductCreateModal

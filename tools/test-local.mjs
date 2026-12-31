@@ -138,6 +138,8 @@ const suites = [
   'eInvoiceLivePreparationTest.ts',
   'eServicesTest.ts',
   'autoTransferPanelTest.ts',
+  // 2026-12-31: Tekrarlayan gider/maaş + vade hatırlatma + PWA + e-SMM/müstahsil uçları.
+  'recurrenceDuePwaHizliDocumentsTest.ts',
   'serviceEntitlementsTest.ts',
   'hizliDealerPortalTest.ts',
   'productionProvisioningTest.ts', 'productionTenantTest.ts', 'membershipIsolationTest.ts',

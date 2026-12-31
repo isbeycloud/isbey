@@ -6,6 +6,7 @@ import { requireAuth, resolveTenant, requirePermission, PERMISSIONS } from '../m
 import { cashRegisterIdOf, bankAccountIdOf, isOwnedBy, isOwnedByParent, ownedFields } from '../security/tenantOwnership';
 import { assertPeriodOpen, PeriodLockError } from '../services/periodLock';
 import { assertDocumentApproved, ApprovalFlowError } from '../services/approvalFlow';
+import { firstMonthlyDate, runRecurrencesForTenant, validateRecurrenceInput } from '../services/recurrenceService';
 
 const router = Router();
 const userScope = (db: ReturnType<typeof storage.getState>, req: Request) =>
@@ -87,19 +88,26 @@ router.get('/', requirePermission(PERMISSIONS.EXPENSES_VIEW), (req: Request, res
 
     expenses.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
-    // Summary calculations
-    const totalAmount = expenses.reduce((sum, e) => sum + e.totalAmount, 0);
-    const totalVat = expenses.reduce((sum, e) => sum + e.vatAmount, 0);
-    const netAmount = expenses.reduce((sum, e) => sum + e.amount, 0);
+    // 2026-12-31: Şablon satırları gerçek gider değildir; listeden ayrılır,
+    // özetlere GİRMEZ (bakiye hareketi de oluşmaz).
+    const templates = expenses.filter(e => Boolean(e.recurrence));
+    const postedExpenses = expenses.filter(e => !e.recurrence);
+
+    // Summary calculations (yalnız gerçekleşmiş giderler)
+    const totalAmount = postedExpenses.reduce((sum, e) => sum + e.totalAmount, 0);
+    const totalVat = postedExpenses.reduce((sum, e) => sum + e.vatAmount, 0);
+    const netAmount = postedExpenses.reduce((sum, e) => sum + e.amount, 0);
 
     res.json({
       success: true,
-      expenses,
+      expenses: postedExpenses,
+      templates,
       summary: {
         totalAmount,
         totalVat,
         netAmount,
-        count: expenses.length,
+        count: postedExpenses.length,
+        templateCount: templates.length,
       },
     });
   } catch (error: any) {
@@ -178,6 +186,12 @@ router.post('/', requirePermission(PERMISSIONS.EXPENSES_CREATE), async (req: Req
     }
     const numVat = Number(vatRate);
     if (!['CASH', 'BANK', 'OTHER'].includes(paymentMethod) || !['number', 'string'].includes(typeof vatRate) || !Number.isFinite(numVat) || numVat < 0 || numVat > 100) throw new ExpenseError('Geçerli ödeme yöntemi ve KDV oranı girilmelidir.');
+    // 2026-12-31: Tekrarlayan şablon doğrulaması (opsiyonel; yoksa normal gider).
+    const recurrenceCheck = validateRecurrenceInput(req.body);
+    if (!recurrenceCheck.ok) throw new ExpenseError(recurrenceCheck.message || 'Tekrarlama bilgisi geçersiz.');
+    const recurrenceTemplate = recurrenceCheck.normalized?.enabled
+      ? { enabled: true as const, frequency: 'MONTHLY' as const, dayOfMonth: recurrenceCheck.normalized.dayOfMonth, nextDate: firstMonthlyDate(recurrenceCheck.normalized.dayOfMonth, String(date)) }
+      : undefined;
 
     const result = await storage.runTransaction(async draft => {
       const assignment = resolveAssignment(draft, req, employeeId, costCenterId);
@@ -193,18 +207,19 @@ router.post('/', requirePermission(PERMISSIONS.EXPENSES_CREATE), async (req: Req
       const totalAmt = numAmt + vatAmt;
       if (!Number.isFinite(totalAmt) || totalAmt > Number.MAX_SAFE_INTEGER || (cash && (!Number.isFinite(cash.balance) || !Number.isFinite(cash.balance - totalAmt))) || (bank && (!Number.isFinite(bank.balance) || !Number.isFinite(bank.balance - totalAmt)))) throw new ExpenseError('Tutar veya hesap bakiyesi geçersiz.');
       // 2026-12-17: DÖNEM KİLİDİ — kilitli aya gider yazılamaz (409 PERIOD_LOCKED).
-      assertPeriodOpen(draft, req.tenantId!, date);
+      if (!recurrenceTemplate) assertPeriodOpen(draft, req.tenantId!, date); // şablon fiş değildir
       const documentNo = storage.getNextSequence('EXPENSE');
       // 2026-12-17: ONAY KAPISI — kural yoksa no-op; kural eşleşiyorsa APPROVED
       // onay talebi olmadan gider yazılamaz (409 APPROVAL_REQUIRED).
-      assertDocumentApproved(draft, req.tenantId!, 'EXPENSE', Math.round(totalAmt * 100) / 100,
+      // Şablon kaydı henüz gider değildir: onay kapısı yalnız gerçekleşen fişte.
+      if (!recurrenceTemplate) assertDocumentApproved(draft, req.tenantId!, 'EXPENSE', Math.round(totalAmt * 100) / 100,
         { approvalRequestId: typeof req.body?.approvalRequestId === 'string' ? req.body.approvalRequestId : undefined, entityId: undefined, documentNo });
 
       let cashName = '';
       let bankName = '';
 
-      // Deduct from Cash
-      if (paymentMethod === 'CASH') {
+      // Deduct from Cash (şablonda düşüş yok)
+      if (!recurrenceTemplate && paymentMethod === 'CASH') {
         if (!cash) throw missing();
         cashName = cash.name;
         cash.balance -= totalAmt;
@@ -226,8 +241,8 @@ router.post('/', requirePermission(PERMISSIONS.EXPENSES_CREATE), async (req: Req
         });
       }
 
-      // Deduct from Bank
-      if (paymentMethod === 'BANK') {
+      // Deduct from Bank (şablonda düşüş yok)
+      if (!recurrenceTemplate && paymentMethod === 'BANK') {
         if (!bank) throw missing();
         bankName = `${bank.bankName} - ${bank.accountName}`;
         bank.balance -= totalAmt;
@@ -267,6 +282,7 @@ router.post('/', requirePermission(PERMISSIONS.EXPENSES_CREATE), async (req: Req
         supplierId,
         receiptNo,
         notes,
+        ...(recurrenceTemplate ? { recurrence: recurrenceTemplate } : {}),
         ...assignment,
         ...ownedFields(req.tenantId!),
         userId: req.user.id,
@@ -283,13 +299,15 @@ router.post('/', requirePermission(PERMISSIONS.EXPENSES_CREATE), async (req: Req
         module: 'GİDER',
         documentNo,
         ipAddress: req.ip || '',
-        details: `${documentNo} no'lu masraf kaydı (${title} - ${totalAmt.toLocaleString('tr-TR')} TL) işlendi.`,
+        details: recurrenceTemplate
+          ? `${documentNo} no'lu tekrarlayan gider şablonu kaydedildi (${title} - ilk üretim: ${recurrenceTemplate.nextDate}). Bu kayıt kasadan/bankadan DÜŞMEZ.`
+          : `${documentNo} no'lu masraf kaydı (${title} - ${totalAmt.toLocaleString('tr-TR')} TL) işlendi.`,
       });
 
       return newExpense;
     });
 
-    res.json({ success: true, message: 'Masraf kaydı başarıyla kaydedildi.', expense: result });
+    res.json({ success: true, message: recurrenceTemplate ? 'Tekrarlayan gider şablonu kaydedildi. Şablon kasadan/bankadan DÜŞMEZ; vadesi gelince fiş üretilir.' : 'Masraf kaydı başarıyla kaydedildi.', expense: result });
   } catch (error: any) {
     fail(res, error);
   }
@@ -309,6 +327,34 @@ router.patch('/:id/assignment', requirePermission(PERMISSIONS.EXPENSES_UPDATE), 
       return row;
     });
     res.json({ success: true, expense, message: 'Masraf bağlantıları güncellendi.' });
+  } catch (error) {
+    fail(res, error);
+  }
+});
+
+// POST /api/expenses/run-recurrences - Vadesi gelen şablonları şimdi üretir
+router.post('/run-recurrences', requirePermission(PERMISSIONS.EXPENSES_CREATE), async (req: Request, res: Response) => {
+  try {
+    const result = await runRecurrencesForTenant(req.tenantId!, { id: req.user.id, name: req.user.username || req.user.name || req.user.id });
+    res.json({ success: true, message: `Tekrarlayan kayıtlar işlendi: ${result.expensesGenerated} gider, ${result.salariesGenerated} maaş üretildi${result.skipped ? `, ${result.skipped} kayıt bekliyor` : ''}.`, result });
+  } catch (error: any) {
+    fail(res, error);
+  }
+});
+
+router.patch('/:id/recurrence', requirePermission(PERMISSIONS.EXPENSES_UPDATE), async (req, res) => {
+  try {
+    const check = validateRecurrenceInput(req.body);
+    if (!check.ok || !check.normalized) throw new ExpenseError(check.message || 'Tekrarlama bilgisi geçersiz.');
+    const expense = await storage.runTransaction(draft => {
+      const row = (draft.expenses || []).find(e => e.id === req.params.id && visibleExpense(e, draft, req));
+      if (!row?.recurrence) throw missing();
+      row.recurrence = { ...row.recurrence, enabled: check.normalized!.enabled, dayOfMonth: check.normalized!.dayOfMonth };
+      storage.addAuditLog({ userId: req.user.id, username: req.user.username, action: 'UPDATE', module: 'GİDER',
+        documentNo: row.documentNo, ipAddress: req.ip || '', details: `Tekrarlayan gider şablonu güncellendi (aktif: ${check.normalized!.enabled}, gün: ${check.normalized!.dayOfMonth}).` });
+      return row;
+    });
+    res.json({ success: true, expense, message: 'Tekrarlayan gider şablonu güncellendi.' });
   } catch (error) {
     fail(res, error);
   }

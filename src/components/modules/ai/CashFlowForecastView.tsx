@@ -16,7 +16,7 @@ import type { CashFlowForecastResult } from '../../../types';
 
 export const CashFlowForecastView: React.FC = () => {
   const { showToast } = useToast();
-  const [period, setPeriod] = useState<'7_DAYS' | '30_DAYS' | '90_DAYS'>('30_DAYS');
+  const [period, setPeriod] = useState<CashFlowForecastResult['period']>('30_DAYS');
   const [forecast, setForecast] = useState<CashFlowForecastResult | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -24,7 +24,7 @@ export const CashFlowForecastView: React.FC = () => {
     loadForecast(period);
   }, [period]);
 
-  const loadForecast = async (p: '7_DAYS' | '30_DAYS' | '90_DAYS') => {
+  const loadForecast = async (p: CashFlowForecastResult['period']) => {
     setIsLoading(true);
     try {
       const res = await api.getCashFlowForecast(p);
@@ -66,6 +66,7 @@ export const CashFlowForecastView: React.FC = () => {
               { id: '7_DAYS', label: '7 Gün' },
               { id: '30_DAYS', label: '30 Gün' },
               { id: '90_DAYS', label: '90 Gün' },
+              { id: '12_MONTHS', label: '12 Ay' },
             ].map(p => (
               <button
                 key={p.id}
@@ -145,14 +146,42 @@ export const CashFlowForecastView: React.FC = () => {
               <div>
                 <h3 style={{ margin: '0 0 4px', fontSize: 'var(--fs-lg, 16px)', fontWeight: 700, color: forecast.isDeficitExpected ? 'var(--danger-text)' : 'var(--success-text)' }}>
                   {forecast.isDeficitExpected
-                    ? `Önümüzdeki ${period === '7_DAYS' ? '7' : period === '30_DAYS' ? '30' : '90'} Gün İçinde ${forecast.deficitAmount.toLocaleString('tr-TR')} TL Nakit Açığı Oluşabilir`
-                    : `Önümüzdeki ${period === '7_DAYS' ? '7' : period === '30_DAYS' ? '30' : '90'} Günlük Likidite Dengeli`}
+                    ? `Önümüzdeki ${period === '12_MONTHS' ? '12 Ay' : period === '7_DAYS' ? '7 Gün' : period === '30_DAYS' ? '30 Gün' : '90 Gün'} İçinde ${forecast.deficitAmount.toLocaleString('tr-TR')} TL Nakit Açığı Oluşabilir`
+                    : `Önümüzdeki ${period === '12_MONTHS' ? '12 Aylık' : `${period === '7_DAYS' ? '7' : period === '30_DAYS' ? '30' : '90'} Günlük`} Likidite Dengeli`}
                 </h3>
                 <p style={{ margin: 0, fontSize: 'var(--fs-base, 13px)', color: 'var(--text-main)' }}>
                   {forecast.explanation[forecast.explanation.length - 1]}
                 </p>
               </div>
             </div>
+
+            {period === '12_MONTHS' && forecast.monthlyProjections && <div style={{ background: 'var(--bg-surface)', borderRadius: 'var(--radius-md, 8px)', border: '1px solid var(--border-color)', overflow: 'hidden', marginBottom: '24px' }}>
+              <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border-color)' }}>
+                <h3 style={{ margin: 0, fontSize: 'var(--fs-lg, 16px)', fontWeight: 700 }}>12 Aylık Nakit Akış Projeksiyonu</h3>
+              </div>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--fs-base, 13px)', textAlign: 'left' }}>
+                <thead>
+                  <tr style={{ background: 'var(--bg-surface-secondary)', color: 'var(--text-muted)', borderBottom: '1px solid var(--border-color)' }}>
+                    <th style={{ padding: '12px 18px' }}>Ay</th>
+                    <th style={{ padding: '12px 18px' }}>Tahmini Giriş (+)</th>
+                    <th style={{ padding: '12px 18px' }}>Tahmini Çıkış (-)</th>
+                    <th style={{ padding: '12px 18px' }}>Net Akış</th>
+                    <th style={{ padding: '12px 18px' }}>Ay Sonu Bakiye</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {forecast.monthlyProjections.map(m => (
+                    <tr key={m.month} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                      <td style={{ padding: '12px 18px' }}><b>{m.monthLabel}</b></td>
+                      <td style={{ padding: '12px 18px', color: 'var(--success-text)', fontWeight: 700 }}>+{m.projectedInflow.toLocaleString('tr-TR')} TL</td>
+                      <td style={{ padding: '12px 18px', color: 'var(--danger-text)', fontWeight: 700 }}>-{m.projectedOutflow.toLocaleString('tr-TR')} TL</td>
+                      <td style={{ padding: '12px 18px', fontWeight: 700, color: m.netFlow >= 0 ? 'var(--success-text)' : 'var(--danger-text)' }}>{m.netFlow >= 0 ? '+' : ''}{m.netFlow.toLocaleString('tr-TR')} TL</td>
+                      <td style={{ padding: '12px 18px', fontWeight: 700, color: m.endingBalance >= 0 ? 'var(--info)' : 'var(--danger-text)' }}>{m.endingBalance.toLocaleString('tr-TR')} TL</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>}
 
             {/* Günlük Likidite Tablosu */}
             <div style={{ background: 'var(--bg-surface)', borderRadius: 'var(--radius-md, 8px)', border: '1px solid var(--border-color)', overflow: 'hidden' }}>

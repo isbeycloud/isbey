@@ -12,6 +12,13 @@ function Bootstrap() {
   return <Suspense fallback={<div role="status" style={{ padding: 32, textAlign: 'center' }}>Çalışma alanınız yükleniyor…</div>}><App initialAuthScreen={screen === 'APP' ? 'LANDING' : screen} /></Suspense>
 }
 
+// 2026-12-31: PWA — service worker yalnız üretim derlemesinde kaydedilir.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+  });
+}
+
 const root = document.getElementById('root')!
 const content = <StrictMode><Bootstrap /></StrictMode>
 if (publicLanding && root.hasChildNodes()) hydrateRoot(root, content)

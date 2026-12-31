@@ -1,8 +1,10 @@
 import { storage } from '../../db/storage';
 import { AIPrediction, DatabaseState } from '../../db/schema';
 
+export type CashFlowPeriod = '7_DAYS' | '30_DAYS' | '90_DAYS' | '12_MONTHS';
+
 export interface CashFlowForecastResult {
-  period: '7_DAYS' | '30_DAYS' | '90_DAYS';
+  period: CashFlowPeriod;
   currentLiquidAssets: number;
   expectedCollections: number;
   expectedPayables: number;
@@ -17,16 +19,28 @@ export interface CashFlowForecastResult {
     projectedOutflow: number;
     endingBalance: number;
   }>;
+  /** 2026-12-31: Yalnız 12_MONTHS döneminde dolu (12 aylık kova). */
+  monthlyProjections?: Array<{
+    month: string;
+    monthLabel: string;
+    projectedInflow: number;
+    projectedOutflow: number;
+    netFlow: number;
+    endingBalance: number;
+  }>;
   explanation: string[];
 }
 
 export class ForecastService {
   /**
-   * 7, 30 ve 90 günlük nakit akış tahmini ve açık uyarısı hesaplar
+   * 7, 30, 90 günlük ve 12 aylık nakit akış tahmini ve açık uyarısı hesaplar.
+   * 2026-12-31: 12_MONTHS eklendi — mevcut oranlar aylık kovaya çevrilir,
+   * günlük dizi yine ilk 30 günle sınırlı kalır (daha kısa periyotların
+   * sözleşmesi bozulmaz).
    */
-  public static calculateCashFlowForecast(tenantId: string, period: '7_DAYS' | '30_DAYS' | '90_DAYS' = '30_DAYS'): CashFlowForecastResult {
+  public static calculateCashFlowForecast(tenantId: string, period: CashFlowPeriod = '30_DAYS'): CashFlowForecastResult {
     const db = storage.getState();
-    const daysCount = period === '7_DAYS' ? 7 : period === '30_DAYS' ? 30 : 90;
+    const daysCount = period === '7_DAYS' ? 7 : period === '30_DAYS' ? 30 : period === '90_DAYS' ? 90 : 365;
 
     const totalCash = (db.cashRegisters || [])
       .filter(cr => cr.tenantId === tenantId || (!cr.tenantId && tenantId === 'tnt-isbey'))
@@ -47,13 +61,15 @@ export class ForecastService {
     const purchaseInvoices = invoices.filter(i => i.type === 'PURCHASE');
 
     // Beklenen Tahsilatlar (Açık satış faturaları ve düzenli müşteri tahsilat alışkanlığı)
+    const collectionRate = daysCount === 7 ? 0.25 : daysCount === 30 ? 0.7 : daysCount === 90 ? 0.95 : 1.0;
     const expectedCollections = Math.round(
-      salesInvoices.reduce((sum, i) => sum + (i.grandTotal || 0), 0) * (daysCount === 7 ? 0.25 : daysCount === 30 ? 0.7 : 0.95)
+      salesInvoices.reduce((sum, i) => sum + (i.grandTotal || 0), 0) * collectionRate
     );
 
     // Beklenen Ödemeler (Tedarikçi borçları, sabit giderler)
+    const payableRate = daysCount === 7 ? 0.3 : daysCount === 30 ? 0.8 : 1.0;
     const expectedPayables = Math.round(
-      purchaseInvoices.reduce((sum, i) => sum + (i.grandTotal || 0), 0) * (daysCount === 7 ? 0.3 : daysCount === 30 ? 0.8 : 1.0) +
+      purchaseInvoices.reduce((sum, i) => sum + (i.grandTotal || 0), 0) * payableRate +
       (daysCount * 1200) // Günlük ortalama operasyonel gider tahmini
     );
 
@@ -85,10 +101,43 @@ export class ForecastService {
       });
     }
 
+    // 2026-12-31: 12 aylık görünüm — toplamlar AYNEN korunur, 12 aya bölünür
+    // (kesir farkı son aya yazılır; aylık son-bakiye dönem sonu tahminiyle eşitlenir).
+    let monthlyProjections: CashFlowForecastResult['monthlyProjections'];
+    if (period === '12_MONTHS') {
+      monthlyProjections = [];
+      let monthBalance = currentLiquidAssets;
+      let allocatedIn = 0;
+      let allocatedOut = 0;
+      for (let m = 0; m < 12; m++) {
+        // Yerel ay aritmetiği: toISOString() UTC'ye çevirirken ay kaydırabilir.
+        const totalMonth = now.getFullYear() * 12 + now.getMonth() + m;
+        const monthYear = Math.floor(totalMonth / 12);
+        const monthIdx = totalMonth % 12;
+        const inFlow = m === 11 ? expectedCollections - allocatedIn : Math.round(expectedCollections / 12);
+        const outFlow = m === 11 ? expectedPayables - allocatedOut : Math.round(expectedPayables / 12);
+        allocatedIn += inFlow;
+        allocatedOut += outFlow;
+        monthBalance += inFlow - outFlow;
+        monthlyProjections.push({
+          month: `${monthYear}-${String(monthIdx + 1).padStart(2, '0')}`,
+          monthLabel: new Date(Date.UTC(monthYear, monthIdx, 1)).toLocaleDateString('tr-TR', { month: 'long', year: 'numeric', timeZone: 'UTC' }),
+          projectedInflow: inFlow,
+          projectedOutflow: outFlow,
+          netFlow: inFlow - outFlow,
+          endingBalance: monthBalance,
+        });
+      }
+    }
+
     const explanation = [
       `Mevcut likit varlıklar (Kasa: ${totalCash.toLocaleString('tr-TR')} TL, Banka: ${totalBank.toLocaleString('tr-TR')} TL)`,
-      `Önümüzdeki ${daysCount} gün içinde vadesi gelen tahmini ${expectedCollections.toLocaleString('tr-TR')} TL müşteri tahsilatı`,
-      `Önümüzdeki ${daysCount} gün içinde vadesi gelen tahmini ${expectedPayables.toLocaleString('tr-TR')} TL tedarikçi ve gider ödemesi`,
+      period === '12_MONTHS'
+        ? `Önümüzdeki 12 ay içinde tahmini ${expectedCollections.toLocaleString('tr-TR')} TL müşteri tahsilatı`
+        : `Önümüzdeki ${daysCount} gün içinde vadesi gelen tahmini ${expectedCollections.toLocaleString('tr-TR')} TL müşteri tahsilatı`,
+      period === '12_MONTHS'
+        ? `Önümüzdeki 12 ay içinde tahmini ${expectedPayables.toLocaleString('tr-TR')} TL tedarikçi ve gider ödemesi`
+        : `Önümüzdeki ${daysCount} gün içinde vadesi gelen tahmini ${expectedPayables.toLocaleString('tr-TR')} TL tedarikçi ve gider ödemesi`,
       isDeficitExpected
         ? `⚠️ Vade uyumsuzluğu nedeniyle ${deficitAmount.toLocaleString('tr-TR')} TL nakit açığı öngörülmektedir.`
         : `✅ Dönem sonu nakit fazlası ${projectedEndingBalance.toLocaleString('tr-TR')} TL olarak tahmin edilmektedir.`,
@@ -104,6 +153,7 @@ export class ForecastService {
       deficitAmount,
       confidence: daysCount === 7 ? 'HIGH' : daysCount === 30 ? 'MEDIUM' : 'LOW',
       dailyProjections,
+      ...(monthlyProjections ? { monthlyProjections } : {}),
       explanation,
     };
   }

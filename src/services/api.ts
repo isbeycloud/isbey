@@ -4,7 +4,7 @@ import type { ManagementReportsResponse, ManagementReportFilters } from '../type
 import type { ExpenseReportsResponse, ExpenseReportFilters } from '../types/expenseReports';
 import type { UserAccountsResponse, UserAccountMeResponse, UserAccountProfile, UserAccountProfileInput, UserAccountPasswordInput, UserAccountPasswordEmailInput, UserAccountMail } from '../types/userAccounts';
 import type { DebtTrackingResponse, DebtTrackingInput, DebtTrackingRow, DebtFollowup } from '../types/debtTracking';
-import type { DueAlertFilters, DueAlertResponse } from '../types/dueAlerts';
+import type { DueAlert, DueAlertFilters, DueAlertResponse } from '../types/dueAlerts';
 import type { TransferJob, TransferJobInput } from '../types/transferJob';
 import type { CustomerVoucherInput } from '../types/customerVoucher';
 import type { MigrationInput, MigrationKind, MigrationPreview } from '../types/programMigration';
@@ -452,6 +452,10 @@ export const api = {
   getDebtTrackingSummary: () => request<Pick<DebtTrackingResponse, 'success' | 'today' | 'counts'>>('/debt-tracking/summary'),
   getDueAlerts: (filters: DueAlertFilters & { page?: number; summary?: 1 }, signal?: AbortSignal) =>
     request<DueAlertResponse>(`/due-alerts${buildQuery(filters)}`, { signal }),
+  sendDueReminder: (input: { id: string; kind: DueAlert['kind'] }) =>
+    request<{ success: boolean; message: string; ok?: boolean; queued?: boolean; status?: string; email?: string; reason?: string }>('/due-alerts/remind', { method: 'POST', body: JSON.stringify(input) }),
+  runDueReminders: () =>
+    request<{ success: boolean; message: string; result: { queued: number; alreadySent: number; noEmail: number; details: string[] } }>('/due-alerts/reminders/run', { method: 'POST' }),
   queueInvoiceTransfer: (input: TransferJobInput & { tenantId: string }) =>
     request<{ success: boolean; job: TransferJob }>('/transfer-jobs', { method: 'POST', body: JSON.stringify(input) }),
   previewInvoiceTransfer: (input: import('../types/invoiceTransfer').InvoiceTransferPreviewRequest, signal?: AbortSignal) =>
@@ -740,6 +744,8 @@ export const api = {
   // Employees
   getEmployees: () => request<{ success: boolean; employees: Employee[] }>('/employees'),
   createEmployee: (data: any) => request<{ success: boolean; employee: Employee; message: string }>('/employees', { method: 'POST', body: JSON.stringify(data) }),
+  setSalarySchedule: (id: string, data: { salarySchedule: { enabled: boolean; payDay: number; channel: 'CASH' | 'BANK' } }) =>
+    request<{ success: boolean; employee: Employee; message: string }>(`/employees/${encodeURIComponent(id)}/salary-schedule`, { method: 'POST', body: JSON.stringify(data) }),
   payEmployee: (id: string, data: any) => request<{ success: boolean; transaction: any; message: string }>(`/employees/${id}/pay`, { method: 'POST', body: JSON.stringify(data) }),
 
   // Reports
@@ -835,7 +841,7 @@ export const api = {
   // Expenses
   getExpenses: (params?: any) => {
     const query = buildQuery(params as Record<string, unknown>);
-    return request<{ success: boolean; expenses: Expense[]; summary: any }>(`/expenses${query}`);
+    return request<{ success: boolean; expenses: Expense[]; templates?: Expense[]; summary: any }>(`/expenses${query}`);
   },
   getExpenseCategories: () => request<{ success: boolean; categories: ExpenseCategory[] }>('/expenses/categories'),
   getExpenseAssignments: () => request<{ success: boolean; employees: ExpenseAssignmentOption[]; projects: ExpenseAssignmentOption[] }>('/expenses/assignments'),
@@ -843,6 +849,10 @@ export const api = {
     request<{ success: boolean; expense: Expense; message: string }>(`/expenses/${encodeURIComponent(id)}/assignment`, { method: 'PATCH', body: JSON.stringify(data) }),
   createExpenseCategory: (data: any) => request<{ success: boolean; category: ExpenseCategory; message: string }>('/expenses/categories', { method: 'POST', body: JSON.stringify(data) }),
   createExpense: (data: any) => request<{ success: boolean; expense: Expense; message: string }>('/expenses', { method: 'POST', body: JSON.stringify(data) }),
+  runRecurrences: () =>
+    request<{ success: boolean; message: string; result: { expensesGenerated: number; salariesGenerated: number; skipped: number; details: string[] } }>('/expenses/run-recurrences', { method: 'POST' }),
+  setExpenseRecurrence: (id: string, data: { recurrence: { enabled: boolean; dayOfMonth: number } }) =>
+    request<{ success: boolean; expense: Expense; message: string }>(`/expenses/${encodeURIComponent(id)}/recurrence`, { method: 'PATCH', body: JSON.stringify(data) }),
   deleteExpense: (id: string) => request<{ success: boolean; message: string }>(`/expenses/${id}`, { method: 'DELETE' }),
 
   // Users & RBAC
@@ -1950,8 +1960,10 @@ export const api = {
     request<{ success: boolean; message: string }>('/efatura/hizli/cancel-earsiv', { method: 'POST', body: JSON.stringify(data) }),
   sendHizliDespatch: (payload: any[]) =>
     request<{ success: boolean; data?: any; message: string }>('/efatura/hizli/send-despatch', { method: 'POST', body: JSON.stringify({ payload }) }),
-  sendHizliReceipt: (payload: any[]) =>
-    request<{ success: boolean; data?: any; message: string }>('/efatura/hizli/send-receipt', { method: 'POST', body: JSON.stringify({ payload }) }),
+  sendHizliReceipt: (input: any) =>
+    request<{ success: boolean; data?: any; message: string }>('/efatura/hizli/send-receipt', { method: 'POST', body: JSON.stringify(input) }),
+  sendHizliCreditNote: (input: any) =>
+    request<{ success: boolean; data?: any; message: string }>('/efatura/hizli/send-credit-note', { method: 'POST', body: JSON.stringify(input) }),
   getHizliCodeList: (type: string) =>
     request<{ success: boolean; list: Array<{ code: string; name: string }> }>(`/efatura/hizli/code-list?type=${type}`),
   getHizliTcmbRate: (currency: string = 'USD', type: 'SatisKur' | 'AlisKur' = 'SatisKur') =>
@@ -2793,7 +2805,7 @@ export const api = {
     request<{ success: boolean; count: number; messages: AIMessage[] }>(`/v1/ai/conversations/${conversationId}/messages`),
 
   // Akıllı Finans & Tahmin
-  getCashFlowForecast: (period: '7_DAYS' | '30_DAYS' | '90_DAYS' = '30_DAYS') =>
+  getCashFlowForecast: (period: CashFlowForecastResult['period'] = '30_DAYS') =>
     request<{ success: boolean; forecast: CashFlowForecastResult }>(`/v1/ai-insights/forecast/cashflow?period=${period}`),
 
   getStockDepletionForecast: () =>

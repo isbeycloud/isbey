@@ -860,6 +860,15 @@ export interface Employee {
   totalPaid: number;
   balance: number;
   active: boolean;
+  /** 2026-12-31: Otomatik aylık maaş şablonu (opsiyonel; yoksa üretim yok). */
+  salarySchedule?: {
+    enabled: boolean;
+    payDay: number;
+    channel: 'CASH' | 'BANK';
+    nextPayDate: string;
+    lastGeneratedAt?: string;
+    lastGeneratedKey?: string;
+  };
   createdAt: string;
 }
 
@@ -1123,6 +1132,17 @@ export interface Expense {
   supplierTitle?: string;
   receiptNo?: string;
   notes?: string;
+  /** 2026-12-31: Doluysa bu satır bir ŞABLONDUR (bakiyeden düşmez). */
+  recurrence?: {
+    enabled: boolean;
+    frequency: 'MONTHLY';
+    dayOfMonth: number;
+    nextDate: string;
+    lastGeneratedAt?: string;
+    lastGeneratedPeriod?: string;
+  };
+  recurrenceSourceId?: string;
+  recurrencePeriod?: string;
   userId: string;
   createdAt: string;
   deletedAt?: string;
@@ -2068,7 +2088,7 @@ export interface DocumentAIJob {
 }
 
 export interface CashFlowForecastResult {
-  period: '7_DAYS' | '30_DAYS' | '90_DAYS';
+  period: '7_DAYS' | '30_DAYS' | '90_DAYS' | '12_MONTHS';
   currentLiquidAssets: number;
   expectedCollections: number;
   expectedPayables: number;
@@ -2081,6 +2101,14 @@ export interface CashFlowForecastResult {
     dayLabel: string;
     projectedInflow: number;
     projectedOutflow: number;
+    endingBalance: number;
+  }>;
+  monthlyProjections?: Array<{
+    month: string;
+    monthLabel: string;
+    projectedInflow: number;
+    projectedOutflow: number;
+    netFlow: number;
     endingBalance: number;
   }>;
   explanation: string[];

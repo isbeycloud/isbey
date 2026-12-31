@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import { Modal } from '../../common/Modal';
 import { api } from '../../../services/api';
 import { useApp } from '../../../context/AppContext';
+import { useToast } from '../../../context/ToastContext';
 import type { Invoice } from '../../../types';
 import type { DueAlert, DueAlertFilters, DueAlertResponse } from '../../../types/dueAlerts';
 import './DueAlertsDialog.css';
@@ -18,6 +19,7 @@ export function DueAlertsDialog({ close, openSource, refreshKey, initialFilters 
   initialFilters?: DueAlertFilters;
 }) {
   const { openPrintModal } = useApp();
+  const { showToast } = useToast();
   const filterId = useId();
   const [state, setState] = useState<NonNullable<DueAlertFilters['state']> | ''>(initialFilters.state ?? '');
   const [direction, setDirection] = useState<NonNullable<DueAlertFilters['direction']> | ''>(initialFilters.direction ?? '');
@@ -29,6 +31,34 @@ export function DueAlertsDialog({ close, openSource, refreshKey, initialFilters 
   const [retry, setRetry] = useState(0);
   const [result, setResult] = useState<DueAlertResponse>();
   const [error, setError] = useState(false);
+  const [remindBusy, setRemindBusy] = useState<string | null>(null);
+  const [runBusy, setRunBusy] = useState(false);
+
+  const sendReminder = async (alert: DueAlert) => {
+    if (remindBusy) return;
+    setRemindBusy(alert.id);
+    try {
+      const res = await api.sendDueReminder({ id: alert.id, kind: alert.kind });
+      showToast(res.message, res.success ? 'success' : 'warning');
+    } catch (err: any) {
+      showToast(err.message || 'Hatırlatma gönderilemedi.', 'error');
+    } finally {
+      setRemindBusy(null);
+    }
+  };
+
+  const runAllReminders = async () => {
+    if (runBusy) return;
+    setRunBusy(true);
+    try {
+      const res = await api.runDueReminders();
+      showToast(res.message, 'success');
+    } catch (err: any) {
+      showToast(err.message || 'Vade hatırlatmaları çalıştırılamadı.', 'error');
+    } finally {
+      setRunBusy(false);
+    }
+  };
   useEffect(() => {
     const controller = new AbortController();
     api.getDueAlerts({ state: state || undefined, direction: direction || undefined, kind: kind || undefined, customerId: initialFilters.customerId, page }, controller.signal)
@@ -48,6 +78,7 @@ export function DueAlertsDialog({ close, openSource, refreshKey, initialFilters 
 
   if (document) return <Modal isOpen onClose={close} title={`${kinds[document.kind]} · ${document.documentNo}`} size="large"
     footer={<><button className="btn btn-secondary" type="button" onClick={() => { setDocument(undefined); setInvoice(undefined); setDocumentError(false); }}>Vade listesine dön</button>
+      {document.direction === 'collection' && <button type="button" className="btn btn-primary" disabled={remindBusy === document.id} onClick={() => void sendReminder(document)}>{remindBusy === document.id ? 'Gönderiliyor…' : 'Hatırlatma E-postası Gönder'}</button>}
       {invoice && <button className="btn btn-primary" type="button" onClick={() => openPrintModal('A4_INVOICE', invoice.invoiceNo, invoice)}>Faturayı önizle</button>}</>}>
     <p><strong>{document.customerTitle}</strong> · {directions[document.direction]}</p>
     <p>{states[document.state]} · {dateFormat.format(new Date(document.dueDate))}</p>
@@ -73,6 +104,10 @@ export function DueAlertsDialog({ close, openSource, refreshKey, initialFilters 
         <option value="">Tümü</option>
         {Object.entries(kinds).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select></div>
+    </div>
+    <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '10px' }}>
+      <button type="button" className="btn btn-secondary btn-sm" disabled={runBusy} onClick={() => void runAllReminders()}>{runBusy ? 'Çalışıyor…' : 'Açık Tahsilat Vadelerine Hatırlatma Gönder'}</button>
+      <span role="status" style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Cari e-postasına belge+vade başına tek hatırlatma gider.</span>
     </div>
     {error ? <div role="alert">Vade uyarıları alınamadı. <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setError(false); setRetry(retry + 1); }}>Tekrar dene</button></div>
       : !result ? <p role="status">Uyarılar yükleniyor…</p>

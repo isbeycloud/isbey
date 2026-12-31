@@ -8,7 +8,7 @@ import { api } from '../../../services/api';
 import { useApp } from '../../../context/AppContext';
 import { useToast } from '../../../context/ToastContext';
 import { Modal } from '../../common/Modal';
-import { Plus, UserCheck, DollarSign, CreditCard, Award, User } from 'lucide-react';
+import { Plus, UserCheck, DollarSign, CreditCard, Award, User, CalendarClock } from 'lucide-react';
 
 export const EmployeeView: React.FC = () => {
   const { refreshKey, triggerRefresh } = useApp();
@@ -30,6 +30,14 @@ export const EmployeeView: React.FC = () => {
     salary: 30000,
     commissionRate: 2.0,
   });
+  // 2026-12-31: Otomatik aylık maaş şablonu (yeni kart + mevcut karta tanımlama)
+  const [autoSalary, setAutoSalary] = useState(false);
+  const [autoPayDay, setAutoPayDay] = useState(1);
+  const [autoChannel, setAutoChannel] = useState<'CASH' | 'BANK'>('BANK');
+  const [scheduleFor, setScheduleFor] = useState<Employee | null>(null);
+  const [scheduleDay, setScheduleDay] = useState(1);
+  const [scheduleChannel, setScheduleChannel] = useState<'CASH' | 'BANK'>('BANK');
+  const [scheduleSaving, setScheduleSaving] = useState(false);
 
   // Pay Modal
   const [payModalState, setPayModalState] = useState<{ open: boolean; employee: Employee | null }>({ open: false, employee: null });
@@ -76,7 +84,9 @@ export const EmployeeView: React.FC = () => {
     }
 
     try {
-      const res = await api.createEmployee(newForm);
+      const res = await api.createEmployee(autoSalary
+        ? { ...newForm, salarySchedule: { enabled: true, payDay: Number(autoPayDay), channel: autoChannel } }
+        : newForm);
       if (res.success) {
         showToast(res.message, 'success');
         triggerRefresh();
@@ -84,6 +94,24 @@ export const EmployeeView: React.FC = () => {
       }
     } catch (err: any) {
       showToast(err.message || 'Personel kaydedilemedi.', 'error');
+    }
+  };
+
+  const handleSaveSchedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!scheduleFor || scheduleSaving) return;
+    setScheduleSaving(true);
+    try {
+      const res = await api.setSalarySchedule(scheduleFor.id, { salarySchedule: { enabled: true, payDay: Number(scheduleDay), channel: scheduleChannel } });
+      if (res.success) {
+        showToast(res.message, 'success');
+        triggerRefresh();
+        setScheduleFor(null);
+      }
+    } catch (err: any) {
+      showToast(err.message || 'Maaş şablonu kaydedilemedi.', 'error');
+    } finally {
+      setScheduleSaving(false);
     }
   };
 
@@ -180,16 +208,32 @@ export const EmployeeView: React.FC = () => {
       sortable: false,
       width: '120px',
       render: e => (
-        <button
-          className="btn btn-primary btn-sm"
-          onClick={() => {
-            setPayModalState({ open: true, employee: e });
-            setPayAmount(e.balance > 0 ? e.balance : e.salary);
-          }}
-        >
-          <DollarSign size={13} />
-          <span>Ödeme Yap</span>
-        </button>
+        <span style={{ display: 'inline-flex', gap: '6px' }}>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            aria-label={`${e.fullName} otomatik maaş şablonu`}
+            title={e.salarySchedule?.enabled ? `Otomatik maaş aktif (gün ${e.salarySchedule.payDay}, ilk: ${e.salarySchedule.nextPayDate}) — değiştirmek için tıklayın` : 'Otomatik aylık maaş şablonu tanımla'}
+            onClick={() => {
+              setScheduleFor(e);
+              setScheduleDay(e.salarySchedule?.payDay || 1);
+              setScheduleChannel(e.salarySchedule?.channel || 'BANK');
+            }}
+          >
+            <CalendarClock size={13} />
+            <span>{e.salarySchedule?.enabled ? 'Otomatik ✓' : 'Şablon'}</span>
+          </button>
+          <button
+            className="btn btn-primary btn-sm"
+            onClick={() => {
+              setPayModalState({ open: true, employee: e });
+              setPayAmount(e.balance > 0 ? e.balance : e.salary);
+            }}
+          >
+            <DollarSign size={13} />
+            <span>Ödeme Yap</span>
+          </button>
+        </span>
       ),
     },
   ];
@@ -298,6 +342,27 @@ export const EmployeeView: React.FC = () => {
             </div>
           </div>
 
+          <div className="form-group">
+            <label style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              <input type="checkbox" checked={autoSalary} onChange={event => setAutoSalary(event.target.checked)} />
+              <span>Her ay otomatik maaş ödensin</span>
+            </label>
+          </div>
+          {autoSalary && <div className="form-grid-2">
+            <div className="form-group">
+              <label className="form-label">Ödeme Günü (ayın)</label>
+              <input type="number" min={1} max={28} value={autoPayDay} onChange={event => setAutoPayDay(Number(event.target.value))} />
+            </div>
+            <div className="form-group">
+              <label className="form-label">Ödeme Kanalı</label>
+              <select value={autoChannel} onChange={event => setAutoChannel(event.target.value as 'CASH' | 'BANK')}>
+                <option value="BANK">Banka</option>
+                <option value="CASH">Kasa</option>
+              </select>
+            </div>
+            <p role="status" style={{ gridColumn: '1 / -1' }}>Maaş, her ay seçilen günde tanımlı hesaptan otomatik ödenir. Yetersiz bakiye veya dönem kilidi varsa ödeme bekler ve bildirim yazılır.</p>
+          </div>}
+
           <div className="form-grid-2">
             <div className="form-group">
               <label className="form-label">Satış Prim Oranı (%)</label>
@@ -321,6 +386,40 @@ export const EmployeeView: React.FC = () => {
               />
             </div>
           </div>
+        </form>
+      </Modal>
+
+      {/* Otomatik Maaş Şablonu Modalı (2026-12-31) */}
+      <Modal
+        isOpen={!!scheduleFor}
+        onClose={() => setScheduleFor(null)}
+        title={`Otomatik Maaş Şablonu: ${scheduleFor?.fullName || ''}`}
+        size="medium"
+        footer={
+          <>
+            <button type="button" className="btn btn-secondary" disabled={scheduleSaving} onClick={() => setScheduleFor(null)}>İptal</button>
+            <button type="button" className="btn btn-primary" disabled={scheduleSaving} onClick={handleSaveSchedule}>
+              {scheduleSaving ? 'Kaydediliyor…' : 'Şablonu Kaydet'}
+            </button>
+          </>
+        }
+      >
+        <form onSubmit={handleSaveSchedule}>
+          <p role="status">Maaş ({(scheduleFor?.salary || 0).toLocaleString('tr-TR')} ₺) her ay seçilen günde tanımlı hesaptan otomatik ödenir. Dönem kilidi veya yetersiz bakiye varsa ödeme bekler ve bildirim yazılır; mükerrer ödeme üretilmez.</p>
+          <div className="form-grid-2">
+            <div className="form-group">
+              <label className="form-label">Ödeme Günü (ayın 1-28)</label>
+              <input type="number" min={1} max={28} required value={scheduleDay} onChange={event => setScheduleDay(Number(event.target.value))} />
+            </div>
+            <div className="form-group">
+              <label className="form-label">Ödeme Kanalı</label>
+              <select value={scheduleChannel} onChange={event => setScheduleChannel(event.target.value as 'CASH' | 'BANK')}>
+                <option value="BANK">Banka</option>
+                <option value="CASH">Kasa</option>
+              </select>
+            </div>
+          </div>
+          {scheduleFor?.salarySchedule?.enabled && <p role="status">Mevcut şablon aktif — ilk ödeme: {scheduleFor.salarySchedule.nextPayDate}.</p>}
         </form>
       </Modal>
 

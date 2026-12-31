@@ -81,7 +81,7 @@ export function getDueAlerts(
     const direction = invoice.type === 'SALES' ? 'collection' : 'payment';
     if (!access[direction] || !isOwnedBy(invoice, tenantId) || invoice.isDeleted || invoice.status === 'CANCELLED' || invoice.status === 'DRAFT' || invoice.paymentStatus === 'PAID') continue;
     const amount = (Math.round(invoice.grandTotal * 100) - Math.round((invoice.paidAmount || 0) * 100)) / 100;
-    add({ id: invoice.id, kind: 'invoice', direction, documentNo: invoice.invoiceNo, customerTitle: invoice.customerTitle, amount, currency: invoice.currency || 'TRY' }, invoice.maturityDate);
+    add({ id: invoice.id, customerId: invoice.customerId, kind: 'invoice', direction, documentNo: invoice.invoiceNo, customerTitle: invoice.customerTitle, amount, currency: invoice.currency || 'TRY' }, invoice.maturityDate);
   }
   if (access.check || access.promissory) {
     const customers = new Map(db.customers.map(customer => [customer.id, customer]));
@@ -91,7 +91,7 @@ export function getDueAlerts(
       const kind = check.type === 'INCOMING_CHECK' || check.type === 'OUTGOING_CHECK' ? 'check' : 'promissory';
       if (!access[kind] || check.status !== 'IN_PORTFOLIO' || !ownsCheck(check, customers.get(check.customerId), tenantId)) continue;
       const direction = check.type === 'INCOMING_CHECK' || check.type === 'INCOMING_PROMISSORY' ? 'collection' : 'payment';
-      add({ id: check.id, kind, direction, documentNo: check.documentNo, customerTitle: check.customerTitle, amount: check.amount, currency: 'TRY' }, check.maturityDate);
+      add({ id: check.id, customerId: check.customerId, kind, direction, documentNo: check.documentNo, customerTitle: check.customerTitle, amount: check.amount, currency: 'TRY' }, check.maturityDate);
     }
   }
   rows.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.id.localeCompare(b.id));

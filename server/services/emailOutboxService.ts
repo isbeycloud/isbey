@@ -11,6 +11,8 @@ export interface QueueMailInput extends MailMessage {
   tenantId?: string;
   recipientUserId?: string;
   kind: EmailOutboxItem['kind'];
+  /** 2026-12-31: Mükerrer koruma anahtarı (vade hatırlatma). */
+  dedupeKey?: string;
 }
 
 const retryMinutes = [1, 5, 15, 60];

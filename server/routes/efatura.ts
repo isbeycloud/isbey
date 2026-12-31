@@ -1,4 +1,6 @@
 import { fiscalInvoice } from '../services/fiscalInvoice';
+import { ensureTenantToken } from '../services/hizliTenantCredentialRegistry';
+import { buildCreditNotePayload, buildReceiptPayload, validateHizliDocumentInput } from '../services/hizliDocumentModels';
 import { Router, Request, Response } from 'express';
 import { storage } from '../db/storage';
 import { HizliConnectService, tokenStore } from '../services/hizliConnectService';
@@ -1863,18 +1865,77 @@ router.post('/hizli/send-despatch', async (req: Request, res: Response) => {
   }
 });
 
+// ──────────────────────────────────────────────────────────────────────────
+// e-SMM / e-Müstahsil / e-Gider Pusulası Gönderimi (2026-12-31)
+//
+// ÖNCEKİ DURUM: send-receipt yalnız requireAuth ile korunuyor, gövdeyi global
+// hizliConfig.token ile HAM gönderiyordu. Artık: invoices.send izni + aktif
+// firma (resolveTenant) + firma bazlı doğrulanmış WS token'ı (ensureTenantToken)
+// + sunucu tarafı DTO kurulumu (hizliDocumentModels). İstemci HAM payload
+// gönderemez (varsa yok sayılır); belge modeli sunucuda kurulur.
+// Canlı ortam kilidi (HIZLI_BILISIM_ALLOW_PROD) ayrıca sürer; gerçek belge
+// yalnız test ortamında kontör harcamadan doğrulanır.
+// ──────────────────────────────────────────────────────────────────────────
+async function hizliDocumentToken(req: Request) {
+  const tenantId = req.tenantId;
+  if (!tenantId) throw Object.assign(new Error('Belge gönderimi için aktif firma seçimi gereklidir.'), { status: 403 });
+  const settings = (storage.getState().tenantEinvoiceSettings || []).find(x => x.tenantId === tenantId);
+  if (!settings) throw Object.assign(new Error('Firmanın Hızlı Bilişim bağlantısı tanımlı değil.'), { status: 422 });
+  const isTest = settings.environment !== 'PRODUCTION';
+  const { token } = await ensureTenantToken(settings, isTest, { verifySender: true, syncGlobal: false });
+  return { tenantId, settings, isTest, token };
+}
+
+function hizliDocumentError(res: Response, err: any) {
+  const status = err?.status || (err?.code === 'HIZLI_WS_CREDENTIALS_REQUIRED' || err?.code === 'HIZLI_WS_CREDENTIALS_REJECTED' ? 409 : 502);
+  return res.status(status).json({ success: false, code: err?.code || null, message: err?.message || 'Belge gönderimi tamamlanamadı.' });
+}
+
 // POST /api/efatura/hizli/send-receipt - e-SMM Gönder
-router.post('/hizli/send-receipt', async (req: Request, res: Response) => {
+router.post('/hizli/send-receipt', resolveTenant, requirePermission(PERMISSIONS.INVOICES_SEND), async (req: Request, res: Response) => {
   try {
-    const { payload } = req.body;
-    const result = await HizliConnectService.sendReceipt(
-      payload || [{}],
-      hizliConfig.token,
-      hizliConfig.isTestMode
-    );
-    res.json(result);
+    const check = validateHizliDocumentInput(req.body);
+    if (!check.ok || !check.normalized) return res.status(400).json({ success: false, message: check.message || 'Belge bilgisi geçersiz.' });
+    const { tenantId, settings, isTest, token } = await hizliDocumentToken(req);
+    const payload = buildReceiptPayload(check.normalized, { senderIdentifier: settings.senderIdentifier, localId: `SMM-${tenantId}-${Date.now()}` });
+    const result = await HizliConnectService.sendReceipt(payload, token, isTest);
+    storage.addAuditLog({
+      userId: req.user?.id || 'bilinmeyen', username: req.user?.username || req.user?.name || 'bilinmeyen-kullanici',
+      userRole: req.userRole || '', action: 'CREATE', module: 'E_SMM', documentNo: check.normalized.customer.title,
+      ipAddress: req.ip || '127.0.0.1',
+      details: result.success
+        ? `e-SMM iletildi (${check.normalized.customer.title}, ${check.normalized.description}).`
+        : `e-SMM iletilemedi: ${result.message || 'bilinmeyen hata'}`,
+    });
+    return res.status(result.success ? 200 : 502).json(result);
   } catch (err: any) {
-    res.status(500).json({ success: false, message: err.message });
+    return hizliDocumentError(res, err);
+  }
+});
+
+// POST /api/efatura/hizli/send-credit-note - e-Müstahsil / e-Gider Pusulası Gönder
+router.post('/hizli/send-credit-note', resolveTenant, requirePermission(PERMISSIONS.INVOICES_SEND), async (req: Request, res: Response) => {
+  try {
+    const check = validateHizliDocumentInput({
+      ...req.body,
+      documentKind: req.body?.documentKind === 'GIDER' ? 'GIDER' : 'MUSTAHSIL',
+    });
+    if (!check.ok || !check.normalized) return res.status(400).json({ success: false, message: check.message || 'Belge bilgisi geçersiz.' });
+    const { tenantId, settings, isTest, token } = await hizliDocumentToken(req);
+    void tenantId;
+    const payload = buildCreditNotePayload(check.normalized, { senderIdentifier: settings.senderIdentifier });
+    const result = await HizliConnectService.sendCreditNote(payload, token, isTest);
+    storage.addAuditLog({
+      userId: req.user?.id || 'bilinmeyen', username: req.user?.username || req.user?.name || 'bilinmeyen-kullanici',
+      userRole: req.userRole || '', action: 'CREATE', module: 'E_MUSTAHSIL', documentNo: check.normalized.customer.title,
+      ipAddress: req.ip || '127.0.0.1',
+      details: result.success
+        ? `${check.normalized.documentKind === 'GIDER' ? 'e-Gider Pusulası' : 'e-Müstahsil Makbuzu'} iletildi (${check.normalized.customer.title}, ${check.normalized.description}).`
+        : `Belge iletilemedi: ${result.message || 'bilinmeyen hata'}`,
+    });
+    return res.status(result.success ? 200 : 502).json(result);
+  } catch (err: any) {
+    return hizliDocumentError(res, err);
   }
 });
 

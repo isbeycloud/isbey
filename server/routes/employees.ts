@@ -4,6 +4,7 @@ import { Employee, EmployeeTransaction } from '../db/schema';
 import { DEFAULT_TENANT_ID, isOwnedBy, ownedFields } from '../security/tenantOwnership';
 import { requireAuth, resolveTenant } from '../middleware/authGuards';
 import { moduleGate } from '../middleware/moduleGate';
+import { firstMonthlyDate, validateSalaryScheduleInput } from '../services/recurrenceService';
 
 export const employeesRouter = Router();
 employeesRouter.use(requireAuth, resolveTenant, moduleGate('personel'));
@@ -26,10 +27,15 @@ employeesRouter.get('/:id/transactions', (req, res) => {
 
 // Create Employee
 employeesRouter.post('/', async (req, res) => {
-  const { fullName, phone, email, department, title, salary, commissionRate } = req.body;
+  const { fullName, phone, email, department, title, salary, commissionRate, salarySchedule } = req.body;
 
   if (!fullName || !phone) {
     return res.status(400).json({ success: false, message: 'İsim ve telefon zorunludur.' });
+  }
+  // 2026-12-31: Opsiyonel otomatik maaş şablonu (verilirse doğrulanır).
+  const scheduleCheck = salarySchedule ? validateSalaryScheduleInput(req.body) : { ok: true as const };
+  if (!scheduleCheck.ok) {
+    return res.status(400).json({ success: false, message: scheduleCheck.message || 'Maaş şablonu geçersiz.' });
   }
 
   try {
@@ -53,6 +59,14 @@ employeesRouter.post('/', async (req, res) => {
         totalPaid: 0,
         balance: 0,
         active: true,
+        ...('normalized' in scheduleCheck && scheduleCheck.normalized ? {
+          salarySchedule: {
+            enabled: scheduleCheck.normalized.enabled,
+            payDay: scheduleCheck.normalized.payDay,
+            channel: scheduleCheck.normalized.channel,
+            nextPayDate: firstMonthlyDate(scheduleCheck.normalized.payDay),
+          },
+        } : {}),
         createdAt: new Date().toISOString(),
       };
 
@@ -75,6 +89,45 @@ employeesRouter.post('/', async (req, res) => {
     res.status(400).json({ success: false, message: err.message });
   }
 });
+
+// 2026-12-31: Mevcut personel için otomatik maaş şablonu tanımla/güncelle
+employeesRouter.post('/:id/salary-schedule', async (req, res) => {
+  const check = validateSalaryScheduleInput(req.body);
+  if (!check.ok || !check.normalized) {
+    return res.status(400).json({ success: false, message: check.message || 'Maaş şablonu geçersiz.' });
+  }
+  try {
+    const employee = await storage.runTransaction(draft => {
+      const emp = draft.employees.find(e => e.id === req.params.id && isOwnedBy(e, req.tenantId!));
+      if (!emp) throw new Error('Personel bulunamadı.');
+      // Ödeme günü değiştiyse sonraki tarih yeni güne göre hesaplanır;
+      // değişmediyse mevcut takvim korunur (kayıp/tekrar ödeme olmaz).
+      const payDayChanged = Boolean(emp.salarySchedule && emp.salarySchedule.payDay !== check.normalized!.payDay);
+      const existingNext = !payDayChanged && emp.salarySchedule?.nextPayDate && /^\d{4}-\d{2}-\d{2}$/.test(emp.salarySchedule.nextPayDate)
+        ? emp.salarySchedule.nextPayDate : undefined;
+      emp.salarySchedule = {
+        enabled: check.normalized!.enabled,
+        payDay: check.normalized!.payDay,
+        channel: check.normalized!.channel,
+        nextPayDate: existingNext || firstMonthlyDate(check.normalized!.payDay),
+        ...(emp.salarySchedule?.lastGeneratedAt ? { lastGeneratedAt: emp.salarySchedule.lastGeneratedAt } : {}),
+        ...(emp.salarySchedule?.lastGeneratedKey ? { lastGeneratedKey: emp.salarySchedule.lastGeneratedKey } : {}),
+      };
+      return emp;
+    });
+    storage.addAuditLog({
+      userId: req.user?.id || 'admin', username: req.user?.username || 'admin',
+      action: 'UPDATE', module: 'EMPLOYEES', documentNo: employee.code, ipAddress: req.ip || '127.0.0.1',
+      details: chequeDetails(employee),
+    });
+    res.json({ success: true, employee, message: 'Otomatik maaş şablonu güncellendi.' });
+  } catch (err: any) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+});
+function chequeDetails(emp: Employee): string {
+  return `${emp.fullName} için otomatik maaş şablonu güncellendi (aktif: ${emp.salarySchedule?.enabled}, gün: ${emp.salarySchedule?.payDay}, kanal: ${emp.salarySchedule?.channel}, ilk ödeme: ${emp.salarySchedule?.nextPayDate}).`;
+}
 
 // Make Salary / Advance / Commission Payment
 employeesRouter.post('/:id/pay', async (req, res) => {

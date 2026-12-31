@@ -32,6 +32,8 @@ import { transferJobsRouter } from './routes/transferJobs';
 import { financialOperationStatusRouter } from './routes/financialOperationStatus';
 import { startTransferWorker } from './services/transferQueueWorker';
 import { startEmailOutboxWorker } from './services/emailOutboxService';
+import { startRecurrenceWorker } from './services/recurrenceService';
+import { startDueReminderWorker } from './services/dueReminderService';
 import { auditBusinessRequests } from './middleware/auditBusinessRequests';
 import { platformNoticesRouter } from './routes/platformNotices';
 import { companyCardsRouter } from './routes/companyCards';
@@ -514,6 +516,12 @@ const startListening = () => app.listen(Number(PORT), process.env.HOST || '127.0
         console.warn('[AUTO-TRANSFER] Periyodik koşu hatası:', error instanceof Error ? error.message : error);
       }
     }, 15 * 60 * 1000);
+  }
+
+  // 2026-12-31: Tekrarlayan gider/maaş + vade hatırlatma görevleri.
+  if (integrationJobsEnabled) {
+    startRecurrenceWorker();
+    startDueReminderWorker();
   }
 
   // Her 23 saatte bir token yenile (token 24 saat geçerli)

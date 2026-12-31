@@ -20,6 +20,8 @@ import { ProviderDocumentViewer } from './ProviderDocumentViewer';
 import { WaybillViewerModal } from '../irsaliye/WaybillViewerModal';
 import { OfficialEInvoiceViewerModal } from './OfficialEInvoiceViewerModal';
 import { AutoTransferPanel } from './AutoTransferPanel';
+import { HizliSpecialDocumentsPanel } from './HizliSpecialDocumentsPanel';
+import { FileText } from 'lucide-react';
 import './EServicePanels.css';
 
 const statusLabels: Record<string, string> = {
@@ -218,6 +220,7 @@ function ElectronicDocumentList({ section, inWorkspace, onClose, openMatching, m
   const [showQueue, setShowQueue] = useState(false);
   // 2026-12-30: Otomatik aktarım kontrol paneli penceresi (yalnız gelen fatura).
   const [autoPanelOpen, setAutoPanelOpen] = useState(false);
+  const [hizliDocsOpen, setHizliDocsOpen] = useState(false);
   const action = useRef<AbortController | undefined>(undefined);
   const autoSelectApplied = useRef<string | null>(null);
   useEffect(() => () => action.current?.abort(), []);
@@ -511,6 +514,7 @@ function ElectronicDocumentList({ section, inWorkspace, onClose, openMatching, m
       )}
       {!onClose && <div className="provider-registry-header">
         <div>{inWorkspace && <h2>{item.label}</h2>}<span>Hızlı Bilişim{current?.environment === 'TEST' ? ' · Test ortamı' : ''}</span></div>
+        {(section === 'incoming-invoice' || section === 'outgoing-invoice') && <button type="button" className="btn btn-secondary" onClick={() => setHizliDocsOpen(true)}><FileText size={14} /> {section === 'incoming-invoice' ? 'e-SMM / Müstahsil / Gider Pusulası Gönder' : 'e-SMM Gönder'}</button>}
         {(section === 'incoming-invoice' || section === 'incoming-despatch') && canAccessModule('gelen-belgeler') && (
           <button type="button" className="btn btn-secondary" onClick={() => openIncomingDocuments({
             tur: section === 'incoming-invoice' ? 'INVOICE' : 'DESPATCH',
@@ -669,6 +673,7 @@ function ElectronicDocumentList({ section, inWorkspace, onClose, openMatching, m
         onClose={() => setPreview(undefined)} onDocumentLoad={useInvoiceCards ? showDocumentDetails : undefined} />}
       {erpWaybill && <WaybillViewerModal waybill={erpWaybill} onClose={() => setErpWaybill(null)} />}
       {erpInvoice && <OfficialEInvoiceViewerModal isOpen invoice={erpInvoice} readOnly onClose={() => setErpInvoice(null)} />}
+      <HizliSpecialDocumentsPanel open={hizliDocsOpen} onClose={() => setHizliDocsOpen(false)} />
       <AutoTransferPanel open={autoPanelOpen} onClose={() => setAutoPanelOpen(false)} onChanged={() => {
         setListRequest(previous => ({ dates: previous.dates, connectionRetryFor: refreshKey }));
       }} />

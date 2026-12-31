@@ -8,11 +8,14 @@ const router = Router();
 
 /**
  * GET /api/v1/ai-insights/forecast/cashflow
- * 7 / 30 / 90 Günlük Nakit Akış Projeksiyonu
+ * 7 / 30 / 90 Günlük ve 12 Aylık Nakit Akış Projeksiyonu
  */
 router.get('/forecast/cashflow', (req, res) => {
   const tenantId = resolveRequestTenantId(req);
-  const period = (req.query.period as '7_DAYS' | '30_DAYS' | '90_DAYS') || '30_DAYS';
+  const rawPeriod = req.query.period;
+  const period = rawPeriod === undefined ? '30_DAYS'
+    : rawPeriod === '7_DAYS' || rawPeriod === '30_DAYS' || rawPeriod === '90_DAYS' || rawPeriod === '12_MONTHS' ? rawPeriod : null;
+  if (!period) return res.status(400).json({ success: false, message: 'Geçerli bir dönem seçin (7_DAYS, 30_DAYS, 90_DAYS, 12_MONTHS).' });
 
   const result = ForecastService.calculateCashFlowForecast(tenantId, period);
   return res.json({ success: true, forecast: result });

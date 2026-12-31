@@ -506,6 +506,10 @@ export class HizliConnectService {
         headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
         timeout: 30000,
       });
+      // İŞ SEVİYESİ HATA: HTTP 200 içinde IsSucceeded:false dönebilir.
+      if (isSeviyesiSonucuOku(res.data) === 'basarisiz') {
+        return { success: false, data: res.data, message: `e-SMM entegratör tarafından reddedildi: ${isSeviyesiMesaji(res.data) || 'bilinmeyen hata'}` };
+      }
       return { success: true, data: res.data, message: 'e-SMM başarıyla iletildi.' };
     } catch (err: any) {
       // FAZ 12: Sahte e-SMM response'u ÜRETİLMEZ
@@ -528,7 +532,10 @@ export class HizliConnectService {
         headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
         timeout: 30000,
       });
-      return { success: true, data: res.data, message: 'e-Müstahsil Makbuzu başarıyla iletildi.' };
+      if (isSeviyesiSonucuOku(res.data) === 'basarisiz') {
+        return { success: false, data: res.data, message: `Belge entegratör tarafından reddedildi: ${isSeviyesiMesaji(res.data) || 'bilinmeyen hata'}` };
+      }
+      return { success: true, data: res.data, message: 'Belge başarıyla iletildi.' };
     } catch (err: any) {
       // FAZ 12: Sahte e-Müstahsil response'u ÜRETİLMEZ
       console.warn('[HIZLI_CONNECT] SendCreditNote hatası:', err?.response?.data?.Message || err?.message);

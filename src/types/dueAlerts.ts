@@ -12,6 +12,7 @@ export type DueAlertTotals = Record<DueAlertGroup, { count: number; amounts: Rec
 
 export interface DueAlert {
   id: string;
+  customerId?: string;
   kind: DueAlertKind;
   direction: DueAlertDirection;
   state: DueAlertState;

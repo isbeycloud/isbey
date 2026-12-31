@@ -36,6 +36,8 @@ const ExpenseListContent: React.FC<ExpenseListProps> = ({ assignment }) => {
   const { showToast } = useToast();
 
   const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [templates, setTemplates] = useState<Expense[]>([]);
+  const [runningRecurrences, setRunningRecurrences] = useState(false);
   const [categories, setCategories] = useState<ExpenseCategory[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [summary, setSummary] = useState({ totalAmount: 0, totalVat: 0, netAmount: 0, count: 0 });
@@ -68,11 +70,13 @@ const ExpenseListContent: React.FC<ExpenseListProps> = ({ assignment }) => {
       if (!current) return;
       if (res.success) {
         setExpenses(res.expenses);
+        setTemplates(res.templates || []);
         setSummary(res.summary);
       }
     }).catch(reason => {
       if (!current) return;
       setExpenses([]);
+      setTemplates([]);
       setSummary({ totalAmount: 0, totalVat: 0, netAmount: 0, count: 0 });
       setError(reason.message || 'Masraflar alınamadı.');
     }).finally(() => { if (current) setLoading(false); });
@@ -92,6 +96,30 @@ const ExpenseListContent: React.FC<ExpenseListProps> = ({ assignment }) => {
       }
     } catch (err: any) {
       showToast(err.message || 'Silinemedi.', 'error');
+    }
+  };
+
+  const handleRunRecurrences = async () => {
+    if (runningRecurrences) return;
+    setRunningRecurrences(true);
+    try {
+      const res = await api.runRecurrences();
+      showToast(res.message, 'success');
+      triggerRefresh();
+    } catch (err: any) {
+      showToast(err.message || 'Tekrarlayan kayıtlar çalıştırılamadı.', 'error');
+    } finally {
+      setRunningRecurrences(false);
+    }
+  };
+
+  const handleToggleTemplate = async (template: Expense) => {
+    try {
+      await api.setExpenseRecurrence(template.id, { recurrence: { enabled: !template.recurrence?.enabled, dayOfMonth: template.recurrence?.dayOfMonth || 1 } });
+      showToast(template.recurrence?.enabled ? 'Şablon durduruldu.' : 'Şablon etkinleştirildi.', 'success');
+      triggerRefresh();
+    } catch (err: any) {
+      showToast(err.message || 'Şablon güncellenemedi.', 'error');
     }
   };
 
@@ -249,6 +277,7 @@ const ExpenseListContent: React.FC<ExpenseListProps> = ({ assignment }) => {
         <div className="cash-management-actions">
           {assignment === 'employee' && canAccessModule('personel') && <button type="button" className="btn btn-secondary" onClick={() => setActiveView('personel')}>Çalışanlar</button>}
           {assignment === 'project' && canCreate && <button type="button" className="btn btn-secondary" onClick={() => setProjectOpen(true)}>Yeni Proje</button>}
+          {canCreate && <button type="button" className="btn btn-secondary" disabled={runningRecurrences} onClick={() => void handleRunRecurrences()}>{runningRecurrences ? 'Çalışıyor…' : 'Tekrarlayanları Şimdi Çalıştır'}</button>}
           {canCreate && <button className="btn btn-primary" onClick={() => setIsNewExpenseModalOpen(true)}>
             <Plus size={16} /><span>Yeni Masraf Fişi Ekle</span>
           </button>}
@@ -274,6 +303,21 @@ const ExpenseListContent: React.FC<ExpenseListProps> = ({ assignment }) => {
         showTotals={true}
         totalColumns={['amount', 'vatAmount', 'totalAmount']}
       />
+
+      {templates.length > 0 && <section aria-label="Tekrarlayan gider şablonları">
+        <h3 style={{ margin: '14px 0 6px' }}>Tekrarlayan Gider Şablonları ({templates.length})</h3>
+        <p role="status" style={{ color: 'var(--text-muted)' }}>Şablonlar kasadan/bankadan DÜŞMEZ; vadesi gelince gerçek gider fişi üretilir.</p>
+        <div className="due-alerts-table"><table className="data-table">
+          <thead><tr><th scope="col">Şablon</th><th scope="col">Gün</th><th scope="col">Sonraki Üretim</th><th scope="col">Durum</th><th scope="col">İşlem</th></tr></thead>
+          <tbody>{templates.map(t => <tr key={t.id}>
+            <td><strong>{t.title}</strong><small>{t.documentNo}</small></td>
+            <td>{t.recurrence?.dayOfMonth}</td>
+            <td>{t.recurrence?.nextDate}</td>
+            <td>{t.recurrence?.enabled ? 'Aktif' : 'Durduruldu'}</td>
+            <td><button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleToggleTemplate(t)}>{t.recurrence?.enabled ? 'Durdur' : 'Etkinleştir'}</button></td>
+          </tr>)}</tbody>
+        </table></div>
+      </section>}
 
       {isNewExpenseModalOpen && canCreate && <ExpenseModal
         isOpen

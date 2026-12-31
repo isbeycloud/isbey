@@ -35,6 +35,9 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({ isOpen, onClose, cho
   const [bankAccountId, setBankAccountId] = useState('');
   const [receiptNo, setReceiptNo] = useState('');
   const [notes, setNotes] = useState('');
+  // 2026-12-31: Tekrarlayan gider şablonu
+  const [recurrenceEnabled, setRecurrenceEnabled] = useState(false);
+  const [recurrenceDay, setRecurrenceDay] = useState(1);
   const [employeeId, setEmployeeId] = useState(initialEmployeeId);
   const [projectId, setProjectId] = useState(initialProjectId);
   const pending = useRef(false);
@@ -123,6 +126,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({ isOpen, onClose, cho
         notes,
         employeeId: employeeId || undefined,
         costCenterId: projectId || undefined,
+        ...(recurrenceEnabled ? { recurrence: { enabled: true, frequency: 'MONTHLY' as const, dayOfMonth: Number(recurrenceDay) } } : {}),
       });
 
       if (res.success) {
@@ -151,7 +155,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({ isOpen, onClose, cho
           </button>
           <button type="button" className="btn btn-primary" disabled={saving} onClick={handleSubmit}>
             <DollarSign size={14} />
-            <span>{saving ? 'Kaydediliyor…' : 'Gideri Kaydet & Kasadan/Bankadan Düş'}</span>
+            <span>{saving ? 'Kaydediliyor…' : recurrenceEnabled ? 'Şablonu Kaydet (Kasadan Düşmez)' : 'Gideri Kaydet & Kasadan/Bankadan Düş'}</span>
           </button>
         </>
       }
@@ -311,6 +315,18 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({ isOpen, onClose, cho
             value={receiptNo}
             onChange={e => setReceiptNo(e.target.value)}
           />
+        </div>
+
+        <div className="form-group">
+          <label style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <input type="checkbox" checked={recurrenceEnabled} onChange={event => setRecurrenceEnabled(event.target.checked)} />
+            <span>Bu gideri tekrarlayan şablon olarak kaydet (her ay otomatik fiş üretilir)</span>
+          </label>
+          {recurrenceEnabled && <>
+            <label className="form-label" style={{ marginTop: '8px' }}>Ayın Günü (1-28)</label>
+            <input type="number" min={1} max={28} className="form-input" value={recurrenceDay} onChange={event => setRecurrenceDay(Number(event.target.value))} />
+            <p role="status" style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Şablon kaydedildiğinde kasadan/bankadan DÜŞMEZ. Her ay seçilen günde gerçek gider fişi üretilir; dönem kilidi veya yetersiz bakiye varsa üretim bekler.</p>
+          </>}
         </div>
 
         <div style={{ background: 'var(--bg-surface-secondary)', padding: '10px 14px', borderRadius: '6px', fontSize: '13px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '12px' }}>
