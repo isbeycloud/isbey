@@ -40,7 +40,8 @@ process.env.HIZLI_BILISIM_IS_TEST_MODE = 'true';
 const { storage } = await import('../db/storage');
 const { generateToken } = await import('../routes/auth');
 const { runRecurrencesForTenant } = await import('../services/recurrenceService');
-const { sendDueReminderForAlert } = await import('../services/dueReminderService');
+const { deriveJournal } = await import('../services/accountingLedger');
+const { sendDueReminderForAlert, runDueRemindersAll, runDueRemindersForTenant } = await import('../services/dueReminderService');
 const { __setTestSendMail } = await import('../services/mailService');
 const { ForecastService } = await import('../services/ai/forecastService');
 const { buildCreditNotePayload, buildReceiptPayload } = await import('../services/hizliDocumentModels');
@@ -133,6 +134,8 @@ try {
   assert.equal(listBody.templates.length, 1);
   assert.equal(listBody.summary.count, 0);
   assert.equal(listBody.summary.totalAmount, 0);
+  assert.ok(!deriveJournal(db, TENANT).entries.some(e => e.documentNo === templateBody.expense.documentNo),
+    'Şablon vadesinden önce yevmiyeye girmemeli');
 
   // 2) Üretim: vade gününde fiş üretilir + maaş ödenir; ikinci koşu mükerrer üretmez
   const run1 = await runRecurrencesForTenant(TENANT, { id: 'test', name: 'Test' }, '2026-12-05');
@@ -143,6 +146,9 @@ try {
   const generated = db.expenses.find(e => e.recurrenceSourceId === templateBody.expense.id);
   assert.ok(generated, 'üretilen gider fişi bulunmalı');
   assert.equal(generated!.recurrencePeriod, '2026-12');
+  const journal = deriveJournal(db, TENANT).entries;
+  assert.equal(journal.filter(e => e.documentNo === generated!.documentNo).length, 1);
+  assert.ok(!journal.some(e => e.documentNo === templateBody.expense.documentNo));
   assert.equal(db.employeeTransactions.filter(t => t.description.includes('[TEKRAR:')).length, 1);
   const run2 = await runRecurrencesForTenant(TENANT, { id: 'test', name: 'Test' }, '2026-12-05');
   assert.equal(run2.expensesGenerated, 0);
@@ -223,6 +229,14 @@ try {
   // 3) Vade hatırlatma: tek kayıt + mükerrer koruma
   const sentMails: any[] = [];
   __setTestSendMail(async m => { sentMails.push(m); return { success: true }; });
+  delete process.env.DUE_REMINDER_TENANT_IDS;
+  assert.deepEqual(await runDueRemindersAll(), []);
+  process.env.DUE_REMINDER_TENANT_IDS = 'other-tenant';
+  assert.deepEqual(await runDueRemindersAll(), []);
+  const restricted = await runDueRemindersForTenant(TENANT, undefined, new Date(),
+    { collection: false, payment: true, check: false, promissory: false });
+  assert.equal(restricted.queued, 0);
+  assert.equal(sentMails.length, 0);
   const alert = {
     id: 'inv-1', customerId: 'customer-a', kind: 'invoice' as const, direction: 'collection' as const,
     state: 'today' as const, documentNo: 'TSF2026000001', customerTitle: 'Müşteri A',
@@ -234,6 +248,11 @@ try {
   const second = await sendDueReminderForAlert(TENANT, alert, { id: 'admin-test', name: 'Test' });
   assert.equal(second.queued, false);
   assert.match(second.reason || '', /zaten/);
+  process.env.DUE_REMINDER_TENANT_IDS = TENANT;
+  const scheduled = await runDueRemindersAll();
+  assert.equal(scheduled.length, 1);
+  assert.equal(scheduled[0].alreadySent, 1, 'periyodik görev elle gönderilmiş vadeyi yinelememeli');
+  delete process.env.DUE_REMINDER_TENANT_IDS;
   db = storage.getState();
   assert.equal((db.emailOutbox || []).filter(m => m.kind === 'DUE_REMINDER').length, 1);
   assert.equal(sentMails.length, 1);
@@ -327,6 +346,32 @@ try {
   const sw = fs.readFileSync(path.join(root, 'public', 'sw.js'), 'utf8');
   assert.match(sw, /startsWith\('\/api\/'\)/, 'service worker /api isteklerini cachelememeli');
 
+  // Martta her iki ödeme kanalı da yetersiz. Vade ve hareketler değişmemeli.
+  storage.update(state => {
+    // Genel ayar açık olsa bile firma kendi negatif bakiye kuralını kullanır.
+    state.settings.allowNegativeCashBalance = true;
+    state.settings.allowNegativeBankBalance = true;
+    state.tenantConfigurations![TENANT].settings.allowNegativeCashBalance = false;
+    state.tenantConfigurations![TENANT].settings.allowNegativeBankBalance = false;
+    state.cashRegisters.find(c => c.id === 'cash-1')!.balance = 500;
+    state.bankAccounts.find(b => b.id === 'bank-1')!.balance = 500;
+    state.employees.find(e => e.id === 'emp-1')!.salarySchedule!.enabled = false;
+    const tpl = state.expenses.find(e => e.id === templateBody.expense.id)!;
+    state.expenses.push({ ...tpl, id: 'tpl-bank', documentNo: 'TPL-BANK', paymentMethod: 'BANK',
+      cashRegisterId: undefined, bankAccountId: 'bank-1', recurrence: { ...tpl.recurrence! } });
+  }, true);
+  const before = storage.getState();
+  const blocked = await runRecurrencesForTenant(TENANT, undefined, '2027-03-05');
+  assert.equal(blocked.expensesGenerated, 0);
+  assert.equal(blocked.skipped, 2);
+  const after = storage.getState();
+  assert.equal(after.cashTransactions.length, before.cashTransactions.length);
+  assert.equal(after.bankTransactions.length, before.bankTransactions.length);
+  assert.equal(after.cashRegisters.find(c => c.id === 'cash-1')!.balance, 500);
+  assert.equal(after.bankAccounts.find(b => b.id === 'bank-1')!.balance, 500);
+  for (const id of [templateBody.expense.id, 'tpl-bank']) {
+    assert.equal(after.expenses.find(e => e.id === id)!.recurrence!.nextDate, '2027-03-05');
+  }
   console.log('Tekrarlayan kayıtlar + vade hatırlatma + PWA + Hızlı belge modelleri/uçları PASS.');
 } finally {
   await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));

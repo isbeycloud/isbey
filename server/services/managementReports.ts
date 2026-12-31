@@ -312,6 +312,7 @@ export function buildManagementReports(snapshot: unknown, tenantId: string, filt
     }>();
     let expenseNet = 0, expenseVat = 0, expenseGross = 0, expenseExcluded = 0;
     for (const expense of owned(db.expenses).filter(live)) {
+        if (expense.recurrence) continue;
         if (!validDate(expense.date)) {
             expenseExcluded++;
             warn('INVALID_EXPENSE_DATE', 'Geçersiz tarihli giderler dışarıda bırakıldı.');

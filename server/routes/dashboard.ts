@@ -39,7 +39,7 @@ function buildSummary(tenantId: string, todayStr: string, canRead = (_resource: 
     cashIds.has(t.cashRegisterId) && isOwnedByParent(t, tenantId, db.cashRegisters, cashRegisterIdOf));
   const bankTransactions = (db.bankTransactions || []).filter(t =>
     bankIds.has(t.bankAccountId) && isOwnedByParent(t, tenantId, db.bankAccounts, bankAccountIdOf));
-  const expenses = canRead('expenses') ? filterOwned(db.expenses, tenantId).filter(e => !e.deletedAt) : [];
+  const expenses = canRead('expenses') ? filterOwned(db.expenses, tenantId).filter(e => !e.recurrence && !e.deletedAt) : [];
 
   // 1. Toplam Alacak (Pozitif bakiye: müşterilerin bize borcu)
   const totalReceivables = customers

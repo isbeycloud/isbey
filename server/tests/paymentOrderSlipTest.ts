@@ -103,7 +103,7 @@ try {
   let r = await call('/api/v1/payment-order-slips', admin, 'POST', { ...ok, items: [{ description: 'Ocak alış', amount: 500 }, { description: 'Kargo', amount: 100 }] });
   assert.equal(r.status, 201, JSON.stringify(r.body));
   const slip = r.body.slip;
-  assert.match(slip.documentNo, /^PAY-2026-/);
+  assert.match(slip.documentNo, new RegExp(`^PAY-${new Date().getFullYear()}-[0-9]{6}$`));
   assert.equal(slip.status, 'PLANNED'); assert.equal(slip.totalAmount, 600);
   assert.equal(snapshot(), before, 'fiş oluşturmak bakiyeyi değiştirmez');
   r = await call('/api/v1/payment-order-slips', admin, 'POST', { ...ok, currency: 'USD', installmentPlanId: 'plan-po-1' });

@@ -234,7 +234,7 @@ reportsRouter.get('/cash-flow', requirePermission(PERMISSIONS.REPORTS_VIEW), (re
     const bankIn = db.bankTransactions.filter(t => isOwned(t) && (t.date || '').startsWith(prefix) && t.direction === 'IN').reduce((s, t) => s + t.amount, 0);
     const bankOut = db.bankTransactions.filter(t => isOwned(t) && (t.date || '').startsWith(prefix) && t.direction === 'OUT').reduce((s, t) => s + t.amount, 0);
     const sales = db.invoices.filter(inv => isOwned(inv) && !inv.isDeleted && (inv.type === 'SALES' || inv.type === 'RETAIL_POS') && (inv.date || '').startsWith(prefix)).reduce((s, inv) => s + inv.grandTotal, 0);
-    const expenses = (db.expenses || []).filter(e => isOwned(e) && !e.deletedAt && (e.date || '').startsWith(prefix)).reduce((s, e) => s + e.totalAmount, 0);
+    const expenses = (db.expenses || []).filter(e => !e.recurrence && isOwned(e) && !e.deletedAt && (e.date || '').startsWith(prefix)).reduce((s, e) => s + e.totalAmount, 0);
     months.push({ month: prefix, label: monthLabel, cashIn: Math.round(cashIn*100)/100, cashOut: Math.round(cashOut*100)/100, bankIn: Math.round(bankIn*100)/100, bankOut: Math.round(bankOut*100)/100, sales: Math.round(sales*100)/100, expenses: Math.round(expenses*100)/100, netFlow: Math.round((cashIn + bankIn - cashOut - bankOut)*100)/100 });
   }
   const totalCash = db.cashRegisters.filter(isOwned).reduce((s, c) => s + c.balance, 0);
@@ -271,7 +271,7 @@ reportsRouter.get('/vat-report', requirePermission(PERMISSIONS.REPORTS_VIEW), (r
   const isOwned = ownedBy(tenantId);
   let salesInvoices = db.invoices.filter(i => isOwned(i) && !i.isDeleted && (i.type === 'SALES' || i.type === 'RETAIL_POS') && i.status !== 'CANCELLED');
   let purchaseInvoices = db.invoices.filter(i => isOwned(i) && !i.isDeleted && i.type === 'PURCHASE' && i.status !== 'CANCELLED');
-  let expensesTx = (db.expenses || []).filter(e => isOwned(e) && !e.deletedAt && e.vatRate > 0);
+  let expensesTx = (db.expenses || []).filter(e => !e.recurrence && isOwned(e) && !e.deletedAt && e.vatRate > 0);
   // NOT: `!i.isDeleted` filtresi `isDeleted` alanı olmayan kayıtları da geçirir
   // (undefined !== true). Gelen e-Fatura aktarımından doğan kayıtlarda bu alan yok;
   // satır okuma artık invoiceLines() ile güvenli olduğu için çökme engellendi.
@@ -292,7 +292,7 @@ reportsRouter.get('/expense-report', requirePermission(PERMISSIONS.REPORTS_VIEW)
   const db = storage.getState();
   const tenantId = resolveRequestTenantId(req);
   const isOwned = ownedBy(tenantId);
-  let expenses = (db.expenses || []).filter(e => isOwned(e) && !e.deletedAt);
+  let expenses = (db.expenses || []).filter(e => !e.recurrence && isOwned(e) && !e.deletedAt);
   if (startDate) expenses = expenses.filter(e => e.date >= String(startDate));
   if (endDate) expenses = expenses.filter(e => e.date <= String(endDate));
   if (costCenterId) expenses = expenses.filter(e => e.costCenterId === costCenterId);

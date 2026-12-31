@@ -81,7 +81,7 @@ export class AccountantService {
       i => (i.tenantId === tenantId || (!i.tenantId && tenantId === 'tnt-isbey')) && i.status !== 'CANCELLED' && i.date?.slice(0, 7) === period
     );
     const expenses = (db.expenses || []).filter(
-      e => (e.tenantId === tenantId || (!e.tenantId && tenantId === 'tnt-isbey')) && e.date?.slice(0, 7) === period
+      e => !e.recurrence && !e.deletedAt && (e.tenantId === tenantId || (!e.tenantId && tenantId === 'tnt-isbey')) && e.date?.slice(0, 7) === period
     );
     const bankMatches = (db.bankTransactionMatches || []).filter(
       m => m.tenantId === tenantId && m.status === 'PROPOSED'

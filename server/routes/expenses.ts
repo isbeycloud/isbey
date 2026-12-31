@@ -208,7 +208,7 @@ router.post('/', requirePermission(PERMISSIONS.EXPENSES_CREATE), async (req: Req
       if (!Number.isFinite(totalAmt) || totalAmt > Number.MAX_SAFE_INTEGER || (cash && (!Number.isFinite(cash.balance) || !Number.isFinite(cash.balance - totalAmt))) || (bank && (!Number.isFinite(bank.balance) || !Number.isFinite(bank.balance - totalAmt)))) throw new ExpenseError('Tutar veya hesap bakiyesi geçersiz.');
       // 2026-12-17: DÖNEM KİLİDİ — kilitli aya gider yazılamaz (409 PERIOD_LOCKED).
       if (!recurrenceTemplate) assertPeriodOpen(draft, req.tenantId!, date); // şablon fiş değildir
-      const documentNo = storage.getNextSequence('EXPENSE');
+      const documentNo = storage.nextSequenceInTransaction(draft, 'EXPENSE');
       // 2026-12-17: ONAY KAPISI — kural yoksa no-op; kural eşleşiyorsa APPROVED
       // onay talebi olmadan gider yazılamaz (409 APPROVAL_REQUIRED).
       // Şablon kaydı henüz gider değildir: onay kapısı yalnız gerçekleşen fişte.

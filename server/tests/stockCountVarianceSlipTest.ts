@@ -106,7 +106,7 @@ try {
   r = await call('/api/v1/stock-counts/variance-slips', admin, 'POST', { stockCountId: 'sc-sv-1', applyMovements: true, notes: 'Aylık sayım' });
   assert.equal(r.status, 201, JSON.stringify(r.body));
   const slip = r.body.slip;
-  assert.match(slip.documentNo, /^COU-2026-/);
+  assert.match(slip.documentNo, new RegExp(`^COU-${new Date().getFullYear()}-[0-9]{6}$`));
   assert.equal(slip.movementsApplied, true); assert.equal(slip.movementsWritten, 2);
   assert.equal(slip.totalIn, 4); assert.equal(slip.totalOut, 3);
   assert.equal(storage.getState().stockMovements.length, movementsBefore + 2);

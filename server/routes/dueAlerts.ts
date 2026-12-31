@@ -62,7 +62,9 @@ dueAlertsRouter.post('/remind', requireAuth, resolveTenant, requirePermission(PE
 
 // POST /api/due-alerts/reminders/run - Firmadaki tüm açık tahsilat vadeleri için çalıştırır
 dueAlertsRouter.post('/reminders/run', requireAuth, resolveTenant, requirePermission(PERMISSIONS.INVOICES_SEND), async (req, res) => {
-  const result = await runDueRemindersForTenant(req.tenantId!, actorOf(req));
+  const access = dueAlertAccess(storage.getState(), req.tenantId!, req.user);
+  if (!access) return res.status(403).json({ success: false, message: 'Vade uyarılarına erişim yetkiniz yok.' });
+  const result = await runDueRemindersForTenant(req.tenantId!, actorOf(req), new Date(), access);
   return res.json({
     success: true,
     message: `${result.queued} hatırlatma kuyruğa yazıldı, ${result.alreadySent} zaten gönderilmişti, ${result.noEmail} belgede e-posta yok.` + (result.details.length ? ` ${result.details.join(' · ')}` : ''),

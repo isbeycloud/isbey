@@ -86,7 +86,7 @@ router.get('/:id/expenses', requirePermission(PERMISSIONS.EXPENSES_VIEW), (req: 
     const db = storage.getState();
     const { startDate, endDate } = req.query;
     if (!db.costCenters?.some(c => c.id === req.params.id && isOwnedBy(c, req.tenantId!))) return res.status(404).json({ success: false, message: 'Masraf merkezi bulunamadı.' });
-    let expenses = (db.expenses || []).filter(e => e.costCenterId === req.params.id && visibleExpense(e, db, req));
+    let expenses = (db.expenses || []).filter(e => !e.recurrence && e.costCenterId === req.params.id && visibleExpense(e, db, req));
     if (startDate) expenses = expenses.filter(e => e.date >= String(startDate));
     if (endDate) expenses = expenses.filter(e => e.date <= String(endDate));
     const totalAmount = expenses.reduce((s, e) => s + e.totalAmount, 0);

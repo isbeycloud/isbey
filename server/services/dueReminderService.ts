@@ -149,11 +149,12 @@ export async function runDueRemindersForTenant(
   tenantId: string,
   actor = { id: 'sistem-vade-hatirlatma', name: 'Vade Hatırlatma' },
   now = new Date(),
+  access: DueAlertAccess = SYSTEM_ACCESS,
 ): Promise<DueReminderRunResult> {
   const result: DueReminderRunResult = { ok: true, tenantId, queued: 0, alreadySent: 0, noEmail: 0, details: [] };
   const db = storage.getState();
   const alerts: DueAlert[] = [];
-  getDueAlerts(db, tenantId, SYSTEM_ACCESS, {
+  getDueAlerts(db, tenantId, access, {
     offset: 0, limit: 0,
     direction: 'collection',
     onAlert: alert => { if (alert.direction === 'collection') alerts.push(alert); },
@@ -171,13 +172,13 @@ export async function runDueRemindersForTenant(
   return result;
 }
 
-/** Tüm firmalar için koşar (periyodik görev). */
+/** Periyodik gönderim yalnız açıkça etkinleştirilen aktif firmalarda çalışır. */
 export async function runDueRemindersAll(): Promise<DueReminderRunResult[]> {
-  const db = storage.getState();
-  const tenantIds = [...new Set([
-    ...(db.tenants || []).map(t => t.id),
-    ...(db.invoices || []).map(i => (i as any).tenantId || ''),
-  ].filter(Boolean))];
+  const enabled = new Set((process.env.DUE_REMINDER_TENANT_IDS || '').split(',').map(id => id.trim()).filter(Boolean));
+  if (!enabled.size) return [];
+  const tenantIds = storage.getState().tenants
+    .filter(t => enabled.has(t.id) && t.status === 'ACTIVE' && !t.isArchived)
+    .map(t => t.id);
   const results: DueReminderRunResult[] = [];
   for (const tenantId of tenantIds) {
     try { results.push(await runDueRemindersForTenant(tenantId)); }

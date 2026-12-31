@@ -507,7 +507,7 @@ export function deriveJournal(db: LedgerDb, tenantId: string): LedgerResult {
   // 2) Giderler — gider fişinin kasa/banka karşılığı (aynı documentNo'lu EXPENSE hareketi) ikincildir.
   const expenseDocs = new Set<string>();
   for (const exp of db.expenses || []) {
-    if (!isOwned(exp, tenantId)) continue;
+    if (exp.recurrence || !isOwned(exp, tenantId)) continue;
     if (exp.documentNo) expenseDocs.add(exp.documentNo);
     add(expenseJournal(exp, templates.get('EXPENSE')!, accountName));
   }

@@ -111,7 +111,7 @@ try {
   assert.equal(plan.installments.length, 3);
   assert.deepEqual(plan.installments.map((i: { amount: number }) => i.amount), [333.33, 333.33, 333.34]);
   assert.deepEqual(plan.installments.map((i: { dueDate: string }) => i.dueDate), ['2026-01-10', '2026-02-10', '2026-03-10']);
-  assert.match(plan.documentNo, /^INS-2026-/);
+  assert.match(plan.documentNo, new RegExp(`^INS-${new Date().getFullYear()}-[0-9]{6}$`));
   assert.equal(balances(), JSON.stringify({ k: [100000], b: [200000] }), 'plan oluşturmak bakiye DEĞİŞTİRMEZ');
 
   // Geçersizler

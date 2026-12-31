@@ -131,7 +131,7 @@ try {
   // Otomatik kapama: kısmi 650
   r = await call('/api/v1/customers/balance-closures', admin, 'POST', { customerId: 'c-bc', maxAmount: 650, date: '2026-01-10', description: 'Kısmi kapanış' });
   assert.equal(r.status, 201, JSON.stringify(r.body));
-  assert.match(r.body.closure.documentNo, /^BAL-2026-/);
+  assert.match(r.body.closure.documentNo, new RegExp(`^BAL-${new Date().getFullYear()}-[0-9]{6}$`));
   assert.equal(r.body.closure.status, 'ACTIVE');
   assert.equal(r.body.closure.totalAmount, 650);
   assert.equal(snapshot(), before, 'kapama cari hareket tutarlarını ve bakiyeyi DEĞİŞTİRMEZ');

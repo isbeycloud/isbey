@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { storage } from '../db/storage';
+import { tenantContext } from '../db/tenantConfiguration';
 import type { Expense } from '../db/schema';
 import { isOwnedBy, ownedFields } from '../security/tenantOwnership';
 import { assertPeriodOpen, PeriodLockError } from './periodLock';
@@ -103,8 +104,6 @@ export function validateSalaryScheduleInput(body: any):
 /** Tek şablondan bir gider fişi üretmeyi dener. Başarılıysa üretilen fiş döner. */
 async function generateExpenseFromTemplate(templateId: string, tenantId: string, today = todayStr()): Promise<{ generated: boolean; reason?: string }> {
   let outcome: { generated: boolean; reason?: string } = { generated: false, reason: 'Şablon bulunamadı.' };
-  // Sıra numarası transaction DIŞINda alınır (iç içe update riski yok).
-  const documentNo = storage.getNextSequence('EXPENSE');
   await storage.runTransaction(async draft => {
     const tpl = (draft.expenses || []).find(e => e.id === templateId && isOwnedBy(e, tenantId) && !e.deletedAt);
     if (!tpl?.recurrence?.enabled) { outcome = { generated: false, reason: 'Şablon kapalı veya bulunamadı.' }; return; }
@@ -125,6 +124,7 @@ async function generateExpenseFromTemplate(templateId: string, tenantId: string,
     assertPeriodOpen(draft, tenantId, tpl.recurrence.nextDate);
     const vatAmt = Math.round(tpl.amount * (tpl.vatRate / 100) * 100) / 100;
     const totalAmt = Math.round((tpl.amount + vatAmt) * 100) / 100;
+    const documentNo = storage.nextSequenceInTransaction(draft, 'EXPENSE');
     assertDocumentApproved(draft, tenantId, 'EXPENSE', totalAmt, { entityId: undefined, documentNo });
 
     let cashName = '';
@@ -133,6 +133,7 @@ async function generateExpenseFromTemplate(templateId: string, tenantId: string,
       const cash = (draft.cashRegisters || []).find(c => c.id === tpl.cashRegisterId && isOwnedBy(c, tenantId) && c.active !== false && !('deletedAt' in c && (c as any).deletedAt));
       if (!cash) throw new Error(`Şablonun kasası bulunamadı (${tpl.title}).`);
       if (!Number.isFinite(cash.balance - totalAmt)) throw new Error('Kasa bakiyesi geçersiz.');
+      if (draft.settings.allowNegativeCashBalance !== true && cash.balance < totalAmt) throw new Error('Kasada yetersiz bakiye.');
       cash.balance -= totalAmt;
       cashName = cash.name;
       draft.cashTransactions.push({
@@ -147,6 +148,7 @@ async function generateExpenseFromTemplate(templateId: string, tenantId: string,
       const bank = (draft.bankAccounts || []).find(b => b.id === tpl.bankAccountId && isOwnedBy(b, tenantId) && b.active !== false);
       if (!bank) throw new Error(`Şablonun banka hesabı bulunamadı (${tpl.title}).`);
       if (!Number.isFinite(bank.balance - totalAmt)) throw new Error('Banka bakiyesi geçersiz.');
+      if (draft.settings.allowNegativeBankBalance !== true && bank.balance < totalAmt) throw new Error('Bankada yetersiz bakiye.');
       bank.balance -= totalAmt;
       bankName = `${bank.bankName} - ${bank.accountName}`;
       draft.bankTransactions.push({
@@ -360,7 +362,8 @@ export async function runRecurrencesForTenant(tenantId: string, actor = { id: 's
   }
   runningTenants.add(tenantId);
   try {
-    return await runRecurrencesForTenantUnlocked(tenantId, actor, today);
+    // Zamanlanmış görev de HTTP isteğiyle aynı firma ayarlarını ve belge sırasını kullanır.
+    return await tenantContext.run(tenantId, () => runRecurrencesForTenantUnlocked(tenantId, actor, today));
   } finally {
     runningTenants.delete(tenantId);
   }

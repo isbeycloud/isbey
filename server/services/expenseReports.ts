@@ -95,6 +95,7 @@ export function buildExpenseReports(snapshot: unknown, tenantId: string, rawFilt
     const verified: ExpenseReportRow[] = [], currencies = new Set<string>([filters.currency]);
     let excludedCount = 0;
     for (const expense of owned(db.expenses).filter(live)) {
+        if (expense.recurrence) continue;
         if (expense.employeeId && scope?.employeeIds?.length && !scope.employeeIds.includes(expense.employeeId)) continue;
         if (!validDate(expense.date)) {
             excludedCount++;
