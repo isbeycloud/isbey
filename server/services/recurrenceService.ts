@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { storage } from '../db/storage';
-import type { DatabaseState, Expense } from '../db/schema';
+import type { Expense } from '../db/schema';
 import { isOwnedBy, ownedFields } from '../security/tenantOwnership';
 import { assertPeriodOpen, PeriodLockError } from './periodLock';
 import { assertDocumentApproved, ApprovalFlowError } from './approvalFlow';
@@ -26,11 +26,24 @@ import { assertDocumentApproved, ApprovalFlowError } from './approvalFlow';
 export interface RecurrenceRunResult {
   ok: boolean;
   tenantId?: string;
+  /** Aynı firma için başka koşu sürerken dönen zorunlu kilit sonucu. */
+  locked?: boolean;
+  reason?: string;
   expensesGenerated: number;
   salariesGenerated: number;
   skipped: number;
   details: string[];
 }
+
+/**
+ * 2026-12-31 (bağımsız doğrulama — kritik mali düzeltme): Firma bazlı çalışma
+ * kilidi. Periyodik görev ile "Şimdi çalıştır" aynı anda koşarsa ikinci koşu
+ * aynı ayı yeniden üretir ve bakiyeyi iki kez düşürürdü. Artık aynı firmada
+ * ikinci eşzamanlı koşu kilitlenir; firmalar birbirini etkilemez.
+ * Ayrıca her üretim, şablon tarihini transaction İÇİNDE yeniden doğrular:
+ * vadesi gelmemiş ay (örn. ocak) hiçbir koşu yolundan üretilemez.
+ */
+const runningTenants = new Set<string>();
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 export const isDateStr = (v: unknown): v is string =>
@@ -88,13 +101,18 @@ export function validateSalaryScheduleInput(body: any):
 }
 
 /** Tek şablondan bir gider fişi üretmeyi dener. Başarılıysa üretilen fiş döner. */
-async function generateExpenseFromTemplate(templateId: string, tenantId: string): Promise<{ generated: boolean; reason?: string }> {
+async function generateExpenseFromTemplate(templateId: string, tenantId: string, today = todayStr()): Promise<{ generated: boolean; reason?: string }> {
   let outcome: { generated: boolean; reason?: string } = { generated: false, reason: 'Şablon bulunamadı.' };
   // Sıra numarası transaction DIŞINda alınır (iç içe update riski yok).
   const documentNo = storage.getNextSequence('EXPENSE');
   await storage.runTransaction(async draft => {
     const tpl = (draft.expenses || []).find(e => e.id === templateId && isOwnedBy(e, tenantId) && !e.deletedAt);
     if (!tpl?.recurrence?.enabled) { outcome = { generated: false, reason: 'Şablon kapalı veya bulunamadı.' }; return; }
+    // VADE DOĞRULAMASI (transaction içi): vadesi gelmemiş ay ASLA üretilmez.
+    if (!isDateStr(tpl.recurrence.nextDate) || tpl.recurrence.nextDate > today) {
+      outcome = { generated: false, reason: `${tpl.title}: ${tpl.recurrence.nextDate} henüz gelmedi; üretim yapılmadı.` };
+      return;
+    }
     const period = tpl.recurrence.nextDate.slice(0, 7);
     const already = (draft.expenses || []).some(e =>
       e.recurrenceSourceId === tpl.id && e.recurrencePeriod === period && !e.deletedAt && !e.recurrence);
@@ -175,12 +193,17 @@ async function generateExpenseFromTemplate(templateId: string, tenantId: string)
   return outcome;
 }
 
-async function generateSalaryForEmployee(employeeId: string, tenantId: string): Promise<{ generated: boolean; reason?: string }> {
+async function generateSalaryForEmployee(employeeId: string, tenantId: string, today = todayStr()): Promise<{ generated: boolean; reason?: string }> {
   let outcome: { generated: boolean; reason?: string } = { generated: false, reason: 'Personel bulunamadı.' };
   await storage.runTransaction(async draft => {
     const emp = draft.employees.find(e => e.id === employeeId && isOwnedBy(e, tenantId));
     if (!emp?.salarySchedule?.enabled || emp.active === false) { outcome = { generated: false, reason: 'Maaş şablonu kapalı veya personel pasif.' }; return; }
     if (!(emp.salary > 0)) { outcome = { generated: false, reason: 'Personel maaşı tanımlı değil.' }; return; }
+    // VADE DOĞRULAMASI (transaction içi): vadesi gelmemiş maaş ASLA ödenmez.
+    if (!isDateStr(emp.salarySchedule.nextPayDate) || emp.salarySchedule.nextPayDate > today) {
+      outcome = { generated: false, reason: `${emp.fullName}: ${emp.salarySchedule.nextPayDate} henüz gelmedi; ödeme yapılmadı.` };
+      return;
+    }
     const date = emp.salarySchedule.nextPayDate;
     const period = date.slice(0, 7);
     const key = `${emp.id}:${period}`;
@@ -252,7 +275,7 @@ async function generateSalaryForEmployee(employeeId: string, tenantId: string): 
 }
 
 /** Bir firma için vadesi gelmiş tekrarlayan gider + maaşları üretir. */
-export async function runRecurrencesForTenant(tenantId: string, actor = { id: 'sistem-tekrarlayan', name: 'Tekrarlayan Kayıtlar' }, today = todayStr()): Promise<RecurrenceRunResult> {
+async function runRecurrencesForTenantUnlocked(tenantId: string, actor = { id: 'sistem-tekrarlayan', name: 'Tekrarlayan Kayıtlar' }, today = todayStr()): Promise<RecurrenceRunResult> {
   const result: RecurrenceRunResult = { ok: true, tenantId, expensesGenerated: 0, salariesGenerated: 0, skipped: 0, details: [] };
   const db = storage.getState();
   const templates = (db.expenses || []).filter(e =>
@@ -262,7 +285,7 @@ export async function runRecurrencesForTenant(tenantId: string, actor = { id: 's
     for (let i = 0; i < 12; i++) {
       let out: { generated: boolean; reason?: string };
       try {
-        out = await generateExpenseFromTemplate(tpl.id, tenantId);
+        out = await generateExpenseFromTemplate(tpl.id, tenantId, today);
       } catch (error) {
         const msg = error instanceof PeriodLockError || error instanceof ApprovalFlowError || error instanceof Error
           ? error.message : 'Üretim hatası.';
@@ -285,7 +308,7 @@ export async function runRecurrencesForTenant(tenantId: string, actor = { id: 's
     for (let i = 0; i < 12; i++) {
       let out: { generated: boolean; reason?: string };
       try {
-        out = await generateSalaryForEmployee(emp.id, tenantId);
+        out = await generateSalaryForEmployee(emp.id, tenantId, today);
       } catch (error) {
         const msg = error instanceof Error ? error.message : 'Maaş üretim hatası.';
         result.skipped++;
@@ -324,6 +347,23 @@ export async function runRecurrencesForTenant(tenantId: string, actor = { id: 's
     });
   }
   return result;
+}
+
+/** Firma bazlı kilitli giriş noktası (eşzamanlı koşu koruması). */
+export async function runRecurrencesForTenant(tenantId: string, actor = { id: 'sistem-tekrarlayan', name: 'Tekrarlayan Kayıtlar' }, today = todayStr()): Promise<RecurrenceRunResult> {
+  if (runningTenants.has(tenantId)) {
+    return {
+      ok: false, tenantId, locked: true,
+      reason: 'Tekrarlayan kayıtlar bu firma için zaten çalışıyor; eşzamanlı ikinci koşu engellendi.',
+      expensesGenerated: 0, salariesGenerated: 0, skipped: 0, details: [],
+    };
+  }
+  runningTenants.add(tenantId);
+  try {
+    return await runRecurrencesForTenantUnlocked(tenantId, actor, today);
+  } finally {
+    runningTenants.delete(tenantId);
+  }
 }
 
 /** Tüm firmalar için koşar (periyodik görev). */

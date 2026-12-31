@@ -5,6 +5,9 @@
  *  1. Gider şablonu kasadan/bankadan DÜŞMEZ; vadesi gelince gerçek fiş üretilir,
  *     ikinci koşu mükerrer üretmez.
  *  2. Maaş şablonu aylık üretir, mükerrer üretmez; salary-schedule ucu çalışır.
+ *  2b. EŞZAMANLILIK (2026-12-31 bağımsız kritik bulgu): otomatik görev ile
+ *     "şimdi çalıştır" aynı anda koşarsa ikinci koşu kilitlenir; vadesi
+ *     gelmemiş ay (ocak/şubat) hiçbir yoldan erkenden üretilmez.
  *  3. Vade hatırlatma tek belge için kuyruğa yazar, ikinci çağrı yazmaz;
  *     SMTP test kancası SENT döndürür.
  *  4. 12 aylık projeksiyon 12 kova üretir, son bakiye dönem sonu tahminiyle eşit.
@@ -19,9 +22,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
 import axios from 'axios';
@@ -149,6 +149,68 @@ try {
   assert.equal(run2.salariesGenerated, 0);
   db = storage.getState();
   assert.equal(db.cashRegisters.find(c => c.id === 'cash-1')!.balance, 6000);
+
+  // 2b) EŞZAMANLILIK + ERKEN ÜRETİM KORUMASI (bağımsız doğrulama bulgusu)
+  // Kasaya 10.000 TL ekle ki ocak+şubat üretimleri bakiyeye takılmasın.
+  storage.update(state => {
+    const cash = state.cashRegisters.find(c => c.id === 'cash-1')!;
+    cash.openingBalance = (cash.openingBalance || 0) + 10000;
+    cash.balance += 10000;
+  }, true);
+  assert.equal(storage.getState().cashRegisters.find(c => c.id === 'cash-1')!.balance, 16000);
+
+  // Erken koşu: ocak vadesi (2027-01-05) gelmeden üretim YOK.
+  const early = await runRecurrencesForTenant(TENANT, { id: 'test', name: 'Test' }, '2027-01-04');
+  assert.equal(early.expensesGenerated, 0, `erken gider üretilmemeli: ${JSON.stringify(early)}`);
+  assert.equal(early.salariesGenerated, 0, `erken maaş üretilmemeli: ${JSON.stringify(early)}`);
+  assert.equal(storage.getState().cashRegisters.find(c => c.id === 'cash-1')!.balance, 16000);
+
+  // Eşzamanlı iki koşu (otomatik görev + şimdi çalıştır): biri kilitlenir,
+  // ocak yalnızca BİR kez üretilir; bakiye 16.000 − 1.000 − 3.000 = 12.000.
+  const firstRun = runRecurrencesForTenant(TENANT, { id: 'test', name: 'Test' }, '2027-01-05');
+  const secondRun = runRecurrencesForTenant(TENANT, { id: 'test', name: 'Test' }, '2027-01-05');
+  const [firstResult, secondResult] = await Promise.all([firstRun, secondRun]);
+  assert.equal(firstResult.expensesGenerated, 1, `ilk koşu ocağı üretmeli: ${JSON.stringify(firstResult)}`);
+  assert.equal(firstResult.salariesGenerated, 1);
+  assert.equal(secondResult.locked, true, `ikinci eşzamanlı koşu kilitlenmeli: ${JSON.stringify(secondResult)}`);
+  assert.equal(secondResult.expensesGenerated, 0);
+  assert.equal(secondResult.salariesGenerated, 0);
+  db = storage.getState();
+  assert.equal(db.cashRegisters.find(c => c.id === 'cash-1')!.balance, 12000, 'ocak gider+maaş yalnızca bir kez düşmeli');
+  const janExpense = db.expenses.filter(e => e.recurrenceSourceId === templateBody.expense.id && e.recurrencePeriod === '2027-01');
+  assert.equal(janExpense.length, 1, 'ocak gideri tek olmalı');
+  const janSalary = db.employeeTransactions.filter(t => t.description.includes('[TEKRAR:emp-1:2027-01]'));
+  assert.equal(janSalary.length, 1, 'ocak maaşı tek olmalı');
+  const janTemplate = db.expenses.find(e => e.id === templateBody.expense.id)!;
+  assert.equal(janTemplate.recurrence?.nextDate, '2027-02-05', 'sonraki üretim şubatta olmalı (erken üretim yok)');
+  const janEmployee = db.employees.find(e => e.id === 'emp-1')!;
+  assert.equal(janEmployee.salarySchedule?.nextPayDate, '2027-02-05');
+
+  // Sıralı tekrar koşusu da ocak üretmez; şubat gelmeden (2027-02-04) erken üretim yok.
+  const againJan = await runRecurrencesForTenant(TENANT, { id: 'test', name: 'Test' }, '2027-01-05');
+  assert.equal(againJan.expensesGenerated + againJan.salariesGenerated, 0);
+  const earlyFeb = await runRecurrencesForTenant(TENANT, { id: 'test', name: 'Test' }, '2027-02-04');
+  assert.equal(earlyFeb.expensesGenerated + earlyFeb.salariesGenerated, 0, 'şubat erkenden üretilmemeli');
+  assert.equal(storage.getState().cashRegisters.find(c => c.id === 'cash-1')!.balance, 12000);
+
+  // HTTP ucu: koşu sürerken "şimdi çalıştır" 409 RECURRENCE_LOCKED döner.
+  // Yarışı deterministik yapmak için ilk transaction'a test-içi kısa gecikme verilir
+  const originalTx = storage.runTransaction.bind(storage);
+  let slowed = false;
+  (storage as any).runTransaction = async (...args: any[]) => {
+    if (!slowed) { slowed = true; await new Promise(resolve => setTimeout(resolve, 500)); }
+    return (originalTx as any)(...args);
+  };
+  const febRun = runRecurrencesForTenant(TENANT, { id: 'test', name: 'Test' }, '2027-02-05');
+  const lockedRes = await fetch(`${base}/api/expenses/run-recurrences`, { method: 'POST', headers });
+  assert.equal(lockedRes.status, 409, 'eşzamanlı HTTP koşusu 409 dönmeli');
+  const lockedBody: any = await lockedRes.json();
+  assert.equal(lockedBody.code, 'RECURRENCE_LOCKED');
+  const febResult = await febRun;
+  (storage as any).runTransaction = originalTx;
+  assert.equal(febResult.expensesGenerated, 1);
+  assert.equal(febResult.salariesGenerated, 1);
+  assert.equal(storage.getState().cashRegisters.find(c => c.id === 'cash-1')!.balance, 8000);
 
   // Maaş şablonu ucu
   const schedRes = await fetch(`${base}/api/employees/emp-1/salary-schedule`, {

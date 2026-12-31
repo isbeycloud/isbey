@@ -336,6 +336,10 @@ router.patch('/:id/assignment', requirePermission(PERMISSIONS.EXPENSES_UPDATE), 
 router.post('/run-recurrences', requirePermission(PERMISSIONS.EXPENSES_CREATE), async (req: Request, res: Response) => {
   try {
     const result = await runRecurrencesForTenant(req.tenantId!, { id: req.user.id, name: req.user.username || req.user.name || req.user.id });
+    // Eşzamanlı koşu kilidi: ikinci istek çakışmayı açıkça görür, üretim yapmaz.
+    if (result.locked) {
+      return res.status(409).json({ success: false, code: 'RECURRENCE_LOCKED', message: result.reason || 'Tekrarlayan kayıtlar zaten çalışıyor.', result });
+    }
     res.json({ success: true, message: `Tekrarlayan kayıtlar işlendi: ${result.expensesGenerated} gider, ${result.salariesGenerated} maaş üretildi${result.skipped ? `, ${result.skipped} kayıt bekliyor` : ''}.`, result });
   } catch (error: any) {
     fail(res, error);
