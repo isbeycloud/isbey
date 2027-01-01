@@ -2811,6 +2811,9 @@ export const api = {
   getStockDepletionForecast: () =>
     request<{ success: boolean; count: number; products: any[] }>('/v1/ai-insights/forecast/stock'),
 
+  getAccountingGuidance: (period?: string) =>
+    request<{ success: boolean; guidance: import('../types/accounting').AccountingGuidance }>(`/v1/accounting/guidance${period ? `?period=${encodeURIComponent(period)}` : ''}`),
+
   getAccountingAuditDesk: () =>
     request<{ success: boolean; count: number; issues: AuditDeskIssue[] }>('/v1/ai-insights/audit-desk'),
 

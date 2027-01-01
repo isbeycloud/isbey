@@ -4,6 +4,7 @@ import {
   RefreshCw, Scale, TrendingUp, Plus, X, SlidersHorizontal, AlertTriangle, Coins,
 } from 'lucide-react';
 import { api } from '../../../services/api';
+import { AccountingGuidancePanel } from './AccountingGuidancePanel';
 import { useToast } from '../../../context/ToastContext';
 import type {
   AccountingAccount, AccountingTemplate, JournalEntry, SkippedRecord, TrialBalance,
@@ -317,6 +318,12 @@ export const MuhasebeDefterView: React.FC = () => {
               <AlertTriangle size={16} /> {error}
             </div>
           )}
+
+          <AccountingGuidancePanel
+            initialPeriod={(from || to).slice(0, 7) || undefined}
+            refreshKey={refresh}
+            onGoTab={(tab) => setActiveTab(tab as TabId)}
+          />
 
           {loading && !tb && <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>Muhasebe defteri yükleniyor…</div>}
 

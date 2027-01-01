@@ -38,6 +38,7 @@ import {
   DEFAULT_CHART, DEFAULT_TEMPLATES, deriveJournal, trialBalance, generalLedger, incomeStatement,
   balanceSheet, realizedFxDifference, isForeignCurrency, type JournalEntry,
 } from '../../services/accountingLedger';
+import { buildAccountingGuidance } from '../../services/accountingGuidance';
 
 export const v1AccountingRouter = Router();
 
@@ -305,6 +306,17 @@ v1AccountingRouter.get('/trial-balance', (req: Request, res: Response) => {
 });
 
 // ─── Kebir (Büyük Defter) ───────────────────────────────────────────────────
+
+// ─── Mizan & E-Defter Yol Göstericisi (2027-01-01) ───────────────────────────
+v1AccountingRouter.get('/guidance', (req: Request, res: Response) => {
+  const tenantId = resolveRequestTenantId(req);
+  if (!tenantId) return res.status(401).json({ success: false, message: 'Kimlik doğrulanamadı.' });
+  const rawPeriod = typeof req.query.period === 'string' ? req.query.period : undefined;
+  if (rawPeriod !== undefined && !isRealPeriod(rawPeriod)) {
+    return res.status(400).json({ success: false, code: 'INVALID_PERIOD', message: 'Dönem YYYY-MM biçiminde olmalıdır.' });
+  }
+  res.json({ success: true, guidance: buildAccountingGuidance(tenantId, rawPeriod) });
+});
 
 v1AccountingRouter.get('/ledger', (req: Request, res: Response) => {
   const tenantId = resolveRequestTenantId(req);

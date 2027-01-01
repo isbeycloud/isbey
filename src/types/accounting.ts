@@ -134,3 +134,35 @@ export interface FxDifferenceNote {
   userId: string;
   createdAt: string;
 }
+
+
+// ─── Mizan & E-Defter Yol Göstericisi (2027-01-01) ───────────────────────────
+export type GuidanceStatus = 'ok' | 'warning' | 'error' | 'info';
+export interface GuidanceCheck {
+  id: string;
+  title: string;
+  status: GuidanceStatus;
+  detail: string;
+  guide: string;
+  actionTab?: 'mizan' | 'fisler' | 'yevmiye' | 'kebir' | 'gelir' | 'bilanco' | 'donemkilit';
+}
+export interface AccountingGuidance {
+  tenantId: string;
+  period: string;
+  generatedAt: string;
+  engine: 'rule-based';
+  score: number;
+  mizanReady: boolean;
+  eDefterReady: boolean;
+  blockers: string[];
+  summary: string;
+  checks: GuidanceCheck[];
+  metrics: {
+    entryCountInPeriod: number;
+    totalDebit: number;
+    totalCredit: number;
+    balanceDifference: number;
+    skippedCount: number;
+    anomalyCount: number;
+  };
+}
