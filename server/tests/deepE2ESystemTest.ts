@@ -1,18 +1,14 @@
-import crypto from 'crypto';
+import path from 'node:path';
 import { storage } from '../db/storage';
 import { DatabaseState } from '../db/schema';
 import { PlanService } from '../services/faz9/planService';
 import { UsageMeterService } from '../services/faz9/usageMeterService';
-import { BillingService } from '../services/faz9/billingService';
 import { CreditWalletService } from '../services/faz9/creditWalletService';
 import { CommissionEngine } from '../services/faz9/commissionEngine';
 import { PartnerService } from '../services/faz9/partnerService';
 import { PromotionService } from '../services/faz9/promotionService';
-import { MarketplaceService } from '../services/faz9/marketplaceService';
 import { GenericMockConnector } from '../services/faz9/integrationFramework';
 import { ApiPlatformService } from '../services/faz9/apiPlatformService';
-import { WebhookEngine } from '../services/faz9/webhookEngine';
-import { WhiteLabelService } from '../services/faz9/whiteLabelService';
 import { PlatformAdminService } from '../services/faz9/platformAdminService';
 
 interface TestResultItem {
@@ -38,6 +34,9 @@ function recordTest(item: TestResultItem) {
 }
 
 async function runDeepSystemTest() {
+  if (process.env.NODE_ENV !== 'test' || path.basename(process.env.DATABASE_PATH || '') !== 'deepE2ESystemTest.ts.json') {
+    throw new Error('Derin test yalnız izole test veritabanında çalıştırılabilir.');
+  }
   console.log('================================================================');
   console.log('🚀 İŞBEY CLOUD — DERİN SİSTEM & FULL E2E ENTEGRASYON TESTİ');
   console.log('================================================================\n');
@@ -296,7 +295,7 @@ async function runDeepSystemTest() {
     // -------------------------------------------------------------
     // 5. SAAS PLAN, USAGE METERING & FEATURE FLAGS TESTİ
     // -------------------------------------------------------------
-    const plans = PlanService.getPlans();
+    PlanService.getPlans();
     const isAiAllowedPro = PlanService.isFeatureEnabled('ai_assistant', 'pro');
     const isWlAllowedStarter = PlanService.isFeatureEnabled('white_label', 'starter');
 
@@ -408,13 +407,13 @@ async function runDeepSystemTest() {
     recordTest({
       id: 'TEST-MKT-001',
       module: 'Marketplace',
-      scenario: 'Entegrasyon Servisi Canlı Bağlantı / Ping Testi',
+      scenario: 'Yapılandırılmamış Garanti BBVA bağlantısı kullanılamaz',
       input: 'Connector: garanti-bbva',
       // 2026-12-31 düzeltme: Yapılandırılmamış Garanti BBVA bağlantısı
       // başarılı GÖRÜNEMEZ; sağlıklı sayılmaması doğru davranıştır.
       expected: 'Healthy: false (yapılandırılmamış bağlantı kullanılamaz), açık hata mesajı',
       actual: `Healthy: ${pingRes.healthy}, Latency: ${pingRes.latencyMs}ms (${pingRes.message})`,
-      status: !pingRes.healthy && /henüz yapılandırılmadı|yapılandırılmadı/.test(pingRes.message) ? 'PASS' : 'FAIL',
+      status: pingRes.healthy === false && pingRes.message.includes('yapılandırılmadı') ? 'PASS' : 'FAIL',
     });
 
     // -------------------------------------------------------------
@@ -489,6 +488,7 @@ async function runDeepSystemTest() {
 
   } catch (err: any) {
     console.error('Test Suite Fatal Error:', err);
+    process.exitCode = 1;
   } finally {
     // -------------------------------------------------------------
     // TEST VERİLERİNİ TEMİZLE (CLEANUP)
@@ -518,4 +518,5 @@ async function runDeepSystemTest() {
   return { total, passed, failed, results: testResults };
 }
 
-runDeepSystemTest();
+const summary = await runDeepSystemTest();
+if (summary.total === 0 || summary.passed !== summary.total) process.exitCode = 1;

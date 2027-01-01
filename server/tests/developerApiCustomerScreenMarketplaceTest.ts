@@ -15,6 +15,7 @@
  */
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
@@ -34,6 +35,7 @@ process.env.HIZLI_BILISIM_IS_TEST_MODE = 'true';
 const { storage } = await import('../db/storage');
 const { generateToken } = await import('../routes/auth');
 const { invoicesRouter } = await import('../routes/invoices');
+const { v1InvoicesRouter } = await import('../routes/v1/invoices');
 const { ApiPlatformService } = await import('../services/faz9/apiPlatformService');
 const { GenericMockConnector } = await import('../services/faz9/integrationFramework');
 const { fetchTrendyolOrders, validateTrendyolCredentials } = await import('../services/faz9/trendyolOrders');
@@ -74,6 +76,7 @@ const app = express();
 app.use(express.json());
 app.use('/api/v1/external', externalRouter);
 app.use('/api/invoices', invoicesRouter);
+app.use('/api/v1/invoices', v1InvoicesRouter);
 app.use((req: any, res: any, next: any) => { req.tenantId = TENANT; req.user = { id: 'admin-test' }; next(); });
 app.use('/api/v1/client', clientRouter);
 app.use('/api/v1/marketplace', marketplaceRouter);
@@ -205,24 +208,42 @@ try {
     state.products = [{ id: 'prd-a', tenantId: TENANT, code: 'IHRA-1', name: 'İhracat Ürünü', unit: 'Adet', purchasePrice: 50, salePrice: 100, vatRate: 0, currentStock: 10, stock: 10, criticalStock: 0, warehouseId: 'wh-a', active: true, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' } as any];
   }, true);
   const invToken = generateToken(storage.getState().users[0] as any, TENANT);
-  const invRes = await fetch(`${base}/api/invoices`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${invToken}` },
-    body: JSON.stringify({
-      type: 'SALES', customerId: 'customer-a', warehouseId: 'wh-a', date: '2026-12-28',
-      invoiceProfile: 'IHRACAT', customsDeclarationNo: 'GB2026000001', buyerCountryCode: 'de',
-      items: [{ productId: 'prd-a', quantity: 1, unitPrice: 100, vatRate: 0, exemptionReasonCode: '351' }],
-    }),
-  });
-  assert.equal(invRes.status, 200, await invRes.clone().text());
-  const invBody: any = await invRes.json();
-  const created: any = invBody.invoice || invBody;
-  assert.equal(created.invoiceProfile, 'IHRACAT');
-  assert.equal(created.customsDeclarationNo, 'GB2026000001', 'gümrük beyannamesi kaydedilmeli');
-  assert.equal(created.buyerCountryCode, 'DE', 'alıcı ülke kodu büyük harfle kaydedilmeli');
-  const persisted: any = (storage.getState().invoices || []).find(i => i.id === created.id);
-  assert.equal(persisted?.customsDeclarationNo, 'GB2026000001');
-  assert.equal(persisted?.buyerCountryCode, 'DE');
+  for (const [route, status] of [['/api/invoices', 200], ['/api/v1/invoices', 201]] as const) {
+    const create = async (customsDeclarationNo: string, buyerCountryCode: string) => {
+      const response = await fetch(`${base}${route}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${invToken}` },
+        body: JSON.stringify({
+          type: 'SALES', customerId: 'customer-a', warehouseId: 'wh-a', date: '2026-12-28',
+          invoiceProfile: 'IHRACAT', customsDeclarationNo, buyerCountryCode,
+          items: [{ productId: 'prd-a', quantity: 1, unitPrice: 100, vatRate: 0, exemptionReasonCode: '351' }],
+        }),
+      });
+      assert.equal(response.status, status, await response.clone().text());
+      const { invoice } = await response.json() as any;
+      const disk = JSON.parse(readFileSync(configuredPath, 'utf8'));
+      const saved = disk.invoices.find((i: any) => i.id === invoice.id && i.tenantId === TENANT);
+      assert.ok(saved, `${route}: kayıt diskte bulunmalı`);
+      return { invoice, saved };
+    };
+    const { invoice, saved } = await create('  GB2026000001  ', ' de ');
+    for (const row of [invoice, saved]) {
+      assert.equal(row.invoiceProfile, 'IHRACAT');
+      assert.equal(row.customsDeclarationNo, 'GB2026000001');
+      assert.equal(row.buyerCountryCode, 'DE');
+    }
+    const xml = UblInvoiceBuilder.buildXml({ invoice: saved, tenant, customer, uuid });
+    assert.ok(xml.includes('<cbc:ID>GB2026000001</cbc:ID>'));
+    const buyer = xml.split('<cac:AccountingCustomerParty>')[1].split('</cac:AccountingCustomerParty>')[0];
+    assert.ok(buyer.includes('<cbc:IdentificationCode>DE</cbc:IdentificationCode>'));
+    assert.ok(buyer.includes('<cbc:Name>Almanya</cbc:Name>'));
+    const invalid = await create('   ', 'ZZ');
+    for (const row of [invalid.invoice, invalid.saved]) {
+      assert.equal(row.customsDeclarationNo, undefined);
+      assert.equal(row.buyerCountryCode, undefined);
+    }
+    console.log(`PASS: ${route} ihracat yanıtı, disk kaydı, alıcı ülkesi ve gümrük referansı`);
+  }
 
   console.log('E9 API anahtarı + E7 müşteri ekranı + E8 pazaryeri dürüstlüğü/Trendyol + K1 ihracat PASS.');
 } finally {

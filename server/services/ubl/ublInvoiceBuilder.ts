@@ -1,4 +1,5 @@
 import { fiscalInvoice } from '../fiscalInvoice';
+import { normalizeExportFields } from '../invoiceExportFields';
 import { Invoice, Tenant, Customer } from '../../db/schema';
 import { taxTotalsXml } from './invoiceTaxXml';
 import { resolveHizliUnitCode } from '../../../src/utils/unitDisplay';
@@ -95,7 +96,12 @@ export class UblInvoiceBuilder {
     </cac:Attachment>
   </cac:AdditionalDocumentReference>` : '';
     // K1 (2026-12-31): İhracat profilinde gümrük beyannamesi referansı.
-    const customsNo = String((params.invoice as any).customsDeclarationNo || '').replace(/[<>&"]/g, '').trim();
+    const fields = normalizeExportFields(params.invoice.customsDeclarationNo, params.invoice.buyerCountryCode);
+    const customsNo = fields.customsDeclarationNo?.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const countryCode = effectiveProfile === 'IHRACAT' ? fields.buyerCountryCode : undefined;
+    const countryName = countryCode
+      ? new Intl.DisplayNames(['tr'], { type: 'region' }).of(countryCode) || countryCode
+      : 'Türkiye';
     const customsAttachment = effectiveProfile === 'IHRACAT' && customsNo ? `
   <cac:AdditionalDocumentReference>
     <cbc:ID>${customsNo}</cbc:ID>
@@ -158,7 +164,8 @@ ${xsltPi}<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
         <cbc:CityName>${receiverCity}</cbc:CityName>
         <cbc:CitySubdivisionName>${receiverDistrict}</cbc:CitySubdivisionName>
         <cac:Country>
-          <cbc:Name>Türkiye</cbc:Name>
+          ${countryCode ? `<cbc:IdentificationCode>${countryCode}</cbc:IdentificationCode>` : ''}
+          <cbc:Name>${countryName.replace(/&/g, '&amp;')}</cbc:Name>
         </cac:Country>
       </cac:PostalAddress>
       <cac:PartyTaxScheme>

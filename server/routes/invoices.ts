@@ -1,3 +1,4 @@
+import { normalizeExportFields } from '../services/invoiceExportFields';
 import { fiscalInvoice } from '../services/fiscalInvoice';
 import { priceBases, priceCurrencies } from '../../src/types/productPricing';
 import { isInvoiceSubType } from '../../src/types/invoiceSubType';
@@ -547,9 +548,7 @@ export const createInvoice: RequestHandler = async (req, res) => {
         currency,
         exchangeRate: Number(exchangeRate) || 1,
         invoiceProfile: recipient?.profile || invoiceProfile as any,
-        // K1: ihracat alanları yalnız geçerli değerle yazılır.
-        ...(typeof customsDeclarationNo === 'string' && customsDeclarationNo.trim() ? { customsDeclarationNo: customsDeclarationNo.trim() } : {}),
-        ...(typeof buyerCountryCode === 'string' && /^[A-Za-z]{2}$/.test(buyerCountryCode.trim()) ? { buyerCountryCode: buyerCountryCode.trim().toUpperCase() } : {}),
+        ...normalizeExportFields(customsDeclarationNo, buyerCountryCode),
         invoiceCategory: normalizedInvoiceCategory as any,
         // 2026-12-17: niş belge türü — yalnız bilinen değer yazılır (bilgi amaçlı).
         ...(isInvoiceSubType(invoiceSubType) ? { invoiceSubType: invoiceSubType as Invoice['invoiceSubType'] } : {}),

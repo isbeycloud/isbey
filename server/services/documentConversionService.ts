@@ -1,9 +1,9 @@
+import { normalizeExportFields } from './invoiceExportFields';
 import { storage } from '../db/storage';
 import { hasIncomingSplitCashPayment } from './incomingSplitCashPayment';
 import {
   Invoice,
   InvoiceItem,
-  Quote,
   Order,
   Waybill,
   StockMovement,
@@ -461,9 +461,7 @@ export class DocumentConversionService {
       sourceWaybillId,
       currency: 'TRY',
       invoiceProfile: params.invoiceProfile,
-      // K1: ihracat alanları yalnız geçerli değerle yazılır (eklemeli alanlar).
-      ...(typeof params.customsDeclarationNo === 'string' && params.customsDeclarationNo.trim() ? { customsDeclarationNo: params.customsDeclarationNo.trim() } : {}),
-      ...(typeof params.buyerCountryCode === 'string' && /^[A-Za-z]{2}$/.test(params.buyerCountryCode.trim()) ? { buyerCountryCode: params.buyerCountryCode.trim().toUpperCase() } : {}),
+      ...normalizeExportFields(params.customsDeclarationNo, params.buyerCountryCode),
       invoiceCategory,
       withholdingCode: singleWithholdingCode,
       withholdingRate: singleWithholdingCode ? (findWithholding(singleWithholdingCode)?.Orani ?? 0) / 100 : undefined,
