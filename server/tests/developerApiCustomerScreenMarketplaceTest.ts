@@ -276,8 +276,8 @@ try {
     assert.equal(importRes.status, 201, await importRes.clone().text());
     const importBody: any = await importRes.json();
     assert.ok(String(importBody.invoice.notes || '').includes('TRENDYOL:TY2026001'));
-    // Satır fiyatı KDV dahil geldiği için nete çevrilir: 250 TL mutabakatı.
-    assert.ok(Math.abs(importBody.invoice.grandTotal - 250) <= 0.02, `fatura toplamı siparişle mutabık olmalı: ${importBody.invoice.grandTotal}`);
+    // Satır fiyatı KDV dahil geldiği için nete çevrilir: toplam kuruşu kuruşuna 250 TL olmalı.
+    assert.equal(importBody.invoice.grandTotal, 250, `fatura toplamı siparişle birebir mutabık olmalı: ${importBody.invoice.grandTotal}`);
     assert.equal((storage.getState().products || []).find((pr: any) => pr.id === 'prd-ty')?.currentStock, 8);
 
     const dupRes = await fetch(`${base}/api/v1/marketplace/trendyol/orders/import`, {
@@ -315,6 +315,15 @@ try {
       body: JSON.stringify({ sellerId: '12345', apiKey: 'api-key-x', apiSecret: 'secret-y', orderNumber: 'TY202600', customerId: 'customer-a', warehouseId: 'wh-a' }),
     });
     assert.equal(prefixDupRes.status, 409);
+
+    // Sipariş toplamı sıfır/eksikse fatura üretilmez (422 ORDER_TOTAL_MISSING).
+    tyOrder = { ...tyOrder, orderNumber: 'TY2026004', totalPrice: 0 };
+    const zeroTotalRes = await fetch(`${base}/api/v1/marketplace/trendyol/orders/import`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sellerId: '12345', apiKey: 'api-key-x', apiSecret: 'secret-y', orderNumber: 'TY2026004', customerId: 'customer-a', warehouseId: 'wh-a' }),
+    });
+    assert.equal(zeroTotalRes.status, 422);
+    assert.equal(((await zeroTotalRes.json()) as any).code, 'ORDER_TOTAL_MISSING');
   } finally {
     axios.get = originalGet2;
   }
@@ -327,6 +336,7 @@ try {
       { id: 'btx-amt', tenantId: TENANT, bankAccountId: 'bank-x', amount: 777, date: '2026-12-29', description: 'EFT ile gönderildi', direction: 'IN', type: 'HAVALE_EFT_IN', currency: 'TRY' },
       { id: 'btx-partial', tenantId: TENANT, bankAccountId: 'bank-x', amount: 1000, date: '2026-12-29', description: 'EFT', direction: 'IN', type: 'HAVALE_EFT_IN', currency: 'TRY' },
       { id: 'btx-out', tenantId: TENANT, bankAccountId: 'bank-x', amount: 750, date: '2026-12-29', description: 'Ödeme', direction: 'OUT', type: 'HAVALE_EFT_OUT', currency: 'TRY' },
+      { id: 'btx-invno', tenantId: TENANT, bankAccountId: 'bank-x', amount: 777, date: '2026-12-29', description: 'TSF2026000778 numaralı faturaya ödeme', direction: 'IN', type: 'HAVALE_EFT_IN', currency: 'TRY' },
     ];
   }, true);
   const suggestions = await BankMatchingService.analyzeBankTransactions(TENANT);
@@ -341,6 +351,11 @@ try {
   assert.ok(outSuggestion);
   assert.ok(!outSuggestion.match.matchRules?.includes('EXACT_AMOUNT_ONLY_MATCH'), 'çıkış hareketi satış faturasıyla eşleşmemeli');
   assert.ok(!outSuggestion.match.matchRules?.includes('EXACT_AMOUNT_MATCH'), 'çıkış hareketi satış faturasıyla eşleşmemeli');
+  // Para birimi: açıklamada USD fatura numarası geçse bile TL hareket o faturayla eşleşemez.
+  const invNoSuggestion = suggestions.find(x => x.bankTransaction.id === 'btx-invno');
+  assert.ok(invNoSuggestion);
+  assert.ok(!invNoSuggestion.match.matchRules?.includes('EXACT_INVOICE_NO_MATCH'), 'USD fatura TL hareketiyle fatura-no eşleşmesi almamalı');
+  assert.notEqual(invNoSuggestion.matchedInvoice?.invoiceNo, 'TSF2026000778');
 
   // ── E9b: OpenAPI şeması ──────────────────────────────────────────────────
   const openapi = JSON.parse(readFileSync('public/openapi.json', 'utf8'));

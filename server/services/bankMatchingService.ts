@@ -67,7 +67,7 @@ export class BankMatchingService {
 
       // 1. Fatura Numarası Eşleşmesi (Örn: FAT-2026-00001 veya GİB No)
       for (const inv of invoices) {
-        if (inv.invoiceNo && descUpper.includes(inv.invoiceNo.toUpperCase()) && openAmount(inv) > 0.01 && directionCompatible(inv)) {
+        if (inv.invoiceNo && descUpper.includes(inv.invoiceNo.toUpperCase()) && openAmount(inv) > 0.01 && directionCompatible(inv) && currencyMatches(inv)) {
           matchedInvoice = inv;
           matchedCustomer = customers.find(c => c.id === inv.customerId);
           score += 50;

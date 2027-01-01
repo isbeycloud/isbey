@@ -184,15 +184,27 @@ export async function importTrendyolOrderAsInvoice(params: {
     const net = round2(it.quantity * it.unitPrice);
     return sum + net + round2(net * (it.vatRate || 0) / 100);
   }, 0));
-  if (order.total > 0) {
-    const expected = grossOf(items);
-    if (Math.abs(expected - order.total) > 0.02) {
-      const netDown = items.map(it => ({ ...it, unitPrice: round2(it.unitPrice / (1 + (it.vatRate || 0) / 100)) }));
-      if (Math.abs(grossOf(netDown) - order.total) <= 0.02) {
-        items.splice(0, items.length, ...netDown);
-      } else {
-        throw codedError(`Tutar mutabakatı sağlanamadı: sipariş toplamı ${order.total} TL, hesaplanan fatura toplamı ${expected} TL. İçe aktarma yapılmadı.`, 422, 'AMOUNT_MISMATCH');
-      }
+  // Sipariş toplamı okunamadıysa (eksik/alansız yanıt) sessizce faturalaşılmaz.
+  if (!(order.total > 0)) {
+    throw codedError('Sipariş toplamı okunamadı; tutar mutabakatı yapılamadığı için içe aktarma yapılmadı.', 422, 'ORDER_TOTAL_MISSING');
+  }
+  const expected = grossOf(items);
+  if (Math.abs(expected - order.total) > 0.02) {
+    // Fiyatlar KDV dahil geldiyse nete çevir. Birim fiyat 6 ondalığa yuvarlanır
+    // ve kuruş farkı ilk satıra dağıtılır; böylece toplam kuruşu kuruşuna tutar.
+    const round6 = (n: number) => Math.round(n * 1000000) / 1000000;
+    const netDown = items.map(it => ({ ...it, unitPrice: round6(it.unitPrice / (1 + (it.vatRate || 0) / 100)) }));
+    let diff = round2(order.total - grossOf(netDown));
+    if (diff !== 0 && Math.abs(diff) <= 0.05 && netDown[0] && netDown[0].quantity > 0) {
+      const first = netDown[0];
+      const deltaUnit = round6(diff / (first.quantity * (1 + (first.vatRate || 0) / 100)));
+      netDown[0] = { ...first, unitPrice: round6(first.unitPrice + deltaUnit) };
+      diff = round2(order.total - grossOf(netDown));
+    }
+    if (diff === 0 || Math.abs(diff) <= 0.02) {
+      items.splice(0, items.length, ...netDown);
+    } else {
+      throw codedError(`Tutar mutabakatı sağlanamadı: sipariş toplamı ${order.total} TL, hesaplanan fatura toplamı ${expected} TL. İçe aktarma yapılmadı.`, 422, 'AMOUNT_MISMATCH');
     }
   }
 
