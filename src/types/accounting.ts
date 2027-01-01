@@ -164,5 +164,7 @@ export interface AccountingGuidance {
     balanceDifference: number;
     skippedCount: number;
     anomalyCount: number;
+    invalidSnapshotCount: number;
+    anomalyScanFailed: boolean;
   };
 }

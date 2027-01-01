@@ -23,7 +23,7 @@ import {
 import { isRealPeriod, findPeriodLock } from './periodLock';
 import { AnomalyService } from './ai/anomalyService';
 import { verifyJournalSnapshot } from './journalSnapshot';
-import type { JournalEntry } from './accountingLedger';
+import type { JournalEntry, SkippedRecord } from './accountingLedger';
 
 export type GuidanceStatus = 'ok' | 'warning' | 'error' | 'info';
 
@@ -55,6 +55,8 @@ export interface AccountingGuidance {
     balanceDifference: number;
     skippedCount: number;
     anomalyCount: number;
+    invalidSnapshotCount: number;
+    anomalyScanFailed: boolean;
   };
 }
 
@@ -104,15 +106,24 @@ export function buildAccountingGuidance(tenantId: string, periodInput?: string):
     (sn.tenantId || '') === tenantId || (!sn.tenantId && tenantId === 'tnt-isbey'));
   const closedPeriods = new Set(snaps.map((sn) => sn.period));
   const frozen: JournalEntry[] = [];
+  const invalidSnapshots: string[] = [];
   for (const sn of snaps) {
-    void verifyJournalSnapshot(sn);
+    if (!verifyJournalSnapshot(sn)) invalidSnapshots.push(sn.period);
     for (const e of sn.entries) frozen.push(e as unknown as JournalEntry);
   }
   const entries: JournalEntry[] = [
     ...frozen,
     ...derived.entries.filter((e) => !closedPeriods.has((e.date || '').slice(0, 7))),
   ].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id.localeCompare(b.id)));
-  const skipped = derived.skipped || [];
+  // Atlanan kayıtlar: kapanmış dönemlerde DONMUŞ görüntünün skipped listesi esastır;
+  // açık dönemlerde türetilmiş liste. Aynı belge iki listede de varsa tek sayılır.
+  const snapSkipped: SkippedRecord[] = [];
+  for (const sn of snaps) {
+    for (const sk of (sn.skipped || [])) snapSkipped.push({ source: sk.source, documentNo: sk.documentNo, reason: sk.reason });
+  }
+  const snapSkippedKeys = new Set(snapSkipped.map((sk) => `${sk.source}|${sk.documentNo}`));
+  const derivedSkipped = (derived.skipped || []).filter((sk) => !snapSkippedKeys.has(`${sk.source}|${sk.documentNo}`));
+  const skipped: SkippedRecord[] = [...snapSkipped, ...derivedSkipped];
 
   // Geçici mizan ve bilanço dönem SONUNA KADAR birikimli hesaplanır
   // (yalnız dönem içi hareketler bilanço denkliğini yanıltır).
@@ -130,13 +141,30 @@ export function buildAccountingGuidance(tenantId: string, periodInput?: string):
     (r.customerId === tenantId || (tenant?.taxNumber && r.taxNumber === tenant.taxNumber)) &&
     Number(r.year) === year && Number(r.month) === month);
   const defterStatus = defter ? String(defter.status || '') : '';
+  const yevmiyeBerat = defter ? String(defter.yevmiyeBeratStatus || '') : '';
+  const kebirBerat = defter ? String(defter.kebirBeratStatus || '') : '';
+  const beratError = yevmiyeBerat === 'ERROR' || kebirBerat === 'ERROR';
 
   let anomalies: Array<{ title?: string; message?: string }> = [];
+  let anomalyScanFailed = false;
   try {
     anomalies = AnomalyService.detectAnomalies(tenantId) as Array<{ title?: string; message?: string }>;
-  } catch { anomalies = []; }
+  } catch { anomalies = []; anomalyScanFailed = true; }
 
   const checks: GuidanceCheck[] = [];
+
+  checks.push({
+    id: 'donem-goruntusu-butunlugu',
+    title: 'Dönem Kapanış Görüntüsü Bütünlüğü (Snapshot Hash)',
+    status: invalidSnapshots.length === 0 ? 'ok' : 'error',
+    detail: invalidSnapshots.length > 0
+      ? `${invalidSnapshots.length} kapanış görüntüsünün hash doğrulaması BAŞARISIZ: ${invalidSnapshots.join(', ')}`
+      : (snaps.length > 0 ? `${snaps.length} kapanış görüntüsü hash doğrulamasından geçti` : 'Kapanmış dönem görüntüsü yok'),
+    guide: invalidSnapshots.length > 0
+      ? '1) Hash doğrulaması geçmeyen dönem görüntüsü mizanı güvenilmez kılar; bu görüntülerle e-defter HAZIRLANAMAZ. 2) Veritabanı bütünlüğünü kontrol edin ve destek ile iletişime geçin; görüntüyü kendiniz düzenlemeyin. 3) Doğrulama geçene kadar mizan/e-defter "hazır" sayılmaz.'
+      : 'Kapanış anlık görüntülerinin hash bütünlüğü doğrulandı; donmuş fişler değişmemiş.',
+    actionTab: 'donemkilit',
+  });
 
   checks.push({
     id: 'mizan-dengesi',
@@ -190,7 +218,16 @@ export function buildAccountingGuidance(tenantId: string, periodInput?: string):
     actionTab: 'donemkilit',
   });
 
-  if (!defter) {
+  if (defter && beratError) {
+    checks.push({
+      id: 'edefter-hazirlik',
+      title: 'E-Defter Hazırlık Kaydı',
+      status: 'error',
+      detail: `${year}/${String(month).padStart(2, '0')} e-defteri: genel durum ${defterStatus || '—'}, yevmiye beratı: ${yevmiyeBerat || '—'}, kebir beratı: ${kebirBerat || '—'}`,
+      guide: '1) Genel durum başarılı görünse de beratlardan biri ERROR durumunda — e-defter GİB onayı ALINMIŞ SAYILMAZ. 2) Hata nedenini e-defter ekranından inceleyin ve kaydı yeniden hazırlayın. 3) Yevmiye ve kebir beratları ayrı ayrı başarılı olmadan dönem tamamlanmış sayılmaz.',
+      actionTab: 'donemkilit',
+    });
+  } else if (!defter) {
     checks.push({
       id: 'edefter-hazirlik',
       title: 'E-Defter Hazırlık Kaydı',
@@ -240,16 +277,25 @@ export function buildAccountingGuidance(tenantId: string, periodInput?: string):
       : '1) Firma Ayarları ekranından unvan ve vergi numarasını tamamlayın. 2) Eksik kimlik bilgisiyle e-defter başlığı (berat) oluşturulamaz.',
   });
 
+  let anomalyStatus: GuidanceStatus = 'ok';
+  let anomalyDetail = 'Mükerrer fatura, KDV uyumsuzluğu, eksik VKN, şüpheli tutar veya eşleşmeyen banka hareketi bulunamadı';
+  let anomalyGuide = 'Denetim masası temiz. Yine de dönem kapanışı öncesi son faturaları gözden geçirin.';
+  if (anomalyScanFailed) {
+    anomalyStatus = 'error';
+    anomalyDetail = 'Anomali taraması tamamlanamadı — sonuç BİLİNMİYOR (sıfır anomali sayılmadı)';
+    anomalyGuide = '1) Sayfayı yenileyip yeniden denetleyin; tarama hatası sürerse destek ile iletişime geçin. 2) Tarama tamamlanmadan sonuç "temiz" varsayılmamalı ve e-defter hazırlığına geçilmemelidir.';
+  } else if (anomalies.length > 0) {
+    anomalyStatus = 'warning';
+    anomalyDetail = `${anomalies.length} anomali bulundu — ilk: ${String(anomalies[0]?.title || anomalies[0]?.message || '').slice(0, 120)}`;
+    anomalyGuide = '1) AI Denetim Masası listesindeki her anomaliyi belgeyle karşılaştırın. 2) Mükerrer/uyumsuz kayıtları düzeltip bu paneli yenileyin. 3) Anomaliler temizlenmeden e-defter hazırlığına geçilmemesi önerilir.';
+  }
+
   checks.push({
     id: 'anomali-taramasi',
     title: 'Anomali Taraması (AI Denetim Masası)',
-    status: anomalies.length === 0 ? 'ok' : 'warning',
-    detail: anomalies.length === 0
-      ? 'Mükerrer fatura, KDV uyumsuzluğu, eksik VKN, şüpheli tutar veya eşleşmeyen banka hareketi bulunamadı'
-      : `${anomalies.length} anomali bulundu — ilk: ${String(anomalies[0]?.title || anomalies[0]?.message || '').slice(0, 120)}`,
-    guide: anomalies.length === 0
-      ? 'Denetim masası temiz. Yine de dönem kapanışı öncesi son faturaları gözden geçirin.'
-      : '1) AI Denetim Masası listesindeki her anomaliyi belgeyle karşılaştırın. 2) Mükerrer/uyumsuz kayıtları düzeltip bu paneli yenileyin. 3) Anomaliler temizlenmeden e-defter hazırlığına geçilmemesi önerilir.',
+    status: anomalyStatus,
+    detail: anomalyDetail,
+    guide: anomalyGuide,
     actionTab: 'mizan',
   });
 
@@ -271,9 +317,9 @@ export function buildAccountingGuidance(tenantId: string, periodInput?: string):
     ? Math.round((checks.reduce((s, c) => s + weight[c.status], 0) / checks.length) * 100)
     : 0;
 
-  const mizanReady = tb.balanced && bs.balanced;
+  const mizanReady = tb.balanced && bs.balanced && invalidSnapshots.length === 0;
   const defterCheck = checks.find((c) => c.id === 'edefter-hazirlik');
-  const eDefterReady = mizanReady && entriesInPeriod.length > 0 && firmaOk && defterCheck?.status !== 'error';
+  const eDefterReady = mizanReady && entriesInPeriod.length > 0 && firmaOk && defterCheck?.status !== 'error' && !anomalyScanFailed;
   const blockers = checks.filter((c) => c.status === 'error').map((c) => c.id);
   const warnings = checks.filter((c) => c.status === 'warning');
 
@@ -307,6 +353,8 @@ export function buildAccountingGuidance(tenantId: string, periodInput?: string):
       balanceDifference: bs.difference,
       skippedCount: skipped.length,
       anomalyCount: anomalies.length,
+      invalidSnapshotCount: invalidSnapshots.length,
+      anomalyScanFailed,
     },
   };
 }

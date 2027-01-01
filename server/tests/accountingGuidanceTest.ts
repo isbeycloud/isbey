@@ -3,7 +3,9 @@
  * ============================================================================
  * Ölçülenler:
  *  1. Servis: boş defterde mizan/bilanço denk (ok), e-defter HAZIR DEĞİL
- *     (dönem fişi yok); 8 kontrolün tamamı üretilir; motor 'rule-based'.
+ *     (dönem fişi yok); 9 kontrolün tamamı üretilir; motor 'rule-based'.
+ *  1b. Ek senaryolar: geçersiz snapshot hash'i hazır sayılmaz, kapanmış dönem atlananı sayılır,
+ *     berat ERROR genel durumu bastırır, tarama hatası temiz sayılmaz.
  *  2. Dönem kilidi + DRAFT e-defter kaydı doğru durumlarla yansır.
  *  3. Firma B (VKN boş): firma-bilgileri ERROR + blockers içinde.
  *  4. HTTP: tokensiz 401; geçersiz dönem 400 INVALID_PERIOD; tenant yalnız token'dan.
@@ -31,6 +33,8 @@ const { storage } = await import('../db/storage');
 const { generateToken } = await import('../routes/auth');
 const { v1AccountingRouter } = await import('../routes/v1/accounting');
 const { buildAccountingGuidance } = await import('../services/accountingGuidance');
+const { AnomalyService } = await import('../services/ai/anomalyService');
+const { hashSnapshotContent } = await import('../services/journalSnapshot');
 
 storage.update((state: any) => {
   const template = state.tenants[0];
@@ -73,8 +77,8 @@ const checkById = (g: ReturnType<typeof buildAccountingGuidance>, id: string) =>
 const gA = buildAccountingGuidance('a', '2026-12');
 assert.equal(gA.period, '2026-12');
 assert.equal(gA.engine, 'rule-based');
-assert.equal(gA.checks.length, 8, `8 kontrol bekleniyor, gelen: ${gA.checks.map((c) => c.id).join(',')}`);
-for (const id of ['mizan-dengesi', 'bilanco-denkligi', 'yevmiye-kayitlari', 'donem-kilidi', 'edefter-hazirlik', 'firma-bilgileri', 'anomali-taramasi', 'yansitilamayan-kayitlar']) {
+assert.equal(gA.checks.length, 9, `8 kontrol bekleniyor, gelen: ${gA.checks.map((c) => c.id).join(',')}`);
+for (const id of ['donem-goruntusu-butunlugu', 'mizan-dengesi', 'bilanco-denkligi', 'yevmiye-kayitlari', 'donem-kilidi', 'edefter-hazirlik', 'firma-bilgileri', 'anomali-taramasi', 'yansitilamayan-kayitlar']) {
   assert.ok(checkById(gA, id), `kontrol eksik: ${id}`);
 }
 assert.equal(checkById(gA, 'mizan-dengesi')?.status, 'ok');       // boş defter denk
@@ -98,6 +102,71 @@ assert.equal(gB.eDefterReady, false);
 
 console.log('Birim denetimler PASS: 8 kontrol, kilit/defter durumu, firma engeli, tenant izolasyonu');
 
+// ── Ek senaryolar: bağımsız doğrulama bulguları (2027-01-01) ─────────────────
+const snapEntry = {
+  id: 'je-x', sourceKey: 'x', source: 'EXPENSE', documentNo: 'EXP-1', documentId: 'e1',
+  date: '2026-11-05', description: 'test',
+  lines: [
+    { id: 'l1', accountCode: '770.01', accountName: 'Genel Yönetim Giderleri', debit: 100, credit: 0 },
+    { id: 'l2', accountCode: '320.01', accountName: 'Satıcılar', debit: 0, credit: 100 },
+  ],
+};
+const snapSkipped = [{ source: 'EXPENSE', documentNo: 'EXP-SKIP-1', reason: 'eksik hesap' }];
+
+// A) Geçersiz snapshot hash'i: denk fişlere rağmen mizan/e-defter hazır DEĞİL; görüntüdeki atlanan kayıt sayılır
+storage.update((state: any) => {
+  state.accountingJournalSnapshots = [{
+    id: 'snap-bad', tenantId: 'a', period: '2026-11', entries: [snapEntry], skipped: snapSkipped,
+    entryCount: 1, debitTotal: 100, creditTotal: 100, balanced: true, hash: 'deadbeef',
+    closedBy: 'u-a', closedAt: '2026-11-30T00:00:00.000Z', createdAt: '2026-11-30T00:00:00.000Z',
+  }];
+}, true);
+const gBad = buildAccountingGuidance('a', '2026-12');
+assert.equal(checkById(gBad, 'donem-goruntusu-butunlugu')?.status, 'error');
+assert.equal(gBad.mizanReady, false, 'geçersiz snapshot ile mizan hazır sayılmamalı');
+assert.equal(gBad.eDefterReady, false);
+assert.ok(gBad.blockers.includes('donem-goruntusu-butunlugu'));
+assert.equal(gBad.metrics.invalidSnapshotCount, 1);
+assert.equal(gBad.metrics.skippedCount, 1, 'kapanmış dönem görüntüsündeki atlanan kayıt sayılmalı');
+assert.equal(checkById(gBad, 'yansitilamayan-kayitlar')?.status, 'warning');
+
+// B) Geçerli snapshot: bütünlük ok + atlanan kayıt yine sayılır
+const goodHash = hashSnapshotContent({ entries: [snapEntry] as unknown[], skipped: snapSkipped as unknown[] });
+storage.update((state: any) => { state.accountingJournalSnapshots[0].hash = goodHash; }, true);
+const gGood = buildAccountingGuidance('a', '2026-12');
+assert.equal(checkById(gGood, 'donem-goruntusu-butunlugu')?.status, 'ok');
+assert.equal(gGood.metrics.invalidSnapshotCount, 0);
+assert.equal(gGood.metrics.skippedCount, 1);
+
+// C) Berat ERROR: genel durum SENT olsa da e-defter kontrolü error
+storage.update((state: any) => {
+  state.accountingJournalSnapshots = [];
+  const d = state.defterRecords[0];
+  d.status = 'SENT'; d.yevmiyeBeratStatus = 'ERROR'; d.kebirBeratStatus = 'GIB_APPROVED';
+}, true);
+const gBerat = buildAccountingGuidance('a', '2026-12');
+assert.equal(checkById(gBerat, 'edefter-hazirlik')?.status, 'error', 'yevmiye beratı ERROR iken başarılı gösterilmemeli');
+
+// D) Tarama hatası: sıfır anomali "temiz" sayılmaz
+const originalDetect = AnomalyService.detectAnomalies;
+(AnomalyService as any).detectAnomalies = () => { throw new Error('tarama patladı'); };
+try {
+  const gScan = buildAccountingGuidance('a', '2026-12');
+  assert.equal(checkById(gScan, 'anomali-taramasi')?.status, 'error');
+  assert.equal(gScan.metrics.anomalyScanFailed, true);
+  assert.equal(gScan.metrics.anomalyCount, 0);
+  assert.equal(gScan.eDefterReady, false);
+} finally {
+  (AnomalyService as any).detectAnomalies = originalDetect;
+}
+
+// HTTP aşaması için ilk durumu geri yükle
+storage.update((state: any) => {
+  const d = state.defterRecords[0];
+  d.status = 'DRAFT'; d.yevmiyeBeratStatus = ''; d.kebirBeratStatus = '';
+}, true);
+console.log('Ek senaryolar PASS: geçersiz snapshot, geçerli snapshot atlananı, berat ERROR, tarama hatası');
+
 // ── 4-5. HTTP denetimi ───────────────────────────────────────────────────────
 const app = express();
 app.use(express.json());
@@ -120,7 +189,7 @@ try {
   assert.equal(bodyA.success, true);
   assert.equal(bodyA.guidance.tenantId, 'a');
   assert.equal(bodyA.guidance.period, '2026-12');
-  assert.equal(bodyA.guidance.checks.length, 8);
+  assert.equal(bodyA.guidance.checks.length, 9);
 
   const badPeriod = await fetch(`${base}/api/v1/accounting/guidance?period=2026-13`, { headers: { Authorization: `Bearer ${tokenA}` } });
   assert.equal(badPeriod.status, 400);
