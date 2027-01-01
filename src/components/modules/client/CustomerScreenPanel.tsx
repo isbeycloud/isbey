@@ -13,6 +13,8 @@ export function CustomerScreenPanel({ customerId, customerTitle }: { customerId:
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [sharePath, setSharePath] = useState('');
+  const [shareBusy, setShareBusy] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -27,6 +29,19 @@ export function CustomerScreenPanel({ customerId, customerTitle }: { customerId:
 
   return <section aria-label={`Müşteri ekranı: ${customerTitle}`} style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '14px 16px', marginTop: '12px' }}>
     <h3 style={{ margin: '0 0 8px' }}>Müşteri Ekranı · {customerTitle}</h3>
+    <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '8px' }}>
+      <button type="button" className="btn btn-secondary btn-sm" disabled={shareBusy}
+        onClick={() => {
+          setShareBusy(true);
+          api.createCustomerScreenLink(customerId)
+            .then(result => setSharePath(`${window.location.origin}${result.path}`))
+            .catch(reason => setError(reason instanceof Error ? reason.message : 'Paylaşım bağlantısı oluşturulamadı.'))
+            .finally(() => setShareBusy(false));
+        }}>
+        {shareBusy ? 'Oluşturuluyor…' : 'Paylaşılan Bağlantı Oluştur (30 gün)'}
+      </button>
+      {sharePath && <input type="text" readOnly aria-label="Paylaşılan müşteri ekranı bağlantısı" value={sharePath} style={{ flex: 1, minWidth: '220px' }} onFocus={event => event.currentTarget.select()} />}
+    </div>
     {loading && <p role="status">Müşteri ekranı yükleniyor…</p>}
     {error && <p role="alert">{error}</p>}
     {!loading && !error && data && <>

@@ -127,6 +127,7 @@ import v1PlatformAdminRouter from './routes/v1/platform-admin';
 import v1DealerRouter from './routes/v1/dealer';
 import v1DeveloperRouter from './routes/v1/developer';
 import v1ExternalApiRouter from './routes/v1/externalApi';
+import v1PublicCustomerScreenRouter from './routes/v1/publicCustomerScreen';
 import v1MarketplaceRouter from './routes/v1/marketplace';
 import v1BillingRouter from './routes/v1/billing';
 import v1WhiteLabelRouter from './routes/v1/whitelabel';
@@ -204,6 +205,8 @@ app.use(express.urlencoded({ extended: true }));
 // Not: Tüm router mount'larından ÖNCE gelmelidir (bypass önleme — FAZ 25 planı §25.2).
 // 2026-12-31 (E9): Dış API anahtarı uçları JWT kapısından ÖNCE — kendi zorlaması var.
 app.use('/api/v1/external', v1ExternalApiRouter);
+// 2026-12-31 (E7): Paylaşılan müşteri ekranı — imzalı token zorunlu, JWT kapısından önce.
+app.use('/api/v1/public/customer-screen', v1PublicCustomerScreenRouter);
 app.use('/api', defaultDeny);
 app.use('/api', auditBusinessRequests);
 

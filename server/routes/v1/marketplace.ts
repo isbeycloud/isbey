@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { MarketplaceService } from '../../services/faz9/marketplaceService';
 import { GenericMockConnector } from '../../services/faz9/integrationFramework';
-import { fetchTrendyolOrders, validateTrendyolCredentials } from '../../services/faz9/trendyolOrders';
+import { fetchTrendyolOrders, importTrendyolOrderAsInvoice, validateTrendyolCredentials } from '../../services/faz9/trendyolOrders';
 // FAZ 25.2-C: tenantId yalnızca token'dan çözümlenir (query/body/header kaynağı yasak)
 import { resolveRequestTenantId } from '../../security/policies';
 import { GarantiBankingUnavailableError, garantiBankingUnavailableMessage, isGarantiBankingApp } from '../../services/payments/garantiBankingAvailability';
@@ -100,6 +100,36 @@ router.post('/trendyol/orders', async (req, res) => {
   } catch (err: any) {
     const message = err?.response?.data?.message || err?.response?.data?.Message || err?.message || 'Trendyol siparişleri alınamadı.';
     return res.status(502).json({ success: false, message: `Trendyol siparişleri alınamadı: ${message}` });
+  }
+});
+
+/**
+ * POST /api/v1/marketplace/trendyol/orders/import
+ * Seçili Trendyol siparişini satış faturasına çevirir (mevcut fatura motoru).
+ * Kimlik bilgileri saklanmaz; cari önceden tanımlı olmalıdır.
+ */
+router.post('/trendyol/orders/import', async (req, res) => {
+  const tenantId = resolveRequestTenantId(req);
+  const check = validateTrendyolCredentials(req.body);
+  if (!check.ok || !check.normalized) return res.status(400).json({ success: false, message: check.message || 'Trendyol kimlik bilgileri geçersiz.' });
+  const orderNumber = String(req.body?.orderNumber || '').trim();
+  const customerId = String(req.body?.customerId || '').trim();
+  if (!orderNumber || !customerId) {
+    return res.status(400).json({ success: false, message: 'orderNumber ve customerId zorunludur.' });
+  }
+  try {
+    const invoice = await importTrendyolOrderAsInvoice({
+      tenantId,
+      actor: { id: req.user?.id || 'api', name: req.user?.username || req.user?.fullName || req.user?.id || 'api' },
+      credentials: check.normalized,
+      orderNumber,
+      customerId,
+      warehouseId: req.body?.warehouseId ? String(req.body.warehouseId) : undefined,
+    });
+    return res.status(201).json({ success: true, invoice });
+  } catch (err: any) {
+    const status = Number.isInteger(err?.status) ? err.status : 502;
+    return res.status(status).json({ success: false, code: err?.code || null, message: err?.message || 'Sipariş faturaya çevrilemedi.' });
   }
 });
 

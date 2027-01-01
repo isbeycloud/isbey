@@ -2879,6 +2879,10 @@ export const api = {
   // ──────────────────────────────────────────────────────────────────────────
 
   // Müşteri Portalı Dashboard
+  createCustomerScreenLink: (customerId: string, expiresInDays = 30) =>
+    request<{ success: boolean; token: string; path: string; expiresInDays: number }>('/v1/client/customer-screen/link', { method: 'POST', body: JSON.stringify({ customerId, expiresInDays }) }),
+  getPublicCustomerScreen: (token: string) =>
+    request<{ success: boolean; customer: any; balances: any[]; openItems: any; invoices: any[]; movements: any[] }>(`/v1/public/customer-screen/${encodeURIComponent(token)}`),
   getCustomerScreen: (customerId: string, signal?: AbortSignal) =>
     request<{ success: boolean; customer: any; balances: any[]; openItems: { receivable: number; payable: number }; invoices: any[]; movements: any[] }>(`/v1/client/customer-screen${buildQuery({ customerId })}`, { signal }),
   getClientDashboard: () =>

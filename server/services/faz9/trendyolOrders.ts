@@ -1,4 +1,8 @@
 import axios from 'axios';
+import { storage } from '../../db/storage';
+import { isOwnedBy } from '../../security/tenantOwnership';
+import { DocumentConversionService } from '../documentConversionService';
+import type { Invoice } from '../../db/schema';
 
 /**
  * TRENDYOL SİPARİŞ OKUMA (2026-12-31, E8)
@@ -109,4 +113,75 @@ export async function fetchTrendyolOrders(
     page,
     size,
   };
+}
+
+export interface TrendyolImportActor { id: string; name: string }
+
+function codedError(message: string, status: number, code?: string): Error {
+  return Object.assign(new Error(message), { status, code: code || null });
+}
+
+function trendyolOrderDate(order: TrendyolOrder): string {
+  const raw = String(order.createdAt || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10);
+  if (/^\d+$/.test(raw)) {
+    const d = new Date(Number(raw));
+    if (!Number.isNaN(d.getTime())) return d.toISOString().slice(0, 10);
+  }
+  return new Date().toISOString().slice(0, 10);
+}
+
+/**
+ * Siparişi mevcut fatura motoruyla satış faturasına çevirir.
+ * - Cari önceden tanımlı olmalı (bu uç cari UYDURMAZ).
+ * - Satır ürünleri barkod'la eşleşmezse 422 döner, hiçbir kayıt yazılmaz.
+ * - Aynı sipariş ikinci kez içe alınamaz (409) — not izi: TRENDYOL:<no>.
+ */
+export async function importTrendyolOrderAsInvoice(params: {
+  tenantId: string;
+  actor: TrendyolImportActor;
+  credentials: TrendyolCredentials;
+  orderNumber: string;
+  customerId: string;
+  warehouseId?: string;
+}): Promise<Invoice> {
+  const { tenantId, actor, credentials, orderNumber, customerId } = params;
+  const db0 = storage.getState();
+  const customer = (db0.customers || []).find(c => c.id === customerId && isOwnedBy(c, tenantId) && !c.deletedAt);
+  if (!customer) throw codedError('Cari bulunamadı.', 404, 'NOT_FOUND');
+
+  const fetched = await fetchTrendyolOrders(credentials, { page: 0, size: 100 });
+  const order = fetched.orders.find(o => o.orderNumber === orderNumber);
+  if (!order) throw codedError(`Trendyol siparişi bulunamadı: ${orderNumber}`, 404, 'ORDER_NOT_FOUND');
+
+  const marker = `TRENDYOL:${orderNumber}`;
+  const duplicate = (storage.getState().invoices || []).some(i => isOwnedBy(i, tenantId) && String((i as any).notes || '').includes(marker));
+  if (duplicate) throw codedError(`Trendyol siparişi zaten içe aktarıldı: ${orderNumber}`, 409, 'ALREADY_IMPORTED');
+
+  const db = storage.getState();
+  const missing: string[] = [];
+  const items: Array<{ productId: string; quantity: number; unitPrice: number; vatRate?: number }> = [];
+  for (const line of order.lines) {
+    const product = (db.products || []).find(pr =>
+      isOwnedBy(pr, tenantId) && pr.active !== false && line.barcode && (pr.barcode === line.barcode || pr.code === line.barcode));
+    if (!product) { missing.push(line.barcode || line.name || '?'); continue; }
+    items.push({ productId: product.id, quantity: line.quantity, unitPrice: line.price, vatRate: (product as any).vatRate });
+  }
+  if (missing.length) {
+    throw codedError(`Ürün kartı bulunamayan satırlar (barkod/kod): ${missing.join(', ')}. Önce ürün kartlarını oluşturun.`, 422, 'PRODUCTS_MISSING');
+  }
+  if (!items.length) throw codedError('Siparişte içe aktarılabilir satır yok.', 422, 'EMPTY_ORDER');
+
+  const firstProduct: any = (db.products || []).find(pr => pr.id === items[0].productId);
+  return DocumentConversionService.createInvoice({
+    tenantId,
+    type: 'SALES',
+    customerId,
+    date: trendyolOrderDate(order),
+    warehouseId: params.warehouseId || firstProduct?.warehouseId,
+    items,
+    notes: marker,
+    userId: actor.id,
+    username: actor.name,
+  });
 }

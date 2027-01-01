@@ -1,0 +1,73 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "İŞBEY Dış Geliştirici API",
+    "version": "1.0.0",
+    "description": "Firma API anahtarıyla çalışan salt-okunur dış API. Tenant kimliği yalnız anahtardan çözümlenir. Anahtar: Geliştirici > API Anahtarları ekranından üretilir (X-Api-Key başlığı veya Authorization: Bearer isb_...)."
+  },
+  "servers": [{ "url": "https://isbey.com.tr" }],
+  "components": {
+    "securitySchemes": {
+      "ApiKeyAuth": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Api-Key",
+        "description": "isb_live_... veya isb_test_... anahtarı. Bearer olarak da gönderilebilir."
+      }
+    },
+    "parameters": {
+      "InvoiceId": { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+    },
+    "responses": {
+      "Unauthorized": { "description": "API anahtarı gerekli veya geçersiz (401). Kod: API_KEY_REQUIRED / INVALID_KEY / EXPIRED_KEY." },
+      "Forbidden": { "description": "Anahtarın gerekli scope'u yok (403). Kod: SCOPE_REQUIRED." },
+      "NotFound": { "description": "Kayıt bulunamadı (404). Başka firmanın kaydı da 404 döner." }
+    }
+  },
+  "security": [{ "ApiKeyAuth": [] }],
+  "paths": {
+    "/api/v1/external/me": {
+      "get": {
+        "summary": "Anahtar bilgisi (tenant + scope listesi)",
+        "responses": {
+          "200": { "description": "OK" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/api/v1/external/customers": {
+      "get": {
+        "summary": "Firmanın carileri (salt-okunur)",
+        "security": [{ "ApiKeyAuth": [] }],
+        "responses": {
+          "200": { "description": "OK — { success, count, customers[] }" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/api/v1/external/invoices": {
+      "get": {
+        "summary": "Faturalar (salt-okunur, scope: invoices.read)",
+        "parameters": [{ "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 500, "default": 100 } }],
+        "responses": {
+          "200": { "description": "OK — { success, count, invoices[] }" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/api/v1/external/invoices/{id}": {
+      "get": {
+        "summary": "Tek fatura (scope: invoices.read)",
+        "parameters": [{ "$ref": "#/components/parameters/InvoiceId" }],
+        "responses": {
+          "200": { "description": "OK" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    }
+  }
+}

@@ -107,6 +107,22 @@ export class BankMatchingService {
         }
       }
 
+      // 5. Yalnız tutar eşleşmesi: müşteri bulunamadıysa açık tek fatura öner.
+      if (!matchedCustomer && !matchedInvoice) {
+        const amountCandidates = invoices.filter(
+          i => i.paymentStatus !== 'PAID' && Math.abs((i.grandTotal || 0) - Math.abs(btx.amount || 0)) < 0.01
+        );
+        if (amountCandidates.length === 1) {
+          const candidateCustomer = customers.find(c => c.id === amountCandidates[0].customerId);
+          if (candidateCustomer) {
+            matchedInvoice = amountCandidates[0];
+            matchedCustomer = candidateCustomer;
+            score += 30;
+            rules.push('EXACT_AMOUNT_ONLY_MATCH');
+          }
+        }
+      }
+
       const finalScore = Math.min(100, score);
       const matchStatus = finalScore >= 80 ? 'PROPOSED' : 'PROPOSED';
 

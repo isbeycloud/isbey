@@ -43,6 +43,9 @@ const { UblInvoiceBuilder } = await import('../services/ubl/ublInvoiceBuilder');
 const externalRouter = (await import('../routes/v1/externalApi')).default;
 const clientRouter = (await import('../routes/v1/client')).default;
 const marketplaceRouter = (await import('../routes/v1/marketplace')).default;
+const publicCustomerScreenRouter = (await import('../routes/v1/publicCustomerScreen')).default;
+const { createCustomerScreenToken } = await import('../services/customerScreen');
+const { BankMatchingService } = await import('../services/bankMatchingService');
 
 const TENANT = 'a';
 const OTHER = 'b';
@@ -79,6 +82,7 @@ app.use('/api/invoices', invoicesRouter);
 app.use('/api/v1/invoices', v1InvoicesRouter);
 app.use((req: any, res: any, next: any) => { req.tenantId = TENANT; req.user = { id: 'admin-test' }; next(); });
 app.use('/api/v1/client', clientRouter);
+app.use('/api/v1/public/customer-screen', publicCustomerScreenRouter);
 app.use('/api/v1/marketplace', marketplaceRouter);
 const server = app.listen(0, '127.0.0.1');
 await new Promise<void>(resolve => server.once('listening', resolve));
@@ -244,6 +248,71 @@ try {
     }
     console.log(`PASS: ${route} ihracat yanıtı, disk kaydı, alıcı ülkesi ve gümrük referansı`);
   }
+
+  // ── E7b: Paylaşılan salt-okunur bağlantı ─────────────────────────────────
+  const secret = process.env.JWT_SECRET!;
+  const pubToken = createCustomerScreenToken(TENANT, 'customer-a', secret, 7);
+  const pubRes = await fetch(`${base}/api/v1/public/customer-screen/${pubToken}`);
+  assert.equal(pubRes.status, 200);
+  const pubBody: any = await pubRes.json();
+  assert.equal(pubBody.customer.title, 'Müşteri A');
+  const tampered = pubToken.slice(0, -1) + (pubToken.endsWith('A') ? 'B' : 'A');
+  assert.equal((await fetch(`${base}/api/v1/public/customer-screen/${tampered}`)).status, 401);
+  const expiredToken = createCustomerScreenToken(TENANT, 'customer-a', secret, -1);
+  assert.equal((await fetch(`${base}/api/v1/public/customer-screen/${expiredToken}`)).status, 401);
+
+  // ── E8b: Trendyol siparişi faturaya çevirme ──────────────────────────────
+  storage.update(state => {
+    state.products = [...(state.products || []), { id: 'prd-ty', tenantId: TENANT, code: 'TY-1', barcode: '8691111', name: 'Trendyol Ürünü', unit: 'Adet', purchasePrice: 80, salePrice: 125, vatRate: 20, currentStock: 10, stock: 10, criticalStock: 0, warehouseId: 'wh-a', active: true, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' } as any];
+  }, true);
+  const originalGet2 = axios.get;
+  let tyOrder: any = { id: 555, orderNumber: 'TY2026001', customerFirstName: 'Ali', customerLastName: 'Veli', status: 'Created', currencyCode: 'TRY', totalPrice: 250, createdDate: '2026-12-31', lines: [{ barcode: '8691111', productName: 'Trendyol Ürünü', quantity: 2, price: 125 }] };
+  axios.get = (async () => ({ data: { content: [tyOrder], totalPages: 1 } })) as typeof axios.get;
+  try {
+    const importRes = await fetch(`${base}/api/v1/marketplace/trendyol/orders/import`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sellerId: '12345', apiKey: 'api-key-x', apiSecret: 'secret-y', orderNumber: 'TY2026001', customerId: 'customer-a', warehouseId: 'wh-a' }),
+    });
+    assert.equal(importRes.status, 201, await importRes.clone().text());
+    const importBody: any = await importRes.json();
+    assert.ok(String(importBody.invoice.notes || '').includes('TRENDYOL:TY2026001'));
+    assert.equal(importBody.invoice.grandTotal, 300);
+    assert.equal((storage.getState().products || []).find((pr: any) => pr.id === 'prd-ty')?.currentStock, 8);
+
+    const dupRes = await fetch(`${base}/api/v1/marketplace/trendyol/orders/import`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sellerId: '12345', apiKey: 'api-key-x', apiSecret: 'secret-y', orderNumber: 'TY2026001', customerId: 'customer-a', warehouseId: 'wh-a' }),
+    });
+    assert.equal(dupRes.status, 409);
+
+    tyOrder = { ...tyOrder, orderNumber: 'TY2026002', lines: [{ barcode: 'YOK-999', productName: 'Bilinmeyen', quantity: 1, price: 10 }] };
+    const missRes = await fetch(`${base}/api/v1/marketplace/trendyol/orders/import`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sellerId: '12345', apiKey: 'api-key-x', apiSecret: 'secret-y', orderNumber: 'TY2026002', customerId: 'customer-a', warehouseId: 'wh-a' }),
+    });
+    assert.equal(missRes.status, 422);
+  } finally {
+    axios.get = originalGet2;
+  }
+
+  // ── Banka: yalnız-tutar önerisi ──────────────────────────────────────────
+  storage.update(state => {
+    (state.invoices as any[]).push({ id: 'inv-amt', invoiceNo: 'TSF2026000777', tenantId: TENANT, customerId: 'customer-a', customerTitle: 'Müşteri A', type: 'SALES', status: 'APPROVED', paymentStatus: 'UNPAID', grandTotal: 777, paidAmount: 0, currency: 'TRY', date: '2026-12-29', items: [] });
+    (state as any).bankTransactions = [{ id: 'btx-amt', tenantId: TENANT, bankAccountId: 'bank-x', amount: 777, date: '2026-12-29', description: 'EFT ile gönderildi', direction: 'IN', type: 'HAVALE_EFT_IN', currency: 'TRY' }];
+  }, true);
+  const suggestions = await BankMatchingService.analyzeBankTransactions(TENANT);
+  const amtSuggestion = suggestions.find(x => x.bankTransaction.id === 'btx-amt');
+  assert.ok(amtSuggestion?.match.matchRules?.includes('EXACT_AMOUNT_ONLY_MATCH'), `tutar-only kuralı çalışmalı: ${JSON.stringify(amtSuggestion?.match.matchRules)}`);
+  assert.equal(amtSuggestion?.matchedInvoice?.invoiceNo, 'TSF2026000777');
+
+  // ── E9b: OpenAPI şeması ──────────────────────────────────────────────────
+  const openapi = JSON.parse(readFileSync('public/openapi.json', 'utf8'));
+  assert.equal(openapi.openapi, '3.0.3');
+  assert.ok(openapi.paths['/api/v1/external/me']);
+  assert.ok(openapi.paths['/api/v1/external/customers']);
+  assert.ok(openapi.paths['/api/v1/external/invoices']);
+  assert.ok(openapi.paths['/api/v1/external/invoices/{id}']);
+  assert.ok(openapi.components.securitySchemes.ApiKeyAuth);
 
   console.log('E9 API anahtarı + E7 müşteri ekranı + E8 pazaryeri dürüstlüğü/Trendyol + K1 ihracat PASS.');
 } finally {
