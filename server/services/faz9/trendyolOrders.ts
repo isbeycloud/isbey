@@ -188,25 +188,35 @@ export async function importTrendyolOrderAsInvoice(params: {
   if (!(order.total > 0)) {
     throw codedError('Sipariş toplamı okunamadı; tutar mutabakatı yapılamadığı için içe aktarma yapılmadı.', 422, 'ORDER_TOTAL_MISSING');
   }
-  const expected = grossOf(items);
-  if (Math.abs(expected - order.total) > 0.02) {
-    // Fiyatlar KDV dahil geldiyse nete çevir. Birim fiyat 6 ondalığa yuvarlanır
-    // ve kuruş farkı ilk satıra dağıtılır; böylece toplam kuruşu kuruşuna tutar.
+  // KURUŞ KESİN MUTABAKAT (2026-12-31): Nihai fatura toplamı sipariş
+  // toplamıyla kuruş bazında BİREBİR eşit olmalı; eşitlik sağlanamazsa
+  // işlem reddedilir (toleransla yanlış tutarlı fatura üretilmez).
+  const target = round2(order.total);
+  const exactOf = (list: typeof items) => grossOf(list) === target;
+  let chosen: typeof items | null = null;
+  if (exactOf(items)) {
+    chosen = items;
+  } else {
     const round6 = (n: number) => Math.round(n * 1000000) / 1000000;
     const netDown = items.map(it => ({ ...it, unitPrice: round6(it.unitPrice / (1 + (it.vatRate || 0) / 100)) }));
-    let diff = round2(order.total - grossOf(netDown));
-    if (diff !== 0 && Math.abs(diff) <= 0.05 && netDown[0] && netDown[0].quantity > 0) {
-      const first = netDown[0];
-      const deltaUnit = round6(diff / (first.quantity * (1 + (first.vatRate || 0) / 100)));
-      netDown[0] = { ...first, unitPrice: round6(first.unitPrice + deltaUnit) };
-      diff = round2(order.total - grossOf(netDown));
+    const candidates: Array<typeof items> = [netDown];
+    const diff0 = round2(target - grossOf(netDown));
+    // Kuruş farkı dağıtımı yalnız kuruş düzeyindeki kalıntıda yapılır;
+    // büyük farkta birim fiyatı şişirmek sahte mutabakat üretir.
+    if (diff0 !== 0 && Math.abs(diff0) <= 0.05) {
+      for (let i = 0; i < netDown.length; i++) {
+        const it = netDown[i];
+        if (!(it.quantity > 0)) continue;
+        const deltaUnit = round6(diff0 / (it.quantity * (1 + (it.vatRate || 0) / 100)));
+        candidates.push(netDown.map((x, j) => (j === i ? { ...x, unitPrice: round6(x.unitPrice + deltaUnit) } : x)));
+      }
     }
-    if (diff === 0 || Math.abs(diff) <= 0.02) {
-      items.splice(0, items.length, ...netDown);
-    } else {
-      throw codedError(`Tutar mutabakatı sağlanamadı: sipariş toplamı ${order.total} TL, hesaplanan fatura toplamı ${expected} TL. İçe aktarma yapılmadı.`, 422, 'AMOUNT_MISMATCH');
-    }
+    chosen = candidates.find(c => exactOf(c)) || null;
   }
+  if (!chosen) {
+    throw codedError(`Tutar mutabakatı sağlanamadı: sipariş toplamı ${target} TL, hesaplanan fatura toplamı ${grossOf(items)} TL. Kuruşu kuruşuna eşit fatura üretilemediği için içe aktarma yapılmadı.`, 422, 'AMOUNT_MISMATCH');
+  }
+  items.splice(0, items.length, ...chosen);
 
   const firstProduct: any = (db.products || []).find(pr => pr.id === items[0].productId);
   return DocumentConversionService.createInvoice({

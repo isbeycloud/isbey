@@ -324,6 +324,26 @@ try {
     });
     assert.equal(zeroTotalRes.status, 422);
     assert.equal(((await zeroTotalRes.json()) as any).code, 'ORDER_TOTAL_MISSING');
+
+    // Kuruş kesin mutabakat: 299,99 sipariş birebir 299,99 faturalaşmalı.
+    tyOrder = { ...tyOrder, orderNumber: 'TY29999X', totalPrice: 299.99, lines: [{ barcode: '8691111', productName: 'Trendyol Ürünü', quantity: 1, price: 249.99 }] };
+    const exactRes = await fetch(`${base}/api/v1/marketplace/trendyol/orders/import`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sellerId: '12345', apiKey: 'api-key-x', apiSecret: 'secret-y', orderNumber: 'TY29999X', customerId: 'customer-a', warehouseId: 'wh-a' }),
+    });
+    assert.equal(exactRes.status, 201, await exactRes.clone().text());
+    const exactBody: any = await exactRes.json();
+    assert.equal(exactBody.invoice.grandTotal, 299.99);
+
+    // Kuruş kesin mutabakat: 125,01 toplamı bu KDV oranında kuruşuna tutturulamazsa reddedilmeli.
+    tyOrder = { ...tyOrder, orderNumber: 'TY12501X', totalPrice: 125.01, lines: [{ barcode: '8691111', productName: 'Trendyol Ürünü', quantity: 1, price: 125 }] };
+    const kurusRes = await fetch(`${base}/api/v1/marketplace/trendyol/orders/import`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sellerId: '12345', apiKey: 'api-key-x', apiSecret: 'secret-y', orderNumber: 'TY12501X', customerId: 'customer-a', warehouseId: 'wh-a' }),
+    });
+    assert.equal(kurusRes.status, 422);
+    assert.equal(((await kurusRes.json()) as any).code, 'AMOUNT_MISMATCH');
+    assert.ok(!(storage.getState().invoices || []).some((i: any) => String(i.notes || '').includes('TRENDYOL:TY12501X')), '125,01 için fatura üretilmemeli');
   } finally {
     axios.get = originalGet2;
   }
