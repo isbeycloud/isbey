@@ -32,6 +32,8 @@ process.env.HIZLI_BILISIM_ALLOW_PROD = 'false';
 process.env.HIZLI_BILISIM_IS_TEST_MODE = 'true';
 
 const { storage } = await import('../db/storage');
+const { generateToken } = await import('../routes/auth');
+const { invoicesRouter } = await import('../routes/invoices');
 const { ApiPlatformService } = await import('../services/faz9/apiPlatformService');
 const { GenericMockConnector } = await import('../services/faz9/integrationFramework');
 const { fetchTrendyolOrders, validateTrendyolCredentials } = await import('../services/faz9/trendyolOrders');
@@ -71,6 +73,7 @@ storage.update(state => {
 const app = express();
 app.use(express.json());
 app.use('/api/v1/external', externalRouter);
+app.use('/api/invoices', invoicesRouter);
 app.use((req: any, res: any, next: any) => { req.tenantId = TENANT; req.user = { id: 'admin-test' }; next(); });
 app.use('/api/v1/client', clientRouter);
 app.use('/api/v1/marketplace', marketplaceRouter);
@@ -193,6 +196,33 @@ try {
 
   const withoutCustoms = UblInvoiceBuilder.buildXml({ invoice: baseInvoice, tenant, customer, uuid, profile: 'IHRACAT' } as any);
   assert.ok(!withoutCustoms.includes('Gümrük Beyannamesi'), 'alan yoksa referans yazılmamalı');
+
+  // ── K1b: e-İhracat alanları HTTP kayıt zincirinden geçmeli (bağımsız bulgu) ──
+  storage.update(state => {
+    const customer = (state.customers || []).find(c => c.id === 'customer-a') as any;
+    if (customer) customer.taxNumber = ''; // mükellefiyet sorgusundan kaçın (ağ yok)
+    state.warehouses = [{ id: 'wh-a', tenantId: TENANT, code: 'WH-A', name: 'Test Deposu', isDefault: true, active: true, createdAt: '2026-01-01T00:00:00.000Z' } as any];
+    state.products = [{ id: 'prd-a', tenantId: TENANT, code: 'IHRA-1', name: 'İhracat Ürünü', unit: 'Adet', purchasePrice: 50, salePrice: 100, vatRate: 0, currentStock: 10, stock: 10, criticalStock: 0, warehouseId: 'wh-a', active: true, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' } as any];
+  }, true);
+  const invToken = generateToken(storage.getState().users[0] as any, TENANT);
+  const invRes = await fetch(`${base}/api/invoices`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${invToken}` },
+    body: JSON.stringify({
+      type: 'SALES', customerId: 'customer-a', warehouseId: 'wh-a', date: '2026-12-28',
+      invoiceProfile: 'IHRACAT', customsDeclarationNo: 'GB2026000001', buyerCountryCode: 'de',
+      items: [{ productId: 'prd-a', quantity: 1, unitPrice: 100, vatRate: 0, exemptionReasonCode: '351' }],
+    }),
+  });
+  assert.equal(invRes.status, 200, await invRes.clone().text());
+  const invBody: any = await invRes.json();
+  const created: any = invBody.invoice || invBody;
+  assert.equal(created.invoiceProfile, 'IHRACAT');
+  assert.equal(created.customsDeclarationNo, 'GB2026000001', 'gümrük beyannamesi kaydedilmeli');
+  assert.equal(created.buyerCountryCode, 'DE', 'alıcı ülke kodu büyük harfle kaydedilmeli');
+  const persisted: any = (storage.getState().invoices || []).find(i => i.id === created.id);
+  assert.equal(persisted?.customsDeclarationNo, 'GB2026000001');
+  assert.equal(persisted?.buyerCountryCode, 'DE');
 
   console.log('E9 API anahtarı + E7 müşteri ekranı + E8 pazaryeri dürüstlüğü/Trendyol + K1 ihracat PASS.');
 } finally {

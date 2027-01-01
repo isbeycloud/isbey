@@ -410,9 +410,11 @@ async function runDeepSystemTest() {
       module: 'Marketplace',
       scenario: 'Entegrasyon Servisi Canlı Bağlantı / Ping Testi',
       input: 'Connector: garanti-bbva',
-      expected: 'Healthy: true, Gecikme < 100ms',
+      // 2026-12-31 düzeltme: Yapılandırılmamış Garanti BBVA bağlantısı
+      // başarılı GÖRÜNEMEZ; sağlıklı sayılmaması doğru davranıştır.
+      expected: 'Healthy: false (yapılandırılmamış bağlantı kullanılamaz), açık hata mesajı',
       actual: `Healthy: ${pingRes.healthy}, Latency: ${pingRes.latencyMs}ms (${pingRes.message})`,
-      status: pingRes.healthy ? 'PASS' : 'FAIL',
+      status: !pingRes.healthy && /henüz yapılandırılmadı|yapılandırılmadı/.test(pingRes.message) ? 'PASS' : 'FAIL',
     });
 
     // -------------------------------------------------------------

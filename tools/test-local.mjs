@@ -140,6 +140,8 @@ const suites = [
   'autoTransferPanelTest.ts',
   // 2026-12-31: E9 API anahtarı zorlaması + E7 müşteri ekranı + E8 dürüstlük/Trendyol + K1 ihracat.
   'developerApiCustomerScreenMarketplaceTest.ts',
+  // 2027-01-01: Derin sistem E2E (Garanti beklentisi düzeltildi: yapılandırılmamış bağlantı sağlıklı görünmez).
+  'deepE2ESystemTest.ts',
   // 2026-12-31: Tekrarlayan gider/maaş + vade hatırlatma + PWA + e-SMM/müstahsil uçları.
   'recurrenceDuePwaHizliDocumentsTest.ts',
   'serviceEntitlementsTest.ts',

@@ -64,6 +64,9 @@ export interface CreateInvoiceParams {
   userId: string;
   username?: string;
   invoiceProfile?: Invoice['invoiceProfile'];
+  /** 2026-12-31 (K1): İhracat gümrük beyannamesi no + alıcı ülke kodu (ISO 2). */
+  customsDeclarationNo?: string;
+  buyerCountryCode?: string;
   /** 2026-12-29: GİB fatura tipi (InvoiceTypeCode). Verilmezse satışta SATIS. */
   invoiceCategory?: Invoice['invoiceCategory'];
   /** 2026-12-17: niş belge türü (bilgi amaçlı; hesabı DEĞİŞTİRMEZ). */
@@ -458,6 +461,9 @@ export class DocumentConversionService {
       sourceWaybillId,
       currency: 'TRY',
       invoiceProfile: params.invoiceProfile,
+      // K1: ihracat alanları yalnız geçerli değerle yazılır (eklemeli alanlar).
+      ...(typeof params.customsDeclarationNo === 'string' && params.customsDeclarationNo.trim() ? { customsDeclarationNo: params.customsDeclarationNo.trim() } : {}),
+      ...(typeof params.buyerCountryCode === 'string' && /^[A-Za-z]{2}$/.test(params.buyerCountryCode.trim()) ? { buyerCountryCode: params.buyerCountryCode.trim().toUpperCase() } : {}),
       invoiceCategory,
       withholdingCode: singleWithholdingCode,
       withholdingRate: singleWithholdingCode ? (findWithholding(singleWithholdingCode)?.Orani ?? 0) / 100 : undefined,
