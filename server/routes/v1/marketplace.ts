@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { MarketplaceService } from '../../services/faz9/marketplaceService';
 import { GenericMockConnector } from '../../services/faz9/integrationFramework';
+import { fetchTrendyolOrders, validateTrendyolCredentials } from '../../services/faz9/trendyolOrders';
 // FAZ 25.2-C: tenantId yalnızca token'dan çözümlenir (query/body/header kaynağı yasak)
 import { resolveRequestTenantId } from '../../security/policies';
 import { GarantiBankingUnavailableError, garantiBankingUnavailableMessage, isGarantiBankingApp } from '../../services/payments/garantiBankingAvailability';
@@ -78,6 +79,28 @@ router.post('/test-connection', async (req, res) => {
   const connector = new GenericMockConnector(appSlug, tenantId);
   const result = await connector.testConnection();
   return res.json(result);
+});
+
+/**
+ * POST /api/v1/marketplace/trendyol/orders
+ * Trendyol siparişlerini SALT-OKUNUR listeler (fatura/stok yazmaz).
+ * Kimlik bilgileri istek gövdesinden alınır, saklanmaz/loglanmaz.
+ */
+router.post('/trendyol/orders', async (req, res) => {
+  // Tenant, mevcut v1 düzenindeki gibi JWT oturumundan çözümlenir (upstream requireAuth).
+  resolveRequestTenantId(req);
+  const check = validateTrendyolCredentials(req.body);
+  if (!check.ok || !check.normalized) return res.status(400).json({ success: false, message: check.message || 'Trendyol kimlik bilgileri geçersiz.' });
+  try {
+    const result = await fetchTrendyolOrders(check.normalized, {
+      page: Number(req.body?.page), size: Number(req.body?.size),
+      status: req.body?.status ? String(req.body.status) : undefined,
+    });
+    return res.json({ success: true, count: result.orders.length, totalPages: result.totalPages, orders: result.orders });
+  } catch (err: any) {
+    const message = err?.response?.data?.message || err?.response?.data?.Message || err?.message || 'Trendyol siparişleri alınamadı.';
+    return res.status(502).json({ success: false, message: `Trendyol siparişleri alınamadı: ${message}` });
+  }
 });
 
 export default router;

@@ -70,6 +70,8 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
 
   // Advanced E-Invoice / E-Transformation state
   const [invoiceProfile, setInvoiceProfile] = useState<InvoiceProfile>('TICARIFATURA');
+  const [customsDeclarationNo, setCustomsDeclarationNo] = useState('');
+  const [buyerCountryCode, setBuyerCountryCode] = useState('');
   const [invoiceCategory, setInvoiceCategory] = useState<InvoiceCategory>('SATIS');
   // 2026-12-17: niş belge türü (Logo Cloud "ihraç kayıtlı, konsinye, fason,
   // numune, proforma…") — bilgi amaçlı; GİB tipini ve hesabı DEĞİŞTİRMEZ.
@@ -711,7 +713,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
         currency,
         exchangeRate,
         invoiceProfile,
-        invoiceCategory,
+        ...(invoiceProfile === 'IHRACAT' ? { customsDeclarationNo: customsDeclarationNo.trim() || undefined, buyerCountryCode: buyerCountryCode.trim().toUpperCase() || undefined } : {}),        invoiceCategory,
         ...(invoiceSubType && invoiceSubType !== 'NORMAL' ? { invoiceSubType } : {}),
         recipientTaxNumber: selectedCustomer.taxNumber,
         recipientAliasGB: taxpayerInfo?.aliases?.find((a: any) => a.type === 'GB')?.alias,
@@ -1070,6 +1072,19 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({ isOpen, onClos
                         <option value="IDIS" disabled={invoiceType === 'SALES' && taxpayerInfo?.isEInvoiceUser === false}>İDİS (İnşaat Demiri İzleme)</option>
                         <option value="HKS" disabled={invoiceType === 'SALES' && taxpayerInfo?.isEInvoiceUser === false}>Hal Kayıt Sistemi (HKS)</option>
                       </select>
+                    </div>
+                  </div>
+                )}
+
+                                {invoiceProfile === 'IHRACAT' && (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                    <div>
+                      <label className="form-label">Gümrük Beyannamesi No</label>
+                      <input type="text" className="form-input" aria-label="Gümrük Beyannamesi No" value={customsDeclarationNo} onChange={event => setCustomsDeclarationNo(event.target.value)} placeholder="Örn: 34GB2026000001" />
+                    </div>
+                    <div>
+                      <label className="form-label">Alıcı Ülke Kodu (ISO)</label>
+                      <input type="text" className="form-input" aria-label="Alıcı Ülke Kodu" maxLength={2} value={buyerCountryCode} onChange={event => setBuyerCountryCode(event.target.value.toUpperCase())} placeholder="DE" />
                     </div>
                   </div>
                 )}

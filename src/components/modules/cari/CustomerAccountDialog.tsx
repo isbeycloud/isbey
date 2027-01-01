@@ -3,6 +3,7 @@ import { useAuth } from '../../../context/AuthContext';
 import { api, ApiError } from '../../../services/api';
 import type { Customer, CurrentTransaction } from '../../../types';
 import type { DueAlertResponse } from '../../../types/dueAlerts';
+import { CustomerScreenPanel } from '../client/CustomerScreenPanel';
 import { Modal } from '../../common/Modal';
 
 export type CustomerAccountAction = 'sale' | 'purchase' | 'quote' | 'collection' | 'payment' | 'voucher' | 'statement' | 'transfer';
@@ -35,6 +36,7 @@ export function CustomerAccountDialog({ customer, close, onAction, refreshKey }:
     { id: 'statement', label: 'Ekstre', available: true },
   ];
   const [movements, setMovements] = useState<CurrentTransaction[]>();
+  const [showCustomerScreen, setShowCustomerScreen] = useState(false);
   const [movementError, setMovementError] = useState(false);
   const [due, setDue] = useState<DueAlertResponse>();
   const [dueError, setDueError] = useState(false);
@@ -56,7 +58,9 @@ export function CustomerAccountDialog({ customer, close, onAction, refreshKey }:
   const currency = customer.currency || 'TRY';
   return <Modal isOpen onClose={close} title={`Cari Kart · ${customer.title}`} size="large">
     {customer.balancesByCurrency?.length ? <p>{customer.code} · {customer.balancesByCurrency.map(row=><strong key={row.currency} style={{marginRight:12}}>{amount(row.balance,row.currency)}</strong>)}</p> : <p>{customer.code} · <strong>{amount(Math.abs(customer.balance), currency)}</strong> {customer.balance > 0 ? 'alacağımız' : customer.balance < 0 ? 'borcumuz' : 'bakiye'}</p>}
+    {showCustomerScreen && <CustomerScreenPanel customerId={customer.id} customerTitle={customer.title} />}
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBlock: '12px 20px' }}>
+      <button type="button" className="btn btn-secondary" aria-expanded={showCustomerScreen} onClick={() => setShowCustomerScreen(v => !v)}>Müşteri Ekranı</button>
       {actions.filter(action => action.available).map(action =>
         <button key={action.id} type="button" className={`btn ${action.id === 'sale' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => onAction(action.id)}>{action.label}</button>)}
     </div>

@@ -47,18 +47,21 @@ export class ApiPlatformService {
   /**
    * API Key doğrulaması ve scope kontrolü
    */
-  public static validateApiKey(plainKey: string, requiredScope?: string): { valid: boolean; tenantId?: string; error?: string } {
+  public static validateApiKey(plainKey: string, requiredScope?: string): { valid: boolean; tenantId?: string; applicationId?: string; credentialId?: string; scopes?: string[]; error?: string; errorCode?: 'INVALID_KEY' | 'SCOPE_REQUIRED' | 'EXPIRED_KEY' } {
     const db = storage.getState();
     const hash = crypto.createHash('sha256').update(plainKey).digest('hex');
 
-    const cred = (db.apiKeyCredentials || []).find(k => k.keyFingerprint === hash && !k.isRevoked);
-    if (!cred) return { valid: false, error: 'Geçersiz veya iptal edilmiş API Anahtarı.' };
-
-    if (requiredScope && !cred.scopes.includes(requiredScope) && !cred.scopes.includes('*')) {
-      return { valid: false, error: `Bu işlem için yetkiniz yok (${requiredScope} scope gerekli).` };
+    const cred = (db.apiKeyCredentials || []).find(k => k.keyFingerprint === hash);
+    if (!cred || cred.isRevoked) return { valid: false, errorCode: 'INVALID_KEY', error: 'Geçersiz veya iptal edilmiş API Anahtarı.' };
+    if (cred.expiresAt && Date.parse(cred.expiresAt) <= Date.now()) {
+      return { valid: false, errorCode: 'EXPIRED_KEY', error: 'API anahtarının süresi dolmuş.' };
     }
 
-    return { valid: true, tenantId: cred.tenantId };
+    if (requiredScope && !cred.scopes.includes(requiredScope) && !cred.scopes.includes('*')) {
+      return { valid: false, errorCode: 'SCOPE_REQUIRED', tenantId: cred.tenantId, applicationId: cred.applicationId, credentialId: cred.id, scopes: cred.scopes, error: `Bu işlem için yetkiniz yok (${requiredScope} scope gerekli).` };
+    }
+
+    return { valid: true, tenantId: cred.tenantId, applicationId: cred.applicationId, credentialId: cred.id, scopes: cred.scopes };
   }
 
   /**

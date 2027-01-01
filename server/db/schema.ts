@@ -739,6 +739,9 @@ export interface Invoice {
   currency?: 'TRY' | 'USD' | 'EUR' | 'GBP';
   exchangeRate?: number;
   invoiceProfile?: InvoiceProfile;
+  /** 2026-12-31 (K1): İhracat gümrük beyanname no + alıcı ülke kodu (opsiyonel, eklemeli). */
+  customsDeclarationNo?: string;
+  buyerCountryCode?: string;
   invoiceCategory?: InvoiceCategory;
   /** 2026-12-17: niş belge türü (bilgi amaçlı; GİB tipini ve hesabı DEĞİŞTİRMEZ). */
   invoiceSubType?: InvoiceSubType;

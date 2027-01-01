@@ -94,6 +94,14 @@ export class UblInvoiceBuilder {
       <cbc:EmbeddedDocumentBinaryObject mimeCode="application/xml" encodingCode="Base64" characterSetCode="UTF-8" filename="fatura.xslt">${Buffer.from(xsltContent, 'utf8').toString('base64')}</cbc:EmbeddedDocumentBinaryObject>
     </cac:Attachment>
   </cac:AdditionalDocumentReference>` : '';
+    // K1 (2026-12-31): İhracat profilinde gümrük beyannamesi referansı.
+    const customsNo = String((params.invoice as any).customsDeclarationNo || '').replace(/[<>&"]/g, '').trim();
+    const customsAttachment = effectiveProfile === 'IHRACAT' && customsNo ? `
+  <cac:AdditionalDocumentReference>
+    <cbc:ID>${customsNo}</cbc:ID>
+    <cbc:IssueDate>${issueDate}</cbc:IssueDate>
+    <cbc:DocumentType>Gümrük Beyannamesi</cbc:DocumentType>
+  </cac:AdditionalDocumentReference>` : '';
 
     return `<?xml version="1.0" encoding="UTF-8"?>
 ${xsltPi}<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
@@ -111,7 +119,7 @@ ${xsltPi}<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
   <cbc:IssueTime>${issueTime}</cbc:IssueTime>
   <cbc:InvoiceTypeCode>${invoiceType}</cbc:InvoiceTypeCode>
   <cbc:DocumentCurrencyCode>${currency}</cbc:DocumentCurrencyCode>${params.invoice.fiscalCurrency === 'TRY' && params.invoice.currency !== 'TRY' ? `<cbc:Note>Muhasebe kaydı ${params.invoice.currency}; 1 ${params.invoice.currency} = ${Number(params.invoice.exchangeRate)} TRY.</cbc:Note>` : ''}
-  <cbc:LineCountNumeric>${(invoice.items || []).length}</cbc:LineCountNumeric>${xsltAttachment}
+  <cbc:LineCountNumeric>${(invoice.items || []).length}</cbc:LineCountNumeric>${customsAttachment}${xsltAttachment}
   
   <!-- Gönderici (Satıcı) Bilgileri -->
   <cac:AccountingSupplierParty>

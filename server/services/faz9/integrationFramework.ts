@@ -30,6 +30,7 @@ export class GenericMockConnector implements IIntegrationProvider {
   async sync(direction: 'INCOMING' | 'OUTGOING' | 'BIDIRECTIONAL'): Promise<IntegrationSyncJobRecord> {
     if (isGarantiBankingApp(this.appSlug)) throw new GarantiBankingUnavailableError();
     const now = new Date().toISOString();
+    const startMs = Date.now();
     return await storage.runTransaction((draft: DatabaseState) => {
       if (!draft.integrationSyncJobs) draft.integrationSyncJobs = [];
 
@@ -38,10 +39,14 @@ export class GenericMockConnector implements IIntegrationProvider {
         tenantId: this.tenantId,
         appSlug: this.appSlug,
         direction,
-        status: 'SUCCESS',
-        recordsProcessed: 14,
+        // DÜRÜSTLÜK (2026-12-31): Gerçek sağlayıcı senkronu tanımlı değil;
+        // sahte SUCCESS/14 kayıt üretilmez. Sağlayıcı okuması trendyolOrders
+        // servisiyle ayrıca yapılır; bu iş kaydı başarısızlık olarak yazılır.
+        status: 'FAILED',
+        recordsProcessed: 0,
         recordsFailed: 0,
-        durationMs: 320,
+        errorMessage: 'Gerçek sağlayıcı senkronu bu uygulama için tanımlı değil; sahte başarı üretilmez. Sağlayıcı API entegrasyonu ayrıca kurulmalıdır.',
+        durationMs: Math.max(1, Date.now() - startMs),
         createdAt: now,
       };
 

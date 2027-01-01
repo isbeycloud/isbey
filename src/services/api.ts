@@ -2879,6 +2879,8 @@ export const api = {
   // ──────────────────────────────────────────────────────────────────────────
 
   // Müşteri Portalı Dashboard
+  getCustomerScreen: (customerId: string, signal?: AbortSignal) =>
+    request<{ success: boolean; customer: any; balances: any[]; openItems: { receivable: number; payable: number }; invoices: any[]; movements: any[] }>(`/v1/client/customer-screen${buildQuery({ customerId })}`, { signal }),
   getClientDashboard: () =>
     request<{ success: boolean; data: any }>('/v1/client/dashboard'),
 

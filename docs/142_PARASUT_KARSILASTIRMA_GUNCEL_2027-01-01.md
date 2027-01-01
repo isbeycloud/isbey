@@ -90,3 +90,26 @@ Paraşüt:
 
 İŞBEY kanıtları (kod): bu rapordaki her maddede belirtilen dosyalar;
 canlı sürüm `5de4939`.
+
+---
+
+## 6. Uygulama notu (2027-01-01, yerel commit — push yok)
+
+Önerilen sıraya göre yapılabilen çekirdekler eklendi:
+
+- **E8 dürüstlük:** `GenericMockConnector.sync` sahte `SUCCESS`/14 kayıt yerine
+  `FAILED` + 0 kayıt + açık hata mesajı yazar. Ayrıca salt-okunur gerçek
+  Trendyol sipariş okuma servisi (`trendyolOrders`) ve
+  `POST /api/v1/marketplace/trendyol/orders` ucu eklendi (fatura/stok yazmaz).
+- **E9 geliştirici API:** `requireApiKey` ara katmanı + `/api/v1/external`
+  uçları (me/customers/invoices); anahtarsız 401, yetersiz scope 403,
+  iptal/süresi dolmuş anahtar reddi; tenant yalnız anahtardan çözümlenir.
+- **E7 müşteri ekranı:** `GET /api/v1/client/customer-screen` + cari kartında
+  "Müşteri Ekranı" paneli (bakiye, açık kalemler, son faturalar/hareketler).
+- **K1 e-İhracat:** `customsDeclarationNo` + `buyerCountryCode` eklemeli
+  alanları, UBL'de Gümrük Beyannamesi referansı ve fatura modalında alanlar.
+
+**Dış bağımlı olduğu için bu turda yapılamayanlar:** E1 canlı banka bağlantısı
+(banka API ürünü/sözleşmesi gerekli), E11 canlı online tahsilat (Garanti
+sanal POS banka testleri/onayı gerekli), E3 native uygulama (mağaza yayını
+ürün kararı). Bunlar uydurulmadı; kapılar ve dürüst hata mesajları korundu.
