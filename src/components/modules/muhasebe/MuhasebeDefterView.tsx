@@ -320,7 +320,8 @@ export const MuhasebeDefterView: React.FC = () => {
           )}
 
           <AccountingGuidancePanel
-            initialPeriod={(from || to).slice(0, 7) || undefined}
+            key={(to || from).slice(0, 7)}
+            initialPeriod={(to || from).slice(0, 7) || undefined}
             refreshKey={refresh}
             onGoTab={(tab) => setActiveTab(tab as TabId)}
           />

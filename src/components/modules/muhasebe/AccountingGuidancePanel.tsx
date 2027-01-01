@@ -5,7 +5,7 @@
  * motor kural tabanlıdır (denklik hesapları + anomali taraması + şablon özet);
  * sahte ilerleme veya gönderim iddiası üretilmez.
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Sparkles, CheckCircle2, AlertTriangle, XCircle, Info, ArrowRight, RefreshCw } from 'lucide-react';
 import { api } from '../../../services/api';
 import type { AccountingGuidance, GuidanceStatus } from '../../../types/accounting';
@@ -47,21 +47,26 @@ export const AccountingGuidancePanel: React.FC<Props> = ({ initialPeriod, refres
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const load = useCallback(async () => {
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let current = true;
     setLoading(true);
+    setData(null);
     setError('');
-    try {
-      const resp = await api.getAccountingGuidance(period);
+    void api.getAccountingGuidance(period).then(resp => {
+      if (!current) return;
+      if (resp.guidance.period !== period) {
+        setError('Seçilen dönemle yanıt uyuşmuyor. Lütfen tekrar deneyin.');
+        return;
+      }
       setData(resp.guidance);
-    } catch {
-      setError('Yol gösterici yüklenemedi. Lütfen tekrar deneyin.');
-      setData(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [period]);
-
-  useEffect(() => { void load(); }, [load, refreshKey]);
+    }).catch(() => {
+      if (current) setError('Yol gösterici yüklenemedi. Lütfen tekrar deneyin.');
+    }).finally(() => {
+      if (current) setLoading(false);
+    });
+    return () => { current = false; };
+  }, [period, refreshKey, retry]);
 
   return (
     <section aria-label="Mizan ve e-defter yol göstericisi" style={cardStyle}>
@@ -90,7 +95,7 @@ export const AccountingGuidancePanel: React.FC<Props> = ({ initialPeriod, refres
         <button
           type="button"
           className="btn btn-secondary btn-sm"
-          onClick={() => void load()}
+          onClick={() => setRetry(n => n + 1)}
           disabled={loading}
           style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
         >
@@ -110,7 +115,7 @@ export const AccountingGuidancePanel: React.FC<Props> = ({ initialPeriod, refres
         </div>
       )}
 
-      {data && (
+      {data && data.period === period && (
         <>
           <p style={{ margin: '14px 0 0', fontSize: 'var(--fs-sm, 12px)', lineHeight: 1.6, color: 'var(--text-main)' }}>
             {data.summary}

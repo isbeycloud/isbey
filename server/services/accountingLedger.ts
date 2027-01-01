@@ -472,10 +472,10 @@ type LedgerDb = Pick<DatabaseState,
  * Tenanta ait operasyonel kayıtlardan yevmiye fişlerini TÜRETİR.
  * `entries` her çağrıda taze türetilir (bayat bayrak yok).
  */
-export function deriveJournal(db: LedgerDb, tenantId: string): LedgerResult {
+export function deriveJournal(db: LedgerDb, tenantId: string, includeSkipped?: (month: string) => boolean): LedgerResult {
   const ownedAccounts = (db.accountingAccounts || []).filter(a => {
     const owner = (a as ChartAccount & { tenantId?: string }).tenantId;
-    return !owner || owner === tenantId || tenantId === 'tnt-isbey';
+    return !owner || owner === tenantId;
   });
   const accounts = ownedAccounts.length ? ownedAccounts : DEFAULT_CHART;
   const map = chartMap(accounts);
@@ -486,14 +486,19 @@ export function deriveJournal(db: LedgerDb, tenantId: string): LedgerResult {
   const skipped: SkippedRecord[] = [];
   const seen = new Set<string>();
 
-  const add = (result: JournalEntry | SkippedRecord) => {
-    if ('reason' in result) { skipped.push(result); return; }
-    if (seen.has(result.sourceKey)) { skipped.push({ source: 'DUPLICATE', documentNo: result.documentNo, reason: `Mükerrer kaynak: ${result.sourceKey}` }); return; }
+  const add = (result: JournalEntry | SkippedRecord, sourceDate?: string) => {
+    // Erken elenen belgelerde fiş tarihi henüz üretilmemiş olabilir.
+    const date = 'reason' in result ? sourceDate : result.date;
+    const skip = (item: SkippedRecord) => {
+      if (!includeSkipped || includeSkipped((date || '').slice(0, 7))) skipped.push(item);
+    };
+    if ('reason' in result) { skip(result); return; }
+    if (seen.has(result.sourceKey)) { skip({ source: 'DUPLICATE', documentNo: result.documentNo, reason: `Mükerrer kaynak: ${result.sourceKey}` }); return; }
     const d = round2(result.lines.reduce((s, l) => s + l.debit, 0));
     const c = round2(result.lines.reduce((s, l) => s + l.credit, 0));
-    if (Math.abs(d - c) >= 0.01) { skipped.push({ source: 'UNBALANCED', documentNo: result.documentNo, reason: `Fiş dengesiz (borç ${d} ≠ alacak ${c})` }); return; }
+    if (Math.abs(d - c) >= 0.01) { skip({ source: 'UNBALANCED', documentNo: result.documentNo, reason: `Fiş dengesiz (borç ${d} ≠ alacak ${c})` }); return; }
     const cleanLines = result.lines.filter(l => l.debit > 0 || l.credit > 0).map((l, idx) => ({ ...l, id: `${result.id}:L${idx + 1}`, accountName: l.accountName || accountName(l.accountCode) }));
-    if (cleanLines.length < 2) { skipped.push({ source: 'EMPTY', documentNo: result.documentNo, reason: 'Fiş en az iki satır olmalı' }); return; }
+    if (cleanLines.length < 2) { skip({ source: 'EMPTY', documentNo: result.documentNo, reason: 'Fiş en az iki satır olmalı' }); return; }
     seen.add(result.sourceKey);
     entries.push({ ...result, lines: cleanLines });
   };
@@ -501,7 +506,7 @@ export function deriveJournal(db: LedgerDb, tenantId: string): LedgerResult {
   // 1) Faturalar
   for (const inv of db.invoices || []) {
     if (!isOwned(inv, tenantId)) continue;
-    add(invoiceJournal(inv, templates, accountName));
+    add(invoiceJournal(inv, templates, accountName), inv.date || inv.createdAt);
   }
 
   // 2) Giderler — gider fişinin kasa/banka karşılığı (aynı documentNo'lu EXPENSE hareketi) ikincildir.
@@ -509,7 +514,7 @@ export function deriveJournal(db: LedgerDb, tenantId: string): LedgerResult {
   for (const exp of db.expenses || []) {
     if (exp.recurrence || !isOwned(exp, tenantId)) continue;
     if (exp.documentNo) expenseDocs.add(exp.documentNo);
-    add(expenseJournal(exp, templates.get('EXPENSE')!, accountName));
+    add(expenseJournal(exp, templates.get('EXPENSE')!, accountName), exp.date || exp.createdAt);
   }
 
   // 3) Kasa hareketleri
@@ -517,7 +522,7 @@ export function deriveJournal(db: LedgerDb, tenantId: string): LedgerResult {
   for (const tx of db.cashTransactions || []) {
     if (!isOwned(tx, tenantId) && !cashRegIds.has(tx.cashRegisterId)) continue;
     if (String(tx.type) === 'EXPENSE' && tx.documentNo && expenseDocs.has(tx.documentNo)) continue; // gider fişinde karşılandı
-    add(cashBankJournal(tx, 'CASH', customers, accountName));
+    add(cashBankJournal(tx, 'CASH', customers, accountName), tx.date || tx.createdAt);
   }
 
   // 4) Banka hareketleri
@@ -525,20 +530,20 @@ export function deriveJournal(db: LedgerDb, tenantId: string): LedgerResult {
   for (const tx of db.bankTransactions || []) {
     if (!isOwned(tx, tenantId) && !bankIds.has(tx.bankAccountId)) continue;
     if (String(tx.type) === 'EXPENSE' && tx.documentNo && expenseDocs.has(tx.documentNo)) continue;
-    add(cashBankJournal(tx, 'BANK', customers, accountName));
+    add(cashBankJournal(tx, 'BANK', customers, accountName), tx.date || tx.createdAt);
   }
 
   // 5) Çek / senetler
   for (const chk of db.checksNotes || []) {
     if (!isOwned(chk, tenantId)) continue;
-    add(checkJournal(chk, customers, accountName));
+    add(checkJournal(chk, customers, accountName), chk.statusChangeDate || chk.issueDate || chk.createdAt);
   }
 
   // 6) Cari fişler (yalnız defter dışı özel fiş türleri)
   for (const tx of db.currentTransactions || []) {
     if (!isOwned(tx, tenantId)) continue;
     if (!['DEBIT_VOUCHER', 'CREDIT_VOUCHER', 'TRANSFER', 'OPENING_BALANCE', 'CARRY_FORWARD'].includes(tx.documentType || '')) continue;
-    add(voucherJournal(tx, accountName));
+    add(voucherJournal(tx, accountName), tx.date);
   }
 
   entries.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id.localeCompare(b.id)));

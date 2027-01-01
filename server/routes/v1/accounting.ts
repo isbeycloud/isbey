@@ -28,7 +28,7 @@ import { validateFixedAssetInput, ownedFixedAssets, decorateFixedAssets, FixedAs
 import { isRealPeriod, listPeriodLocks, validatePeriodLockInput, PeriodLockError } from '../../services/periodLock';
 // 2026-12-23 (D5): kalıcı yevmiye — dönem kapanışı snapshot'ı.
 import {
-  closePeriodInDraft, unlockClosedPeriodInDraft, verifyJournalSnapshot,
+  closePeriodInDraft, unlockClosedPeriodInDraft, verifyJournalSnapshot, mergeSkippedRecords,
   journalEntriesForPeriod, JournalSnapshotError,
 } from '../../services/journalSnapshot';
 import { PERMISSIONS, requireAuth, resolveTenant } from '../../middleware/authGuards';
@@ -67,7 +67,7 @@ function accountsOf(db: ReturnType<typeof storage.getState>, tenantId: string): 
   // kopyaları) → her firma. Firma yalnızca KENDİ özel hesaplarını ekler.
   const stored = (db.accountingAccounts || []).filter(a => {
     const owner = (a as AccountingAccount & { tenantId?: string }).tenantId;
-    return !owner || owner === tenantId || tenantId === 'tnt-isbey';
+    return !owner || owner === tenantId;
   });
   return stored.length ? stored : DEFAULT_CHART;
 }
@@ -75,7 +75,7 @@ function accountsOf(db: ReturnType<typeof storage.getState>, tenantId: string): 
 function templatesOfTenant(db: ReturnType<typeof storage.getState>, tenantId: string): AccountingTemplate[] {
   return (db.accountingTemplates || []).filter(t => {
     const owner = (t as AccountingTemplate & { tenantId?: string }).tenantId;
-    return !owner || owner === tenantId || tenantId === 'tnt-isbey';
+    return !owner || owner === tenantId;
   });
 }
 
@@ -202,9 +202,9 @@ v1AccountingRouter.get('/journal', (req: Request, res: Response) => {
   const range = parseRange(req);
   if ('error' in range) return res.status(400).json({ success: false, message: range.error });
   const db = storage.getState();
-  const merged = entriesWithClosedPeriods(db, tenantId);
+  const merged = entriesWithClosedPeriods(db, tenantId, range);
   const entries = merged.entries;
-  const { skipped } = deriveJournal(db, tenantId);
+  const { skipped } = merged;
   const filtered = entries.filter(e => (!range.from || e.date >= range.from) && (!range.to || e.date <= range.to));
   const accounts = accountsOf(db, tenantId);
   res.json({ success: true, entries: filtered, skipped, accounts, frozenPeriods: merged.frozenPeriods, ...(merged.invalidSnapshots.length ? { invalidSnapshots: merged.invalidSnapshots } : {}) });
@@ -216,12 +216,16 @@ v1AccountingRouter.get('/journal', (req: Request, res: Response) => {
  * türetilmiş kalır. Böylece kapanmış dönemin defteri sonradan değişmez.
  */
 function entriesWithClosedPeriods(
-  db: DatabaseState, tenantId: string,
-): { entries: JournalEntry[]; frozenPeriods: string[]; invalidSnapshots: string[] } {
-  const derived = deriveJournal(db, tenantId);
+  db: DatabaseState, tenantId: string, range: { from?: string; to?: string } = {},
+) {
+  const from = range.from?.slice(0, 7);
+  const to = range.to?.slice(0, 7);
+  const inRange = (month: string) => (!from || month >= from) && (!to || month <= to);
   const snaps = (db.accountingJournalSnapshots || []).filter(s =>
-    (s.tenantId || '') === tenantId || (!s.tenantId && tenantId === 'tnt-isbey'));
+    (s.tenantId || 'tnt-isbey') === tenantId && inRange(s.period));
   const closedPeriods = new Set(snaps.map(s => s.period));
+  const derived = deriveJournal(db, tenantId, month => inRange(month) && !closedPeriods.has(month));
+  const skipped = mergeSkippedRecords(snaps, derived.skipped);
   const frozen: JournalEntry[] = [];
   const invalidSnapshots: string[] = [];
   for (const s of snaps) {
@@ -230,7 +234,7 @@ function entriesWithClosedPeriods(
   }
   const openEntries = derived.entries.filter(e => !closedPeriods.has((e.date || '').slice(0, 7)));
   const entries = [...frozen, ...openEntries].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id.localeCompare(b.id)));
-  return { entries, frozenPeriods: [...closedPeriods].sort(), invalidSnapshots };
+  return { entries, skipped, frozenPeriods: [...closedPeriods].sort(), invalidSnapshots };
 }
 
 // ─── DÖNEM SONU: KALICI YEVMMİYE SNAPSHOT'U (D5, 2026-12-23) ────────────────
@@ -312,7 +316,7 @@ v1AccountingRouter.get('/guidance', (req: Request, res: Response) => {
   const tenantId = resolveRequestTenantId(req);
   if (!tenantId) return res.status(401).json({ success: false, message: 'Kimlik doğrulanamadı.' });
   const rawPeriod = typeof req.query.period === 'string' ? req.query.period : undefined;
-  if (rawPeriod !== undefined && !isRealPeriod(rawPeriod)) {
+  if (req.query.period !== undefined && (!rawPeriod || !isRealPeriod(rawPeriod))) {
     return res.status(400).json({ success: false, code: 'INVALID_PERIOD', message: 'Dönem YYYY-MM biçiminde olmalıdır.' });
   }
   res.json({ success: true, guidance: buildAccountingGuidance(tenantId, rawPeriod) });

@@ -77,7 +77,7 @@ const checkById = (g: ReturnType<typeof buildAccountingGuidance>, id: string) =>
 const gA = buildAccountingGuidance('a', '2026-12');
 assert.equal(gA.period, '2026-12');
 assert.equal(gA.engine, 'rule-based');
-assert.equal(gA.checks.length, 9, `8 kontrol bekleniyor, gelen: ${gA.checks.map((c) => c.id).join(',')}`);
+assert.equal(gA.checks.length, 9, `9 kontrol bekleniyor, gelen: ${gA.checks.map((c) => c.id).join(',')}`);
 for (const id of ['donem-goruntusu-butunlugu', 'mizan-dengesi', 'bilanco-denkligi', 'yevmiye-kayitlari', 'donem-kilidi', 'edefter-hazirlik', 'firma-bilgileri', 'anomali-taramasi', 'yansitilamayan-kayitlar']) {
   assert.ok(checkById(gA, id), `kontrol eksik: ${id}`);
 }
@@ -100,7 +100,7 @@ assert.equal(checkById(gB, 'edefter-hazirlik')?.status, 'warning', 'A\'nın DRAF
 assert.equal(checkById(gB, 'donem-kilidi')?.status, 'warning', 'A\'nın kilidi B\'ye sızmamalı');
 assert.equal(gB.eDefterReady, false);
 
-console.log('Birim denetimler PASS: 8 kontrol, kilit/defter durumu, firma engeli, tenant izolasyonu');
+console.log('Birim denetimler PASS: 9 kontrol, kilit/defter durumu, firma engeli, tenant izolasyonu');
 
 // ── Ek senaryolar: bağımsız doğrulama bulguları (2027-01-01) ─────────────────
 const snapEntry = {
@@ -137,6 +137,33 @@ const gGood = buildAccountingGuidance('a', '2026-12');
 assert.equal(checkById(gGood, 'donem-goruntusu-butunlugu')?.status, 'ok');
 assert.equal(gGood.metrics.invalidSnapshotCount, 0);
 assert.equal(gGood.metrics.skippedCount, 1);
+
+// Gelecek dönem kayıtları geçmiş dönemin mizanını ve uyarılarını değiştirmemeli.
+const { entriesForPeriod } = await import('../services/journalSnapshot');
+storage.update((state: any) => {
+  state.accountingJournalSnapshots.push({ ...state.accountingJournalSnapshots[0],
+    id: 'future', period: '2027-01', hash: 'invalid', entries: [], skipped: [] });
+  state.invoices = ['2026-11', '2026-12', '2027-01'].map(month => ({
+    id: month, tenantId: 'a', date: month + '-10', invoiceNo: month, status: 'CANCELLED',
+  }));
+}, true);
+const december = buildAccountingGuidance('a', '2026-12');
+assert.equal(december.metrics.invalidSnapshotCount, 0, 'Ocak görüntüsü Aralık mizanını etkilememeli');
+assert.equal(december.metrics.skippedCount, 2, 'Kasım donmuş kayıt + Aralık açık kayıt');
+assert.equal(buildAccountingGuidance('a', '2026-10').metrics.skippedCount, 0);
+assert.equal(buildAccountingGuidance('a', '2027-01').metrics.invalidSnapshotCount, 1);
+assert.deepEqual(entriesForPeriod(storage.getState(), 'a', '2026-12').skipped.map(sk => sk.documentNo), ['2026-12']);
+storage.update((state: any) => {
+  state.invoices = [];
+  state.accountingJournalSnapshots = [];
+  const rec = state.defterRecords[0];
+  state.defterRecords.unshift({ ...rec, id: 'other', customerId: 'b', status: 'ERROR' });
+}, true);
+assert.equal(checkById(buildAccountingGuidance('a', '2026-12'), 'edefter-hazirlik')?.status, 'info');
+storage.update((state: any) => { state.defterRecords.pop(); }, true);
+assert.equal(checkById(buildAccountingGuidance('a', '2026-12'), 'edefter-hazirlik')?.status, 'warning',
+  'Aynı VKN başka firmaya ait defteri seçtirmemeli');
+storage.update((state: any) => { state.defterRecords[0].customerId = 'a'; }, true);
 
 // C) Berat ERROR: genel durum SENT olsa da e-defter kontrolü error
 storage.update((state: any) => {
@@ -180,6 +207,21 @@ try {
   const tokenA = generateToken(users.find((u) => u.id === 'u-a'), 'a');
   const tokenB = generateToken(users.find((u) => u.id === 'u-b'), 'b');
 
+  storage.update((state: any) => {
+    state.accountingJournalSnapshots = ['2026-10', '2026-11'].map(period => ({
+      tenantId: 'a', period, entries: [], skipped: snapSkipped,
+      hash: hashSnapshotContent({ entries: [], skipped: snapSkipped }),
+    }));
+  }, true);
+  const journal = async (from: string) => {
+    const res = await fetch(`${base}/api/v1/accounting/journal?from=${from}&to=2026-12-31`, { headers: { Authorization: `Bearer ${tokenA}` } });
+    assert.equal(res.status, 200);
+    return (await res.json() as { skipped: unknown[] }).skipped;
+  };
+  assert.equal((await journal('2026-10-01')).length, 1, 'Eski görüntülerde yinelenen kayıt tek olmalı');
+  assert.equal((await journal('2026-12-01')).length, 0, 'Önceki ayın atlanan kaydı aralık listesine taşmamalı');
+  storage.update((state: any) => { state.accountingJournalSnapshots = []; });
+
   const noToken = await fetch(`${base}/api/v1/accounting/guidance?period=2026-12`);
   assert.equal(noToken.status, 401, 'tokensiz istek 401 olmalı');
 
@@ -194,6 +236,9 @@ try {
   const badPeriod = await fetch(`${base}/api/v1/accounting/guidance?period=2026-13`, { headers: { Authorization: `Bearer ${tokenA}` } });
   assert.equal(badPeriod.status, 400);
   assert.equal(((await badPeriod.json()) as any).code, 'INVALID_PERIOD');
+
+  const repeatedPeriod = await fetch(`${base}/api/v1/accounting/guidance?period=2026-12&period=2027-01`, { headers: { Authorization: `Bearer ${tokenA}` } });
+  assert.equal(repeatedPeriod.status, 400);
 
   const garbagePeriod = await fetch(`${base}/api/v1/accounting/guidance?period=abc`, { headers: { Authorization: `Bearer ${tokenA}` } });
   assert.equal(garbagePeriod.status, 400);

@@ -22,8 +22,8 @@ import {
 } from './accountingLedger';
 import { isRealPeriod, findPeriodLock } from './periodLock';
 import { AnomalyService } from './ai/anomalyService';
-import { verifyJournalSnapshot } from './journalSnapshot';
-import type { JournalEntry, SkippedRecord } from './accountingLedger';
+import { verifyJournalSnapshot, mergeSkippedRecords } from './journalSnapshot';
+import type { JournalEntry } from './accountingLedger';
 
 export type GuidanceStatus = 'ok' | 'warning' | 'error' | 'info';
 
@@ -96,34 +96,32 @@ export function buildAccountingGuidance(tenantId: string, periodInput?: string):
   // route katmanındaki accountsOf ile aynı sahiplik kuralı).
   const storedAccounts = (db.accountingAccounts || []).filter((a) => {
     const owner = (a as { tenantId?: string }).tenantId;
-    return !owner || owner === tenantId || tenantId === 'tnt-isbey';
+    return !owner || owner === tenantId;
   });
   const accounts: AccountingAccount[] = (storedAccounts.length ? storedAccounts : DEFAULT_CHART) as unknown as AccountingAccount[];
 
-  const derived = deriveJournal(db, tenantId);
   // Kapanmış dönemler DONMUŞ snapshot fişleriyle değiştirilir (mizan ekranıyla aynı kural).
   const snaps = (db.accountingJournalSnapshots || []).filter((sn) =>
-    (sn.tenantId || '') === tenantId || (!sn.tenantId && tenantId === 'tnt-isbey'));
+    sn.period <= period && (sn.tenantId || 'tnt-isbey') === tenantId);
   const closedPeriods = new Set(snaps.map((sn) => sn.period));
+  // Birikimli raporda yalnız seçili ay ve öncesi yer alır. Tarihsiz kayıtları
+  // kapanışlara kopyalamadan tek uyarı olarak canlı listede tut.
+  const derived = deriveJournal(db, tenantId, month => month <= period && !closedPeriods.has(month));
   const frozen: JournalEntry[] = [];
   const invalidSnapshots: string[] = [];
   for (const sn of snaps) {
-    if (!verifyJournalSnapshot(sn)) invalidSnapshots.push(sn.period);
+    if (!Array.isArray(sn.entries) || !Array.isArray(sn.skipped) ||
+        !verifyJournalSnapshot(sn) || sn.entries.some(e => typeof e?.date !== 'string' || !e.date.startsWith(sn.period + '-') || !Array.isArray(e.lines))) {
+      invalidSnapshots.push(sn.period);
+      continue;
+    }
     for (const e of sn.entries) frozen.push(e as unknown as JournalEntry);
   }
   const entries: JournalEntry[] = [
     ...frozen,
     ...derived.entries.filter((e) => !closedPeriods.has((e.date || '').slice(0, 7))),
   ].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id.localeCompare(b.id)));
-  // Atlanan kayıtlar: kapanmış dönemlerde DONMUŞ görüntünün skipped listesi esastır;
-  // açık dönemlerde türetilmiş liste. Aynı belge iki listede de varsa tek sayılır.
-  const snapSkipped: SkippedRecord[] = [];
-  for (const sn of snaps) {
-    for (const sk of (sn.skipped || [])) snapSkipped.push({ source: sk.source, documentNo: sk.documentNo, reason: sk.reason });
-  }
-  const snapSkippedKeys = new Set(snapSkipped.map((sk) => `${sk.source}|${sk.documentNo}`));
-  const derivedSkipped = (derived.skipped || []).filter((sk) => !snapSkippedKeys.has(`${sk.source}|${sk.documentNo}`));
-  const skipped: SkippedRecord[] = [...snapSkipped, ...derivedSkipped];
+  const skipped = mergeSkippedRecords(snaps, derived.skipped);
 
   // Geçici mizan ve bilanço dönem SONUNA KADAR birikimli hesaplanır
   // (yalnız dönem içi hareketler bilanço denkliğini yanıltır).
@@ -136,10 +134,8 @@ export function buildAccountingGuidance(tenantId: string, periodInput?: string):
   const tenant = (db.tenants || []).find((t) => t.id === tenantId);
   const firmaOk = Boolean(tenant && String(tenant.title || '').trim() && String(tenant.taxNumber || '').trim());
 
-  const defterRecords = ((db as unknown as { defterRecords?: Array<Record<string, unknown>> }).defterRecords || []);
-  const defter = defterRecords.find((r) =>
-    (r.customerId === tenantId || (tenant?.taxNumber && r.taxNumber === tenant.taxNumber)) &&
-    Number(r.year) === year && Number(r.month) === month);
+  const defter = db.defterRecords?.find(r =>
+    r.customerId === tenantId && Number(r.year) === year && Number(r.month) === month);
   const defterStatus = defter ? String(defter.status || '') : '';
   const yevmiyeBerat = defter ? String(defter.yevmiyeBeratStatus || '') : '';
   const kebirBerat = defter ? String(defter.kebirBeratStatus || '') : '';
@@ -158,7 +154,7 @@ export function buildAccountingGuidance(tenantId: string, periodInput?: string):
     title: 'Dönem Kapanış Görüntüsü Bütünlüğü (Snapshot Hash)',
     status: invalidSnapshots.length === 0 ? 'ok' : 'error',
     detail: invalidSnapshots.length > 0
-      ? `${invalidSnapshots.length} kapanış görüntüsünün hash doğrulaması BAŞARISIZ: ${invalidSnapshots.join(', ')}`
+      ? `${invalidSnapshots.length} kapanış görüntüsünün bütünlük doğrulaması BAŞARISIZ: ${invalidSnapshots.join(', ')}`
       : (snaps.length > 0 ? `${snaps.length} kapanış görüntüsü hash doğrulamasından geçti` : 'Kapanmış dönem görüntüsü yok'),
     guide: invalidSnapshots.length > 0
       ? '1) Hash doğrulaması geçmeyen dönem görüntüsü mizanı güvenilmez kılar; bu görüntülerle e-defter HAZIRLANAMAZ. 2) Veritabanı bütünlüğünü kontrol edin ve destek ile iletişime geçin; görüntüyü kendiniz düzenlemeyin. 3) Doğrulama geçene kadar mizan/e-defter "hazır" sayılmaz.'

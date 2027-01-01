@@ -55,11 +55,25 @@ export function hashSnapshotContent(content: { entries: unknown[]; skipped: unkn
   return createHash('sha256').update(canonical({ entries: content.entries, skipped: content.skipped }), 'utf8').digest('hex');
 }
 
+// Önceki sürümler aynı atlanan belgeyi birden fazla kapanışa kopyalayabiliyordu.
+// Eski görüntüleri değiştirmeden yalnızca rapordaki tekrarları kaldır.
+export function mergeSkippedRecords(snapshots: AccountingJournalSnapshot[], live: SkippedRecord[]): SkippedRecord[] {
+  const key = (sk: SkippedRecord) => JSON.stringify([sk.source, sk.documentNo, sk.reason]);
+  const frozen = new Map<string, SkippedRecord>();
+  for (const snapshot of snapshots) {
+    if (!Array.isArray(snapshot.skipped)) continue;
+    for (const sk of snapshot.skipped) {
+      if (sk) frozen.set(key(sk), sk);
+    }
+  }
+  return [...frozen.values(), ...live.filter(sk => !frozen.has(key(sk)))];
+}
+
 /** Dönem aralığındaki fişleri ve atlananları döner (salt okunur). */
 export function entriesForPeriod(
   db: DatabaseState, tenantId: string, period: string,
 ): { entries: JournalEntry[]; skipped: SkippedRecord[] } {
-  const all = deriveJournal(db, tenantId);
+  const all = deriveJournal(db, tenantId, sourceMonth => sourceMonth === period);
   const month = (d: string) => (d || '').slice(0, 7);
   return {
     entries: all.entries.filter(e => month(e.date) === period),
