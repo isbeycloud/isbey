@@ -12,8 +12,8 @@ const customerScreenToken = window.location.pathname.startsWith('/customer-scree
 const publicLanding = window.location.pathname === '/' && !localStorage.getItem('isbey_token')
 
 function Bootstrap() {
-  if (customerScreenToken) return <CustomerPublicScreen token={customerScreenToken} />
   const [screen, setScreen] = useState<'LANDING' | 'LOGIN' | 'REGISTER' | 'APP'>(publicLanding ? 'LANDING' : 'APP')
+  if (customerScreenToken) return <CustomerPublicScreen token={customerScreenToken} />
   if (screen === 'LANDING') return <LandingPage onLoginClick={() => setScreen('LOGIN')} onRegisterClick={() => setScreen('REGISTER')} />
   return <Suspense fallback={<div role="status" style={{ padding: 32, textAlign: 'center' }}>Çalışma alanınız yükleniyor…</div>}><App initialAuthScreen={screen === 'APP' ? 'LANDING' : screen} /></Suspense>
 }

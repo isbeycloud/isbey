@@ -276,7 +276,8 @@ try {
     assert.equal(importRes.status, 201, await importRes.clone().text());
     const importBody: any = await importRes.json();
     assert.ok(String(importBody.invoice.notes || '').includes('TRENDYOL:TY2026001'));
-    assert.equal(importBody.invoice.grandTotal, 300);
+    // Satır fiyatı KDV dahil geldiği için nete çevrilir: 250 TL mutabakatı.
+    assert.ok(Math.abs(importBody.invoice.grandTotal - 250) <= 0.02, `fatura toplamı siparişle mutabık olmalı: ${importBody.invoice.grandTotal}`);
     assert.equal((storage.getState().products || []).find((pr: any) => pr.id === 'prd-ty')?.currentStock, 8);
 
     const dupRes = await fetch(`${base}/api/v1/marketplace/trendyol/orders/import`, {
@@ -291,6 +292,29 @@ try {
       body: JSON.stringify({ sellerId: '12345', apiKey: 'api-key-x', apiSecret: 'secret-y', orderNumber: 'TY2026002', customerId: 'customer-a', warehouseId: 'wh-a' }),
     });
     assert.equal(missRes.status, 422);
+
+    // Tutar mutabakatı: sipariş toplamı uymazsa fatura üretilmez (422).
+    tyOrder = { ...tyOrder, orderNumber: 'TY2026003', totalPrice: 999, lines: [{ barcode: '8691111', productName: 'Trendyol Ürünü', quantity: 2, price: 125 }] };
+    const mismatchRes = await fetch(`${base}/api/v1/marketplace/trendyol/orders/import`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sellerId: '12345', apiKey: 'api-key-x', apiSecret: 'secret-y', orderNumber: 'TY2026003', customerId: 'customer-a', warehouseId: 'wh-a' }),
+    });
+    assert.equal(mismatchRes.status, 422);
+    const mismatchBody: any = await mismatchRes.json();
+    assert.equal(mismatchBody.code, 'AMOUNT_MISMATCH');
+
+    // Önek kontrolü: TY202600, TY2026001'den farklı sipariştir; 409 almamalı.
+    tyOrder = { ...tyOrder, orderNumber: 'TY202600', totalPrice: 250 };
+    const prefixRes = await fetch(`${base}/api/v1/marketplace/trendyol/orders/import`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sellerId: '12345', apiKey: 'api-key-x', apiSecret: 'secret-y', orderNumber: 'TY202600', customerId: 'customer-a', warehouseId: 'wh-a' }),
+    });
+    assert.equal(prefixRes.status, 201, await prefixRes.clone().text());
+    const prefixDupRes = await fetch(`${base}/api/v1/marketplace/trendyol/orders/import`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sellerId: '12345', apiKey: 'api-key-x', apiSecret: 'secret-y', orderNumber: 'TY202600', customerId: 'customer-a', warehouseId: 'wh-a' }),
+    });
+    assert.equal(prefixDupRes.status, 409);
   } finally {
     axios.get = originalGet2;
   }
@@ -298,12 +322,25 @@ try {
   // ── Banka: yalnız-tutar önerisi ──────────────────────────────────────────
   storage.update(state => {
     (state.invoices as any[]).push({ id: 'inv-amt', invoiceNo: 'TSF2026000777', tenantId: TENANT, customerId: 'customer-a', customerTitle: 'Müşteri A', type: 'SALES', status: 'APPROVED', paymentStatus: 'UNPAID', grandTotal: 777, paidAmount: 0, currency: 'TRY', date: '2026-12-29', items: [] });
-    (state as any).bankTransactions = [{ id: 'btx-amt', tenantId: TENANT, bankAccountId: 'bank-x', amount: 777, date: '2026-12-29', description: 'EFT ile gönderildi', direction: 'IN', type: 'HAVALE_EFT_IN', currency: 'TRY' }];
+    (state.invoices as any[]).push({ id: 'inv-usd', invoiceNo: 'TSF2026000778', tenantId: TENANT, customerId: 'customer-a', customerTitle: 'Müşteri A', type: 'SALES', status: 'APPROVED', paymentStatus: 'UNPAID', grandTotal: 777, paidAmount: 0, currency: 'USD', date: '2026-12-29', items: [] });
+    (state as any).bankTransactions = [
+      { id: 'btx-amt', tenantId: TENANT, bankAccountId: 'bank-x', amount: 777, date: '2026-12-29', description: 'EFT ile gönderildi', direction: 'IN', type: 'HAVALE_EFT_IN', currency: 'TRY' },
+      { id: 'btx-partial', tenantId: TENANT, bankAccountId: 'bank-x', amount: 1000, date: '2026-12-29', description: 'EFT', direction: 'IN', type: 'HAVALE_EFT_IN', currency: 'TRY' },
+      { id: 'btx-out', tenantId: TENANT, bankAccountId: 'bank-x', amount: 750, date: '2026-12-29', description: 'Ödeme', direction: 'OUT', type: 'HAVALE_EFT_OUT', currency: 'TRY' },
+    ];
   }, true);
   const suggestions = await BankMatchingService.analyzeBankTransactions(TENANT);
   const amtSuggestion = suggestions.find(x => x.bankTransaction.id === 'btx-amt');
   assert.ok(amtSuggestion?.match.matchRules?.includes('EXACT_AMOUNT_ONLY_MATCH'), `tutar-only kuralı çalışmalı: ${JSON.stringify(amtSuggestion?.match.matchRules)}`);
   assert.equal(amtSuggestion?.matchedInvoice?.invoiceNo, 'TSF2026000777');
+  // Para birimi: USD fatura TL hareketiyle eşleşmemeli (amtSuggestion TRY faturayı buldu).
+  const partialSuggestion = suggestions.find(x => x.bankTransaction.id === 'btx-partial');
+  assert.ok(partialSuggestion);
+  assert.ok(!partialSuggestion.match.matchRules?.some(r => r.includes('AMOUNT')), 'kısmi ödemede tam tutar eşleşmesi olmamalı (açık bakiye 750)');
+  const outSuggestion = suggestions.find(x => x.bankTransaction.id === 'btx-out');
+  assert.ok(outSuggestion);
+  assert.ok(!outSuggestion.match.matchRules?.includes('EXACT_AMOUNT_ONLY_MATCH'), 'çıkış hareketi satış faturasıyla eşleşmemeli');
+  assert.ok(!outSuggestion.match.matchRules?.includes('EXACT_AMOUNT_MATCH'), 'çıkış hareketi satış faturasıyla eşleşmemeli');
 
   // ── E9b: OpenAPI şeması ──────────────────────────────────────────────────
   const openapi = JSON.parse(readFileSync('public/openapi.json', 'utf8'));

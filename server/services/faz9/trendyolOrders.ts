@@ -155,7 +155,10 @@ export async function importTrendyolOrderAsInvoice(params: {
   if (!order) throw codedError(`Trendyol siparişi bulunamadı: ${orderNumber}`, 404, 'ORDER_NOT_FOUND');
 
   const marker = `TRENDYOL:${orderNumber}`;
-  const duplicate = (storage.getState().invoices || []).some(i => isOwnedBy(i, tenantId) && String((i as any).notes || '').includes(marker));
+  // Tam işaret kontrolü: TY202600, TY2026001'in öneki olduğu için substring
+  // araması yanlışlıkla 409 üretir — işaret sözcüğü sınırıyla eşleşmeli.
+  const markerRe = new RegExp(`TRENDYOL:${orderNumber.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9])`);
+  const duplicate = (storage.getState().invoices || []).some(i => isOwnedBy(i, tenantId) && markerRe.test(String((i as any).notes || '')));
   if (duplicate) throw codedError(`Trendyol siparişi zaten içe aktarıldı: ${orderNumber}`, 409, 'ALREADY_IMPORTED');
 
   const db = storage.getState();
@@ -171,6 +174,27 @@ export async function importTrendyolOrderAsInvoice(params: {
     throw codedError(`Ürün kartı bulunamayan satırlar (barkod/kod): ${missing.join(', ')}. Önce ürün kartlarını oluşturun.`, 422, 'PRODUCTS_MISSING');
   }
   if (!items.length) throw codedError('Siparişte içe aktarılabilir satır yok.', 422, 'EMPTY_ORDER');
+
+  // TUTAR MUTABAKATI (kritik): Hesaplanan fatura toplamı sipariş toplamıyla
+  // uyuşmazsa sessizce yanlış tutarlı fatura üretilmez.
+  // Satır fiyatı KDV dahil gelmiş olabilir: önce fiyatlar net kabul edilir;
+  // uymazsa brüt kabul edilip nete çevrilir; yine uymazsa 422 ile durulur.
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  const grossOf = (list: typeof items) => round2(list.reduce((sum, it) => {
+    const net = round2(it.quantity * it.unitPrice);
+    return sum + net + round2(net * (it.vatRate || 0) / 100);
+  }, 0));
+  if (order.total > 0) {
+    const expected = grossOf(items);
+    if (Math.abs(expected - order.total) > 0.02) {
+      const netDown = items.map(it => ({ ...it, unitPrice: round2(it.unitPrice / (1 + (it.vatRate || 0) / 100)) }));
+      if (Math.abs(grossOf(netDown) - order.total) <= 0.02) {
+        items.splice(0, items.length, ...netDown);
+      } else {
+        throw codedError(`Tutar mutabakatı sağlanamadı: sipariş toplamı ${order.total} TL, hesaplanan fatura toplamı ${expected} TL. İçe aktarma yapılmadı.`, 422, 'AMOUNT_MISMATCH');
+      }
+    }
+  }
 
   const firstProduct: any = (db.products || []).find(pr => pr.id === items[0].productId);
   return DocumentConversionService.createInvoice({

@@ -50,6 +50,16 @@ export class BankMatchingService {
       }
 
       const descUpper = (btx.description || '').toUpperCase();
+      // Kritik düzeltme: para birimi + yön + açık bakiye denetimi.
+      const txCurrency = String((btx as any).currency || 'TRY').toUpperCase();
+      const openAmount = (inv: any) => Math.max(0, (inv.grandTotal || 0) - (inv.paidAmount || 0));
+      const currencyMatches = (inv: any) => String(inv.currency || 'TRY').toUpperCase() === txCurrency;
+      const directionCompatible = (inv: any) => {
+        const d = String((btx as any).direction || (btx as any).type || '').toUpperCase();
+        if (d.includes('OUT')) return inv.type === 'PURCHASE';
+        if (d.includes('IN')) return inv.type === 'SALES';
+        return true; // yön bilgisi yoksa eski davranış korunur
+      };
       let matchedCustomer: Customer | undefined;
       let matchedInvoice: Invoice | undefined;
       let score = 0;
@@ -57,7 +67,7 @@ export class BankMatchingService {
 
       // 1. Fatura Numarası Eşleşmesi (Örn: FAT-2026-00001 veya GİB No)
       for (const inv of invoices) {
-        if (inv.invoiceNo && descUpper.includes(inv.invoiceNo.toUpperCase())) {
+        if (inv.invoiceNo && descUpper.includes(inv.invoiceNo.toUpperCase()) && openAmount(inv) > 0.01 && directionCompatible(inv)) {
           matchedInvoice = inv;
           matchedCustomer = customers.find(c => c.id === inv.customerId);
           score += 50;
@@ -98,7 +108,7 @@ export class BankMatchingService {
       // 4. Tutar Eşleşmesi
       if (matchedCustomer && !matchedInvoice) {
         const openInvoices = invoices.filter(
-          i => i.customerId === matchedCustomer!.id && Math.abs(i.grandTotal - btx.amount) < 0.01
+          i => i.customerId === matchedCustomer!.id && openAmount(i) > 0.01 && Math.abs(openAmount(i) - Math.abs(btx.amount || 0)) < 0.01 && currencyMatches(i) && directionCompatible(i)
         );
         if (openInvoices.length > 0) {
           matchedInvoice = openInvoices[0];
@@ -110,7 +120,7 @@ export class BankMatchingService {
       // 5. Yalnız tutar eşleşmesi: müşteri bulunamadıysa açık tek fatura öner.
       if (!matchedCustomer && !matchedInvoice) {
         const amountCandidates = invoices.filter(
-          i => i.paymentStatus !== 'PAID' && Math.abs((i.grandTotal || 0) - Math.abs(btx.amount || 0)) < 0.01
+          i => openAmount(i) > 0.01 && Math.abs(openAmount(i) - Math.abs(btx.amount || 0)) < 0.01 && currencyMatches(i) && directionCompatible(i)
         );
         if (amountCandidates.length === 1) {
           const candidateCustomer = customers.find(c => c.id === amountCandidates[0].customerId);
