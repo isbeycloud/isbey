@@ -203,7 +203,7 @@ checksRouter.post('/:id/partial', requirePermission(PERMISSIONS.CASH_CREATE), as
 // Update Status (Tahsil Et, Ciro Et, Ödendi, Karşılıksız)
 checksRouter.patch('/:id/status', requirePermission(PERMISSIONS.CASH_CREATE), async (req, res) => {
   const { id } = req.params;
-  const { status, cashRegisterId, bankAccountId, endorsedToCustomerId, description } = req.body;
+  const { status, cashRegisterId, bankAccountId, endorsedToCustomerId } = req.body;
 
   try {
     const owner = ownedFields(resolveRequestTenantId(req)!);
@@ -219,11 +219,13 @@ checksRouter.patch('/:id/status', requirePermission(PERMISSIONS.CASH_CREATE), as
         if (Boolean(cashRegisterId) === Boolean(bankAccountId)) throw new Error('Bir kasa veya banka hesabı seçin.');
       }
 
-      if (status === 'COLLECTED' || status === 'PAID' || status === 'ENDORSED') {
-        assertPeriodOpen(draft, owner.tenantId, new Date().toISOString().split('T')[0]);
+      // Karşılıksız işleminde de yevmiye fişi durum değişikliği tarihinde oluşur.
+      const statusChangeDate = new Date().toISOString().slice(0, 10);
+      if (status === 'COLLECTED' || status === 'PAID' || status === 'ENDORSED' || status === 'BOUNCED') {
+        assertPeriodOpen(draft, owner.tenantId, statusChangeDate);
       }
       check.status = status as CheckStatus;
-      check.statusChangeDate = new Date().toISOString().split('T')[0];
+      check.statusChangeDate = statusChangeDate;
 
       if (status === 'COLLECTED' || status === 'PAID') {
         const collected = status === 'COLLECTED';

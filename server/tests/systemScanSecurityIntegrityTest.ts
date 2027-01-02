@@ -216,6 +216,34 @@ try {
   const logs = MonitoringService.getStructuredLogs({ search: secretToken, limit: 50 });
   assert.equal(logs.length, 0, 'belirteç log kaydına girmemeli');
 
+  // Karşılıksız statüsü kasa hareketi yazmasa da işlem tarihinde yevmiye üretir.
+  const { deriveJournal } = await import('../services/accountingLedger');
+  const period = new Date().toISOString().slice(0, 7);
+  storage.update((db: any) => {
+    db.checksNotes.push({ ...db.checksNotes.find((c: any) => c.id === 'chk-scan'),
+      id: 'chk-bounce', documentNo: 'CEK-BOUNCE', collectedAmount: 0, status: 'IN_PORTFOLIO' });
+    db.accountingPeriodLocks.push({ id: 'bounce-lock', tenantId: A, period, lockedBy: 'scan-admin', lockedAt: now });
+  }, true);
+  const checkState = () => storage.getState().checksNotes.find(c => c.id === 'chk-bounce');
+  const journal = () => deriveJournal(storage.getState(), A).entries.filter(e => e.documentNo === 'CEK-BOUNCE');
+  const before = { ...checkState() };
+  const beforeEntries = journal();
+  const bounce = () => call('/api/checks/chk-bounce/status', FIRM, 'PATCH', { status: 'BOUNCED' });
+  r = await bounce();
+  assert.equal(r.status, 409, 'Kilitli ayda karşılıksız çek fişi oluşmamalı');
+  assert.equal(r.body.code, 'PERIOD_LOCKED');
+  assert.deepEqual(checkState(), before);
+  assert.deepEqual(journal(), beforeEntries);
+  storage.update((db: any) => {
+    db.accountingPeriodLocks = db.accountingPeriodLocks.filter((l: any) => l.period !== period);
+  }, true);
+  r = await bounce();
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(checkState()?.status, 'BOUNCED');
+  assert.equal(journal().length, 1);
+  assert.equal(journal()[0].date, checkState()?.statusChangeDate);
+  assert.ok(journal()[0].sourceKey.endsWith(':BOUNCED'));
+
   console.log('System scan security/integrity: izin kapıları, dönem kilidi (kasa/banka/personel/çek/cari fişi/FTS+iptal), form firma kapsamı, bayi platform kapısı, sync dürüstlüğü, log temizliği PASS.');
 } finally {
   server.close();

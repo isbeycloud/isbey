@@ -22,8 +22,11 @@ Kilit yalnız fatura/giderdeydi. Kasa, banka, personel ödemesi, çek/senet
 (cari fişi dahil), cari fişi ve `FinancialTransactionService` kilitli döneme
 yazabiliyordu.
 **Düzeltme:** yukarıdaki yolların tamamına `assertPeriodOpen` (kilitli döneme
-yazım → 409 `PERIOD_LOCKED`, hiçbir kayıt yazılmaz). Çek/senet durum geçişi
-yalnız DROP/REJECTED gibi hareket üretmeyen geçişlerde kilit denetimine girmez.
+yazım → 409 `PERIOD_LOCKED`, hiçbir kayıt yazılmaz). Çek/senet durum değişikliklerinde tahsilat, ödeme,
+ciro ve karşılıksız işlemleri dönem kilidine tabidir. Karşılıksız işleminde
+kasa hareketi olmasa bile yevmiye fişi oluşur. Kilit denetimi ile fiş aynı
+işlem tarihini kullanır. Regresyon testi kilitli ayda çek ve yevmiyenin
+değişmediğini, açık ayda tek fiş oluştuğunu doğrular.
 `FinancialTransactionService` ayrıca kendi transaction'ı içinde çalışır
 (hata → tam geri alma) ve iptal de dönem kilidine tabidir.
 
@@ -103,6 +106,14 @@ WS kullanıcı adı/parolası) düz metin basan el script'i kaldırıldı.
 
 Not: Bu turda Playwright E2E koşulmadı (sandbox zaman sınırı). Tam yayın
 kapısı (pre-push kancası) push anında yeniden koşar.
+
+### Karşılıksız çek için ek doğrulama
+
+Filtresiz koşumda 148 TypeScript ve 3 JavaScript süiti geçti (151/151).
+Koşum değişiklikten önce başladı. Yeni regresyon testi ilk denemede kilitli
+ay için 409 beklerken 200 aldı. Düzeltme sonrası bu testi içeren sekiz
+ilgili süit yeniden çalıştırıldı ve tamamı geçti. TypeScript kontrolü ve
+değişen iki TypeScript dosyasının lint kontrolü de geçti.
 
 ## 3. Açık kalan / tasarım kararı gerekenler (düzeltme yapılmadı)
 
