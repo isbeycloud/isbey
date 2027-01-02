@@ -1,12 +1,15 @@
 import { Router, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { storage } from '../../db/storage';
-import { requireAuth } from '../../middleware/authGuards';
+import { requireAuth, requireRole } from '../../middleware/authGuards';
 import { Dealer, Tenant, User } from '../../db/schema';
 
 export const dealersRouter = Router();
 
-dealersRouter.use(requireAuth);
+// 2027-01-02 tarama düzeltmesi: bayi paneli platform alanıdır; aşağıdaki
+// `resolveCurrentDealerId` ilk bayiye DÜŞME davranışı artık yalnız platform
+// yöneticisi için geçerlidir (firma kullanıcısı uca ulaşamaz).
+dealersRouter.use(requireAuth, requireRole('SUPER_ADMIN', 'ADMIN'));
 
 // Helper: İstek sahibinin bayi ID'sini çözümler
 function resolveCurrentDealerId(req: Request): string {

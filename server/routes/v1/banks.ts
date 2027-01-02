@@ -135,6 +135,6 @@ v1BanksRouter.post('/transfer', requirePermission(PERMISSIONS.BANK_CREATE), asyn
 
     res.status(400).json({ success: false, message: 'Geçersiz transfer tipi.' });
   } catch (err: any) {
-    res.status(400).json({ success: false, message: err.message });
+    res.status(err?.statusCode || 400).json({ success: false, code: err?.code || (err?.name === 'PeriodLockError' ? 'PERIOD_LOCKED' : undefined), message: err.message });
   }
 });

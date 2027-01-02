@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from 'express';
 import { ApiPlatformService } from '../services/faz9/apiPlatformService';
+import { sanitizeRequestUrl } from '../services/monitoringService';
 import { storage } from '../db/storage';
 
 /**
@@ -55,7 +56,7 @@ export function requireApiKey(requiredScope?: string) {
       ApiPlatformService.logApiRequest({
         tenantId: result.tenantId,
         applicationId: result.applicationId,
-        endpoint: req.originalUrl,
+        endpoint: sanitizeRequestUrl(req.originalUrl),
         method: req.method,
         statusCode: 200,
         requiredScope: requiredScope || '',

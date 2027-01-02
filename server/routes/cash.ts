@@ -4,7 +4,8 @@ import { assertDocumentApproved } from '../services/approvalFlow';
 import { Router } from 'express';
 import { storage } from '../db/storage';
 import { CashTransaction, CurrentTransaction } from '../db/schema';
-import { requireAuth, resolveTenant } from '../middleware/authGuards';
+import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../middleware/authGuards';
+import { assertPeriodOpen } from '../services/periodLock';
 import { respondWithLedger } from './financialLedgerPage';
 // 2026-10-17: Sahiplik kararı TEK KAYNAKTAN (kimlik dizesi kanıt değildir).
 import {
@@ -19,6 +20,13 @@ export const cashRouter = Router();
 
 cashRouter.use(requireAuth);
 cashRouter.use(resolveTenant);
+// 2027-01-02 tarama düzeltmesi: okuma/yazma izinleri router seviyesinde.
+// (resolveTenant, tenantId'yi token'dan çözümler; bu katman rol/izin ekler.)
+cashRouter.use((req, res, next) => {
+  const write = requirePermission(PERMISSIONS.CASH_CREATE);
+  const read = requirePermission(PERMISSIONS.CASH_VIEW, PERMISSIONS.BANK_VIEW, PERMISSIONS.REPORTS_VIEW);
+  return (['GET', 'HEAD', 'OPTIONS'].includes(req.method) ? read : write)(req, res, next);
+});
 
 // List all cash registers with balances (Tenant Isolated + KAPSAM filtresi)
 cashRouter.get('/', (req, res) => {
@@ -74,7 +82,7 @@ cashRouter.get('/transactions', (req, res) => {
 });
 
 // Cash In / Out / Collection / Payment
-cashRouter.post('/transaction', async (req, res) => {
+cashRouter.post('/transaction', requirePermission(PERMISSIONS.CASH_CREATE), async (req, res) => {
   const { cashRegisterId, type, amount, date, customerId, category, description } = req.body;
   const amt = Number(amount);
 
@@ -95,8 +103,9 @@ cashRouter.post('/transaction', async (req, res) => {
         throw new Error(`Kasa yetersiz bakiyeye sahip! Mevcut bakiye: ${cash.balance.toLocaleString('tr-TR')} ₺`);
       }
 
-      const docNo = storage.getNextSequence('CASH_TX');
+      const docNo = storage.nextSequenceInTransaction(draft, 'CASH_TX');
       const txDate = date || new Date().toISOString().split('T')[0];
+      assertPeriodOpen(draft, tenantId, txDate);
 
       // 2026-12-18: ONAY KAPISI (tutar tabanlı kural) — yalnız TAHSİLAT/ÖDEME
       // belgeleri için. Kural yoksa hiçbir şey istemez (eski davranış birebir).
@@ -174,12 +183,12 @@ cashRouter.post('/transaction', async (req, res) => {
 
     res.json({ success: true, transaction: result, message: 'Kasa işlemi başarıyla kaydedildi.' });
   } catch (err: any) {
-    res.status(err?.statusCode || 400).json({ success: false, code: err?.code, message: err.message });
+    res.status(err?.statusCode || 400).json({ success: false, code: err?.code || (err?.name === 'PeriodLockError' ? 'PERIOD_LOCKED' : undefined), message: err.message });
   }
 });
 
 // Transfer Cash to Bank (Kasadan Bankaya Virman)
-cashRouter.post('/transfer-to-bank', async (req, res) => {
+cashRouter.post('/transfer-to-bank', requirePermission(PERMISSIONS.CASH_CREATE), async (req, res) => {
   const { cashRegisterId, bankAccountId, amount, date, description } = req.body;
   const amt = Number(amount);
 
@@ -202,8 +211,9 @@ cashRouter.post('/transfer-to-bank', async (req, res) => {
         throw new Error(`Kasada yetersiz bakiye! Mevcut: ${cash.balance.toLocaleString('tr-TR')} ₺`);
       }
 
-      const docNo = storage.getNextSequence('CASH_TX');
+      const docNo = storage.nextSequenceInTransaction(draft, 'CASH_TX');
       const txDate = date || new Date().toISOString().split('T')[0];
+      assertPeriodOpen(draft, tenantId, txDate);
 
       // Kasa Çıkışı
       draft.cashTransactions.push({

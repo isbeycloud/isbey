@@ -67,7 +67,7 @@ storage.update(db => {
     { id: 'u-bank', username: 'bank', fullName: 'Banka Operatörü', email: 'bank@x.test', role: 'KASA', active: true,
       companyId: A, allowedCompanyIds: [A], passwordHash: bcrypt.hashSync('x', 4), createdAt: now },
     // Yetkisiz kullanıcı: yalnız görüntüleme.
-    { id: 'u-view', username: 'v', fullName: 'V Kullanıcı', email: 'v@x.test', role: 'VIEWER', active: true,
+    { id: 'u-view', username: 'v', fullName: 'V Kullanıcı', email: 'v@x.test', role: 'RAPOR', active: true,
       companyId: A, allowedCompanyIds: [A], passwordHash: bcrypt.hashSync('x', 4), createdAt: now,
       permissionCodes: ['bank.view'] },
   ] as any;

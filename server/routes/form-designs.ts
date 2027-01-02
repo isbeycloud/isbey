@@ -1,8 +1,29 @@
 import { Router, Request, Response } from 'express';
 import { storage } from '../db/storage';
 import type { FormDesign } from '../db/schema';
+import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../middleware/authGuards';
+import { moduleGate } from '../middleware/moduleGate';
 
 const router = Router();
+
+// 2027-01-02 tarama düzeltmesi: bu router daha önce yalnız genel defaultDeny
+// kimlik doğrulamasından geçiyordu — rol/izin kapısı ve firma kapsamı yoktu.
+// Artık settings ile aynı kapı: ayarlar modülü + okuma company.view, yazma
+// company.update. Tasarımlar firma sahipliğiyle listelenir; sahiplik alanı
+// taşımayan kayıtlar paylaşılan (built-in/eski) sayılır ve yalnız platform
+// yöneticisi bunları değiştirebilir/silebilir.
+router.use(requireAuth, resolveTenant, moduleGate('ayarlar'));
+const canUpdateDesign = requirePermission(PERMISSIONS.COMPANY_UPDATE);
+
+const isPlatformAdmin = (req: Request): boolean =>
+  req.user?.role === 'SUPER_ADMIN' || req.user?.role === 'ADMIN' || req.userRole === 'platform_admin';
+const visibleToTenant = (d: FormDesign, tenantId: string): boolean =>
+  !d.tenantId || d.tenantId === tenantId;
+const DESIGN_FIELDS = ['name', 'documentType', 'description', 'isDefault', 'paperSize', 'orientation',
+  'marginTop', 'marginBottom', 'marginLeft', 'marginRight', 'sections', 'metadata'] as const;
+function pickDesignFields(body: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(DESIGN_FIELDS.filter(k => k in body).map(k => [k, body[k]]));
+}
 
 const generateId = () => 'fd-' + Date.now() + '-' + Math.random().toString(36).substr(2, 6);
 
@@ -10,7 +31,7 @@ const generateId = () => 'fd-' + Date.now() + '-' + Math.random().toString(36).s
 router.get('/', (req: Request, res: Response) => {
   try {
     const state = storage.getState();
-    const designs = state.formDesigns || [];
+    const designs = (state.formDesigns || []).filter(d => visibleToTenant(d, req.tenantId!));
     const { documentType } = req.query;
     const filtered = documentType
       ? designs.filter(d => d.documentType === documentType)
@@ -25,7 +46,7 @@ router.get('/', (req: Request, res: Response) => {
 router.get('/:id', (req: Request, res: Response) => {
   try {
     const state = storage.getState();
-    const design = (state.formDesigns || []).find(d => d.id === req.params.id);
+    const design = (state.formDesigns || []).find(d => d.id === req.params.id && visibleToTenant(d, req.tenantId!));
     if (!design) return res.status(404).json({ success: false, error: 'Form tasarımı bulunamadı.' });
     return res.json({ success: true, formDesign: design });
   } catch (err: any) {
@@ -34,7 +55,7 @@ router.get('/:id', (req: Request, res: Response) => {
 });
 
 // POST /api/form-designs — yeni tasarım oluştur
-router.post('/', async (req: Request, res: Response) => {
+router.post('/', canUpdateDesign, async (req: Request, res: Response) => {
   try {
     const body = req.body as Partial<FormDesign>;
     if (!body.name) return res.status(400).json({ success: false, error: 'Tasarım adı gerekli.' });
@@ -56,9 +77,10 @@ router.post('/', async (req: Request, res: Response) => {
       marginRight: body.marginRight ?? 15,
       sections: body.sections ?? [],
       metadata: body.metadata,
+      tenantId: req.tenantId,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-      createdBy: req.headers['x-user-id'] as string || 'system',
+      createdBy: req.user?.id || 'system',
     };
 
     await storage.runTransaction(draft => {
@@ -66,7 +88,7 @@ router.post('/', async (req: Request, res: Response) => {
       // Eğer varsayılan yapılıyorsa, aynı tipteki diğerlerini sıfırla
       if (newDesign.isDefault) {
         draft.formDesigns
-          .filter(d => d.documentType === newDesign.documentType)
+          .filter(d => d.documentType === newDesign.documentType && visibleToTenant(d, req.tenantId!))
           .forEach(d => { d.isDefault = false; });
       }
       draft.formDesigns.push(newDesign);
@@ -79,7 +101,7 @@ router.post('/', async (req: Request, res: Response) => {
 });
 
 // PUT /api/form-designs/:id — güncelle
-router.put('/:id', async (req: Request, res: Response) => {
+router.put('/:id', canUpdateDesign, async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const body = req.body as Partial<FormDesign>;
@@ -90,6 +112,8 @@ router.put('/:id', async (req: Request, res: Response) => {
       if (idx === -1) throw new Error('Form tasarımı bulunamadı.');
 
       const existing = draft.formDesigns[idx];
+      if (!visibleToTenant(existing, req.tenantId!)) throw new Error('Form tasarımı bulunamadı.');
+      if (existing.isBuiltIn && !isPlatformAdmin(req)) throw Object.assign(new Error('Yerleşik form tasarımlarını yalnız platform yöneticisi değiştirebilir.'), { statusCode: 403 });
       if (existing.isBuiltIn && body.sections !== undefined) {
         // Built-in şablonlar için section değişikliğine izin ver ama isBuiltIn false yap
         existing.isBuiltIn = false;
@@ -98,14 +122,16 @@ router.put('/:id', async (req: Request, res: Response) => {
       if (body.isDefault && !existing.isDefault) {
         // Aynı tipteki diğerlerini sıfırla
         draft.formDesigns
-          .filter(d => d.documentType === existing.documentType && d.id !== id)
+          .filter(d => d.documentType === existing.documentType && d.id !== id && visibleToTenant(d, req.tenantId!))
           .forEach(d => { d.isDefault = false; });
       }
 
       draft.formDesigns[idx] = {
         ...existing,
-        ...body,
+        ...pickDesignFields(body as Record<string, unknown>),
         id: existing.id,
+        tenantId: existing.tenantId,
+        isBuiltIn: existing.isBuiltIn && body.sections === undefined ? existing.isBuiltIn : false,
         createdAt: existing.createdAt,
         createdBy: existing.createdBy,
         updatedAt: new Date().toISOString(),
@@ -116,40 +142,41 @@ router.put('/:id', async (req: Request, res: Response) => {
     const updated = storage.getState().formDesigns.find(d => d.id === id);
     return res.json({ success: true, formDesign: updated });
   } catch (err: any) {
-    const status = err.message.includes('bulunamadı') ? 404 : 500;
+    const status = err.statusCode === 403 ? 403 : err.message.includes('bulunamadı') ? 404 : 500;
     return res.status(status).json({ success: false, error: err.message });
   }
 });
 
 // DELETE /api/form-designs/:id — sil
-router.delete('/:id', async (req: Request, res: Response) => {
+router.delete('/:id', canUpdateDesign, async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     await storage.runTransaction(draft => {
       if (!draft.formDesigns) draft.formDesigns = [];
-      const idx = draft.formDesigns.findIndex(d => d.id === id);
+      const idx = draft.formDesigns.findIndex(d => d.id === id && visibleToTenant(d, req.tenantId!));
       if (idx === -1) throw new Error('Form tasarımı bulunamadı.');
+      if (!draft.formDesigns[idx].tenantId && !isPlatformAdmin(req)) throw Object.assign(new Error('Paylaşılan form tasarımlarını yalnız platform yöneticisi silebilir.'), { statusCode: 403 });
       if (draft.formDesigns[idx].isBuiltIn) throw new Error('Yerleşik form tasarımları silinemez.');
       draft.formDesigns.splice(idx, 1);
     });
     return res.json({ success: true, message: 'Form tasarımı silindi.' });
   } catch (err: any) {
-    const status = err.message.includes('bulunamadı') ? 404 : 400;
+    const status = err.statusCode === 403 ? 403 : err.message.includes('bulunamadı') ? 404 : 400;
     return res.status(status).json({ success: false, error: err.message });
   }
 });
 
 // POST /api/form-designs/:id/default — varsayılan yap
-router.post('/:id/default', async (req: Request, res: Response) => {
+router.post('/:id/default', canUpdateDesign, async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     await storage.runTransaction(draft => {
       if (!draft.formDesigns) draft.formDesigns = [];
-      const target = draft.formDesigns.find(d => d.id === id);
+      const target = draft.formDesigns.find(d => d.id === id && visibleToTenant(d, req.tenantId!));
       if (!target) throw new Error('Form tasarımı bulunamadı.');
       // Aynı tipteki diğerlerini sıfırla
       draft.formDesigns
-        .filter(d => d.documentType === target.documentType)
+        .filter(d => d.documentType === target.documentType && visibleToTenant(d, req.tenantId!))
         .forEach(d => { d.isDefault = false; });
       target.isDefault = true;
       target.updatedAt = new Date().toISOString();
@@ -161,11 +188,11 @@ router.post('/:id/default', async (req: Request, res: Response) => {
 });
 
 // POST /api/form-designs/:id/duplicate — kopyala
-router.post('/:id/duplicate', async (req: Request, res: Response) => {
+router.post('/:id/duplicate', canUpdateDesign, async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const state = storage.getState();
-    const source = (state.formDesigns || []).find(d => d.id === id);
+    const source = (state.formDesigns || []).find(d => d.id === id && visibleToTenant(d, req.tenantId!));
     if (!source) return res.status(404).json({ success: false, error: 'Kaynak bulunamadı.' });
 
     const copy: FormDesign = {
@@ -174,10 +201,11 @@ router.post('/:id/duplicate', async (req: Request, res: Response) => {
       name: source.name + ' (Kopya)',
       isDefault: false,
       isBuiltIn: false,
+      tenantId: req.tenantId,
       version: 1,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-      createdBy: req.headers['x-user-id'] as string || 'system',
+      createdBy: req.user?.id || 'system',
     };
 
     await storage.runTransaction(draft => {
@@ -195,10 +223,11 @@ router.post('/:id/duplicate', async (req: Request, res: Response) => {
 router.get('/:id/export', (req: Request, res: Response) => {
   try {
     const state = storage.getState();
-    const design = (state.formDesigns || []).find(d => d.id === req.params.id);
+    const design = (state.formDesigns || []).find(d => d.id === req.params.id && visibleToTenant(d, req.tenantId!));
     if (!design) return res.status(404).json({ success: false, error: 'Form tasarımı bulunamadı.' });
 
-    const exportData = { ...design, exportedAt: new Date().toISOString(), exportVersion: '2.0' };
+    const { tenantId: _ownTenant, ...exportDataBase } = design;
+    const exportData = { ...exportDataBase, exportedAt: new Date().toISOString(), exportVersion: '2.0' };
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Content-Disposition', `attachment; filename="${design.name.replace(/[^a-zA-Z0-9]/g, '_')}.form.json"`);
     return res.json(exportData);
@@ -208,7 +237,7 @@ router.get('/:id/export', (req: Request, res: Response) => {
 });
 
 // POST /api/form-designs/import — JSON içe aktar
-router.post('/import', async (req: Request, res: Response) => {
+router.post('/import', canUpdateDesign, async (req: Request, res: Response) => {
   try {
     const body = req.body as FormDesign & { exportedAt?: string; exportVersion?: string };
     if (!body.name || !body.documentType || !Array.isArray(body.sections)) {
@@ -216,15 +245,24 @@ router.post('/import', async (req: Request, res: Response) => {
     }
 
     const imported: FormDesign = {
-      ...body,
+      ...(pickDesignFields(body as unknown as Record<string, unknown>) as Partial<FormDesign>),
+      documentType: body.documentType,
       id: generateId(),
       isDefault: false,
       isBuiltIn: false,
+      tenantId: req.tenantId,
       version: 1,
+      paperSize: body.paperSize ?? 'A4',
+      orientation: body.orientation ?? 'portrait',
+      marginTop: body.marginTop ?? 10,
+      marginBottom: body.marginBottom ?? 10,
+      marginLeft: body.marginLeft ?? 15,
+      marginRight: body.marginRight ?? 15,
+      sections: body.sections,
       name: body.name + ' (İçe Aktarıldı)',
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-      createdBy: req.headers['x-user-id'] as string || 'system',
+      createdBy: req.user?.id || 'system',
     };
 
     await storage.runTransaction(draft => {

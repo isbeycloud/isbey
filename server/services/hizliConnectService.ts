@@ -325,7 +325,7 @@ export class HizliConnectService {
           if (payload?.exp) expireDate = new Date(payload.exp * 1000).toISOString();
         } catch {}
 
-        console.log(`[HIZLI_CONNECT] ✅ Login başarılı. Firma: ${d?.MusteriAdi || d?.Unvan || ''} | VKN: ${d?.VknTckn || ''}`);
+        console.warn(`[HIZLI_CONNECT] ✅ Login başarılı. Firma: ${d?.MusteriAdi || d?.Unvan || ''}`);
         return {
           success: true,
           token,
@@ -1402,7 +1402,7 @@ export class HizliConnectService {
       return { success: false, message: msg };
     }
 
-    console.log(`[HIZLI_CONNECT] 🔐 UtilEncrypt başlatılıyor... (${isTest ? 'TEST' : 'CANLI'} mod)`);
+    console.warn(`[HIZLI_CONNECT] 🔐 UtilEncrypt başlatılıyor... (${isTest ? 'TEST' : 'CANLI'} mod)`);
 
     // Adım 1: Şifrele
     const encResult = await this.utilEncrypt(secretKey, username, password, isTest);
@@ -1414,7 +1414,7 @@ export class HizliConnectService {
 
     tokenStore.hashedUsername = encResult.hashedUsername;
     tokenStore.hashedPassword = encResult.hashedPassword;
-    console.log('[HIZLI_CONNECT] ✅ Kimlik bilgileri şifrelendi.');
+    console.warn('[HIZLI_CONNECT] ✅ Kimlik bilgileri şifrelendi.');
 
     // Adım 2: Login → Token al
     const loginResult = await this.login(apiKey, encResult.hashedUsername, encResult.hashedPassword, isTest);
@@ -1429,7 +1429,7 @@ export class HizliConnectService {
     tokenStore.lastInitAt = new Date().toISOString();
 
     const env = isTest ? '🧪 TEST' : '🚀 CANLI';
-    console.log(`[HIZLI_CONNECT] ${env} Token başarıyla alındı. Geçerlilik: ${tokenStore.expireDate}`);
+    console.warn(`[HIZLI_CONNECT] ${env} Token başarıyla alındı. Geçerlilik: ${tokenStore.expireDate}`);
 
     return {
       success: true,
@@ -1450,13 +1450,13 @@ export class HizliConnectService {
       return this.autoInitialize();
     }
 
-    console.log('[HIZLI_CONNECT] 🔄 Token yenileniyor...');
+    console.warn('[HIZLI_CONNECT] 🔄 Token yenileniyor...');
     const loginResult = await this.login(apiKey, hashedUsername, hashedPassword, isTestMode);
     if (loginResult.success && loginResult.token) {
       tokenStore.token = loginResult.token;
       tokenStore.expireDate = loginResult.expireDate || new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
       tokenStore.lastInitAt = new Date().toISOString();
-      console.log(`[HIZLI_CONNECT] ✅ Token yenilendi. Yeni geçerlilik: ${tokenStore.expireDate}`);
+      console.warn(`[HIZLI_CONNECT] ✅ Token yenilendi. Yeni geçerlilik: ${tokenStore.expireDate}`);
       return { success: true, message: 'Token başarıyla yenilendi.' };
     }
 

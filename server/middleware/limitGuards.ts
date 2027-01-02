@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { storage } from '../db/storage';
 import { TenantModule } from '../db/schema';
+import { sanitizeRequestUrl } from '../services/monitoringService';
 
 /**
  * 1. e-Dönüşüm Kontör Bakiye Denetimi Middleware'i
@@ -41,7 +42,7 @@ export const requireCredit = (amount: number = 1) => {
           amount: amount,
           balanceBefore: currentCredits,
           balanceAfter: tenant.eInvoiceCredits,
-          description: `e-Belge Gönderimi (${req.originalUrl})`,
+          description: `e-Belge Gönderimi (${sanitizeRequestUrl(req.originalUrl)})`,
           performedBy: req.user?.fullName || 'Sistem',
           performedByRole: req.userRole || 'USER',
           createdAt: new Date().toISOString(),

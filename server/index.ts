@@ -138,7 +138,7 @@ import { v1AccountingRouter } from './routes/v1/accounting';
 import { v1LettersOfGuaranteeRouter } from './routes/v1/lettersOfGuarantee';
 import { v1InstallmentsRouter } from './routes/v1/installments';
 import { v1PaymentOrderSlipsRouter } from './routes/v1/paymentOrderSlips';
-import { MonitoringService } from './services/monitoringService';
+import { MonitoringService, sanitizeRequestUrl } from './services/monitoringService';
 import { HizliConnectService } from './services/hizliConnectService';
 import { ElectronicDocumentQueue } from './services/electronicDocumentQueue';
 // Canlı QA Test Ekranı (FAZ 25 doğrulama paneli — yalnız SUPER_ADMIN/ADMIN)
@@ -219,13 +219,12 @@ app.use('/api', trialDecisionGate);
 // FAZ 28: Request logger & API metrik kaydı
 app.use((req, res, next) => {
   const start = Date.now();
-  const logUrl = req.path === '/api/webhooks/whatsapp' ? req.path : req.originalUrl;
+  // 2027-01-02: log/metric URL'i sorgusuz ve imzalı-belirteçsiz saklanır
+  // (customer-screen/public-share/payment-links/reconciliation-public token'ları).
+  const logUrl = sanitizeRequestUrl(req.path === '/api/webhooks/whatsapp' ? req.path : req.originalUrl);
   res.on('finish', () => {
     const duration = Date.now() - start;
     MonitoringService.recordRequest(req.method, logUrl, res.statusCode, duration, (req as any).user?.companyId);
-    if (process.env.NODE_ENV !== 'test') {
-      console.log(`[API] ${req.method} ${logUrl} -> ${res.statusCode} (${duration}ms)`);
-    }
   });
   next();
 });
@@ -455,7 +454,7 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
   console.error('[SERVER ERROR]', err);
   MonitoringService.recordError('EXPRESS_GLOBAL_HANDLER', err, {
     method: req.method,
-    url: req.originalUrl,
+    url: sanitizeRequestUrl(req.originalUrl),
     tenantId: (req as any).user?.companyId,
     ip: req.ip,
   });
@@ -471,11 +470,11 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
 const startListening = () => app.listen(Number(PORT), process.env.HOST || '127.0.0.1', () => {
   startTransferWorker();
   if (getEnvironment() !== 'test') startEmailOutboxWorker();
-  console.log(`====================================================`);
-  console.log(`🚀 İŞBEY API Sunucusu http://localhost:${PORT} üzerinde aktif!`);
-  console.log(`🌍 Ortam: ${getEnvironment().toUpperCase()} | DB: ${getDatabasePath()}`);
-  console.log(`💼 Ön Muhasebe & İşletme Yönetim Motoru Hazır.`);
-  console.log(`====================================================`);
+  console.warn(`====================================================`);
+  console.warn(`🚀 İŞBEY API Sunucusu http://localhost:${PORT} üzerinde aktif!`);
+  console.warn(`🌍 Ortam: ${getEnvironment().toUpperCase()} | DB: ${getDatabasePath()}`);
+  console.warn(`💼 Ön Muhasebe & İşletme Yönetim Motoru Hazır.`);
+  console.warn(`====================================================`);
 
   // ──────────────────────────────────────────────────────────
   // Hızlı Teknoloji e-Connect: Otomatik kimlik doğrulama
@@ -534,7 +533,7 @@ const startListening = () => app.listen(Number(PORT), process.env.HOST || '127.0
   const TOKEN_REFRESH_INTERVAL_MS = 23 * 60 * 60 * 1000; // 23 saat
   if (integrationJobsEnabled) setInterval(async () => {
     try {
-      console.log('[HIZLI_CONNECT] ⏰ Periyodik token yenileme başlatıldı...');
+      console.warn('[HIZLI_CONNECT] ⏰ Periyodik token yenileme başlatıldı...');
       await HizliConnectService.refreshToken();
     } catch (e) {
       console.warn('[HIZLI_CONNECT] Periyodik token yenileme hatası:', e);

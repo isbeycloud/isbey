@@ -1571,6 +1571,8 @@ export interface FormDesign {
   createdAt: string;
   updatedAt: string;
   createdBy?: string;
+  /** 2027-01-02: firma sahipliği. Alanı olmayan kayıtlar paylaşılan (built-in/eski) sayılır. */
+  tenantId?: string;
 }
 
 // ──────────────────────────────────────────────────────────────────────────

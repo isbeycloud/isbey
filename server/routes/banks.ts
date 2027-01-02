@@ -4,7 +4,8 @@ import { assertDocumentApproved } from '../services/approvalFlow';
 import { Router } from 'express';
 import { storage } from '../db/storage';
 import { BankTransaction, CurrentTransaction } from '../db/schema';
-import { requireAuth, resolveTenant } from '../middleware/authGuards';
+import { PERMISSIONS, requireAuth, requirePermission, resolveTenant } from '../middleware/authGuards';
+import { assertPeriodOpen } from '../services/periodLock';
 import { respondWithLedger } from './financialLedgerPage';
 // 2026-10-17: Sahiplik kararı TEK KAYNAKTAN (kimlik dizesi kanıt değildir).
 import {
@@ -19,6 +20,13 @@ export const banksRouter = Router();
 
 banksRouter.use(requireAuth);
 banksRouter.use(resolveTenant);
+// 2027-01-02 tarama düzeltmesi: okuma/yazma izinleri router seviyesinde
+// (kasa ile uyumlu: bank.view/bank.create; rapor izleyicisi cash/bank.view ile okur).
+banksRouter.use((req, res, next) => {
+  const write = requirePermission(PERMISSIONS.BANK_CREATE, PERMISSIONS.CASH_CREATE);
+  const read = requirePermission(PERMISSIONS.BANK_VIEW, PERMISSIONS.CASH_VIEW, PERMISSIONS.REPORTS_VIEW);
+  return (['GET', 'HEAD', 'OPTIONS'].includes(req.method) ? read : write)(req, res, next);
+});
 
 // List all bank accounts (Tenant Isolated + KAPSAM filtresi)
 banksRouter.get('/', (req, res) => {
@@ -77,7 +85,7 @@ banksRouter.get('/transactions', (req, res) => {
 });
 
 // Create Bank Transaction (Havale / EFT / POS)
-banksRouter.post('/transaction', async (req, res) => {
+banksRouter.post('/transaction', requirePermission(PERMISSIONS.BANK_CREATE, PERMISSIONS.CASH_CREATE), async (req, res) => {
   const { bankAccountId, type, amount, date, customerId, description } = req.body;
   const amt = Number(amount);
 
@@ -98,8 +106,9 @@ banksRouter.post('/transaction', async (req, res) => {
         throw new Error(`Bankada yetersiz bakiye! Mevcut bakiye: ${bank.balance.toLocaleString('tr-TR')} ₺`);
       }
 
-      const docNo = storage.getNextSequence('BANK_TX');
+      const docNo = storage.nextSequenceInTransaction(draft, 'BANK_TX');
       const txDate = date || new Date().toISOString().split('T')[0];
+      assertPeriodOpen(draft, tenantId, txDate);
 
       // 2026-12-18: ONAY KAPISI — banka tahsilatı (HAVALE_EFT_IN/POS_COLLECTION/
       // CHECK_COLLECTION) ve ödemesi (HAVALE_EFT_OUT/CHECK_PAYMENT) belgeleri.
@@ -175,12 +184,12 @@ banksRouter.post('/transaction', async (req, res) => {
 
     res.json({ success: true, transaction: result, message: 'Banka işlemi başarıyla kaydedildi.' });
   } catch (err: any) {
-    res.status(err?.statusCode || 400).json({ success: false, code: err?.code, message: err.message });
+    res.status(err?.statusCode || 400).json({ success: false, code: err?.code || (err?.name === 'PeriodLockError' ? 'PERIOD_LOCKED' : undefined), message: err.message });
   }
 });
 
 // Transfer from Bank to Cash (Bankadan Kasaya Virman / Para Çekme)
-banksRouter.post('/transfer-to-cash', async (req, res) => {
+banksRouter.post('/transfer-to-cash', requirePermission(PERMISSIONS.BANK_CREATE, PERMISSIONS.CASH_CREATE), async (req, res) => {
   const { bankAccountId, cashRegisterId, amount, date, description } = req.body;
   const amt = Number(amount);
 
@@ -202,8 +211,9 @@ banksRouter.post('/transfer-to-cash', async (req, res) => {
         throw new Error(`Bankada yetersiz bakiye! Mevcut: ${bank.balance.toLocaleString('tr-TR')} ₺`);
       }
 
-      const docNo = storage.getNextSequence('BANK_TX');
+      const docNo = storage.nextSequenceInTransaction(draft, 'BANK_TX');
       const txDate = date || new Date().toISOString().split('T')[0];
+      assertPeriodOpen(draft, tenantId, txDate);
 
       // Banka Çıkışı
       draft.bankTransactions.push({

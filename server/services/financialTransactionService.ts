@@ -1,5 +1,7 @@
 import { storage } from '../db/storage';
 import { isCustomerVoucherType, isOpeningVoucher } from '../../src/types/customerVoucher';
+import { assertPeriodOpen } from './periodLock';
+import type { DatabaseState } from '../db/schema';
 import {
   AccountTransaction,
   CashTransaction,
@@ -80,10 +82,32 @@ export interface CashBankTransferParams {
 
 export class FinancialTransactionService {
   /**
+   * 2027-01-02 tarama düzeltmesi: bu servisin yazma metotları dönem kilidini
+   * (assertPeriodOpen) ve kendi transaction'ını uygular. Dışarıdan draft
+   * alan `db = storage.getState()` KALDIRILDI: getState() transaction içinde
+   * canlı draft'ı döndürse de, transaction DIŞINDAN çağrıda canlı state
+   * doğrudan değişir ve hata durumunda kısmi yazım kalırdı.
+   */
+  private static assertOpen(db: DatabaseState, tenantId: string, date: string): void {
+    assertPeriodOpen(db, tenantId, date || new Date().toISOString().slice(0, 10));
+  }
+
+  /**
    * 1. CARİ TAHSİLAT (COLLECTION)
    * Cari Alacaklandırılır + Kasa/Banka Giriş (IN) Yapılır
    */
   static async createCollection(params: CreateCollectionParams): Promise<{
+    accountTx: AccountTransaction;
+    cashTx?: CashTransaction;
+    bankTx?: BankTransaction;
+  }> {
+    return storage.runTransaction((db) => {
+      this.assertOpen(db, params.tenantId, params.date);
+      return this.createCollectionInTx({ ...params, _draft: db } as any);
+    });
+  }
+
+  private static async createCollectionInTx(params: CreateCollectionParams & { _draft?: DatabaseState }): Promise<{
     accountTx: AccountTransaction;
     cashTx?: CashTransaction;
     bankTx?: BankTransaction;
@@ -233,7 +257,6 @@ export class FinancialTransactionService {
       details: `${customer.title} carisinden ${amount} ${currency} tahsilat yapıldı (${targetType}).`,
     });
 
-    storage.save();
     return { accountTx, cashTx, bankTx };
   }
 
@@ -242,6 +265,17 @@ export class FinancialTransactionService {
    * Cari Borçlandırılır + Kasa/Banka Çıkış (OUT) Yapılır
    */
   static async createPayment(params: CreatePaymentParams): Promise<{
+    accountTx: AccountTransaction;
+    cashTx?: CashTransaction;
+    bankTx?: BankTransaction;
+  }> {
+    return storage.runTransaction((db) => {
+      this.assertOpen(db, params.tenantId, params.date);
+      return this.createPaymentInTx({ ...params, _draft: db } as any);
+    });
+  }
+
+  private static async createPaymentInTx(params: CreatePaymentParams & { _draft?: DatabaseState }): Promise<{
     accountTx: AccountTransaction;
     cashTx?: CashTransaction;
     bankTx?: BankTransaction;
@@ -391,7 +425,6 @@ export class FinancialTransactionService {
       details: `${customer.title} carisine ${amount} ${currency} ödeme yapıldı (${sourceType}).`,
     });
 
-    storage.save();
     return { accountTx, cashTx, bankTx };
   }
 
@@ -399,6 +432,16 @@ export class FinancialTransactionService {
    * 3. KASA → KASA VİRMAN (TRANSFER)
    */
   static async transferCashToCash(params: CashToCashTransferParams): Promise<{
+    outTx: CashTransaction;
+    inTx: CashTransaction;
+  }> {
+    return storage.runTransaction((db) => {
+      this.assertOpen(db, params.tenantId, params.date);
+      return this.transferCashToCashInTx({ ...params, _draft: db } as any);
+    });
+  }
+
+  private static async transferCashToCashInTx(params: CashToCashTransferParams & { _draft?: DatabaseState }): Promise<{
     outTx: CashTransaction;
     inTx: CashTransaction;
   }> {
@@ -471,7 +514,6 @@ export class FinancialTransactionService {
       details: `${fromCash.name} kasasından ${toCash.name} kasasına ${amount} TL virman yapıldı.`,
     });
 
-    storage.save();
     return { outTx, inTx };
   }
 
@@ -479,6 +521,16 @@ export class FinancialTransactionService {
    * 4. BANKA → BANKA VİRMAN (TRANSFER)
    */
   static async transferBankToBank(params: BankToBankTransferParams): Promise<{
+    outTx: BankTransaction;
+    inTx: BankTransaction;
+  }> {
+    return storage.runTransaction((db) => {
+      this.assertOpen(db, params.tenantId, params.date);
+      return this.transferBankToBankInTx({ ...params, _draft: db } as any);
+    });
+  }
+
+  private static async transferBankToBankInTx(params: BankToBankTransferParams & { _draft?: DatabaseState }): Promise<{
     outTx: BankTransaction;
     inTx: BankTransaction;
   }> {
@@ -551,7 +603,6 @@ export class FinancialTransactionService {
       details: `${fromBank.bankName} hesabından ${toBank.bankName} hesabına ${amount} TL virman yapıldı.`,
     });
 
-    storage.save();
     return { outTx, inTx };
   }
 
@@ -559,6 +610,16 @@ export class FinancialTransactionService {
    * 5. KASA ⇄ BANKA TRANSFERİ
    */
   static async transferCashAndBank(params: CashBankTransferParams): Promise<{
+    cashTx: CashTransaction;
+    bankTx: BankTransaction;
+  }> {
+    return storage.runTransaction((db) => {
+      this.assertOpen(db, params.tenantId, params.date);
+      return this.transferCashAndBankInTx({ ...params, _draft: db } as any);
+    });
+  }
+
+  private static async transferCashAndBankInTx(params: CashBankTransferParams & { _draft?: DatabaseState }): Promise<{
     cashTx: CashTransaction;
     bankTx: BankTransaction;
   }> {
@@ -678,7 +739,6 @@ export class FinancialTransactionService {
       details: `${direction === 'CASH_TO_BANK' ? `${cash.name} ➔ ${bank.bankName}` : `${bank.bankName} ➔ ${cash.name}`} arasında ${amount} TL transfer yapıldı.`,
     });
 
-    storage.save();
     return { cashTx, bankTx };
   }
 
@@ -687,6 +747,20 @@ export class FinancialTransactionService {
    * Fiziksel silme yapılmaz; ters kayıt ve iptal durumu atanır.
    */
   static async cancelAccountTransaction(
+    transactionId: string,
+    tenantId: string,
+    reason: string,
+    userId: string,
+    username: string = 'Sistem'
+  ): Promise<AccountTransaction> {
+    return storage.runTransaction(async (db) => {
+      const original = (db.accountTransactions || []).find(t => t.id === transactionId && t.tenantId === tenantId);
+      if (original) this.assertOpen(db, tenantId, original.date);
+      return this.cancelAccountTransactionInTx(transactionId, tenantId, reason, userId, username);
+    });
+  }
+
+  private static async cancelAccountTransactionInTx(
     transactionId: string,
     tenantId: string,
     reason: string,
@@ -754,7 +828,6 @@ export class FinancialTransactionService {
       details: `${tx.documentNo} nolu finansal işlem iptal edildi. Sebep: ${reason}`,
     });
 
-    storage.save();
     return tx;
   }
 

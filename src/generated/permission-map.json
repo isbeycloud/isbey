@@ -1,11 +1,11 @@
 {
   "$schema": "isbey-permission-map/v1",
-  "generatedAt": "2026-11-16T11:57:34.426Z",
+  "generatedAt": "2027-01-02T15:11:50.234Z",
   "source": "server/security (FAZ 25.2-B registry — TEK KAYNAK)",
   "generator": "server/scripts/generatePermissionMap.mjs",
   "counts": {
     "permissions": 50,
-    "catalogEntries": 39,
+    "catalogEntries": 41,
     "roles": 7
   },
   "reserved": [
@@ -329,6 +329,22 @@
       "catalog": true
     },
     {
+      "code": "bank.view",
+      "module": "FINANS",
+      "action": "view",
+      "name": "Banka Hesaplarını Görüntüle",
+      "description": "Banka hesap bakiyelerini ve hareketlerini görüntüler",
+      "catalog": true
+    },
+    {
+      "code": "bank.create",
+      "module": "FINANS",
+      "action": "create",
+      "name": "Banka Hareketi Ekle",
+      "description": "Havale/EFT, POS tahsilatı ve banka ödemesi işler",
+      "catalog": true
+    },
+    {
       "code": "warehouses.view",
       "module": null,
       "action": null,
@@ -338,22 +354,6 @@
     },
     {
       "code": "warehouses.update",
-      "module": null,
-      "action": null,
-      "name": null,
-      "description": null,
-      "catalog": false
-    },
-    {
-      "code": "bank.view",
-      "module": null,
-      "action": null,
-      "name": null,
-      "description": null,
-      "catalog": false
-    },
-    {
-      "code": "bank.create",
       "module": null,
       "action": null,
       "name": null,
@@ -537,6 +537,8 @@
       "cash.create",
       "cash.update",
       "cash.delete",
+      "bank.view",
+      "bank.create",
       "expenses.view",
       "expenses.create",
       "expenses.update",
@@ -552,6 +554,7 @@
       "quotes.view",
       "waybills.view",
       "cash.view",
+      "bank.view",
       "expenses.view",
       "reports.view",
       "company.view",

@@ -32,7 +32,9 @@ async function call(router: Router, routePath: string, method: 'get' | 'post' | 
   const layer = router.stack.find(({ route }) => route?.path === routePath && route.methods[method]);
   assert.ok(layer?.route);
   const req = { body, params: { id: fixture.employees[0].id }, tenantId,
-    ip: '127.0.0.1', user: { id: 'finance-test', username: 'finance-test', role }, get: () => key };
+    ip: '127.0.0.1', user: { id: 'finance-test', username: 'finance-test', role },
+    userPermissions: role === 'COMPANY_ADMIN' || role === 'SUPER_ADMIN' ? ['*'] : [],
+    userRole: role === 'SUPER_ADMIN' ? 'platform_admin' : role === 'COMPANY_ADMIN' ? 'company_admin' : '', get: () => key };
   const res = {
     statusCode: 200,
     data: undefined as any,

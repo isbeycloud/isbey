@@ -7,6 +7,7 @@ import { resolveRequestTenantId } from '../security/policies';
 import { isOwnedBy, ownedFields } from '../security/tenantOwnership';
 import { ownsCheck } from '../services/dueAlerts';
 import { normalizeCurrency } from '../services/currencyCashRegister';
+import { assertPeriodOpen } from '../services/periodLock';
 
 export const checksRouter = Router();
 checksRouter.use(requireAuth, resolveTenant);
@@ -57,6 +58,7 @@ checksRouter.post('/', requirePermission(PERMISSIONS.CASH_CREATE), async (req, r
     const checkItem = await storage.runTransaction(draft => {
       const cust = draft.customers.find(c => c.id === customerId && isOwnedBy(c, owner.tenantId));
       if (!cust) throw new Error('Cari kart bulunamadı.');
+      assertPeriodOpen(draft, owner.tenantId, issueDate || new Date().toISOString().split('T')[0]);
 
       const docNo = storage.nextSequenceInTransaction(draft, 'CHECK');
       const isIncoming = (type as CheckType).startsWith('INCOMING');
@@ -120,7 +122,7 @@ checksRouter.post('/', requirePermission(PERMISSIONS.CASH_CREATE), async (req, r
 
     res.json({ success: true, checkNote: checkItem, message: 'Evrak portföye kaydedildi.' });
   } catch (err: any) {
-    res.status(400).json({ success: false, message: err.message });
+    res.status(err?.statusCode || 400).json({ success: false, code: err?.code || (err?.name === 'PeriodLockError' ? 'PERIOD_LOCKED' : undefined), message: err.message });
   }
 });
 
@@ -144,6 +146,7 @@ checksRouter.post('/:id/partial', requirePermission(PERMISSIONS.CASH_CREATE), as
       const remaining = Math.round((check.amount - collected) * 100) / 100;
       if (remaining <= 0) throw new Error('Evrakın kalan bakiyesi kalmadı.');
       if (amt > remaining) throw new Error(`Tutar evrak bakiyesini aşıyor (kalan: ${remaining.toLocaleString('tr-TR')} ₺).`);
+      assertPeriodOpen(draft, owner.tenantId, typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : new Date().toISOString().split('T')[0]);
 
       const movement = {
         ...owner,
@@ -216,6 +219,9 @@ checksRouter.patch('/:id/status', requirePermission(PERMISSIONS.CASH_CREATE), as
         if (Boolean(cashRegisterId) === Boolean(bankAccountId)) throw new Error('Bir kasa veya banka hesabı seçin.');
       }
 
+      if (status === 'COLLECTED' || status === 'PAID' || status === 'ENDORSED') {
+        assertPeriodOpen(draft, owner.tenantId, new Date().toISOString().split('T')[0]);
+      }
       check.status = status as CheckStatus;
       check.statusChangeDate = new Date().toISOString().split('T')[0];
 
@@ -292,6 +298,6 @@ checksRouter.patch('/:id/status', requirePermission(PERMISSIONS.CASH_CREATE), as
 
     res.json({ success: true, checkNote: result, message: 'Çek/Senet durumu güncellendi.' });
   } catch (err: any) {
-    res.status(400).json({ success: false, message: err.message });
+    res.status(err?.statusCode || 400).json({ success: false, code: err?.code || (err?.name === 'PeriodLockError' ? 'PERIOD_LOCKED' : undefined), message: err.message });
   }
 });

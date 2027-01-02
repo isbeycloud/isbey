@@ -2,8 +2,14 @@ import { Router } from 'express';
 import { PartnerService } from '../../services/faz9/partnerService';
 import { CommissionEngine } from '../../services/faz9/commissionEngine';
 import { storage } from '../../db/storage';
+import { requireAuth, requireRole } from '../../middleware/authGuards';
 
 const router = Router();
+
+// 2027-01-02 tarama düzeltmesi: bayi/komisyon uçları platform alanıdır
+// (ön yüz `dealers` guard yalnız SUPER_ADMIN/ADMIN). Daha önce herhangi bir
+// oturumlu firma kullanıcısı bayi oluşturup komisyon onaylayabiliyordu.
+router.use(requireAuth, requireRole('SUPER_ADMIN', 'ADMIN'));
 
 /**
  * GET /api/v1/dealer/partners

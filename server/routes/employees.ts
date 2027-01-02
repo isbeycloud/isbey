@@ -5,6 +5,7 @@ import { DEFAULT_TENANT_ID, isOwnedBy, ownedFields } from '../security/tenantOwn
 import { requireAuth, resolveTenant } from '../middleware/authGuards';
 import { moduleGate } from '../middleware/moduleGate';
 import { firstMonthlyDate, validateSalaryScheduleInput } from '../services/recurrenceService';
+import { assertPeriodOpen } from '../services/periodLock';
 
 export const employeesRouter = Router();
 employeesRouter.use(requireAuth, resolveTenant, moduleGate('personel'));
@@ -147,6 +148,7 @@ employeesRouter.post('/:id/pay', async (req, res) => {
 
       const docNo = `PER-TX-${Date.now().toString().slice(-6)}`;
       const txDate = date || new Date().toISOString().split('T')[0];
+      assertPeriodOpen(draft, tenantId, txDate);
 
       // Kasa veya Bankadan düş
       if (cashRegisterId) {
@@ -228,6 +230,6 @@ employeesRouter.post('/:id/pay', async (req, res) => {
 
     res.json({ success: true, transaction: result.tx, message: 'Personel ödemesi tamamlandı.' });
   } catch (err: any) {
-    res.status(400).json({ success: false, message: err.message });
+    res.status(err?.statusCode || 400).json({ success: false, code: err?.code || (err?.name === 'PeriodLockError' ? 'PERIOD_LOCKED' : undefined), message: err.message });
   }
 });

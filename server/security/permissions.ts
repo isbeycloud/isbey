@@ -237,6 +237,10 @@ export const PERMISSION_CATALOG: ReadonlyArray<{
   // tutarlılık testi bunu yakalamıyordu; ancak gerçek HTTP çağrısıyla görüldü.
   { module: 'EDONUSUM', action: 'view', code: PERMISSIONS.EINVOICE_VIEW, name: 'e-Belgeleri Görüntüle', description: 'Giden ve gelen e-Fatura/e-Arşiv belgelerini ve gelen kutusunu görüntüler' },
   { module: 'IRSALIYE', action: 'approve', code: PERMISSIONS.WAYBILLS_APPROVE, name: 'Gelen İrsaliyeyi Onayla', description: 'Gelen (alış) e-İrsaliyeyi onaylar veya reddeder; onay stok girişi yapar, cari borç oluşturmaz' },
+  // 2027-01-02 tarama düzeltmesi: bank.view/bank.create registry'de vardı ama katalogda
+  // yoktu; rol ekranında seçilemez hâle gelmişti. SONA eklendi (perm id kayması yok).
+  { module: 'FINANS', action: 'view', code: PERMISSIONS.BANK_VIEW, name: 'Banka Hesaplarını Görüntüle', description: 'Banka hesap bakiyelerini ve hareketlerini görüntüler' },
+  { module: 'FINANS', action: 'create', code: PERMISSIONS.BANK_CREATE, name: 'Banka Hareketi Ekle', description: 'Havale/EFT, POS tahsilatı ve banka ödemesi işler' },
 ];
 
 /** Seed kataloğunun kodları (sıra korunur — db perm-1..37 id şeması buna bağlı). */

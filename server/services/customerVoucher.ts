@@ -4,6 +4,7 @@ import { storage } from '../db/storage';
 import { ownedFields } from '../security/tenantOwnership';
 import { customerVoucherLabels, isCustomerVoucherType, isOpeningVoucher, type CustomerVoucherInput, type CustomerVoucherSide } from '../../src/types/customerVoucher';
 import { normalizeCurrency } from '../../src/utils/financeCurrency';
+import { assertPeriodOpen } from './periodLock';
 
 export class CustomerVoucherError extends Error {
   constructor(public statusCode: number, message: string) { super(message); }
@@ -67,6 +68,7 @@ export function recordCustomerVoucher(db: DatabaseState, tenantId: string, userI
   preserveLegacyOpening(customer);
   if (counterpart) preserveLegacyOpening(counterpart);
 
+  assertPeriodOpen(db, tenantId, input.date);
   const documentNo = storage.nextSequenceInTransaction(db, 'CAR_VOUCHER');
   const addMovement = (card: Customer, side: CustomerVoucherSide, other?: Customer): CurrentTransaction => {
     const description = [customerVoucherLabels[input.type], other && `${other.code} · ${other.title}`, input.description].filter(Boolean).join(' · ');

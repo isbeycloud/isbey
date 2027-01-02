@@ -194,12 +194,12 @@ test('MUHASEBE: stok kartı açma yetkisi kazanmaz (products.create YOK)', () =>
   assert.ok(!codes.includes(PERMISSIONS.PRODUCTS_DELETE), 'products.delete verilmemeli');
 });
 
-test('MUHASEBE: yetki sayısı en az tutuldu (22 — admin 49 ile karışmaz)', () => {
+test('MUHASEBE: yetki sayısı en az tutuldu (24 — admin 49 ile karışmaz)', () => {
   const u = storage.getState().users.find(x => x.id === 'k-muhasebe')!;
   const fa = storage.getState().users.find(x => x.id === 'k-firmaadmin')!;
   const muh = companyIdentity(storage.getState(), u, T).permissionCodes;
   const adm = companyIdentity(storage.getState(), fa, T).permissionCodes;
-  assert.equal(muh.length, 22, `MUHASEBE 22 izin olmalı, gelen ${muh.length}`);
+  assert.equal(muh.length, 24, `MUHASEBE 24 izin olmalı (2027-01-02 banka/görüntüleme kodları eklendi), gelen ${muh.length}`);
   assert.ok(adm.length > muh.length, 'firma admini muhasebeden DAHA GENİŞ olmalı');
   assert.ok(muh.length < adm.length / 2, 'muhasebe firma admininin yarısından az yetkiye sahip olmalı');
 });
@@ -625,9 +625,9 @@ test('registry: ilk 37 katalog kodunun SIRASI korunuyor (perm-1..37 kaymadı)', 
   assert.ok(!ilk37.includes(PERMISSIONS.EINVOICE_VIEW), 'yeni kod ilk 37 içinde OLMAMALI');
 });
 
-test('registry: accountant matrisi 20 onaylı izni korur, yalnız 2 yeni izin ekler', () => {
+test('registry: accountant matrisi 22 onaylı izni korur, yalnız 2 yeni izin ekler (2027-01-02 banka)', () => {
   const m = ROLE_PERMISSIONS[ROLE_SLUGS.ACCOUNTANT];
-  assert.equal(m.length, 22, `accountant 22 izin olmalı, gelen ${m.length}`);
+  assert.equal(m.length, 24, `accountant 24 izin olmalı, gelen ${m.length}`);
   assert.ok(m.includes(PERMISSIONS.EINVOICE_VIEW));
   assert.ok(m.includes(PERMISSIONS.WAYBILLS_APPROVE));
   assert.ok(!m.includes(PERMISSIONS.WAYBILLS_CREATE), 'waybills.create muhasebeye VERİLMEMELİ');

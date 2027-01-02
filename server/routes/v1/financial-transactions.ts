@@ -25,6 +25,6 @@ v1FinancialTransactionsRouter.post('/:id/cancel', requirePermission(PERMISSIONS.
     );
     res.json({ success: true, message: 'Finansal işlem başarıyla iptal edildi.', transaction: cancelledTx });
   } catch (err: any) {
-    res.status(400).json({ success: false, message: err.message });
+    res.status(err?.statusCode || 400).json({ success: false, code: err?.code || (err?.name === 'PeriodLockError' ? 'PERIOD_LOCKED' : undefined), message: err.message });
   }
 });

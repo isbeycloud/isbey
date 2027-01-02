@@ -110,11 +110,11 @@ try {
   assert.equal(r.status, 400);
   r = await call('/api/v1/letters-of-guarantee', admin, 'POST', { direction: 'RECEIVED', type: 'TEMINAT_MEKTUBU', amount: 100, issueDate: '2026-06-01', expiryDate: '2026-01-01' });
   assert.equal(r.status, 400, 'bitiş < düzenleme → 400');
-  r = await call('/api/v1/letters-of-guarantee', admin, 'POST', { direction: 'RECEIVED', type: 'TEMINAT_MEKTUBU', amount: 100, expiryDate: '2027-01-01', customerId: 'yok' });
+  r = await call('/api/v1/letters-of-guarantee', admin, 'POST', { direction: 'RECEIVED', type: 'TEMINAT_MEKTUBU', amount: 100, expiryDate: '2027-12-01', customerId: 'yok' });
   assert.equal(r.status, 404, 'olmayan cari → 404');
 
   // RAPOR rolü yazamaz (yalnız okur)
-  r = await call('/api/v1/letters-of-guarantee', rapor, 'POST', { direction: 'RECEIVED', type: 'TEMINAT_MEKTUBU', amount: 100, expiryDate: '2027-01-01' });
+  r = await call('/api/v1/letters-of-guarantee', rapor, 'POST', { direction: 'RECEIVED', type: 'TEMINAT_MEKTUBU', amount: 100, expiryDate: '2027-12-01' });
   assert.equal(r.status, 403, 'RAPOR yazamaz');
 
   // Liste + özet
@@ -163,7 +163,7 @@ try {
   assert.equal(r.body.letters.length, 0, 'B, A mektuplarını göremez');
   r = await call(`/api/v1/letters-of-guarantee/${l2.id}/status`, beta, 'PATCH', { status: 'CANCELLED' });
   assert.equal(r.status, 404, 'B, A mektubunu değiştiremez');
-  r = await call('/api/v1/letters-of-guarantee', beta, 'POST', { direction: 'RECEIVED', type: 'TEMINAT_MEKTUBU', amount: 900, expiryDate: '2027-01-01' });
+  r = await call('/api/v1/letters-of-guarantee', beta, 'POST', { direction: 'RECEIVED', type: 'TEMINAT_MEKTUBU', amount: 900, expiryDate: '2027-12-01' });
   assert.equal(r.status, 201);
   r = await call('/api/v1/letters-of-guarantee', admin);
   assert.ok(!r.body.letters.some((x: { amount: number }) => x.amount === 900), 'A, B mektubunu görmez');

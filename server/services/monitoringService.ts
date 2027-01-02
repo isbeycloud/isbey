@@ -20,6 +20,33 @@ export interface StructuredLog {
   details?: Record<string, any>;
 }
 
+/**
+ * Log/metric URL temizliği: sorgu dizgisinin tamamı atılır; imzalı paylaşım
+ * belirteçleri (token) yol içinde de maskelenir. Böylece müşteri ekranı,
+ * belge paylaşımı, ödeme bağlantısı ve mutabakat belirteçleri günlük kayda
+ * veya bellek içi metrik listesine giremez.
+ */
+export function sanitizeRequestUrl(input: unknown): string {
+  const pathOnly = String(input ?? '').split('?')[0].split('#')[0];
+  return pathOnly.replace(
+    /(\/(?:api\/v1\/public\/customer-screen|api\/v1\/documents\/public-share|api\/v1\/payment-links\/resolve|api\/v1\/reconciliation-public|customer-screen)\/)[^/]+/g,
+    '$1[redacted]',
+  );
+}
+
+function sanitizeLogValue(key: string, value: unknown): unknown {
+  if (typeof value === 'string') {
+    return key === 'url' || key === 'endpoint' ? sanitizeRequestUrl(value) : value;
+  }
+  if (Array.isArray(value)) return value.map(item => sanitizeLogValue(key, item));
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, sanitizeLogValue(k, v)]),
+    );
+  }
+  return value;
+}
+
 export interface RequestMetricItem {
   timestamp: number;
   method: string;
@@ -149,10 +176,11 @@ class MonitoringServiceImpl {
     durationMs: number,
     tenantId?: string
   ): void {
+    const safeUrl = sanitizeRequestUrl(url);
     this.requestMetrics.push({
       timestamp: Date.now(),
       method,
-      url,
+      url: safeUrl,
       statusCode,
       durationMs,
       tenantId,
@@ -164,9 +192,9 @@ class MonitoringServiceImpl {
 
     // 5xx hatalarını doğrudan hata loguna işle
     if (statusCode >= 500) {
-      this.log('error', 'ERROR', `HTTP ${statusCode} Sunucu Hatası: ${method} ${url}`, {
+      this.log('error', 'ERROR', `HTTP ${statusCode} Sunucu Hatası: ${method} ${safeUrl}`, {
         tenantId,
-        details: { statusCode, durationMs, url },
+        details: { statusCode, durationMs, url: safeUrl },
       });
     }
   }
@@ -175,8 +203,9 @@ class MonitoringServiceImpl {
     const errorMsg = error instanceof Error ? error.message : String(error);
     const stack = error instanceof Error ? error.stack : undefined;
 
+    const safeDetails = sanitizeLogValue('', details ?? {}) as Record<string, any>;
     this.log('error', 'ERROR', `[${context}] ${errorMsg}`, {
-      details: { ...details, stack },
+      details: { ...safeDetails, stack },
     });
   }
 

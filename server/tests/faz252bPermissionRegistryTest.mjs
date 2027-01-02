@@ -178,8 +178,11 @@ const accMatrix = [...reg.ROLE_PERMISSIONS[S.ACCOUNTANT]];
 const accFazlalik = accMatrix.filter(c => !ACC_20.includes(c)).sort();
 const accEksik = ACC_20.filter(c => !accMatrix.includes(c));
 ok(accEksik.length === 0, `accountant onaylı 20 izni KORUYOR — kayıp: ${accEksik.join(', ') || 'YOK'}`);
-ok(JSON.stringify(accFazlalik) === JSON.stringify(['einvoice.view', 'waybills.approve']),
-  `accountant fazladan YALNIZ gelen belge izinleri (${accFazlalik.join(', ') || 'yok'})`);
+// 2027-01-02: legacy kasa/banka uçlarına izin kapısı eklendi; muhasebeci banka
+// hareketlerini zaten yapıyordu (kapı yoktu) — matrise bank.view/bank.create
+// açıkça yazıldı. Fazlalık artık bu dört kodla sınırlıdır.
+ok(JSON.stringify(accFazlalik) === JSON.stringify(['bank.create', 'bank.view', 'einvoice.view', 'waybills.approve']),
+  `accountant fazladan YALNIZ gelen belge + banka izinleri (${accFazlalik.join(', ') || 'yok'})`);
 ok(arr(accMatrix).length === accMatrix.length, 'accountant matrisi tekrarsız');
 // Admin ve sevk yetkileri muhasebeye SIZMAMALI (en az yetki).
 // NOT: 'cash.view' listede DEĞİL — muhasebecide zaten vardır (onaylı 20'nin üyesi).

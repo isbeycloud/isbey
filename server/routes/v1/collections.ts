@@ -37,6 +37,6 @@ v1CollectionsRouter.post('/', requirePermission(PERMISSIONS.COLLECTIONS_CREATE),
     });
     res.status(201).json({ success: true, ...result });
   } catch (err: any) {
-    res.status(err?.statusCode || 400).json({ success: false, code: err?.code, message: err.message });
+    res.status(err?.statusCode || 400).json({ success: false, code: err?.code || (err?.name === 'PeriodLockError' ? 'PERIOD_LOCKED' : undefined), message: err.message });
   }
 });
