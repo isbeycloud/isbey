@@ -135,6 +135,7 @@ export interface FormSection {
 }
 
 export interface FormDesign {
+  tenantId?: string;
   id: string;
   name: string;
   documentType: FormDocumentType;

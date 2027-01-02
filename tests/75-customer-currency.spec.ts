@@ -25,6 +25,8 @@ async function setup(page: Page, request: APIRequestContext, token: string) {
 
 async function cari(page: Page, title: string) {
   await page.getByRole('navigation', { name: 'Üst menü' }).getByRole('button', { name: 'Cari', exact: true }).click();
+  // Önceki senaryoların oluşturduğu kartlar nedeniyle kayıt sonraki sayfada olabilir.
+  await page.getByRole('textbox', { name: /Cari ünvan, kod, vergi no veya telefon ile ara/i }).fill(title);
   return page.getByRole('button', { name: title, exact: true });
 }
 

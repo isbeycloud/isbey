@@ -40,6 +40,18 @@ const MEMBERSHIP_MODULE_RESOURCES: Record<string, string[]> = {
  */
 const SIDEBAR_HIDDEN_MODULES = new Set<string>(['edonusum', 'admin', 'roles-permissions']);
 
+// Tasarım oluşturma ve mevcut bir tasarımı değiştirme farklı sahiplik koşullarına sahip.
+export function canWriteFormDesign(
+  user: { role: string; permissionCodes?: string[] } | null | undefined,
+  design?: { id?: string; tenantId?: string; isBuiltIn?: boolean } | null,
+): boolean {
+  if (!user) return false;
+  const platform = user.role === 'SUPER_ADMIN' || user.role === 'ADMIN';
+  if (design?.id && (!design.tenantId || design.isBuiltIn) && !platform) return false;
+  return user.role === 'SUPER_ADMIN' || !!user.permissionCodes?.some(code =>
+    code === '*' || code === 'company.*' || code === 'company.update');
+}
+
 export function canAccessMembershipModule(roles: string[], codes: string[] | undefined, moduleId: string): boolean {
   if (moduleId === 'hizmetler') return true;
   if (roles.some(role => canAccessModule(role, moduleId))) return true;
@@ -129,6 +141,10 @@ const MODULE_ACCESS_MATRIX: Record<string, 'ALL' | string[]> = {
   'gelen-belgeler': ['SUPER_ADMIN', 'ADMIN', 'COMPANY_ADMIN', 'MUHASEBE'],
   // ── Firma Yönetimi (company_admin + admin)
   ayarlar: ['SUPER_ADMIN', 'ADMIN', 'COMPANY_ADMIN'],
+  // 2027-01-02: Form Tasarımcısı sunucuda ayarlar modülü + company.update ile
+  // korunur; ön yüz matrisi AYNI rollere açar (daha önce tanımsız = kapalıydı
+  // ama App.tsx guard'sız render ediyordu — sunucu 403'leri arayüzde sürpriz oluyordu).
+  'form-designer': ['SUPER_ADMIN', 'ADMIN', 'COMPANY_ADMIN'],
   companies: ['SUPER_ADMIN', 'ADMIN', 'COMPANY_ADMIN'],
   tenants: ['SUPER_ADMIN', 'ADMIN', 'COMPANY_ADMIN'],
   'roles-permissions': ['SUPER_ADMIN', 'ADMIN', 'COMPANY_ADMIN'],

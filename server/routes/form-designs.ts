@@ -19,6 +19,14 @@ const isPlatformAdmin = (req: Request): boolean =>
   req.user?.role === 'SUPER_ADMIN' || req.user?.role === 'ADMIN' || req.userRole === 'platform_admin';
 const visibleToTenant = (d: FormDesign, tenantId: string): boolean =>
   !d.tenantId || d.tenantId === tenantId;
+
+// Firma tercihi ortak varsayılanı yalnız bu firmanın görünümünde geçersiz kılar.
+function designsForTenant(all: FormDesign[], tenantId: string): FormDesign[] {
+  const defaults = new Set(all.filter(d => d.tenantId === tenantId && d.isDefault).map(d => d.documentType));
+  return all.filter(d => visibleToTenant(d, tenantId)).map(d =>
+    !d.tenantId && d.isDefault && defaults.has(d.documentType) ? { ...d, isDefault: false } : d);
+}
+
 const DESIGN_FIELDS = ['name', 'documentType', 'description', 'isDefault', 'paperSize', 'orientation',
   'marginTop', 'marginBottom', 'marginLeft', 'marginRight', 'sections', 'metadata'] as const;
 function pickDesignFields(body: Record<string, unknown>): Record<string, unknown> {
@@ -31,7 +39,7 @@ const generateId = () => 'fd-' + Date.now() + '-' + Math.random().toString(36).s
 router.get('/', (req: Request, res: Response) => {
   try {
     const state = storage.getState();
-    const designs = (state.formDesigns || []).filter(d => visibleToTenant(d, req.tenantId!));
+    const designs = designsForTenant(state.formDesigns || [], req.tenantId!);
     const { documentType } = req.query;
     const filtered = documentType
       ? designs.filter(d => d.documentType === documentType)
@@ -46,7 +54,7 @@ router.get('/', (req: Request, res: Response) => {
 router.get('/:id', (req: Request, res: Response) => {
   try {
     const state = storage.getState();
-    const design = (state.formDesigns || []).find(d => d.id === req.params.id && visibleToTenant(d, req.tenantId!));
+    const design = designsForTenant(state.formDesigns || [], req.tenantId!).find(d => d.id === req.params.id);
     if (!design) return res.status(404).json({ success: false, error: 'Form tasarımı bulunamadı.' });
     return res.json({ success: true, formDesign: design });
   } catch (err: any) {
@@ -88,7 +96,7 @@ router.post('/', canUpdateDesign, async (req: Request, res: Response) => {
       // Eğer varsayılan yapılıyorsa, aynı tipteki diğerlerini sıfırla
       if (newDesign.isDefault) {
         draft.formDesigns
-          .filter(d => d.documentType === newDesign.documentType && visibleToTenant(d, req.tenantId!))
+          .filter(d => d.documentType === newDesign.documentType && d.tenantId === newDesign.tenantId)
           .forEach(d => { d.isDefault = false; });
       }
       draft.formDesigns.push(newDesign);
@@ -113,7 +121,7 @@ router.put('/:id', canUpdateDesign, async (req: Request, res: Response) => {
 
       const existing = draft.formDesigns[idx];
       if (!visibleToTenant(existing, req.tenantId!)) throw new Error('Form tasarımı bulunamadı.');
-      if (existing.isBuiltIn && !isPlatformAdmin(req)) throw Object.assign(new Error('Yerleşik form tasarımlarını yalnız platform yöneticisi değiştirebilir.'), { statusCode: 403 });
+      if ((!existing.tenantId || existing.isBuiltIn) && !isPlatformAdmin(req)) throw Object.assign(new Error('Yerleşik form tasarımlarını yalnız platform yöneticisi değiştirebilir.'), { statusCode: 403 });
       if (existing.isBuiltIn && body.sections !== undefined) {
         // Built-in şablonlar için section değişikliğine izin ver ama isBuiltIn false yap
         existing.isBuiltIn = false;
@@ -122,7 +130,7 @@ router.put('/:id', canUpdateDesign, async (req: Request, res: Response) => {
       if (body.isDefault && !existing.isDefault) {
         // Aynı tipteki diğerlerini sıfırla
         draft.formDesigns
-          .filter(d => d.documentType === existing.documentType && d.id !== id && visibleToTenant(d, req.tenantId!))
+          .filter(d => d.documentType === existing.documentType && d.id !== id && d.tenantId === existing.tenantId)
           .forEach(d => { d.isDefault = false; });
       }
 
@@ -174,16 +182,18 @@ router.post('/:id/default', canUpdateDesign, async (req: Request, res: Response)
       if (!draft.formDesigns) draft.formDesigns = [];
       const target = draft.formDesigns.find(d => d.id === id && visibleToTenant(d, req.tenantId!));
       if (!target) throw new Error('Form tasarımı bulunamadı.');
-      // Aynı tipteki diğerlerini sıfırla
+      if ((!target.tenantId || target.isBuiltIn) && !isPlatformAdmin(req)) {
+        throw Object.assign(new Error('Paylaşılan tasarımı varsayılan yapmak için önce firmanıza kopyalayın.'), { statusCode: 403 });
+      }
       draft.formDesigns
-        .filter(d => d.documentType === target.documentType && visibleToTenant(d, req.tenantId!))
+        .filter(d => d.documentType === target.documentType && d.tenantId === target.tenantId)
         .forEach(d => { d.isDefault = false; });
       target.isDefault = true;
       target.updatedAt = new Date().toISOString();
     });
     return res.json({ success: true, message: 'Varsayılan form tasarımı güncellendi.' });
   } catch (err: any) {
-    return res.status(404).json({ success: false, error: err.message });
+    return res.status(err.statusCode === 403 ? 403 : 404).json({ success: false, error: err.message });
   }
 });
 
@@ -223,7 +233,7 @@ router.post('/:id/duplicate', canUpdateDesign, async (req: Request, res: Respons
 router.get('/:id/export', (req: Request, res: Response) => {
   try {
     const state = storage.getState();
-    const design = (state.formDesigns || []).find(d => d.id === req.params.id && visibleToTenant(d, req.tenantId!));
+    const design = designsForTenant(state.formDesigns || [], req.tenantId!).find(d => d.id === req.params.id);
     if (!design) return res.status(404).json({ success: false, error: 'Form tasarımı bulunamadı.' });
 
     const { tenantId: _ownTenant, ...exportDataBase } = design;

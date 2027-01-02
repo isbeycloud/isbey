@@ -532,7 +532,7 @@ export class IncomingDespatchService {
         const yeni: Customer = {
           id: `cust-sup-${Date.now()}`,
           tenantId,
-          code: storage.getNextSequence('CUSTOMER_SUPPLIER') || `320.${String((draft.customers?.length || 0) + 1).padStart(5, '0')}`,
+          code: storage.nextSequenceInTransaction(draft, 'CUSTOMER_SUPPLIER') || `320.${String((draft.customers?.length || 0) + 1).padStart(5, '0')}`,
           title: plan.document.supplier.title || `Tedarikçi ${plan.document.supplier.taxNumber}`,
           taxNumber: plan.document.supplier.taxNumber || '',
           taxOffice: plan.document.supplier.taxOffice || '',

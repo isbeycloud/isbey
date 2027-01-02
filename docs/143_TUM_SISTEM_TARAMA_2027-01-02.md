@@ -115,7 +115,7 @@ ay için 409 beklerken 200 aldı. Düzeltme sonrası bu testi içeren sekiz
 ilgili süit yeniden çalıştırıldı ve tamamı geçti. TypeScript kontrolü ve
 değişen iki TypeScript dosyasının lint kontrolü de geçti.
 
-## 3. Açık kalan / tasarım kararı gerekenler (düzeltme yapılmadı)
+## 3. İlk tarama sonunda açık kalanlar (1 ve 3 için güncelleme aşağıda)
 
 1. **Kalan `storage.getNextSequence` kullanımları** (`invoices.ts` duplicate/
    convert-return, `efatura.ts` toplu içe aktarım, `incoming*Service`):
@@ -134,3 +134,53 @@ değişen iki TypeScript dosyasının lint kontrolü de geçti.
    alınmalı.
 5. Eski izlenmeyen dosyalar (28 adet: eski docs, `dbg-kilit.mjs` vb.) çalışma
    ağacında bırakıldı; commit'e dahil edilmedi.
+
+## 4. Belge numaraları, form tasarımcısı ve tarayıcı testleri (2 Ocak 2027)
+
+Bu çalışma yerel `20e7adb` sürümü üzerinden yapıldı. Bölüm 3'teki 1 ve 3
+numaralı maddeler tamamlandı. Büyük dosyaları bölme işi kapsam dışında kaldı.
+
+### Belge numarası ve kayıt bütünlüğü
+
+Fatura çoğaltma, iade, otomatik e-fatura numarası ile gelen fatura ve irsaliye
+tedarikçi kodlarında sayaç doğrudan işlem taslağında artırılıyor.
+Sunucu kodunda `storage.getNextSequence(...)` çağrısı kalmadı. Eski yardımcı
+uyumluluk için tanımlı. Çoğaltma ve iade kaynak firmayı ve oluşturma iznini
+denetliyor. İade cari fişine oturumdaki firma ve kullanıcı yazılıyor.
+Çoğaltma, iade ve e-fatura taslağında dönem kilidi numara ayrılmadan denetleniyor.
+
+`sequenceIntegrityTest` izin, firma kapsamı ve dönem kilidini sınar.
+Çoğaltma ve iade için gerçek sayaç artışından sonra yapay hata oluşturur.
+Fatura ve cari hareket sayısının değişmediğini, sonraki başarılı işlemin
+geri alınan numarayı kullandığını ve kaynak ETTN'nin taşınmadığını doğrular.
+
+### Form tasarımcısı
+
+Modül erişimi ayarlar rolleriyle uyumlu. Yazma izni olmayan kullanıcı
+tasarımları okuyabilir. Kayıtlı formlar Belge & Fatura Tasarımları
+sekmesinde açılır. Firma kendi varsayılanını seçtiğinde ortak tasarım
+diğer firmalar için varsayılan kalır. İki firma ile liste ve ayrıntı
+yanıtları denetlendi. Tarayıcı testi salt görüntüleme durumunda kaydetme,
+kopyalama, silme ve varsayılan yapma düğmelerini denetler.
+
+### Yerel doğrulama
+
+- `npm run typecheck`, `npm run lint` ve `npm run build` geçti. Genel lint
+  0 hata, 893 uyarı verdi. Üretim derlemesinde büyük paket uyarısı var.
+- `npm run test` son tam koşumda 152/152 geçti. İlk koşumda
+  `invoiceLineMathTest` yerel HTTP isteğinde `bad port` hatası verdi.
+  Değişiklik yapılmadan tekil tekrar ve ardından tam koşum başarılı oldu.
+- Playwright listesi 54 dosyada 239 benzersiz senaryo içeriyor.
+  İlk derlemede 238 testten 229'u geçti. Sonradan bir form testi eklendi.
+  Önceki senaryonun açılış duyurusu kullanıcı menüsünü kapattı, yeni cari
+  sayfalı listede görünmedi ve sonraki yedi oturum 429 aldı. Duyuru
+  normal arayüzden onaylandı, cari unvanıyla arandı. Giriş sınırı değişmedi.
+- Güncel arayüzle 01, 02, 04, 15, 21 ve 35 numaralı dosyalarda 61/61 geçti.
+  İlk izole denemede noktayla başlayan derleme dizinini test sunucusu
+  sunamadı. Aynı çıktı normal geçici dizine taşındı. Son üretim derlemesiyle
+  iki ana JavaScript dosyasının SHA256 özetleri eşleşti.
+- Son derlemeyle 30, 49, 75 ve 76 numaralı dosyalar birlikte 12/12 geçti.
+  JSON raporlarındaki başarılı sonuçlar dosya, grup ve senaryo adına göre
+  tekilleştirilip güncel listeyle karşılaştırıldı. 239/239 kapsandı, eksik
+  veya fazladan senaryo yok. Son derlemeyle 239 test tek seferde koşulmadı.
+- Canlıya gönderim, gerçek belge gönderimi ve canlı veritabanı işlemi yapılmadı.

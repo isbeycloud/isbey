@@ -804,7 +804,7 @@ export class IncomingInvoiceService {
       if (!supplier) {
         // Yeni cari kartı açılır — ama YALNIZ kullanıcı onayıyla.
         const taslak = draftSupplierFromDocument(plan.document, tenant);
-        const seq = storage.getNextSequence('CUSTOMER_SUPPLIER');
+        const seq = storage.nextSequenceInTransaction(draft, 'CUSTOMER_SUPPLIER');
         supplier = {
           id: `cust-sup-${Date.now()}`,
           tenantId,

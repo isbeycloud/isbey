@@ -801,3 +801,38 @@ test('22 · stüdyo eklenirken eski XSLT düzenleyici bozulmadı', async ({ page
   await legacy.click();
   await expect(page.getByText(/XSLT/i).first()).toBeVisible({ timeout: 15000 });
 });
+
+
+test('Form tasarımcısı görüntüleme izninde kaydı ve liste değişikliklerini kapatır', async ({ page }) => {
+  await login(page);
+  // Yalnız tarayıcı fikstürü. Sunucu izinleri ayrı HTTP süitinde doğrulanır.
+  await page.route('**/api/auth/me', async route => {
+    const response = await route.fetch();
+    const session = await response.json();
+    Object.assign(session.user, {
+      role: 'COMPANY_ADMIN', effectiveRoles: ['COMPANY_ADMIN'],
+      permissionCodes: ['company.view'], serviceMenuIds: null, allowedMenuIds: null,
+    });
+    await route.fulfill({ response, json: session });
+  });
+  const design = {
+    id: 'fd-readonly', tenantId: 'test', name: 'Okuma denemesi', documentType: 'INVOICE_SALES',
+    isDefault: false, isBuiltIn: false, version: 1, sections: [], paperSize: 'A4',
+    orientation: 'portrait', updatedAt: '2026-12-31T12:00:00Z',
+  };
+  await page.route('**/api/form-designs', route =>
+    route.fulfill({ json: { success: true, formDesigns: [design], total: 1 } }));
+  await page.route('**/api/form-designs/fd-readonly', route =>
+    route.fulfill({ json: { success: true, formDesign: design } }));
+  await page.goto('/');
+  await page.getByRole('navigation', { name: 'Üst menü' }).getByRole('button', { name: 'Ayarlar', exact: true }).click();
+  await page.getByRole('button', { name: 'Belge & Fatura Tasarımları' }).click();
+  const list = page.locator('details').filter({ hasText: 'Kayıtlı form tasarımları' });
+  await list.locator('summary').click();
+  for (const title of ['Varsayılan yapma', 'Kopyalama', 'Silme']) {
+    await expect(list.getByTitle(title + ' yetkiniz yok (company.update gerekli)')).toBeDisabled();
+  }
+  await list.getByRole('button', { name: 'Görüntüle', exact: true }).click();
+  await expect(page.getByText('Salt görüntüleme — kaydetme yetkiniz yok')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Kaydet', exact: true })).toBeDisabled();
+});

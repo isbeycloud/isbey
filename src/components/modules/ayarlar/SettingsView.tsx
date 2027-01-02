@@ -1,3 +1,4 @@
+import { canWriteFormDesign } from '../../../utils/modulePermissions';
 import { useAuth } from '../../../context/AuthContext';
 import { packageAllowsSetting } from '../../../utils/packageNavigation';
 import React, { useState, useEffect } from 'react';
@@ -589,7 +590,12 @@ export const SettingsView: React.FC<{ initialTab?: 'HIZLI_CONNECT' | 'TEMPLATES'
         )
       )}
 
-
+      {activeTab === 'TEMPLATES' && !isXsltDesigning && visibleSetting('TEMPLATES') && canAccessModule('form-designer') && (
+        <details className="card-panel" style={{ padding: '16px', marginTop: '16px' }}>
+          <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Kayıtlı form tasarımları</summary>
+          <FormDesignsListTable onEdit={openFormDesigner} />
+        </details>
+      )}
 
       {/* 1. FİRMA BİLGİLERİ */}
       {activeTab === 'COMPANY' && company && (
@@ -1056,8 +1062,8 @@ interface FormDesignsListTableProps {
 
 const FormDesignsListTable: React.FC<FormDesignsListTableProps> = ({ onEdit }) => {
   const { showToast } = useToast();
-  const { canAccessModule } = useAuth();
-  const visibleSetting = (tab: string) => packageAllowsSetting(tab, canAccessModule);
+  const { user } = useAuth();
+  const canWriteDesigns = canWriteFormDesign(user);
   const [designs, setDesigns] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -1182,17 +1188,18 @@ const FormDesignsListTable: React.FC<FormDesignsListTableProps> = ({ onEdit }) =
           <button
             className="btn btn-xs btn-primary"
             onClick={() => onEdit(d.id)}
-            title="Form Tasarımcısında Düzenle"
+            title={canWriteFormDesign(user, d) ? 'Form Tasarımcısında Düzenle' : 'Formu görüntüle'}
           >
             <Edit size={12} />
-            <span>Düzenle</span>
+            <span>{canWriteFormDesign(user, d) ? 'Düzenle' : 'Görüntüle'}</span>
           </button>
 
           {!d.isDefault && (
             <button
               className="btn btn-xs btn-secondary"
               onClick={() => handleSetDefault(d.id)}
-              title="Varsayılan Yap"
+              disabled={!canWriteFormDesign(user, d)}
+              title={canWriteFormDesign(user, d) ? 'Varsayılan Yap' : 'Varsayılan yapma yetkiniz yok (company.update gerekli)'}
             >
               <Star size={12} />
             </button>
@@ -1201,7 +1208,8 @@ const FormDesignsListTable: React.FC<FormDesignsListTableProps> = ({ onEdit }) =
           <button
             className="btn btn-xs btn-secondary"
             onClick={() => handleDuplicate(d.id)}
-            title="Kopyala"
+            disabled={!canWriteDesigns}
+            title={canWriteDesigns ? 'Kopyala' : 'Kopyalama yetkiniz yok (company.update gerekli)'}
           >
             <Copy size={12} />
           </button>
@@ -1210,7 +1218,8 @@ const FormDesignsListTable: React.FC<FormDesignsListTableProps> = ({ onEdit }) =
             <button
               className="btn btn-xs btn-danger"
               onClick={() => handleDelete(d.id)}
-              title="Sil"
+              disabled={!canWriteFormDesign(user, d)}
+              title={canWriteFormDesign(user, d) ? 'Sil' : 'Silme yetkiniz yok (company.update gerekli)'}
             >
               <Trash2 size={12} />
             </button>

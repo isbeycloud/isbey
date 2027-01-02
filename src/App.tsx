@@ -223,7 +223,7 @@ const MainLayout: React.FC = () => {
       case 'edonusummerkezi': return guard('edonusummerkezi', <EDonusumMerkeziView />);
       case 'gelen-belgeler': return guard('gelen-belgeler', <IncomingDocumentsView />);
       case 'support': return <SupportView />;
-      case 'form-designer': return (
+      case 'form-designer': return guard('form-designer', (
         <FormDesignerView
           designId={formDesignerId}
           onBack={() => {
@@ -231,13 +231,13 @@ const MainLayout: React.FC = () => {
             setActiveRibbonTab('AYARLAR');
           }}
         />
-      );
+      ));
       default: return <DashboardView />;
     }
   };
 
   // Hide header+ribbon+sidebar in form-designer for full-screen experience
-  const isFormDesigner = activeView === 'form-designer';
+  const isFormDesigner = activeView === 'form-designer' && canAccessModule('form-designer');
 
   return (
     <div className="app-container" style={{ display: 'flex', flexDirection: 'column' }}>

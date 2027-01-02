@@ -187,6 +187,19 @@ try {
   assert.equal(r.status, 201, JSON.stringify(r.body));
   assert.equal(r.body.formDesign.tenantId, A); assert.equal(r.body.formDesign.isBuiltIn, false);
   assert.equal(r.body.formDesign.createdBy, 'scan-firm', 'createdBy başlıktan değil oturumdan');
+  r = await call('/api/form-designs/fd-shared/default', FIRM, 'POST');
+  assert.equal(r.status, 403, 'firma paylaşılan tasarımın varsayılan durumunu değiştiremez');
+  const sharedBefore = storage.getState().formDesigns.find(d => d.id === 'fd-shared')?.isDefault;
+  r = await call('/api/form-designs/fd-a/default', FIRM, 'POST');
+  assert.equal(r.status, 200);
+  assert.equal(storage.getState().formDesigns.find(d => d.id === 'fd-shared')?.isDefault, sharedBefore);
+  for (const [token, expected] of [[FIRM, 'fd-a'], [FIRMB, 'fd-shared']]) {
+    const list = await call('/api/form-designs', token);
+    assert.equal(list.status, 200);
+    assert.deepEqual(list.body.formDesigns.filter((d: any) => d.isDefault).map((d: any) => d.id), [expected]);
+    const detail = await call('/api/form-designs/fd-shared', token);
+    assert.equal(detail.body.formDesign.isDefault, expected === 'fd-shared');
+  }
   r = await call('/api/form-designs/fd-shared', ADMIN, 'PUT', { name: 'Platform Düzenlemesi' });
   assert.equal(r.status, 200, JSON.stringify(r.body));
 

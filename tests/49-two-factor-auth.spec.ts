@@ -15,6 +15,12 @@ async function codeFor(email: string, port = '4317') {
 }
 test('email second factor is enrolled with proof, blocks password-only login and can be explicitly disabled', async ({ page, request, adminSession }) => {
   const username = `mfa-${Date.now()}`, email = `${username}@example.test`, password = 'BrowserMfaPassword123!';
+  // Duyuru testi aynı firmaya açılış mesajı bırakabilir. Yeni kullanıcı bu
+  // mesajı henüz okumamıştır. Yalnız bu test duyurusunu normal yoldan kapat.
+  const welcome = page.getByRole('dialog', { name: 'Deneme açılış mesajı', exact: true });
+  await page.addLocatorHandler(welcome, async () => {
+    await welcome.getByRole('button', { name: 'Okudum', exact: true }).click();
+  });
   const created = await request.post('/api/users', { headers: { Authorization: `Bearer ${adminSession.token}` },
     data: { username, fullName: 'İki Aşama Test', email, password, role: 'COMPANY_ADMIN' } });
   expect(created.status()).toBe(200);

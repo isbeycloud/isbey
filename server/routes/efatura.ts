@@ -1,3 +1,4 @@
+import { assertPeriodOpen, PeriodLockError } from '../services/periodLock';
 import { fiscalInvoice } from '../services/fiscalInvoice';
 import { ensureTenantToken } from '../services/hizliTenantCredentialRegistry';
 import { buildCreditNotePayload, buildReceiptPayload, validateHizliDocumentInput } from '../services/hizliDocumentModels';
@@ -2150,12 +2151,9 @@ router.post('/hizli/create-model-invoice', resolveTenant, requirePermission(PERM
       : header.IssueDate || new Date().toISOString().split('T')[0];
 
     const invoiceId = `inv-hizli-${Date.now()}`;
-    // 2026-09-12: Fatura numarası `Math.random()` ile üretiliyordu — çakışma
-    // riski taşır ve muhasebede numara boşluğu/tekrarı yaratır. Projenin geri
-    // kalanı `storage.getNextSequence()` kullanır; burada da aynısı kullanılır.
-    const invoiceNo = header.Invoice_ID && header.Invoice_ID !== 'Otomatik'
+    let invoiceNo = header.Invoice_ID && header.Invoice_ID !== 'Otomatik'
       ? header.Invoice_ID
-      : storage.getNextSequence('SALES_INVOICE');
+      : ''; // Otomatik numara transaction içinde üretilir (aşağı bkz.)
 
     // ────────────────────────────────────────────────────────────────────
     // 2026-09-12 (uydurma veri temizliği):
@@ -2245,6 +2243,9 @@ router.post('/hizli/create-model-invoice', resolveTenant, requirePermission(PERM
     };
 
     await storage.runTransaction(draft => {
+      assertPeriodOpen(draft, requestTenantId, invoiceDate);
+      if (!invoiceNo) invoiceNo = storage.nextSequenceInTransaction(draft, 'SALES_INVOICE');
+      newInvoice.invoiceNo = invoiceNo;
       fiscalInvoice(newInvoice);
       draft.invoices.unshift(newInvoice);
 
@@ -2279,6 +2280,7 @@ router.post('/hizli/create-model-invoice', resolveTenant, requirePermission(PERM
       ettn: realUuid,
     });
   } catch (err: any) {
+    if (err instanceof PeriodLockError) return res.status(err.statusCode).json({ success: false, code: err.code, message: err.message });
     if (err instanceof RecipientProfileError) return res.status(400).json({ success: false, code: err.code, message: err.message });
     return res.status(500).json({ success: false, message: err.message });
   }

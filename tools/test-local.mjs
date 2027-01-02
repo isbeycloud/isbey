@@ -143,6 +143,8 @@ const suites = [
   'accountingGuidanceTest.ts',
   // 2027-01-02: tüm-sistem tarama düzeltmeleri (izin kapıları, dönem kilidi kapsamı, form/bayi/sync, log temizliği).
   'systemScanSecurityIntegrityTest.ts',
+  // 2027-01-02: sıra numarası atomikliği (çoğaltma/iade) + form-designer matrisi.
+  'sequenceIntegrityTest.ts',
   // 2027-01-01: Derin sistem E2E (Garanti beklentisi düzeltildi: yapılandırılmamış bağlantı sağlıklı görünmez).
   'deepE2ESystemTest.ts',
   // 2026-12-31: Tekrarlayan gider/maaş + vade hatırlatma + PWA + e-SMM/müstahsil uçları.

@@ -2,7 +2,7 @@ import { normalizeExportFields } from '../services/invoiceExportFields';
 import { fiscalInvoice } from '../services/fiscalInvoice';
 import { priceBases, priceCurrencies } from '../../src/types/productPricing';
 import { isInvoiceSubType } from '../../src/types/invoiceSubType';
-import { assertPeriodOpen } from '../services/periodLock';
+import { assertPeriodOpen, PeriodLockError } from '../services/periodLock';
 import { assertDocumentApproved } from '../services/approvalFlow';
 import { runFinancialWrite } from '../services/financialWrite';
 import { Router, type RequestHandler } from 'express';
@@ -719,24 +719,25 @@ export const createInvoice: RequestHandler = async (req, res) => {
 invoicesRouter.post('/', createInvoice);
 
 // POST /api/invoices/:id/duplicate - Fatura Klonlama / Çoğaltma
-invoicesRouter.post('/:id/duplicate', async (req, res) => {
+invoicesRouter.post('/:id/duplicate', requirePermission(PERMISSIONS.INVOICES_CREATE), async (req, res) => {
   try {
     const db = storage.getState();
-    const source = db.invoices.find(i => i.id === req.params.id);
+    const source = db.invoices.find(i => i.id === req.params.id && isOwnedBy(i, req.tenantId!));
     if (!source) {
       return res.status(404).json({ success: false, message: 'Klonlanacak fatura bulunamadı.' });
     }
 
     const isPurchase = source.type === 'PURCHASE';
     const seqType = isPurchase ? 'PURCHASE_INVOICE' : 'SALES_INVOICE';
-    const newInvoiceNo = storage.getNextSequence(seqType);
+    let newInvoiceNo = ''; // 2027-01-02: numara transaction içinde üretilir (yarım kalan işlem numara tüketmez)
     const newId = `inv-${Date.now()}`;
     const today = new Date().toISOString().split('T')[0];
 
     const clonedInvoice: Invoice = {
       ...source,
+      tenantId: req.tenantId!,
       id: newId,
-      invoiceNo: newInvoiceNo,
+      invoiceNo: '', // transaction içinde atanır
       date: today,
       maturityDate: today,
       paidAmount: 0,
@@ -761,6 +762,9 @@ invoicesRouter.post('/:id/duplicate', async (req, res) => {
     };
 
     await storage.runTransaction(draft => {
+      assertPeriodOpen(draft, req.tenantId!, today);
+      newInvoiceNo = storage.nextSequenceInTransaction(draft, seqType);
+      clonedInvoice.invoiceNo = newInvoiceNo;
       draft.invoices.push(clonedInvoice);
     });
 
@@ -770,29 +774,31 @@ invoicesRouter.post('/:id/duplicate', async (req, res) => {
       invoice: clonedInvoice,
     });
   } catch (err: any) {
+    if (err instanceof PeriodLockError) return res.status(err.statusCode).json({ success: false, code: err.code, message: err.message });
     res.status(500).json({ success: false, message: err.message });
   }
 });
 
 // POST /api/invoices/:id/convert-return - İade Faturasına Dönüştürme
-invoicesRouter.post('/:id/convert-return', async (req, res) => {
+invoicesRouter.post('/:id/convert-return', requirePermission(PERMISSIONS.INVOICES_CREATE), async (req, res) => {
   try {
     const db = storage.getState();
-    const source = db.invoices.find(i => i.id === req.params.id);
+    const source = db.invoices.find(i => i.id === req.params.id && isOwnedBy(i, req.tenantId!));
     if (!source) {
       return res.status(404).json({ success: false, message: 'İadeye dönüştürülecek fatura bulunamadı.' });
     }
 
     const returnType = source.type === 'SALES' ? 'PURCHASE' : 'SALES'; // Satış iadesi depoya giriş (PURCHASE/RETURN), alış iadesi çıkış
     const seqType = returnType === 'PURCHASE' ? 'PURCHASE_INVOICE' : 'SALES_INVOICE';
-    const newInvoiceNo = storage.getNextSequence(seqType);
+    let newInvoiceNo = ''; // 2027-01-02: numara transaction içinde üretilir (yarım kalan işlem numara tüketmez)
     const newId = `inv-ret-${Date.now()}`;
     const today = new Date().toISOString().split('T')[0];
 
     const returnInvoice: Invoice = {
       ...source,
+      tenantId: req.tenantId!,
       id: newId,
-      invoiceNo: newInvoiceNo,
+      invoiceNo: '', // transaction içinde atanır
       type: returnType,
       invoiceCategory: 'IADE',
       date: today,
@@ -817,10 +823,14 @@ invoicesRouter.post('/:id/convert-return', async (req, res) => {
     };
 
     await storage.runTransaction(draft => {
+      assertPeriodOpen(draft, req.tenantId!, today);
+      newInvoiceNo = storage.nextSequenceInTransaction(draft, seqType);
+      returnInvoice.invoiceNo = newInvoiceNo;
       draft.invoices.push(returnInvoice);
       // Create reverse current transaction
       const curTx: CurrentTransaction = {
         id: `ctx-${Date.now()}`,
+        tenantId: req.tenantId!,
         customerId: returnInvoice.customerId,
         customerCode: returnInvoice.customerCode,
         customerTitle: returnInvoice.customerTitle,
@@ -832,7 +842,7 @@ invoicesRouter.post('/:id/convert-return', async (req, res) => {
         balance: 0,
         description: `${source.invoiceNo} nolu faturanın İade Faturası (${newInvoiceNo})`,
         relatedInvoiceId: newId,
-        userId: 'admin',
+        userId: req.user!.id,
         createdAt: new Date().toISOString(),
       };
       draft.currentTransactions.push(curTx);
@@ -844,6 +854,7 @@ invoicesRouter.post('/:id/convert-return', async (req, res) => {
       invoice: returnInvoice,
     });
   } catch (err: any) {
+    if (err instanceof PeriodLockError) return res.status(err.statusCode).json({ success: false, code: err.code, message: err.message });
     res.status(500).json({ success: false, message: err.message });
   }
 });

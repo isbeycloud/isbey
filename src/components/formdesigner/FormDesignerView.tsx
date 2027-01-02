@@ -1,3 +1,4 @@
+import { canWriteFormDesign } from '../../utils/modulePermissions';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Save, Eye, EyeOff, Undo2, Redo2, Download, Upload,
@@ -21,6 +22,7 @@ import { FormProperties } from './FormProperties';
 import { useFormHistory } from './useFormHistory';
 import { useToast } from '../../context/ToastContext';
 import { api } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
 
 interface FormDesignerViewProps {
   designId?: string | null;
@@ -32,7 +34,9 @@ const generateSectionId = () => 'sec-' + Date.now() + '-' + Math.random().toStri
 
 export const FormDesignerView: React.FC<FormDesignerViewProps> = ({ designId, onBack }) => {
   const { showToast } = useToast();
+  const { user } = useAuth();
   const [design, setDesign] = useState<FormDesign | null>(null);
+  const canEdit = canWriteFormDesign(user, design);
   const [sections, setSections] = useState<FormSection[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -274,6 +278,7 @@ export const FormDesignerView: React.FC<FormDesignerViewProps> = ({ designId, on
 
   // ─── Save ─────────────────────────────────────────────────────────────────
   const handleSave = async () => {
+    if (!canEdit) { showToast('Bu tasarımı kaydetme yetkiniz yok.', 'error'); return; }
     if (!design) return;
     setSaving(true);
     try {
@@ -483,12 +488,16 @@ export const FormDesignerView: React.FC<FormDesignerViewProps> = ({ designId, on
           {isPreviewMode ? 'Düzenle' : 'Önizle'}
         </button>
 
+        {!canEdit && (
+          <span className="badge badge-secondary" title="Bu tasarımı değiştirmek için yetki gerekir">Salt görüntüleme — kaydetme yetkiniz yok</span>
+        )}
+
         {/* Save */}
         <button
           className="btn btn-primary btn-sm"
           onClick={handleSave}
-          disabled={saving}
-          title="Kaydet (Ctrl+S)"
+          disabled={saving || !canEdit}
+          title={canEdit ? 'Kaydet (Ctrl+S)' : 'Bu tasarım salt okunur'}
         >
           {saving ? <RefreshCw size={14} className="spin" /> : <Save size={14} />}
           {saving ? 'Kaydediliyor...' : 'Kaydet'}
